@@ -17,8 +17,13 @@ it (`System/garrick-version.json`), and sorts each into one of these:
 - **replace**: a file still as some Garrick wrote it, with a newer version.
 - **add**: a file new in this Garrick.
 - **merge**: a file you changed that Garrick has changed too. Garrick's version
-  goes beside it as `<name>.new`, and yours stays as it is. The `.new` is
-  committed, so it survives a clean or a clone until you merge it. Once it is
+  goes beside it as `<name>.new`, and yours stays as it is. Where the two sets
+  of changes do not touch, a second commit, "Merged Garrick's update into ...",
+  then writes the merged file and removes the `.new` (#956); `git revert` of it
+  gives both back. A `.new` that stays is committed, so it survives a clean or
+  a clone until you merge it: one with lines both sides changed, and one for a
+  file that is never merged on its own (clean_merge() and never_merged() say
+  which). Once it is
   written the file counts as offered, and is offered again only when a later
   Garrick changes it again.
 - **split**: one of Garrick's instruction files, `System/rules.md` or an
@@ -122,8 +127,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+from xml.parsers.expat import ExpatError
 
 sys.dont_write_bytecode = True
 
@@ -606,7 +613,8 @@ def report(p, applied=None):
                 lines.append("  Run the update again with --split to see how your text would move there, "
                              "and what you would settle.")
                 continue
-            lines += ["  " + path for path in paths]
+            lines += ["  " + path + ("  (nothing overlaps, so the update merges it and leaves no .new)" if path in p.get("merges", ()) else "")
+                      for path in paths]
     if p["hooks"]:
         lines += ["", "Wall check: %d zone%s get%s the newer pre-commit check and the merge hooks: %s." % (
             len(p["hooks"]), "" if len(p["hooks"]) == 1 else "s", "s" if len(p["hooks"]) == 1 else "",
@@ -817,6 +825,215 @@ VIEW_HELD = "its view model (%s) is not in this workspace yet, so it waits; upda
 WORK_HELD = "its reader (%s) is not in this workspace yet, so it waits; update again once the tool is there" % WORK_TOOL
 
 
+# --------------------------------------------------------------------------- a merge with nothing to decide (#956)
+#
+# A file both sides changed gets Garrick's version beside it as `.new`, in the update's own commit, as ever. Then, where the two sets of changes
+# do not touch, a second commit of its own writes the merged file and removes the `.new`. Two commits, because the next update looks for the
+# version of Garrick's the file last took in: with the merged file in a commit named "Garrick: update to ...", the user's own lines would
+# read as Garrick's there, and the next Garrick, which lacks them, would take them out. The second commit's name never starts with "Garrick:".
+
+GARRICK_WROTE = r"^Garrick: (workspace created|update to |.+ created$)"
+MERGED_SUBJECT = "Merged Garrick's update into "
+CONFLICT_MARK = re.compile(rb"(?m)^(?:<{7}|>{7}|\|{7})(?: |\r?$)")
+
+
+def git_bytes(repo, *args):
+    """What git prints, as bytes, or None when it fails."""
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def last_commit(repo, *args):
+    return git(repo, "log", "-1", "--format=%H", *args, check=False).stdout.strip()
+
+
+def never_merged(path):
+    """Whether a file's merge is always the user's to see: the wall check, the guards and every hook. A merge that reads well and is wrong
+    would open a wall there with nothing to show it."""
+    name = path.rsplit("/", 1)[-1]
+    return name in ("check.py", "garrick_lib.py") or name in HOOK_FILES and name.endswith(".py") or \
+        name.endswith(("_guard.py", "_hook.py")) or "/hooks/" in "/" + path or install.lib().is_instruction_file(path)
+
+
+def merge_base(repo, rel, recorded, known):
+    """(Garrick's version the file last took in, "") or (None, why): the later of the last commit in which Garrick wrote the file and the last
+    merge that removed a `.new` beside it, as the update skill finds it. It must be the version the stamp says Garrick last gave the file,
+    or, while an earlier `.new` still waits, one a release shipped. Anything else is no base: a guess there would lose lines."""
+    here, beside = ":(literal)" + rel, ":(literal)" + rel + NEW_SUFFIX
+    wrote = last_commit(repo, "-E", "--grep=" + GARRICK_WROTE, "--", here)
+    removed, waiting = "", []        # `waiting`: each update that wrote a `.new` nobody has merged since
+    for entry in git(repo, "log", "--format=%x00%H%x09%s", "--name-status", "--", beside, check=False).stdout.split("\0")[1:]:
+        head, _, rest = entry.partition("\n")
+        commit, _, subject = head.partition("\t")
+        if subject.startswith("Garrick: update to "):
+            waiting.append(commit)
+            continue
+        if not rest.strip().startswith("D"):        # the user brought a `.new` back: a merge was reverted
+            return None, "an earlier merge of it was taken back, so this one is yours to decide"
+        removed = commit
+        break
+    if wrote and removed:
+        later = [b for a, b in ((wrote, removed), (removed, wrote))
+                 if git(repo, "merge-base", "--is-ancestor", a, b, check=False).returncode == 0]
+        if len(later) != 1:
+            return None, "Garrick cannot tell which version of its own your file last took in"
+        wrote, removed = (wrote, "") if later[0] == wrote else ("", removed)
+    if removed:
+        subject = git(repo, "log", "-1", "--format=%s", removed, check=False).stdout
+        if not subject.startswith(MERGED_SUBJECT) and not git(repo, "diff", "--name-only", removed + "^", removed, "--", here, check=False).stdout.strip():
+            return None, "an earlier version of Garrick's was turned down for it, so this one is yours to decide"
+        data = git_bytes(repo, "show", "%s^:./%s%s" % (removed, rel, NEW_SUFFIX))
+    else:
+        data = git_bytes(repo, "show", "%s:./%s" % (wrote, rel)) if wrote else None
+    if data is None:
+        return None, "the version of Garrick's it came from is not in the history"
+    have = digest(data)
+    if have != recorded and not (have in known and (recorded is None or recorded in {
+            digest(git_bytes(repo, "show", "%s:./%s%s" % (commit, rel, NEW_SUFFIX)) or b"") for commit in waiting})):
+        return None, "the version of Garrick's it came from is not in the history"
+    return data, ""
+
+
+def three_way(mine, base, new):
+    """The merge of two sets of changes to `base` that do not touch, by git; None when they do, or when git could not say."""
+    with tempfile.TemporaryDirectory(prefix="garrick-merge-") as tmp:
+        names = []
+        for name, data in (("mine", mine), ("base", base), ("new", new)):
+            names.append(os.path.join(tmp, name))
+            with open(names[-1], "wb") as f:
+                f.write(data)
+        r = subprocess.run(["git", "merge-file", "-p", "--diff3"] + names, cwd=tmp, capture_output=True)
+        return r.stdout if r.returncode == 0 else None
+
+
+def once_each(pairs):
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("a key is there twice")
+    return out
+
+
+def still_reads(path, data):
+    """Whether a merged program or data file still parses: Python, a shell script, JSON (with no key twice, which is how two sides that both
+    added one read) and a property list. Another kind of file has no form to break."""
+    first = data.split(b"\n", 1)[0] if data.startswith(b"#!") else b""
+    try:
+        if path.endswith(".py") or b"python" in first:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                compile(data, path, "exec", dont_inherit=True)
+        elif path.endswith((".sh", ".bash", ".command")) or re.search(rb"\b(?:ba|z)?sh\b", first):
+            return subprocess.run(["/bin/bash", "-n"], input=data, capture_output=True, timeout=60).returncode == 0
+        elif path.endswith(".json"):
+            json.loads(data.decode("utf-8"), object_pairs_hook=once_each)
+        elif path.endswith(".plist"):
+            plistlib.loads(data)
+    except (SyntaxError, ValueError, RecursionError, MemoryError, OSError, subprocess.SubprocessError, plistlib.InvalidFileException, ExpatError):
+        return False
+    return True
+
+
+def clean_merge(root, p, path, known=None):
+    """{"mine", "merged", "mode", "what"} for a changed file whose merge leaves nothing to decide, or a sentence's end that says why it waits.
+    Reads files and git only. `mine` is the file as committed: with changes not committed, nothing is merged, but for the merged text itself,
+    which a run stopped before its second commit left there."""
+    lib = install.lib()
+    if never_merged(path):
+        return "it is part of the wall check, a guard or a hook, so its merge is always yours to see"
+    if lib.link_on_the_way(root, root / path) is not None:
+        return "a symbolic link stands on the way to it"
+    repo = repo_of(root, path)
+    rel = path_in_repo(root, path)
+    disk, mine = read(root / path), git_bytes(repo, "show", "HEAD:./" + rel)
+    if disk is None or mine is None or disk == mine and status(repo, rel):
+        return "it has changes not committed"
+    known = known_hashes(zones_of(root, install.lib().read_version(root))) if known is None else known
+    base, why = merge_base(repo, rel, p["recorded"].get(path), known.get(path, ()))
+    if base is None:
+        return why
+    new = p["files"][path][0]
+    for data in (mine, base, new):
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return "it is not a text file"
+        if b"\0" in data:
+            return "it is not a text file"
+        if CONFLICT_MARK.search(data):
+            return "it holds conflict marks"
+    merged = three_way(mine, base, new)
+    if disk not in (mine, merged):
+        return "it has changes not committed"
+    if merged is None:
+        return "you and Garrick changed the same lines"
+    if not still_reads(path, merged):
+        return "the merged file would no longer read as what it is"
+    return {"mine": mine, "merged": merged, "mode": (root / path).stat().st_mode & 0o777, "what": what_changed(base, new)}
+
+
+def what_changed(base, new):
+    """What Garrick changed, in a few words: how many lines it added and took out."""
+    import difflib
+    added = gone = 0
+    for tag, a, b, c, d in difflib.SequenceMatcher(None, base.splitlines(), new.splitlines(), autojunk=False).get_opcodes():
+        if tag != "equal":
+            gone, added = gone + b - a, added + d - c
+    said = [n for n in ("%d line%s added" % (added, "" if added == 1 else "s") if added else "", "%d taken out" % gone if gone else "") if n]
+    return " and ".join(said) or "nothing new"
+
+
+def merge_the_clean(root, p, paths):
+    """The second commit of an update, one for each repository: every file of `paths`, whose `.new` the first commit holds, that merges with
+    nothing to decide. The workspace's check reads each merged file before the commit, and the wall check runs on it as on any other. A file
+    that fails, or a commit that is refused, is put back with its `.new`. Returns ({path: what Garrick changed}, {path: why it waits},
+    [each commit, as the report names one])."""
+    merged, waits, commits, by_repo = {}, {}, [], {}
+    known = known_hashes(zones_of(root, install.lib().read_version(root))) if paths else {}
+    for path in paths:
+        got = clean_merge(root, p, path, known)
+        if isinstance(got, str):
+            waits[path] = got
+        else:
+            by_repo.setdefault(repo_of(root, path), {})[path] = got
+    for repo, items in sorted(by_repo.items()):
+        before = {}
+        try:
+            for path, got in items.items():
+                beside = root / (path + NEW_SUFFIX)
+                before[path] = (got["mine"], got["mode"], None)
+                before[path + NEW_SUFFIX] = (beside.read_bytes(), beside.stat().st_mode & 0o777, None)
+            for path, got in items.items():
+                if read(root / path) not in (got["mine"], got["merged"]):       # written since it was read: whoever wrote it goes first
+                    del before[path], before[path + NEW_SUFFIX]
+                    waits[path] = "it has changes not committed"
+                    continue
+                write_bytes(root / path, got["merged"], got["mode"])
+                (root / (path + NEW_SUFFIX)).unlink()
+            going = [path for path in items if path in before]
+            errors = check_errors(root, going)
+            bad = [path for path in going if any(e.startswith(path + ": ") for e in errors)]
+            for path in (bad or going) if errors else []:            # an error that names none of them stops them all
+                put_back(root, {k: before.pop(k) for k in (path, path + NEW_SUFFIX)})
+                waits[path] = "the workspace's check finds an error in the merged file"
+            going = [path for path in going if path in before]
+            if not going:
+                continue
+            rels = [":(literal)" + path_in_repo(root, x) for path in going for x in (path, path + NEW_SUFFIX)]
+            git(repo, "add", "-A", "--", *rels)
+            git(repo, "commit", "-q", "-m", MERGED_SUBJECT + (path_in_repo(root, going[0]) if len(going) == 1 else "%d files" % len(going)), "--", *rels)
+        except (UpdateError, OSError) as exc:
+            git(repo, "reset", "-q", "--", *[":(literal)" + path_in_repo(root, x) for x in before], check=False)
+            stuck = put_back(root, before)
+            for path in items:
+                if path in before:
+                    waits[path] = "its merge was refused, so it was put back: %s" % exc if not {path, path + NEW_SUFFIX} & set(stuck) else \
+                        "its merge was refused and it could not be put back (%s): restore it with git checkout" % exc
+            continue
+        commits.append(git(repo, "rev-parse", "--short", "HEAD").stdout.strip() + " in " + (os.path.relpath(repo, root) if repo != root else "the workspace"))
+        merged.update({path: items[path]["what"] for path in going})
+    return merged, waits, commits
+
+
 def apply(root, p, only=None, today=None):
     """Make the changes `p` lists: every replace, add and merge, or only the
     paths in `only`, which may also name a file to restore. Returns what was
@@ -855,6 +1072,12 @@ def apply(root, p, only=None, today=None):
                 if not state and read(root / dest) == data:
                     done["merge"].append(path)      # its .new is there and committed, from a run that stopped
                     continue
+                if state not in ("", "??") and not (root / dest).exists() and \
+                        git_bytes(repo_of(root, dest), "show", "HEAD:./" + path_in_repo(root, dest)) == data:
+                    write_bytes(root / dest, data, mode)        # a run stopped while it merged: its .new is back as committed
+                    git(repo_of(root, dest), "reset", "-q", "--", path_in_repo(root, dest), check=False)
+                    done["merge"].append(path)
+                    continue
                 if state not in ("", "??") and (root / dest).exists():
                     skipped.append((path, "its .new has changes not committed; commit or discard them, "
                                           "then run again"))
@@ -872,6 +1095,7 @@ def apply(root, p, only=None, today=None):
             skipped.append((path, WRAP_HELD))
         todo = [item for item in todo if item[0] == "merge" or not item[1].startswith(WRAP_SKILL)]
 
+    behind = []
     if any(path == RULES and kind == "replace" for kind, path, _, _, _ in todo):
         written_now = {path for kind, path, _, _, _ in todo if kind != "merge"}
         behind = [path for path in RULE_SKILLS if path in p["files"] and path not in written_now
@@ -977,6 +1201,17 @@ def apply(root, p, only=None, today=None):
         gone, left = clear_retired_fonts(root)
         tidied += gone
         skipped += left
+    merged, waits, merge_commits = merge_the_clean(root, p, done["merge"])       # after the hooks, so that this Garrick's own check runs on it
+    done["merge"] = [path for path in done["merge"] if path not in merged]
+    done["merged"] = sorted(merged)
+    commits += merge_commits
+    if behind and set(behind) <= set(merged):       # the rules waited only for skills that are merged now
+        why = commit_files(root, {RULES: p["files"][RULES]}, "Garrick: update to %s, 1 file" % to)
+        skipped = [s for s in skipped if s[0] != RULES] + ([(RULES, why)] if why else [])
+        if not why:
+            done["replace"].append(RULES)
+            commits.append(git(root, "rev-parse", "--short", "HEAD").stdout.strip() + " in the workspace")
+
     page_gone = clear_retired_page(root) if picked is None else []
     app_gone, app_left = clear_retired_app(root, p, picked)
     skipped += app_left
@@ -992,7 +1227,7 @@ def apply(root, p, only=None, today=None):
     return {"done": done, "skipped": skipped, "commits": commits, "hooks": hooks,
             "hooks_added": added, "tidied": tidied, "page_gone": page_gone, "app_gone": app_gone,
             "problems": problems, "stamped": stamped, "unstamped": unstamped, "then": then,
-            "allowlist": allowed}
+            "allowlist": allowed, "merged": merged, "waits": waits, "merge_commits": merge_commits}
 
 
 UNDECLARED = "One more step is left for you. The details say which."
@@ -1261,6 +1496,12 @@ def say_applied(p, result):
                          len(done["merge"]), "" if len(done["merge"]) == 1 else "s",
                          "" if len(done["merge"]) == 1 else "s",
                          ", ".join(path + NEW_SUFFIX for path in done["merge"])))
+        lines += ["%s waits for you: %s." % (path, result["waits"][path]) for path in done["merge"] if path in result.get("waits", {})]
+    for path, what in sorted((result.get("merged") or {}).items()):
+        lines.append("Merged your changes in %s with Garrick's: %s." % (path, what))
+    if result.get("merge_commits"):
+        lines.append("To take %s back, run git revert on %s: your file and Garrick's .new are then as they were." % (
+            "that merge" if len(result["merged"]) == 1 else "those merges", " and ".join(result["merge_commits"])))
     if result["commits"]:
         lines.append("Committed as %s." % ", ".join(result["commits"]))
     added = result.get("hooks_added", [])
@@ -2935,10 +3176,10 @@ def next_steps(root, p, done=None):
     `done` is apply()'s record; without it, what the plan would write. Returns
     [(what it is, a function that does it, or None when it is for you)]."""
     if done is None:
-        written = set(p["actions"]["replace"]) | set(p["actions"]["add"])
-        merged = set(p["actions"]["merge"])
+        written = set(p["actions"]["replace"]) | set(p["actions"]["add"]) | set(p.get("merges", ()))
+        merged = set(p["actions"]["merge"]) - set(p.get("merges", ()))
     else:
-        written = {path for kind in ("replace", "add", "restore") for path in done[kind]}
+        written = {path for kind in ("replace", "add", "restore", "merged") for path in done.get(kind, ())}
         merged = set(done["merge"])
     ours = written | set(p["current"])          # files that are, or will be, as this Garrick ships them
     steps, last, rebuilt = [], [], []           # last: the app restarts after every other step, so nothing of the update waits for it
@@ -4434,6 +4675,8 @@ def main(argv=None):
             import split        # beside this file, from the same Garrick
             return split.main(root, p, args.apply, only, args.json)
         if not args.apply:
+            known = known_hashes(zones_of(root, install.lib().read_version(root))) if p["actions"]["merge"] else {}
+            p["merges"] = [path for path in p["actions"]["merge"] if not isinstance(clean_merge(root, p, path, known), str)]
             p["then"] = [what for what, _ in next_steps(root, p)]
             _, said, walls = walls_step(root, False, False)
             if args.json:

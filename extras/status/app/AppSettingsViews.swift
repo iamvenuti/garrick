@@ -1844,6 +1844,8 @@ struct UpdateReport: View {
 		return "\(replaced) file\(replaced == 1 ? "" : "s") replaced, \(added) added."
 	}
 
+	func pairs(_ k: String) -> [String] { (r[k] as? [[String]] ?? []).map { $0.joined(separator: ": ") } }
+
 	// Everything the update said, every file and step of it: what the report was before #955.
 	func details(_ state: String) -> some View {
 		VStack(alignment: .leading, spacing: 6) {
@@ -1855,6 +1857,10 @@ struct UpdateReport: View {
 			if state == "waits", let text = r["text"] as? String, !text.isEmpty {
 				Text(text).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-text")
 			}
+			// #956: what the update merged by itself, and how to take it back; then the ones it left, each with its reason.
+			list("merged", "Merged your changes with Garrick's:", pairs("merged"))
+			list("undo", "To take a merge back, run git revert on:", names("undo"))
+			list("waits", "Left for you to merge:", pairs("waits"))
 			list("new", "Written as .new beside the file you changed. Merge each, then remove the .new.", names("new").map { $0 + ".new" })
 			if !names("new").isEmpty || !names("split").isEmpty {
 				Text("Say \u{201C}merge the update\u{201D} to your assistant.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-merge")

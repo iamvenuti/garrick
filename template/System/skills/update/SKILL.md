@@ -19,7 +19,9 @@ A workspace is a copy of Garrick taken on the day it was installed. A newer
 Garrick reaches it only through this skill. The newer Garrick does the work:
 its `install.py --update` compares every file it would write with the one
 here, replaces only what is still as some Garrick wrote it, and puts its
-version of anything the user changed beside it as `<name>.new`. It does the
+version of anything the user changed beside it as `<name>.new`. Where the
+two sets of changes do not touch, it then merges the file itself, in a commit
+of its own, and removes the `.new`. It does the
 same for the extras the workspace has copied in (the status page, the
 scheduled jobs, desk), then rebuilds the Mac app, removes the retired Obsidian
 plugin where it is unchanged and points the `desk` link where they need it. This skill runs that
@@ -92,8 +94,9 @@ the same line.
    obvious:
    - *Replace*: files Garrick wrote that the user never changed. Safe.
    - *Add*: new in this Garrick, or missing from an extra the user has.
-   - *Merge*: changed on both sides. Garrick's version goes beside the file
-     as `.new`; the file itself is not touched.
+   - *Merge*: changed on both sides. One the report marks "nothing overlaps"
+     is merged by the update. For the others Garrick's version goes beside
+     the file as `.new`, and the file itself is not touched.
    - *Split*: one of Garrick's instruction files that the user changed. Left
      as it is, with no `.new`, until the split below moves their text out.
    - *Yours*: a starting file the user has filled in, such as a `Todo.md`.
@@ -168,7 +171,7 @@ the same line.
    change or was skipped. If nothing applies, say nothing about it. Do not
    say it on a check, a preview or a merge of files this update left. If the
    user asks "what changed for me?", answer the same way.
-4. **Merge the `.new` files**, next section, now or whenever the user wants.
+4. **Merge the `.new` files that are left**, next section, now or whenever the user wants.
 5. **Split the instruction files** the report listed under *Split*, in the
    section after that, now or whenever the user wants.
 
@@ -184,6 +187,16 @@ always updates this way: `release.py` refuses a release older than the one
 the workspace runs.
 
 ## Merge a `.new` file
+
+Only the files the update could not merge by itself are left here: one where
+the user and Garrick changed the same lines, and one it never merges alone.
+Those are the wall check (`check.py`, `garrick_lib.py`), the guards and every
+hook, a file with changes not committed, one whose earlier version of
+Garrick's is not in the history, one whose merge was taken back or turned
+down before, one that would no longer read as what it is (Python, a shell
+script, JSON), and one that is not plain text. The details give each file's
+reason. For the wall check, a guard or a hook, show the user the whole
+difference between `.base` and `.new` even when nothing conflicts.
 
 Do one file at a time, and never more than the user has agreed to.
 
@@ -222,6 +235,13 @@ Do one file at a time, and never more than the user has agreed to.
    merge for Garrick's version, and the removal is what step 1 finds next
    time. If the user turns the update down instead, `git rm` the `.new` and
    commit that alone.
+
+**A merge the update made by itself** is a commit named `Merged Garrick's
+update into <file>`, or `... into N files`; the details name it. When the user
+wants it back, `git revert <that commit>` in its repository returns their file
+and the `.new`, and no later update merges that file by itself until the user
+has settled it here. If something misbehaves after an update, look at these
+commits first: `git log --grep="^Merged Garrick's update into"`.
 
 If the file has no commit by Garrick (a workspace older than its history),
 there is no base: show the differences between the file and `.new` and merge

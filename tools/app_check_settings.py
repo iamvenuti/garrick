@@ -1390,12 +1390,15 @@ def case_settings_an_updates_details_hold_every_line_of_the_report(d, fx, base):
         feed(d, seed(fx))
         view(d, "about")
         updated(d, [{"say": "1 file needs your choice: say \u201cmerge the update\u201d.", "act": ""}], new=["System/status/status.py"], split=["AGENTS.md"],
+                merged=[["System/skills/todo/SKILL.md", "1 line added"]], undo=["def5678 in the workspace"],
+                waits=[["System/status/status.py", "you and Garrick changed the same lines"]],
                 skipped=[["System/old.md", "a symbolic link stands on the way to it"]], problems=["System/x.md: a line"])
         press(d, "set-fold-update-details")
 
         def check(items):
             seen = shown(items)
-            for line in (FULL["was"], "12 files replaced, 3 added.", "System/status/status.py.new", "AGENTS.md", "System/old.md: a symbolic link stands on the way to it",
+            for line in (FULL["was"], "12 files replaced, 3 added.", "System/status/status.py.new", "AGENTS.md", "System/skills/todo/SKILL.md: 1 line added",
+                         "def5678 in the workspace", "System/status/status.py: you and Garrick changed the same lines", "System/old.md: a symbolic link stands on the way to it",
                          FULL["then"][0], FULL["then"][1], "System/x.md: a line", "abc1234 in the workspace"):
                 assert line in seen, "%r is not under Details: %s" % (line, seen[-900:])
         each_view(d, "about", check, shot="About, update details", shots=SIZES)

@@ -791,6 +791,16 @@ class TestTheButtonsVerbs(ReleaseCase):
         self.assertEqual([{"say": "The guard hooks are from an older Garrick.", "act": "hooks-refresh"}, {"say": "Do this. Say that.", "act": ""},
                           {"say": "Quit Garrick and open it again.", "act": "restart"}], r["needs"])
 
+    def test_what_an_update_merged_and_what_waits_are_in_the_details(self):
+        """#956: each merge with what Garrick changed and the commit that takes it back; each `.new` left, with its reason."""
+        done = dict(self.DONE, done=dict(self.DONE["done"], merge=["b.md"], merged=["a.md"]), merged={"a.md": "1 line added"},
+                    waits={"b.md": "you and Garrick changed the same lines"}, merge_commits=["def456 in the workspace"],
+                    short={"line": "Garrick is now 0.16.0.", "needs": []})
+        r = self.updated(done)
+        self.assertEqual(([["a.md", "1 line added"]], [["b.md", "you and Garrick changed the same lines"]], ["def456 in the workspace"], ["b.md"]),
+                         (r["merged"], r["waits"], r["undo"], r["new"]))
+        self.assertEqual(([], []), (self.updated(self.DONE)["merged"], self.updated(self.DONE)["waits"]))       # an older update has neither
+
     def test_an_update_with_no_short_report_or_one_that_does_not_read_is_never_all_good(self):
         for short in (None, {}, {"line": "x"}, {"line": "x", "needs": "none"}, {"line": "x", "needs": [{}]}, {"line": 3, "needs": []}, []):
             with self.subTest(short):

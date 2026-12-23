@@ -2023,8 +2023,9 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
     names = lambda kind: [str(x) for x in done.get(kind) or []]
     skipped = [[str(a), str(b)] for a, b in (x for x in result.get("skipped") or [] if isinstance(x, (list, tuple)) and len(x) == 2)]
     problems = [str(x) for x in result.get("problems") or []]
+    told = lambda key: sorted([str(k), str(v)] for k, v in result[key].items()) if isinstance(result.get(key), dict) else []      # (#956)
     more = {"url": release_notes_url(state), "replaced": len(names("replace")) + len(names("restore")), "added": len(names("add")),
-            "new": names("merge"), "split": split, "skipped": skipped, "then": [str(x) for x in result.get("then") or []],
+            "new": names("merge"), "waits": told("waits"), "merged": told("merged"), "undo": [str(x) for x in result.get("merge_commits") or []], "split": split, "skipped": skipped, "then": [str(x) for x in result.get("then") or []],
             "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
     line, needs = short_of(result, str(state["latest"]))
     if problems or result.get("unstamped"):

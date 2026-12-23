@@ -36,7 +36,7 @@ from fixtures import project_hub, thread_note, write  # noqa: E402
 sys.path.insert(0, str(EXTRA))
 from tools import manifest  # noqa: E402
 
-READS = ["places", "thread_state", "search", "read", "owed"]
+READS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
 WRITES = ["save", "check_name", "prepare", "execute", "status"]
 
 
@@ -161,6 +161,11 @@ class RealTools(ServiceCase):
                     ids = re.findall(r"\[([0-9a-f]{12}~[^\]]+)\]", out["search"].get("text", ""))
                     out["read"] = await call("read", {"id": ids[0]}) if ids else {}
                     out["read_id"] = ids[0] if ids else ""
+                    out["files"] = await call("list_files", {"place": "Kitchen"})
+                    ids = re.findall(r"\[([0-9a-f]{12}~f[0-9a-f]{16})\] Kitchen\.md", out["files"].get("text", ""))
+                    out["file_id"] = ids[0] if ids else ""
+                    out["file"] = await call("read_file", {"id": out["file_id"]})
+                    out["work_files"] = await call("list_files", {"place": "Birch/Pricing"})
                     out["work_read"] = await call("places", {"zone": "Work"})
                     out["work_place"] = await call("thread_state", {"place": "Birch/Pricing"})
                     out["work_write"] = await call("prepare", {"verb": "note-add", "zone": "Work", "project": "Birch", "text": "x"})
@@ -225,6 +230,11 @@ class RealTools(ServiceCase):
         self.assertEqual(out["read_id"], lines[0]["record"])
         self.assertIn(lines[0]["zone"], ("Home", "Garden"))                                                  # the zone the hit was in
         self.assertNotIn("TILEMARK", json.dumps(lines))
+        self.assertIn("Resume here", out["file"]["text"], out["files"])                                      # #951: a file by its id, and a line for each call
+        self.assertEqual("No such place. places() lists the projects and threads.", out["work_files"]["text"])
+        self.assertEqual([("Home", "-")], [(l["zone"], l["record"]) for l in log if l["tool"] == "list_files" and "zone" in l])
+        self.assertEqual([("Home", out["file_id"])], [(l["zone"], l["record"]) for l in log if l["tool"] == "read_file"])
+        self.assertNotIn("Kitchen", json.dumps(log))
         self.assertEqual("new_context_required", out["work_read"]["error"])
         self.assertEqual("new_context_required", out["work_write"]["error"])
         self.assertEqual("No such place. places() lists the projects and threads.", out["work_place"]["text"])

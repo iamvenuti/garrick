@@ -85,7 +85,7 @@ MINUTE, DAY = 60.0, 86400.0
 CALLS_SAY = "That is more requests than this connection may make in a minute. Wait a minute, then ask again."
 RECORDS_SAY = ("This connection has read as many records as it may in one day. Ask again later, "
                "or ask the owner to raise the limit at the Mac.")
-READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
+READ_TOOLS = ("read", "thread_state", "search", "owed", "list_files", "read_file")      # each call counts as one record (a search or an owed call may answer many: X1)
 
 
 LIST_SAY = "That list holds more changes than this connection may make in a minute. Nothing was saved. Send fewer at once."

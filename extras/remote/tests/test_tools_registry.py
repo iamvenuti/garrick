@@ -1,6 +1,6 @@
 """The tools the service registers, through the SDK's own server object (#699, #702).
 
-The tool list is the manifest's served rows plus the five read tools; the read tools carry the read-only
+The tool list is the manifest's served rows plus the read tools; the read tools carry the read-only
 annotation; a request that carries a handle is checked and an answer carries one.
 """
 
@@ -17,7 +17,7 @@ import tools_support as support  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 from tools import common, manifest, register  # noqa: E402
 
-READ_TOOLS = ["places", "thread_state", "search", "read", "owed"]
+READ_TOOLS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
 WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status"]
 # What each tool does to the workspace. A new tool is listed here before anything passes, and one that changes something is never marked read-only.
 CHANGES = {"save", "prepare", "execute"}
@@ -44,7 +44,7 @@ class TestTheToolList(unittest.TestCase):
         self.manifest = manifest.load()
 
     def test_the_tool_list_is_the_served_rows(self):
-        """The five read tools the manifest serves, and the write tools, which take only the verbs it serves."""
+        """The read tools the manifest serves, and the write tools, which take only the verbs it serves."""
         self.assertEqual(sorted(manifest.served_tools(self.manifest)), sorted(READ_TOOLS))
         self.assertEqual(sorted(READ_TOOLS + WRITE_TOOLS), sorted(self.listed))
         self.assertEqual(sorted(self.names), sorted(self.listed))
@@ -167,7 +167,7 @@ class TestARefusalIsAnError(support.ToolsCase):
         self.s = self.session(writable=("Work",))
         self.server, _ = build(lambda ctx: self.s)
 
-    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {},
+    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
             "save": {"zone": "Work", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
             "status": {"operation_id": "0" * 16}}

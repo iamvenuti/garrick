@@ -40,7 +40,9 @@ documented way to bring one session forward) or `terminal` (any other).
 It never carries the text of a question, a prompt or a message: a question can
 name anything, so only the tool's name is read from the record. With --notify
 (and --workspace) the waiting sessions are also handed to the workspace's
-System/tools/notifications.py, which tells each wait once.
+System/tools/notifications.py, which tells each wait once; and, only while
+Settings › Notifications has the phone choice on, to telegram_delivery.py's
+`away`, in a process of its own that this one does not wait for (#966).
 """
 import datetime
 import json
@@ -278,6 +280,24 @@ def rows_json(home: Path, workspace: Optional[Path] = None, now: Optional[float]
     return sorted(out, key=lambda r: (order.get(r["state"], 3), r["since"] if r["state"] == "waiting" else "", r["id"]))
 
 
+def tell_phone(ws: Path, rows: List[dict]) -> bool:
+    """Start telegram_delivery.py's `away` for the sessions that wait, when the phone choice is on: it decides, and sends
+    or not. Nothing is started with the choice off or no session waiting, and nothing waits for it here."""
+    waits = [r for r in rows if r.get("state") == "waiting"]
+    sender = Path(__file__).resolve().parent / "telegram_delivery.py"
+    try:
+        saved = json.loads((ws / "System" / "garrick-settings.json").read_text(encoding="utf-8"))
+        if not waits or saved["notifications"]["phone"] is not True or not sender.is_file():
+            return False
+        p = subprocess.Popen([sys.executable, str(sender), "away", "--workspace", str(ws)], stdin=subprocess.PIPE,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        p.stdin.write(json.dumps({"sessions": waits}).encode("utf-8"))
+        p.stdin.close()
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def main(argv: List[str]) -> int:
     home = Path(os.environ.get("GARRICK_HOME") or Path.home())
     if "--json" in argv:
@@ -285,7 +305,8 @@ def main(argv: List[str]) -> int:
         if "--workspace" in argv and argv.index("--workspace") + 1 < len(argv):
             ws = Path(argv[argv.index("--workspace") + 1])
         paths = recent(home, None, WAIT_WINDOW)
-        data = json.dumps({"ok": paths is not None, "sessions": rows_json(home, ws)}, indent=1)
+        rows = rows_json(home, ws)
+        data = json.dumps({"ok": paths is not None, "sessions": rows}, indent=1)
         print(data)
         if "--notify" in argv and ws is not None:
             notifier = ws / "System" / "tools" / "notifications.py"
@@ -295,6 +316,7 @@ def main(argv: List[str]) -> int:
                                    text=True, capture_output=True, timeout=30)
                 except (OSError, subprocess.SubprocessError):
                     pass
+            tell_phone(ws, rows)
         return 2 if paths is None else 0
     code, seen = check(home)
     if "--verbose" in argv:

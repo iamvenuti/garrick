@@ -902,6 +902,15 @@ struct NotifySettingsView: View {
 						}
 					}
 				}
+				// The one notice that leaves this computer (#966): off until it is turned on here, and only with a chat paired.
+				if m.value(["notifications", "settings", "phone"]) != nil {
+					let on = m.bool(["notifications", "settings", "phone"]), paired = m.bool(["notifications", "phone_paired"])
+					SRow("nt-phone", "Tell my phone when I am away", hint: !paired ? "Pair a Telegram chat first. Ask your assistant to set it up."
+					     : !m.notify("needs-you") ? "Turn on \u{201C}a session needs me\u{201D} first." : "",
+					     help: "A session needs you, and this computer is locked or not used for 5 minutes. You get one Telegram message, with a link to talk to Claude. Quiet hours hold it.") {
+						Check(id: "nt-phone", label: "Tell my phone when I am away", on: on, disabled: !on && (!paired || !m.notify("needs-you"))) { m.setPhone($0) }
+					}
+				}
 				if m.value(["notifications", "settings", "morning"]) != nil && own["todo-summary"] == nil {
 					SRow("n-morning", "Morning summary") {
 						Menu1(id: "n-morning", label: "Morning summary", value: m.str(["notifications", "settings", "morning"], "all"),

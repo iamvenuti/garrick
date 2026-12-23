@@ -2130,6 +2130,8 @@ def save_settings(ws: Path, req: dict) -> str:
             raise Refused("cannot find System/tools/notifications.py, or it is older than this page; update Garrick")
         try:
             new["notifications"] = notify.clean(req["notifications"])
+            if callable(getattr(notify, "with_phone", None)):
+                new["notifications"] = notify.with_phone(ws, new["notifications"])      # the phone choice has its own verb (#966)
         except ValueError as e:
             raise Refused(str(e))
     if "memory" in req:
@@ -2512,7 +2514,10 @@ ANSWER_WORDS = {"faster": "Faster", "balanced": "Balanced", "fuller": "Fuller"}
 def set_channel_answers(ws: Path, req: dict) -> str:
     """Settings › Ask and Telegram › Answers (#683): `channel`, `ask` or `telegram`, takes `answers`, `faster`, `balanced` or
     `fuller`, saved as the tier and effort channels.ANSWERS gives it, through the same check and save as Settings' channels.
-    The channel's autonomy stays as kept. Custom is no choice to send: it is only what another stored pair shows as."""
+    The channel's autonomy stays as kept. Custom is no choice to send: it is only what another stored pair shows as.
+    `away`, on or off and for `telegram` alone (#966), is Settings › Notifications › Tell my phone: see set_phone_notice()."""
+    if "away" in req:
+        return set_phone_notice(ws, req)
     lib = channels_lib()
     channel, answers = req.get("channel"), req.get("answers")
     if channel not in lib.CHANNELS:
@@ -2535,6 +2540,33 @@ def set_channel_answers(ws: Path, req: dict) -> str:
     except ValueError as e:
         raise Refused("%s; update Garrick to keep it" % e)
     return "Answers for %s: %s" % ("Ask" if channel == "ask" else "Telegram", ANSWER_WORDS[answers])
+
+
+def set_phone_notice(ws: Path, req: dict) -> str:
+    """Whether a session that waits sends one Telegram message when nobody is at the Mac (#966). It leaves this computer, so
+    it is the app's alone (PAGE_ONLY): `settings`, which a session may send, refuses it. On only with a chat paired."""
+    if req.get("channel") != "telegram" or not isinstance(req["away"], bool) or "answers" in req:
+        raise Refused("telling your phone is on or off, for Telegram")
+    notify = notifications_lib(ws)
+    if notify is None or not callable(getattr(notify, "set_phone", None)):
+        raise Refused("cannot find System/tools/notifications.py, or it is older than this page; update Garrick")
+    if req["away"]:
+        try:
+            spec = importlib.util.spec_from_file_location("garrick_phone_delivery", str(Path(__file__).resolve().parent / "telegram_delivery.py"))
+            delivery = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(delivery)
+            paired = delivery.pairing(ws)
+        except Exception:
+            paired = None
+        if paired is None:
+            raise Refused("No Telegram chat is paired with this workspace. Pair one first.")
+    keep = prefs()
+    keep.migrate(ws)
+    try:
+        notify.set_phone(ws, req["away"])
+    except (OSError, ValueError) as e:
+        raise Refused("%s; update Garrick to keep it" % e)
+    return "Garrick messages your phone when you are away." if req["away"] else "Garrick does not message your phone."
 
 
 _CHANNELS = None

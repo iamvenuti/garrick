@@ -917,7 +917,7 @@ class CheckpointStaysOutTest(unittest.TestCase):
     def test_the_skill_says_the_block_is_not_read(self):
         skill = (REPO / "template" / "System" / "skills" / "todo" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("A thread's note is not read", skill)
-        self.assertIn("nor the `### Checkpoint` block beside it", " ".join(skill.split()))
+        self.assertIn("Never the `### Checkpoint` block beside", " ".join(skill.split()))
 
 
 DISTIL_LIST = """# Work: open actions

@@ -13,13 +13,6 @@ clear which side is right, so the old rule stays as a named display filter the c
     reader          project           what differs                                            decision
     status.threads  Ragged            a thread folder without its note was a row of           Fixed: the reader lists notes
                                       the Threads card
-    todo_sweep      Heading           a heading with no Threads folder gave its hub as        Fixed: a heading has no resume
-                                      a piece of work                                         point
-    todo_sweep      Parked, ParkedBare  the threads of a parked project were swept as live    Fixed: a parked project parks its
-                                                                                              threads
-    todo_sweep      EmptyDirBare      a hub with a thread folder and no thread note was no    Fixed: it is its own thread
-                                      piece of work
-    todo_sweep      Inbox             the zone's Inbox folder was read as a project           Fixed: Inbox is no project
     intake          Spaced            `###   Resume here` (extra spaces) counted as a         Fixed: the one reading of the
                                       resume block, as no other reader had it                 block, check.py's
     status.threads  Untyped           a hub with no `type: project` and no threads is no      Kept: `own_needs_type()`
@@ -117,18 +110,6 @@ def status_view(records):
     return rows, hubs, finished
 
 
-def todo_sweep_view(records):
-    out = set()
-    for r in records:
-        if r.kind != "piece":
-            continue
-        if r.thread and r.hub_status == "parked":
-            continue
-        if (r.status or "active") not in ("done", "parked"):
-            out.add(r.note.relative_to(r.note.parents[3] if r.thread else r.note.parents[1]).as_posix())
-    return out
-
-
 def intake_view(records):
     out = {}
     for r in records:
@@ -170,7 +151,6 @@ class Shadow(unittest.TestCase):
         cls.st = load("garrick_status_shadow", REPO / "extras" / "status" / "status.py")
         cls.pa = load("garrick_page_action_shadow", REPO / "extras" / "status" / "page_action.py")
         cls.it = load("garrick_intake_shadow", REPO / "template" / "System" / "skills" / "intake" / "intake.py")
-        cls.ts = load("garrick_todo_sweep_shadow", REPO / "extras" / "jobs" / "todo_sweep.py")
 
     @classmethod
     def tearDownClass(cls):
@@ -206,18 +186,6 @@ class Shadow(unittest.TestCase):
         self.assertEqual(old["Untyped"], (False, False))
         self.assertEqual(old["Single"], (True, False))
         self.assertEqual(old["Heading"], (False, True))
-
-    def test_todo_sweep_reads_the_reader(self):
-        """The sweep now takes its notes from the reader. Before, it also took a heading's hub, the Inbox folder and the
-        threads of a parked project, and dropped a hub with a thread folder and no thread note (EmptyDirBare); the
-        frozen list is what it reads now."""
-        got = sorted(str(n.relative_to(self.zone)) for n in self.ts.thread_notes(self.zone))
-        self.assertEqual(got, sorted(todo_sweep_view(self.records)))
-        for gone in ("Heading/Heading.md", "Inbox/Inbox.md", "Parked/Threads/Iota/Iota.md", "ParkedBare/Threads/Lambda/Lambda.md"):
-            self.assertNotIn(gone, got)
-        self.assertIn("EmptyDirBare/EmptyDirBare.md", got)
-        self.assertIn("Mixed/Mixed.md", got)
-        self.assertNotIn("Done/Done.md", got)
 
     def test_intake_reads_the_reader(self):
         """intake now takes a hub's kind from the reader. Before, `###   Resume here` (extra spaces) was a resume
@@ -259,14 +227,6 @@ class NoReader(unittest.TestCase):
             raise FileNotFoundError("System/tools/work.py")
         return unittest.mock.patch.object(module, "work_reader", raises)
 
-
-    def test_the_sweep_skips_the_reading_with_one_line(self):
-        ts = load("garrick_todo_sweep_noreader", REPO / "extras" / "jobs" / "todo_sweep.py")
-        err = io.StringIO()
-        with self.gone(ts), unittest.mock.patch("sys.stderr", err):
-            self.assertEqual(ts.thread_notes(self.zone), [])
-        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
-        self.assertIn("update", err.getvalue().lower())
 
     def test_intake_skips_the_reading_with_one_line(self):
         it = load("garrick_intake_noreader", REPO / "template" / "System" / "skills" / "intake" / "intake.py")

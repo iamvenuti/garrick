@@ -27,7 +27,7 @@ The demo and example builders above write only inside the folder you name. Your 
 
 Before it changes a file that is already there, it puts a copy beside it, named `settings.json.garrick-backup-<date and time>` or `cmux.json.garrick-backup-<date and time>`. It never replaces a value of yours. A file it cannot read, or one that is a link, is left as it is, and it says so.
 
-To turn a part off, ask your assistant ("turn the band off"), or add the line from the table to `System/garrick-settings.json` in your workspace. That stops every later install and update from turning it on again. It does not remove what is already there: [Remove it](#remove-it) says how.
+To turn a part off, ask your assistant ("turn the band off"), or put the setting from the table in `System/garrick-settings.json` in your workspace. If the setting is there already, change its value. That stops every later install and update from turning it on again. It does not remove what is already there: [Remove it](#remove-it) says how.
 
 To install without any of them, set `GARRICK_NO_OUTSIDE=1` for that one command:
 

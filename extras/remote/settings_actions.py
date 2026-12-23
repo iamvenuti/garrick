@@ -289,9 +289,12 @@ def _sessions_end(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     recs = start.open_of(row["id"], state.home())
     if not recs:
         return {"ok": True, "say": "It has no session open."}
-    still = len(start.finish(recs, state.home()))
-    if still:
-        return _no("%d of its sessions did not end yet. Try again in a moment." % still)
+    left = {r["id"] for r in start.finish(recs, state.home())}
+    for rec in recs:
+        if rec["id"] not in left:
+            start.forget(rec["id"], state.home())          # it is over: no record of it stays
+    if left:
+        return _no("%d of its sessions did not end yet. Try again in a moment." % len(left))
     return {"ok": True, "say": "Its session is ended." if len(recs) == 1 else "Its %d sessions are ended." % len(recs)}
 
 

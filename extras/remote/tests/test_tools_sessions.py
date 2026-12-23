@@ -598,6 +598,12 @@ class TestTheSwitch(Case):
         self.assertEqual({"ok": True, "say": "Its 2 sessions are ended."}, got)
         self.assertEqual(0, self.state.session_switch(self.rows[0])["open"])
         self.assertEqual([False, False, True], [ss.alive(x["session"]) for x in (first, second, other)])
+        self.assertEqual({other["session"]}, {p.stem for p in ss.folder().glob("*.*") if ss.ID.fullmatch(p.stem)}, "the record of an ended session stayed")
+
+    def test_a_switch_that_cannot_be_read_says_so_in_a_whole_sentence(self):
+        with mock.patch.object(self.state, "sibling", side_effect=OSError("no")):
+            self.assertEqual({"on": False, "cannot": "Garrick cannot read this setting now. Try again in a moment.", "open": 0},
+                             self.state.session_switch(self.rows[0]))
         self.assertFalse(self.actions.run(self.root, {"action": "sessions-end", "grant": "gone"})["ok"])
 
     def test_why_it_cannot_be_turned_on(self):

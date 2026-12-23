@@ -482,7 +482,7 @@ def session_switch(g: Dict[str, Any]) -> Dict[str, Any]:
         return {"on": start.allowed(g["id"], home()), "cannot": start.cannot(str(g.get("kind") or ""), g.get("classes") or []),
                 "open": len(start.open_of(g["id"], home()))}
     except Exception:
-        return {"on": False, "cannot": "It cannot be read now.", "open": 0}
+        return {"on": False, "cannot": "Garrick cannot read this setting now. Try again in a moment.", "open": 0}
 
 
 def _ago(seconds: float) -> str:

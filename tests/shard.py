@@ -618,6 +618,10 @@ TOUCH_MAP["extras/status/app/make-app.sh"] = TOUCH_MAP.get("extras/status/app/ma
 TOUCH_MAP["template/System/tools/app_hash.py"] = TOUCH_MAP.get("template/System/tools/app_hash.py", []) + ["test_make_app_sdk"]
 TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
 
+# docs-01050 (D3, #957): the architecture page's internals, with the JSON examples two modules read.
+for _key in ("docs/decisions/internals/architecture.md",):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_model", "test_view_rest", "test_wrap", "test_docs"]
+
 # docs-01050 (D1, #958): the safety page is held to outside_parts().
 for _key in ("docs/try-it-safely.md", "docs/", "install.py", "tests/test_safety_page.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_safety_page"]

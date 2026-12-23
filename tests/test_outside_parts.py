@@ -608,6 +608,54 @@ class TestACopySetAsideIsRemovedOnlyWhenItIsItsRelease(CopiesSetAside):
         return folder
 
 
+class TestTheKeptHooksAfterTheKeptCopy(CopiesSetAside):
+    """#955: the assistant's settings run the guards from the kept copy, and the same update replaces that copy with the new release. The hooks
+    there are then this Garrick's, so nothing is left to say of them. Until 0.105.0 the update asked for a copy that would change nothing."""
+
+    HOOKS = ("zone_guard.py", "read_guard.py", "parked_hint.py", "waiting_hook.py", "README.md")
+
+    def setUp(self):
+        super().setUp()
+        self.hooks = self.kept / "extras" / "hooks"
+        for name in ("read_guard.py", "parked_hint.py"):
+            (self.hooks / name).write_text("# an older hook\n")
+        self.name_guard(self.hooks)
+
+    def name_guard(self, folder):
+        data = json.loads(self.settings.read_text())
+        data["hooks"] = {"PreToolUse": [{"hooks": [{"type": "command", "command": "python3 '%s/%s'" % (folder, name)} for name in ("zone_guard.py", "read_guard.py")]}]}
+        self.settings.write_text(json.dumps(data))
+
+    def then(self):
+        return update.apply(self.root, update.plan(self.root))["then"]
+
+    def current(self, folder):
+        return [name for name in self.HOOKS if (folder / name).read_bytes() != (REPO / "extras" / "hooks" / name).read_bytes()]
+
+    def test_a_folder_the_update_replaced_gets_no_line(self):
+        then = self.then()
+        self.assertIn("The Garrick kept at %s is now this one" % self.kept, " ".join(then))
+        self.assertEqual([], self.current(self.hooks))                                       # the same as the release
+        self.assertEqual([], [line for line in then if "hooks" in line and "kept hooks" in line.lower() or "guard runs" in line])
+
+    def test_the_report_of_what_it_would_do_does_not_offer_them_either(self):
+        self.assertEqual([], [w for w, _ in update.next_steps(self.root, update.plan(self.root)) if "kept hooks" in w])
+
+    def test_a_folder_the_update_does_not_replace_keeps_its_line_and_its_button(self):
+        other = self.home / "another" / "extras" / "hooks"
+        shutil.copytree(str(self.hooks), str(other))
+        self.name_guard(other)
+        (line,) = [line for line in self.then() if "kept hooks" in line]
+        self.assertIn("Nothing was copied to the kept hooks at", line)
+        self.assertEqual(("hooks-refresh", update.NEED_HOOKS), (line.act, line.need))
+        self.assertEqual(["read_guard.py", "parked_hint.py"], self.current(other))
+
+    def test_a_copy_that_could_not_be_replaced_leaves_the_line(self):
+        with mock.patch.object(install, "copy_garrick", side_effect=OSError(28, "No space left on device")):
+            then = self.then()
+        self.assertTrue([line for line in then if "Nothing was copied to the kept hooks" in line], then)
+
+
 class TestTheBandAlone(CopiesSetAside):
     """#898, *Update the band*: the band's own steps of the update, and no other, by the same rules for what is the person's."""
 

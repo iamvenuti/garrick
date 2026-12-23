@@ -301,6 +301,8 @@ DECLARED: Dict[str, Op] = {
     # Settings › About's Update the band (#898): the update's own band steps, from the release this workspace runs. It takes no field, so
     # no path: the places come from the assistant's settings and the copy the update keeps. Only the app's bridge.
     "band-update": _op((), (), "machine", retry="safe"),
+    # The update report's Update the hooks (#955): the update's own copy of its hook files. No field, so no path, for the same reason.
+    "hooks-refresh": _op((), (), "machine", retry="safe"),
     # Settings › Memory's unsaved values, counted by fade.py (#108): it only reads.
     "memory-preview": _op(("memory",), (), "none", retry="safe"),
     # A note from Explore's card (#206): read for its Preview, which only

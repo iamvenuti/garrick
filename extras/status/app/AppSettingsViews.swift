@@ -1658,7 +1658,8 @@ struct AboutSettingsView: View {
 			SecHead(title: "About")
 			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
 				.accessibilityIdentifier("set-version")
-			RestartRow().padding(.top, 4)        // the build on disk is newer than the app that runs (#906): AppRestart.swift
+			// The build on disk is newer than the app that runs (#906): AppRestart.swift. An update's report that says to restart is the one line for it (#955).
+			if !SettingsModel.needs(m.report).contains(where: { $0.act == "restart" }) { RestartRow().padding(.top, 4) }
 			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
 			let stale = rel["stale"] as? [String] ?? []
 			// *Update the band* runs the update's own step; its answer takes the hint's place, and stays once the band is no longer older.
@@ -1769,8 +1770,8 @@ struct AboutSettingsView: View {
 	}
 }
 
-// What an update said when it did not simply finish, in the words the page's report uses: the files that have changes not committed and the three answers,
-// the wall step shown before anything was installed, the files replaced and the ones left beside the person's own, what is left, what the check found.
+// What an update said (#955): one line, then only what there is to do, or "All good."; and everything else under Details, closed. The struct is below, after
+// the section's links: UpdateNeed and UpdateReport.
 struct AboutLinks: View {
 	@ObservedObject var m: SettingsModel
 	let number: String
@@ -1795,6 +1796,24 @@ struct AboutLinks: View {
 	}
 }
 
+// One thing an update left to do: its line, with the button that does it where the app has one. No path is in it: the details have them.
+struct UpdateNeed: View {
+	@ObservedObject var m: SettingsModel
+	@ObservedObject var restarting = restartModel
+	let i: Int, say: String, act: String
+	var body: some View {
+		VStack(alignment: .leading, spacing: 2) {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Text(say).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-need-\(i)")
+				if act == "hooks-refresh" { Act(id: "rep-hooks", title: "Update the hooks", disabled: m.asking, whole: true) { m.refreshHooks() } }
+				if act == "restart" { Act(id: "rep-restart", title: "Restart", whole: true) { restarting.restart() } }
+			}
+			if act == "hooks-refresh", let said = m.said["hooks"] { Note(id: "rep-hooks", text: said, bad: m.bad.contains("hooks")) }
+			if act == "restart" { Note(id: "rep-restart", text: restarting.said, bad: true) }
+		}
+	}
+}
+
 struct UpdateReport: View {
 	@ObservedObject var m: SettingsModel
 	let r: SetJSON
@@ -1803,7 +1822,7 @@ struct UpdateReport: View {
 		VStack(alignment: .leading, spacing: 2) {
 			if !items.isEmpty {
 				Text(head).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-\(id)-head")
-				ForEach(Array(items.enumerated()), id: \.offset) { i, x in Text("\u{2022} " + x).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rep-\(id)-\(i)") }
+				ForEach(Array(items.enumerated()), id: \.offset) { i, x in Text("\u{2022} " + x).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-\(id)-\(i)") }
 				}
 				}
 	}
@@ -1825,30 +1844,50 @@ struct UpdateReport: View {
 		return "\(replaced) file\(replaced == 1 ? "" : "s") replaced, \(added) added."
 	}
 
-	var body: some View {
-		let state: String = r["state"] as? String ?? ""
+	func pairs(_ k: String) -> [String] { (r[k] as? [[String]] ?? []).map { $0.joined(separator: ": ") } }
+
+	// Everything the update said, every file and step of it: what the report was before #955.
+	func details(_ state: String) -> some View {
 		VStack(alignment: .leading, spacing: 6) {
-			Text(r["line"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-line")
-			if state == "held" {
-				list("files", "These files, by repository:", files())
-				HStack(spacing: 8) {
-					Act(id: "rel-commit", title: "Commit these and update", disabled: m.asking) { m.update(held: "commit") }
-					Act(id: "rel-rest", title: "Update the rest", disabled: m.asking) { m.update(held: "rest") }
-					Act(id: "rel-cancel", title: "Cancel") { m.report = nil; m.said["release"] = "Nothing was changed." }
-				}
+			if let was = r["was"] as? String, !was.isEmpty, was != r["line"] as? String {
+				Text(was).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-was")
 			}
-			if state == "updated" { Text(counts()).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-counts") }
+			if state == "held" { list("files", "These files, by repository:", files()) }
+			if r["replaced"] != nil { Text(counts()).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-counts") }
 			if state == "waits", let text = r["text"] as? String, !text.isEmpty {
 				Text(text).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-text")
 			}
+			// #956: what the update merged by itself, and how to take it back; then the ones it left, each with its reason.
+			list("merged", "Merged your changes with Garrick's:", pairs("merged"))
+			list("undo", "To take a merge back, run git revert on:", names("undo"))
+			list("waits", "Left for you to merge:", pairs("waits"))
 			list("new", "Written as .new beside the file you changed. Merge each, then remove the .new.", names("new").map { $0 + ".new" })
 			if !names("new").isEmpty || !names("split").isEmpty {
 				Text("Say \u{201C}merge the update\u{201D} to your assistant.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-merge")
 			}
 			list("split", "Instruction files you changed, left as they are (Split):", names("split"))
 			list("skipped", "Skipped:", skipped())
-			list("then", "Left for you:", names("then"))
+			list("then", "After the files:", names("then"))
 			list("problems", "The check found:", names("problems"))
+			list("commits", "Committed as:", names("commits"))
+		}
+	}
+
+	var body: some View {
+		let state: String = r["state"] as? String ?? ""
+		let needs = SettingsModel.needs(r)
+		VStack(alignment: .leading, spacing: 6) {
+			Text(r["line"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-line")
+			if state == "updated" && needs.isEmpty { Text("All good.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-good") }
+			ForEach(Array(needs.enumerated()), id: \.offset) { i, n in UpdateNeed(m: m, i: i, say: n.say, act: n.act) }
+			if state == "held" {
+				HStack(spacing: 8) {
+					Act(id: "rel-commit", title: "Commit these and update", disabled: m.asking) { m.update(held: "commit") }
+					Act(id: "rel-rest", title: "Update the rest", disabled: m.asking) { m.update(held: "rest") }
+					Act(id: "rel-cancel", title: "Cancel") { m.report = nil; m.said["release"] = "Nothing was changed." }
+				}
+			}
+			Fold(m, "update-details", "Details") { details(state) }
 		}.padding(10).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
 	}
 }

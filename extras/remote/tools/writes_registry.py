@@ -1,38 +1,65 @@
-"""writes_registry.py: the three write tools, prepare, execute and status, added to the MCP server.
+"""writes_registry.py: the write tools, save, prepare, execute and status, and the name check, added to the MCP server.
 
-Imports the SDK, so it runs in the extra's runtime only. The write tools are never marked read-only: a client
-treats a prepare and an execute as writes and asks the owner before it runs one, while the status tool only reads.
+Imports the SDK, so it runs in the extra's runtime only. A tool that changes something is never marked read-only: a client
+treats a save, a prepare and an execute as writes and asks the owner before it runs one, while status and check_name only read.
 """
 
 import sys
 
 from mcp.server.mcpserver import Context
 
-from . import checkpoint_shape, common, manifest, writes
+from . import checkpoint_shape, common, manifest, saves, writes
 
 sys.dont_write_bytecode = True
 
 
 def register(server, run, data):
-    """Add prepare, execute and status. `run` is the registry's Runner.run. Returns the tool names."""
-    from .registry import WRITE_EXECUTE, WRITE_PREPARE, WRITE_STATUS
+    """Add save, check_name, prepare, execute and status. `run` is the registry's Runner. Returns the tool names."""
+    from .registry import READ, WRITE_EXECUTE, WRITE_PREPARE, WRITE_STATUS
     verbs = ", ".join(manifest.served_verbs(data))
 
     def tool(name, annotations, description):
         return server.tool(name=name, description=description, annotations=annotations)
 
+    small = ("note-add (project, thread, text, title), todo-add (text, target, date), todo-done and todo-undo (line), "
+             "todo-date (line, date), todo-edit (line, text), todo-retire (line, reason), park and wake (project, thread), "
+             "checkpoint (project, thread, items, drop)")
+    todo_words = ("Todo words: `target` is \"Project\" or \"Project/Thread\"; `date` is YYYY-MM-DD. "
+                  "todo-add adds a new line, to the Inbox unless it has a `date`, and with the thread as its prefix when it has a `target`. "
+                  "`line` is the words of one open line; a part of them is enough when only one line matches. "
+                  "An action already on the list, such as one a note filed, is dated with todo-date, never added again. ")
+
+    @tool("save", WRITE_EXECUTE, (
+          "Save a small change, or several, in one call, and get the receipts. Use this for: %s. `changes` is a list of one to %d, all in `zone`, "
+          "each with its `verb` and that verb's own fields, such as [{\"verb\": \"todo-add\", \"text\": \"Call Dana\"}]. "
+          "When the owner asks for several things at once, send them as one list. They run in the order given. Every one is checked first, and if one is refused nothing is saved. "
+          "One that fails while it runs stops the ones after it, and the answer says what was saved. "
+          "`operation_id` is an id you make up for this save, 8 to 64 letters and digits: send the same one again only when the answer did not arrive, "
+          "and it never saves twice. If the answer says it is still running, ask for the status with that id. "
+          "A rename, a move, an undo, a wrap and a new project or thread go through prepare. %s%s")
+          % (small, saves.MOST, todo_words, checkpoint_shape.DESCRIPTION) + common.NEEDS_HANDLE)
+    async def save(ctx: Context, zone: str, changes: list[dict] | dict, operation_id: str | None = None, handle: str | None = None) -> dict:
+        renew = run.renew(ctx, handle)
+        return await run(ctx, "save", handle, lambda s: saves.Saves(writes.Writes(s)).save(zone, changes, operation_id, renew), more=look)
+
+    def look(session, last):
+        return writes.Writes(session).status(last["operation_id"])
+
+    @tool("check_name", READ, "Whether a name is free and valid in a zone, for a new project (kind project: name), a new thread (kind thread: "
+                              "project, name), a rename (kind rename: project, thread, to) or a move (kind move: project, thread, to). "
+                              "It answers at once and changes nothing." + common.NEEDS_HANDLE)
+    async def check_name(ctx: Context, zone: str, kind: str, project: str | None = None, thread: str | None = None, name: str | None = None,
+                         to: str | None = None, party: str | None = None, handle: str | None = None) -> dict:
+        given = dict(kind=kind, project=project, thread=thread, name=name, to=to, party=party)
+        return await run(ctx, "check_name", handle, lambda s: writes.Writes(s).prepare("check-name", zone, **given))
+
     prepare_words = (
-          "Prepare one change, and say what it would do. Nothing changes until execute. Verbs: %s. Each takes only its own fields: "
-          "note-add (zone, project, thread, text, title), todo-add (zone, text, target, date), todo-done and todo-undo (zone, line), "
-          "todo-date (zone, line, date), todo-edit (zone, line, text), todo-retire (zone, line, reason), park and wake (zone, project, thread), "
-          "checkpoint (zone, project, thread, items, drop), "
-          "check-name (zone, kind, and the name's own fields: it answers at once and prepares nothing), new-project (zone, name, party, thread), "
+          "Prepare one change, and say what it would do. Nothing changes until execute. For a note, a Todo change, a park, a wake or a checkpoint use save instead: it is one call. "
+          "Verbs: %s. Each takes `zone` and only its own fields: " + small + ", "
+          "check-name (zone, kind, and the name's own fields: it answers at once and prepares nothing; the check_name tool does the same), new-project (zone, name, party, thread), "
           "new-thread (zone, project, name), rename (zone, project, thread, to), move (zone, project, thread, to), undo (zone, commit), "
           "wrap (zone, project, thread, resume with stands and all six rows, entry, message, todo, checkpoint). "
-          "Todo words: `target` is \"Project\" or \"Project/Thread\"; `date` is YYYY-MM-DD. "
-          "todo-add adds a new line, to the Inbox unless it has a `date`, and with the thread as its prefix when it has a `target`. "
-          "`line` is the words of one open line; a part of them is enough when only one line matches. "
-          "An action already on the list, such as one a note filed, is dated with todo-date, never added again. "
+          + todo_words +
           "%s "
           "A rename and a move return a preview and a confirmation value: show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
           "The value proves only that it was issued with this preview, for this one change, once, for an hour. "
@@ -55,16 +82,16 @@ def register(server, run, data):
         return await run(ctx, "prepare", handle, lambda s: writes.Writes(s).prepare(verb, zone, operation_id, **given))
 
     @tool("execute", WRITE_EXECUTE,
-          "Carry out a prepared change, once. It returns at once: ask for the status to see the receipt. Asking again with the same "
+          "Carry out a prepared change, once. It waits a few seconds and gives the receipt; if the change still runs, ask for the status. Asking again with the same "
           "operation id never saves twice. A rename or a move needs `confirmation`, the value its preview gave. "
           "Show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
           "The value proves only that it was issued with this preview, for this one change, once, for an hour. "
           "It is a check that the change is still the one that was previewed, not a sign that anyone looked at the preview: you send it back yourself." + common.NEEDS_HANDLE)
     async def execute(ctx: Context, operation_id: str, confirmation: str | None = None, handle: str | None = None) -> dict:
-        return await run(ctx, "execute", handle, lambda s: writes.Writes(s).execute(operation_id, confirmation))
+        return await run(ctx, "execute", handle, lambda s: writes.Writes(s).execute(operation_id, confirmation), more=look)
 
-    @tool("status", WRITE_STATUS, "The receipt of a change: whether it was saved, and what was saved. Safe to ask again." + common.NEEDS_HANDLE)
+    @tool("status", WRITE_STATUS, "The receipt of a change, or of each change of a save: whether it was saved, and what was saved. Safe to ask again." + common.NEEDS_HANDLE)
     async def status(ctx: Context, operation_id: str, handle: str | None = None) -> dict:
         return await run(ctx, "status", handle, lambda s: writes.Writes(s).status(operation_id))
 
-    return ["prepare", "execute", "status"]
+    return ["save", "check_name", "prepare", "execute", "status"]

@@ -85,6 +85,20 @@ MINUTE, DAY = 60.0, 86400.0
 CALLS_SAY = "That is more requests than this connection may make in a minute. Wait a minute, then ask again."
 RECORDS_SAY = ("This connection has read as many records as it may in one day. Ask again later, "
                "or ask the owner to raise the limit at the Mac.")
+LIST_SAY = "That list holds more changes than this connection may make in a minute. Nothing was saved. Send fewer at once."
+MOST_CHANGES = 10                # the most changes one `save` takes: saves.MOST, held equal by a test
+
+
+def weight(name: str, arguments: Any) -> int:
+    """How many calls a call counts as: a `save` counts each change it holds. A list that cannot be counted counts as a full one."""
+    if name != "save":
+        return 1
+    changes = arguments.get("changes") if isinstance(arguments, dict) else None
+    if isinstance(changes, dict):
+        return 1
+    return max(1, min(MOST_CHANGES, len(changes))) if isinstance(changes, list) else MOST_CHANGES
+
+
 READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
 
 
@@ -122,13 +136,16 @@ class Budget:
             table.popitem(last=False)
         return q
 
-    def call(self, grant: str) -> Optional[Tuple[str, str, int]]:
-        """Count one tool call. None when it may go on; else (code, sentence, seconds to wait)."""
+    def call(self, grant: str, count: int = 1) -> Optional[Tuple[str, str, int]]:
+        """Count one tool call, or the `count` changes one call asks for: all of them or none. None when it may go on; else (code, sentence,
+        seconds to wait)."""
         now, most = self.clock(), clean_limits(self.limits())["calls_per_minute"]
         q = self._window(self.calls, grant, now, MINUTE)
-        if len(q) >= most:
-            return "slow_down", CALLS_SAY, max(1, int(q[0] + MINUTE - now) + 1)
-        q.append(now)
+        if count > most:
+            return "too_many", LIST_SAY, 0                          # waiting would never let it through
+        if len(q) + count > most:
+            return "slow_down", CALLS_SAY, max(1, int(q[len(q) + count - most - 1] + MINUTE - now) + 1)
+        q.extend([now] * count)
         return None
 
     def reading(self, grant: str) -> Optional[Tuple[str, str, int]]:

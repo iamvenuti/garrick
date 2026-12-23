@@ -821,13 +821,13 @@ class TestWhatIsSentAndKept(WritesCase):
         self.assertEqual(0o700, os.stat(self.w.store.root).st_mode & 0o777)
         self.assertEqual(0o600, os.stat(self.w.store.path(op)).st_mode & 0o777)
 
-    def test_the_tool_list_has_the_three_write_tools_and_the_five_reads(self):
+    def test_the_tool_list_has_the_write_tools_and_the_reads(self):
         import asyncio
         from mcp.server.mcpserver import MCPServer
         from tools import register
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
-        self.assertEqual(["places", "thread_state", "search", "read", "owed", "prepare", "execute", "status"], names)
+        self.assertEqual(["places", "thread_state", "search", "read", "owed", "save", "check_name", "prepare", "execute", "status"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)
         self.assertFalse(listed["execute"].annotations.read_only_hint)

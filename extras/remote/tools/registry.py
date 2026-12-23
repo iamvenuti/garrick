@@ -7,9 +7,10 @@ runs the work off the event loop, and answers with a dict that holds a fresh han
 tool result with `isError: true` (#738), so that a client can tell a refusal from an answer without reading words.
 
 The read tools carry the read-only annotation, so that a client can let them run without a prompt and treat them
-apart from the writes. The write tools are separate tools (prepare, execute, status), never marked read-only.
+apart from the writes. The tools that change something (save, prepare, execute) are never marked read-only.
 """
 
+import contextvars
 import json
 import logging
 import sys
@@ -38,14 +39,35 @@ def sent(result):
     return CallToolResult(content=[TextContent(type="text", text=json.dumps(result, indent=2, ensure_ascii=False))], is_error=True)
 
 
+WAIT = 8.0              # seconds that `save` and `execute` wait for a change to end, before they answer that it still runs
+PACE = 0.2              # and how often they look
+
+
 class Runner:
     """What every tool does around its own work: the grant, the handle, the thread, the log line."""
 
     def __init__(self, session_for, on_read=None):
         self.session_for, self.on_read = session_for, on_read           # `on_read(grant, tool, zone, record, ms)`: the service's log of a read (#736)
 
-    async def run(self, ctx, name, handle, work, with_handle=True, zone=None):
-        """`zone` is the one `places` was asked for: where the connection holds it, the answer's handle works in it (#908)."""
+    def __call__(self, *args, **kw):
+        return self.run(*args, **kw)
+
+    def renew(self, ctx, handle):
+        """A function that gives this chat's Session as it stands when it is called, or None where it may no longer save: the grant is gone, its
+        reach changed, remote access is paused. For work that goes on after the call has answered. It carries the call's own sign-in."""
+        held = contextvars.copy_context()
+
+        def again():
+            try:
+                session, bad = common.opened(held.copy().run(self.session_for, ctx), handle, required=True)
+            except Exception:
+                return None
+            return None if bad is not None or getattr(session, "kind", "") == "reader" else session
+        return again
+
+    async def run(self, ctx, name, handle, work, with_handle=True, zone=None, more=None):
+        """`zone` is the one `places` was asked for: where the connection holds it, the answer's handle works in it (#908). `more` looks again
+        at a change that still runs, for WAIT seconds at most. The wait is the event loop's, so it holds no thread and no other call."""
         started = time.monotonic()
         grant, outcome = "", "refused"
         try:
@@ -63,6 +85,10 @@ class Runner:
                 return sent(common.refusal("read_only", common.READ_ONLY_SAY))
             try:
                 result = await anyio.to_thread.run_sync(work, session)
+                until = time.monotonic() + WAIT
+                while more and isinstance(result, dict) and result.get("state") == "running" and time.monotonic() < until:
+                    await anyio.sleep(PACE)
+                    result = await anyio.to_thread.run_sync(more, session, result)
             except Exception:
                 outcome = "failed"
                 return sent(common.refusal("failed", "That did not work."))
@@ -82,7 +108,7 @@ def register(server, session_for, on_read=None):
     """Add the five read tools and the write tools to `server`; the tool list is the manifest's served rows."""
     data = manifest.load()
     served = set(manifest.served_tools(data))
-    run = Runner(session_for, on_read).run
+    run = Runner(session_for, on_read)
     state = {"names": []}
 
     def add(name, annotations, description):
@@ -124,4 +150,5 @@ def register(server, session_for, on_read=None):
 
     from . import writes_registry
     state["names"] += writes_registry.register(server, run, data)
+    # B2 adds its entry here: a module of its own with the same `register(server, run, data)`.
     return state["names"]

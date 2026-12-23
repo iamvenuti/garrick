@@ -355,7 +355,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         grant = tok.subject if tok else ""
         name = (getattr(call_ctx, "params", None) or {}).get("name", "")
         lim = _sib("limits")
-        over = budget.call(grant) if grant else None
+        over = budget.call(grant, lim.weight(name, (getattr(call_ctx, "params", None) or {}).get("arguments"))) if grant else None
         if over is None and grant and name in lim.READ_TOOLS:
             over = budget.reading(grant)
         if over is not None:

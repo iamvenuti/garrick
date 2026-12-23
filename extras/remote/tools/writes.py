@@ -1,11 +1,11 @@
-"""writes.py: the ten write verbs, as prepare, execute and status.
+"""writes.py: the ten write verbs, as prepare, execute and status. saves.py puts them in one call for a small change.
 
 One prepare, one execute and one status serve all ten verbs, with the verb as an argument limited to the manifest's
 served rows. Three tools are fewer for a voice client to choose between than thirty, and the verb is checked against
 the manifest on every call.
 
     prepare   checks the request against the grant, and returns an operation id and what would change
-    execute   runs that operation once, as a process of its own, and returns at once
+    execute   runs that operation once, as a process of its own, and returns at once (the tool then waits a few seconds: registry.py)
     status    returns the receipt from the durable record
 
 The durable record is this module's own store, `<state folder>/operations/<id>.json`, mode 0600. It is the receipt
@@ -292,21 +292,29 @@ class Writes:
 
     # ------------------------------------------------------------ prepare
 
-    def prepare(self, verb, zone, operation_id=None, **given):
+    def asked(self, verb, zone, given):
+        """What a request asks for, checked against the grant and the shape of its verb: (the zone, the fields, None), or (None, None, the
+        refusal). `prepare` and `save` both start here."""
         if verb not in self.verbs:
-            return say("not_available", manifest.answer(manifest.load(), verb))
+            return None, None, say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
         if canonical is None and self.knowledge_from_behind_a_wall(zone):
-            return common.write_reach_refusal()
+            return None, None, common.write_reach_refusal()
         if canonical is None:
-            return common.said(common.NO_ZONE)
+            return None, None, common.said(common.NO_ZONE)
         if common.elsewhere(self.session, canonical):
-            return common.change_zone_refusal()
+            return None, None, common.change_zone_refusal()
         if not self.may_write(canonical):
-            return common.write_reach_refusal()
+            return None, None, common.write_reach_refusal()
         fields, why = self.clean(verb, given)
         if fields is None:
-            return say("not_prepared", why)
+            return None, None, say("not_prepared", why)
+        return canonical, fields, None
+
+    def prepare(self, verb, zone, operation_id=None, **given):
+        canonical, fields, refused = self.asked(verb, zone, given)
+        if refused is not None:
+            return refused
         if verb in lifecycle.VERBS:
             return lifecycle.prepare(self, verb, canonical, fields, operation_id)
         if verb == "wrap" and not wrap_verb.inside(self.ws / "Zones" / canonical, fields):
@@ -314,6 +322,14 @@ class Writes:
         digest = payload_hash(verb, canonical, fields)
         with self.store.locked("prepare"):               # two prepares of one request at once are still one operation
             return self.prepared(verb, canonical, fields, digest, operation_id)
+
+    def record(self, op, verb, canonical, fields, digest, extra=None):
+        """A new operation, as it is kept."""
+        return {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
+                "hash": digest, "state": "prepared", "created": time.time(),
+                "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
+                "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
+                "origin": marks.origin(self.session, canonical, self.ws)}
 
     def prepared(self, verb, canonical, fields, digest, operation_id, extra=None):
         self.store.tidy()
@@ -334,15 +350,11 @@ class Writes:
                     return say("changed", REACH_CHANGED_SAY)
                 return self.view(rec)
         for rec in self.store.all():                     # the same request prepared twice, and not yet run, is one operation
-            if rec.get("grant") == self.grant and rec.get("hash") == digest and rec.get("state") == "prepared" \
+            if rec.get("grant") == self.grant and rec.get("hash") == digest and rec.get("state") == "prepared" and not rec.get("save") \
                     and not self.reach_changed(rec):     # one made under an earlier reach is not that operation: a new one is made
                 return self.view(rec)
         op = secrets.token_hex(8)
-        rec = {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
-               "hash": digest, "state": "prepared", "created": time.time(),
-               "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
-               "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
-               "origin": marks.origin(self.session, canonical, self.ws)}
+        rec = self.record(op, verb, canonical, fields, digest, extra)
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields
         with self.store.locked(op):
             self.store.write(op, rec)
@@ -447,7 +459,8 @@ class Writes:
         except (OSError, ValueError):
             return None
 
-    def execute(self, operation_id, confirmation=None):
+    def execute(self, operation_id, confirmation=None, save=None):
+        """`save` is the save a change belongs to (saves.py), which alone may run it: no call names such a change before it has run."""
         self.store.tidy()
         if not (common.op_id_ok(operation_id) and len(str(operation_id)) == 16):
             return say("not_found", NOT_FOUND)
@@ -456,7 +469,7 @@ class Writes:
             return say("not_found", NOT_FOUND)
         with self.store.locked(op):
             rec = self.store.read(op)
-            if rec is None or rec.get("grant") != self.grant:
+            if rec is None or rec.get("grant") != self.grant or (rec["state"] == "prepared" and rec.get("save") != save):
                 return say("not_found", NOT_FOUND)
             if self.of_another_zone(rec):
                 return say(common.OTHER_ZONE, common.OTHER_ZONE_SAY)
@@ -534,6 +547,12 @@ class Writes:
 
     def status(self, operation_id):
         self.store.tidy()
+        from . import saves
+        whole = saves.Saves(self).status(operation_id)        # the id of a save, which holds a receipt for each of its changes
+        return self.look(operation_id) if whole is None else whole
+
+    def look(self, operation_id):
+        """The receipt of one operation, or how far it is."""
         if not (common.op_id_ok(operation_id) and len(str(operation_id)) == 16):
             return say("not_found", NOT_FOUND)
         op = str(operation_id)

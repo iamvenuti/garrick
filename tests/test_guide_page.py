@@ -62,14 +62,51 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertEqual([], sorted({h for h in re.findall(r'href="#([^"]+)"', page) if h not in ids}))
 
     def test_the_contents_hold_every_page_once_and_no_pointer(self):
-        """The App's own page is under *Every day*, not at the end of *Extras*; a page that only points to another has no line."""
+        """The App's own page is under *The Garrick App*, not at the end of *Add-ons*; a page that only points to another has no line."""
         docs = self.ws.joinpath(*self.gd.DOCS)
         pages = self.gd.doc_pages(docs)
         order = self.gd.contents(docs, pages)
-        self.assertIn("extras/status-page.md", dict(order)["Every day"])
+        self.assertIn("extras/status-page.md", dict(order)["The Garrick App"])
         listed = [p for _, names in order for p in names]
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(sorted(set(pages) - set(self.gd.POINTERS)), sorted(listed))
+
+    def toc(self):
+        _, held = self.gd.guide(self.ws.joinpath(*self.gd.DOCS), self.gd._ref(self.ws))
+        return re.search(r'<div class="gd-toc"[^>]*>(.*?)<p class="gd-none', held, re.S).group(1)
+
+    def listed_in(self, chunk):
+        return [p[len(self.gd.PREFIX):] for p in re.findall(r'<li class="gd-it" data-p="([^"]+)"', chunk)]
+
+    def test_the_guide_is_two_parts_use_garrick_open_and_advanced_folded(self):
+        """#957: *Use Garrick* comes first, open; *Advanced* is folded, a details with no `open`."""
+        toc = self.toc()
+        self.assertLess(toc.index(">Use Garrick<"), toc.index(">Advanced<"))
+        self.assertIn('<details class="gd-part gd-adv"><summary>Advanced</summary>', toc)
+        use, advanced = toc.split('<details class="gd-part gd-adv">', 1)
+        self.assertIn('<div class="gd-part"><h2>Use Garrick</h2>', use)
+        self.assertNotIn("<details", use)
+        use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
+        self.assertEqual(["using-the-app", "first-session", "example"], use_pages[:3])          # the example is in Start here
+        for page in ("extras-status-page", "concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"):
+            self.assertIn(page, use_pages)
+        for page in ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
+                     "architecture", "enforced", "read-guard", "extras-index", "extras-cmux"):
+            self.assertIn(page, adv_pages)
+
+    def test_a_search_opens_the_folded_part(self):
+        """The search reads both parts and, while it has words, opens *Advanced*; Use Garrick stays first in the page's order."""
+        self.assertIn("fold(w.length>0)", self.gd.GUIDE_JS)
+        self.assertIn(".gd-adv", self.gd.GUIDE_JS)
+
+    def test_a_link_to_a_pointer_page_has_a_page_to_open(self):
+        """#957: a page that only says where its text went has no line in the contents, and a link to it opens it in the window."""
+        page = self.gd.page(self.ws)
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        for pointer in self.gd.POINTERS:
+            self.assertIn(pointer, self.gd.doc_pages(docs))
+            self.assertIn('<article class="gd-page" id="%s"' % self.gd.page_id(pointer), page)
+            self.assertEqual("#" + self.gd.page_id(pointer), self.gd.Docs(docs).resolve("commands.md", pointer))
 
     def test_next_and_previous_walk_the_whole_guide(self):
         page = self.gd.page(self.ws)
@@ -96,6 +133,14 @@ class TheGuidesOwnPage(unittest.TestCase):
     def test_with_no_docs_it_says_how_to_get_them(self):
         shutil.rmtree(self.ws.joinpath(*self.gd.DOCS))
         self.assertIn("has no copy of Garrick&#x27;s docs yet", self.gd.page(self.ws))
+
+    def test_a_headings_old_name_still_arrives(self):
+        # try-it-safely's headings were renamed (#958): a link to an old name keeps its place in the window, as on GitHub.
+        g = load()
+        body = g.Docs(REPO / "docs").render("try-it-safely.md")[1]
+        for old in ("nothing-in-your-home-config-is-written", "your-existing-setup-is-untouched", "remove-it-by-deleting-the-folder"):
+            self.assertIn('<a id="%s"></a>' % g.page_id("try-it-safely.md", old), body)
+        self.assertNotIn("&lt;a id", body)
 
 
 class AKilledOrSlowWrite(unittest.TestCase):

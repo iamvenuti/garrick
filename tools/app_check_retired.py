@@ -134,6 +134,12 @@ ADDED = ["Settings, an update with nothing left to do says All good and nothing 
          "P7b: the lists open work as Settings says, and Find has its names",
          "M1: with no Todo list the other tabs are drawn",          # the 0.97.0 review
          "P7c: Tidied for you is drawn and its Undo is answered",   # the 0.97.0 design gate
+         "the Guide opens in two parts, with Advanced folded",      # docs-01050 (D2, #957)
+         "a search of the Guide covers both parts and lists Use Garrick first",
+         "a link to a pointer page opens it in the Guide's window",
+         "Start here ticks each step and goes when all four are done",     # docs-01050 (D5, #959)
+         "closing Start here is kept in the workspace",
+         "a workspace with a wrapped piece of work never shows Start here",
          # P7f: the three mixed-version states, each through --app-from (the first and the third run only under it)
          "P7f: the last release's app with this tree's helper and page_action",
          "P7f: this app with the last release's helper draws without the new parts",

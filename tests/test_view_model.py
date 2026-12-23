@@ -692,7 +692,7 @@ class TestShadowRepos(Case):
 
     def test_a_record_has_the_fields_the_docs_example_names(self):
         import re
-        text = (REPO / "docs" / "architecture.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "decisions" / "internals" / "architecture.md").read_text(encoding="utf-8")
         doc = json.loads(re.search(r"```json\n(.*?)\n```", text[text.index("#### The view model"):], re.S).group(1))
         record = view.build(self.root, only=("repos",))["repos"][0]
         self.assertEqual(set(doc["repos"][0]), set(record))
@@ -941,12 +941,12 @@ class TestWalls(Case):
 
 
 class TestDocumentedShape(Case):
-    """The acceptance line of #650: the view model's JSON shape is documented in docs/architecture.md, with one example. The
+    """The acceptance line of #650: the view model's JSON shape is documented in docs/decisions/internals/architecture.md, with one example. The
     example names every field the view model builds, at each level, so a field added without the docs fails here."""
 
     def example(self):
         import re
-        text = (REPO / "docs" / "architecture.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "decisions" / "internals" / "architecture.md").read_text(encoding="utf-8")
         start = text.index("#### The view model")
         return json.loads(re.search(r"```json\n(.*?)\n```", text[start:], re.S).group(1))
 

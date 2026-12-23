@@ -157,6 +157,9 @@ zone's repository, as the skills would:
                 System/garrick-usage.json when the setting `usage-counts` is on. Nothing else is kept; any other value is
                 refused and nothing is written. Only the app's bridge (`via: page`). It commits nothing and keeps no
                 operations record
+    first-steps  what the Start here card records (#959): {"done": "resumed" | "closed" | "back"}, *Resume* pressed once,
+                the card closed, or brought back from Settings, kept in System/generated/first-steps.json. Any other value
+                is refused and nothing is written. Only the app's bridge (`via: page`). It commits nothing and keeps no operations record
     memory-preview  what Settings › Memory's unsaved values would do now:
                 {"memory": {...}}; System/tools/fade.py's counts() for
                 them, per wiki, as "counts", and, from a fade.py with
@@ -381,6 +384,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "machine-role", "read-guard",
          "connected-service", "channel-answers",
          "count-card",
+         "first-steps",
          "remote",
          "wrap", "session-url")
 SKIP = {"archive", "_template", ".git", ".obsidian", ".trash"}
@@ -6773,6 +6777,40 @@ def count_card(ws: Path, req) -> dict:
     return {"say": "Counted." if did == "counted" else "Counting is off."}
 
 
+FIRST_STEPS_FILE = ("System", "generated", "first-steps.json")      # view.py's STEPS_FILE
+FIRST_STEPS = ("resumed", "closed", "back")      # back: Settings' "Show it again" takes `closed` away
+
+
+def first_steps(ws: Path, req) -> dict:
+    """`first-steps` (#959): keep that *Resume* was pressed once, or that the card was closed or brought back. It commits nothing and keeps
+    no operations record, and the reply is only read: no toast. A file that cannot be read is replaced, keeping
+    nothing it might have said."""
+    done = req.get("done")
+    if done not in FIRST_STEPS:
+        raise Refused("that is not a first step this can keep")
+    path = ws.joinpath(*FIRST_STEPS_FILE)
+    try:
+        for folder in (ws / "System", path.parent):
+            if folder.is_symlink():
+                raise Refused("that could not be kept")
+        path.parent.mkdir(exist_ok=True)
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+            kept = {k: True for k in ("resumed", "closed") if kept.get(k) is True}
+        except (OSError, ValueError, AttributeError):
+            kept = {}
+        if done == "back":
+            kept.pop("closed", None)
+        else:
+            kept[done] = True
+        tmp = path.with_name(path.name + ".%d.tmp" % os.getpid())
+        tmp.write_text(json.dumps(kept, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(str(tmp), str(path))
+    except OSError:
+        raise Refused("that could not be kept")
+    return {"say": "Kept."}
+
+
 def act(ws: Path, req, today=None, now=None):
     """Carry out one request, or raise Refused. What to say, or a reply whose
     "say" comes with what the caller reads back."""
@@ -6832,6 +6870,8 @@ def act(ws: Path, req, today=None, now=None):
         return fix_finding(ws, req)
     if req["verb"] == "count-card":
         return count_card(ws, req)
+    if req["verb"] == "first-steps":
+        return first_steps(ws, req)
     if req["verb"] == "inbox-run":
         return inbox_run_start(ws)
     if req["verb"] == "intake-answer":
@@ -6888,6 +6928,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
              "machine-role", "read-guard",
          "connected-service", "channel-answers",
              "count-card",
+             "first-steps",
              "session-url",
              "band-update", "hooks-refresh",
              "remote")

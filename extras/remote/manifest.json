@@ -478,6 +478,13 @@
    "reason": "Counts a card the status page showed. It has no meaning for a remote assistant."
   },
   {
+   "name": "first-steps",
+   "kind": "verb",
+   "disposition": "internal",
+   "release": "none",
+   "reason": "Records what the App's Start here card did. It has no meaning for a remote assistant."
+  },
+  {
    "name": "remote",
    "kind": "verb",
    "disposition": "internal",

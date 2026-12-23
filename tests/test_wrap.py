@@ -317,6 +317,7 @@ class WordsTest(unittest.TestCase):
     """One vocabulary (#367): Wrap and Resume, and no stack, in the pages and the band's README."""
 
     PAGES = ("README.md", "docs/commands.md", "docs/concepts.md", "docs/principles.md", "docs/architecture.md",
+             "docs/decisions/internals/architecture.md",
              "docs/extras/status-page.md", "docs/extras/cmux.md", "extras/mods/README.md", "extras/cmux/desk/SKILL.md",
              "presentation/index.html", "docs/architecture/overview.html")
 

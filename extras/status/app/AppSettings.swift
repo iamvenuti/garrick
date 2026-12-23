@@ -42,6 +42,7 @@ final class SettingsModel: ObservableObject {
 	@Published var code = ""                          // remote access: the sign-in code on show
 	@Published var zonePending: SetJSON?             // remote access: a walled zone's notice, waiting for its yes
 	@Published var release: SetJSON?                  // the answer to Check for updates
+	var overview: OverviewModel?                      // the Overview's, for About's row that brings the Start here card back (#959)
 	// The graph follows the zone you read: the app's own setting (0.95.0, P2), no key while on. The page is not asked.
 	@Published var follows: Bool = defaults.object(forKey: kGraphFollows) as? Bool ?? true {
 		didSet {
@@ -750,6 +751,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func open(_ section: String? = nil) {
 		guard enabled else { return }
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
+		model.overview = app?.nativeTodo?.nativeWork.overview
 		scan()
 		restartModel.look()
 		model.appv = app?.appState() ?? model.appv

@@ -2,6 +2,17 @@
 
 The aim is to leave with a brief you can use and a next action you can find tomorrow. Use either the desktop app or your terminal assistant, opened on your **own Garrick workspace**. No Obsidian, cmux, mail connection or recorder is needed. Nothing has to be set up first.
 
+## The four steps
+
+In the Mac app, a new workspace opens its Overview on a card, *Start here*, with these four steps. Each step ticks itself when your workspace holds its result, so you never tick one, and the [worked example](example.md) counts for none of them.
+
+1. **Ask for something you need.** Say “help me prepare my next supplier call”. It is done when a project exists.
+2. **Give it one conversation.** Say “file these as notes of my call”. It is done when Meetings holds a page.
+3. **Save where you stand.** Say “wrap it”. It is done when a piece of work has a resume point of its own.
+4. **Come back to it.** Press *Resume* on its row. It is done when you have pressed *Resume* once.
+
+The card goes when all four are done, or when you close it. *Show it again*, in Settings under *About*, brings a closed card back. It asks you nothing, sends nothing and starts no assistant. A workspace that already has a piece of work with a resume point never shows it.
+
 ## 1. Say what you need to prepare
 
 Not what Garrick should create. What you actually need, in your own words:
@@ -57,7 +68,7 @@ The assistant writes the new resume point, the dated entry and your actions, and
 
 ## 5. Open a fresh chat and resume
 
-Select the same Garrick folder in a new app chat, or start a new terminal session there. Say:
+In the Mac app, press *Resume* on the work's row. Or select the same Garrick folder in a new app chat, or start a new terminal session there. Then say:
 
 > Open Next Call. What do I need to do next?
 

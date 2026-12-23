@@ -48,8 +48,8 @@ class TestTheTable(unittest.TestCase):
             self.assertNotRegex(say + " " + hint, RAW, code)                      # no command, path or trace
 
     def test_the_list_in_the_docs_names_every_sentence(self):
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
-        section = docs[docs.index("## When something fails"):docs.index("## What the actions keep")]
+        docs = (REPO / "docs" / "when-something-fails.md").read_text(encoding="utf-8")
+        section = docs
         for code, say, *_ in pa.FAILURES:
             if say:
                 self.assertIn(say, section, code)

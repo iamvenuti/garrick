@@ -49,6 +49,7 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `commit-files` | verb | At the Mac |  | Commits files that the owner has not reviewed. It is done at the Mac. |
 | `connected-service` | verb | At the Mac |  | Turns a connected service on or off. It is changed at the Mac. |
 | `delete` | verb | At the Mac |  | Deletes a project or a thread for good. It is done at the Mac. |
+| `hooks-refresh` | verb | At the Mac |  | Replaces the guard hooks on this computer. It is done at the Mac. |
 | `layout` | verb | At the Mac |  | Changes how a project is laid out. It is changed at the Mac. |
 | `machine-role` | verb | At the Mac |  | Sets the role of this computer. It is set at the Mac. |
 | `new-project-party` | verb | At the Mac |  | Adds a party, which decides which side of a wall a project is on. It is added at the Mac. |
@@ -95,6 +96,7 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `count-card` | verb | Internal |  | Counts a card the status page showed. It has no meaning for a remote assistant. |
 | `files-progress` | verb | Internal |  | The service reports the progress of long work itself, in a later release. |
 | `files-stop` | verb | Internal |  | The service cancels long work itself, in a later release. |
+| `first-steps` | verb | Internal |  | Records what the App's Start here card did. It has no meaning for a remote assistant. |
 | `note-read` | verb | Internal |  | It reads a path without asking which zone the path is in. The read tools replace it. |
 | `operations` | verb | Internal |  | The service reads the record of operations itself, to answer a status call. |
 | `remote` | verb | Internal |  | changes only at the Mac |

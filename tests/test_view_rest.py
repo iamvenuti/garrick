@@ -318,13 +318,13 @@ class TestTheCoreReaders(Machine):
 
 
 def documented(after: str) -> dict:
-    """The JSON example that follows `after` in docs/architecture.md."""
-    text = (REPO / "docs" / "architecture.md").read_text(encoding="utf-8")
+    """The JSON example that follows `after` in docs/decisions/internals/architecture.md."""
+    text = (REPO / "docs" / "decisions" / "internals" / "architecture.md").read_text(encoding="utf-8")
     return json.loads(re.search(r"```json\n(.*?)\n```", text[text.index(after):], re.S).group(1))
 
 
 class TestDocumentedJobs(Machine):
-    """The jobs' shape is documented in docs/architecture.md, with one example that names every field the readers return."""
+    """The jobs' shape is documented in docs/decisions/internals/architecture.md, with one example that names every field the readers return."""
 
     def test_the_example_names_every_field(self):
         self.rich()

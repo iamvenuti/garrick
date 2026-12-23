@@ -311,13 +311,26 @@ def read_stopped(ws: Path) -> Dict[str, dict]:
         if isinstance(found, dict) else {}
 
 
-def write_held(ws: Path, held: Dict[str, dict], stopped: Optional[Dict[str, dict]] = None) -> None:
+def read_first(ws: Path) -> List[str]:
+    """The questions whose call was stopped with less than a full allowance: the next run calls them first (#926)."""
+    try:
+        data = json.loads(ws.joinpath(*HELD_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    found = data.get("first") if isinstance(data, dict) else None
+    return [k for k in found if isinstance(k, str) and re.fullmatch(r"[0-9a-f]{12}", k)] if isinstance(found, list) else []
+
+
+def write_held(ws: Path, held: Dict[str, dict], stopped: Optional[Dict[str, dict]] = None,
+               first: Optional[set] = None) -> None:
     path = ws.joinpath(*HELD_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".status-answers-")
     body = {"held": held}
     if stopped:
         body["stopped"] = stopped
+    if first:
+        body["first"] = sorted(first)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(body, f, indent=1, sort_keys=True)
         f.write("\n")
@@ -387,6 +400,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             old = True
         if old or (stops[key].get("h") and stops[key]["h"] != now_hash[key]):
             del stops[key]                            # held a week, or the question changed since: tried again (C8)
+    first = {k for k in read_first(ws) if k in now_hash and stops.get(k, {}).get("n", 0) < STOP_LIMIT}
+    if first:
+        # A question stopped behind a slow one gets the whole allowance this time, so that it can be counted. Its place goes first
+        # with it, and each place's answers stay together.
+        front = {i[0] for i in items if question_key(i[0], i[2], i[3]) in first}
+        order = [i[0] for i in items]
+        items = sorted(items, key=lambda i: (i[0] not in front, order.index(i[0]), question_key(i[0], i[2], i[3]) not in first))
     total = 0
     del STOPPED[:]
     del CALLS[:]
@@ -396,7 +416,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     for scope, group in itertools.groupby(items, key=lambda i: i[0]):
         group = list(group)
         place = group[0][1]
-        worked_in, reason, cut = 0, None, False
+        worked_in, reason, cut, called = 0, None, False, False
         for _, _, wiki, rel in group:
             key = question_key(scope, wiki, rel)
             if stops.get(key, {}).get("n", 0) >= STOP_LIMIT:
@@ -409,13 +429,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                 # the step's full allowance, or nearly: judged by what the call gets, not by its place in the run
                 full = deadline is None or deadline - time.time() - MARGIN >= FULL * (args.limit - MARGIN)
                 why, worked = work_place(ws, scope, place, wiki, rel, args.tier, deadline)
+                called = True
                 if len(STOPPED) > stopped_before:     # this question's call was stopped while it ran
                     if full:                          # a shorter allowance says nothing about how long the question takes (#926)
                         stops[key] = {"n": stops.get(key, {}).get("n", 0) + 1, "day": today.isoformat(), "h": now_hash.get(key, "")}
                         if stops[key]["n"] >= STOP_LIMIT:
                             why = "long"
+                            first.discard(key)
+                    else:
+                        first.add(key)                # first in the next run, where it gets the whole allowance
                 elif why in (None, "held"):
                     stops.pop(key, None)              # it ran to its end: the count starts again
+                    first.discard(key)
             total += worked
             if why is None:
                 worked_in += 1
@@ -428,15 +453,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                                                               "it is" if LEFT_ALONE[place] == 1 else "they are") if LEFT_ALONE.get(place) else "",
             ", %d listed page%s already changed before the call left as %s" % (LEFT_DIRTY[place], "" if LEFT_DIRTY[place] == 1 else "s",
                                                                            "it is" if LEFT_DIRTY[place] == 1 else "they are") if LEFT_DIRTY.get(place) else ""))
-        if reason is None:
-            held.pop(scope, None)
-        else:
+        if reason is not None:
             held[scope] = {"why": reason, "day": today.isoformat()}
-        write_held(ws, held, stops)
+        elif called:
+            held.pop(scope, None)
+        # else: no call ran for this place, so what an earlier night said about it still stands
+        write_held(ws, held, stops, first)
     if not items:
         print("work_in: no answer is waiting")
         if ws.joinpath(*HELD_FILE).exists():
-            write_held(ws, held, stops)
+            write_held(ws, held, stops, first)
     agent.report_items(total)
     return agent.EXIT_TIMEOUT if STOPPED else 0
 

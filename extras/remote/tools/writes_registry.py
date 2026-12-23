@@ -34,11 +34,11 @@ def register(server, run, data):
           "each with its `verb` and that verb's own fields, such as [{\"verb\": \"todo-add\", \"text\": \"Call Dana\"}]. "
           "When the owner asks for several things at once, send them as one list. They run in the order given. Every one is checked first, and if one is refused nothing is saved. "
           "One that fails while it runs stops the ones after it, and the answer says what was saved. "
-          "`operation_id` is an id you make up for this save, 8 to 64 letters and digits: send the same one again only when the answer did not arrive, "
-          "and it never saves twice. If the answer says it is still running, ask for the status with that id. "
+          "`operation_id` is an id you make up, 8 to 64 letters and digits. Make a new one for each new request. When an answer did not arrive, send the same request "
+          "with the same id again: it never saves twice. If the answer says it is still running, ask for the status with that id. "
           "A rename, a move, an undo, a wrap and a new project or thread go through prepare. %s%s")
           % (small, saves.MOST, todo_words, checkpoint_shape.DESCRIPTION) + common.NEEDS_HANDLE)
-    async def save(ctx: Context, zone: str, changes: list[dict] | dict, operation_id: str | None = None, handle: str | None = None) -> dict:
+    async def save(ctx: Context, zone: str, changes: list[dict] | dict, operation_id: str, handle: str | None = None) -> dict:
         renew = run.renew(ctx, handle)
         return await run(ctx, "save", handle, lambda s: saves.Saves(writes.Writes(s)).save(zone, changes, operation_id, renew), more=look)
 

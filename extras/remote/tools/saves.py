@@ -8,7 +8,7 @@ checks, the worker, the commit and the receipt are those. What is here is the li
     then      they run in the order given, each when the one before it has ended. One that is not saved stops the ones after it.
     answer    one receipt for each change, the one `status` gives for it.
 
-**The operation id.** The assistant may make one up, so that it can send the same save again when an answer did not arrive. The save is kept
+**The operation id.** The assistant makes one up, so that it can send the same save again when an answer did not arrive. The save is kept
 under a hash of the grant and that id, so no other connection's id is ever this one's. The id of the change in place n is a hash of that and
 n: it is the same however often the save is sent, and the zone's history carries it. The record of the save is written before its first change
 runs, and a call that finds it runs nothing: the same content gets the first result, and other content is refused. Two calls at once wait for
@@ -22,7 +22,7 @@ parked thread takes none. A wake and then a checkpoint run.
 
 The list is driven by a thread of the service that holds a lock on the save. The lock goes with the process, so after a restart the save is
 seen to have stopped. Before each change the thread asks for the Session again: a grant that was revoked, a reach that changed or a pause
-stops the list there. The words of a save are kept only while there is work to do. Standard library only.
+stops the list there. A Todo line is looked for before the first change runs, on the list as the changes before it leave it. The words of a save are kept only while there is work to do. Standard library only.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ import fcntl
 import hashlib
 import os
 import re
-import secrets
 import sys
 import threading
 import time
@@ -89,13 +88,13 @@ class Saves:
 
     # ------------------------------------------------------------ the check
 
-    def save(self, zone, changes, operation_id=None, renew=None):
+    def save(self, zone, changes, operation_id, renew=None):
         """`renew` gives the Session as it stands when a later change runs, or None to stop (registry.Runner.renew)."""
         self.tidy()
         changes = [changes] if isinstance(changes, dict) else changes
         if not (isinstance(changes, list) and 0 < len(changes) <= MOST and all(isinstance(c, dict) for c in changes)):
             return writes.say("not_saved", BAD_LIST)
-        if operation_id not in (None, "") and not (isinstance(operation_id, str) and ID.match(operation_id)):
+        if not (isinstance(operation_id, str) and ID.match(operation_id)):
             return writes.say("not_saved", BAD_ID)
         ready = []
         for n, change in enumerate(changes, 1):
@@ -104,7 +103,7 @@ class Saves:
                 return self.at_the_check(n, changes, refused)
             ready.append((change["verb"], canonical, fields, writes.payload_hash(change["verb"], canonical, fields)))
         common.private_dir(self.store.root)
-        name = operation_id or secrets.token_hex(8)
+        name = operation_id
         key, digest = key_of(self.w.grant, name), hashlib.sha256("\n".join(r[3] for r in ready).encode("ascii")).hexdigest()
         with self.store.locked(key):
             rec = self.store.read(key)
@@ -145,6 +144,7 @@ class Saves:
     def refusals(self, ready):
         """For each change, why it may not run now, or "": what execute asks before it runs one, and what a list alone can get wrong."""
         seen, waiting, parked = {}, set(), set()
+        lines = self.w.lines_refused(ready[0][1], [(verb, fields) for verb, _, fields, _ in ready])
         for n, (verb, zone, fields, digest) in enumerate(ready, 1):
             aims = {t.casefold() for t in self.w.targets(verb, zone, fields)}
             if digest in seen:
@@ -155,7 +155,7 @@ class Saves:
                 yield PARKED
             else:
                 why = self.w.refusal_before(self.w.record("", verb, zone, fields, digest))
-                yield common.write_reach_refusal() if why == "reach" else why
+                yield common.write_reach_refusal() if why == "reach" else why or lines[n - 1]
             seen[digest] = n
             waiting |= aims if verb == "checkpoint" else set()
             parked = parked | aims if verb == "park" else parked - aims if verb == "wake" else parked

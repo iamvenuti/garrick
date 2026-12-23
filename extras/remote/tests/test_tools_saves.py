@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -53,6 +54,8 @@ class SavesCase(WritesCase):
     def call(self, name, **args):
         if name != "places":
             args.setdefault("handle", self.handle)
+        if name == "save":
+            args.setdefault("operation_id", uuid.uuid4().hex)
         got = asyncio.run(self.server.call_tool(name, args))
         return json.loads(got.content[0].text)
 
@@ -174,7 +177,7 @@ class TestTheCheck(SavesCase):
         for changes in ([], many):
             self.assertIn("at most 10", self.refused(changes)["say"])
         for changes in (["park"], "park", None, [[]]):
-            self.assertIn("at most 10", self.direct().save("Work", changes)["say"])
+            self.assertIn("at most 10", self.direct().save("Work", changes, "a-list-01")["say"])
         self.assertEqual("saved", self.saved(many[:10])["state"])
         self.assertEqual(10, self.count("Line "))
 
@@ -196,21 +199,66 @@ class TestTheCheck(SavesCase):
             got = self.call("save", zone="Work", changes=[dict(FOUR[1], **{field: "y"})])
             self.assertEqual("not_saved", got["error"], field)
 
+    DAYS = ("2026-13-45", "2026-02-30", "2025-02-29", "0000-01-01")
+
+    def test_a_date_that_is_no_day_is_refused_before_anything_runs(self):
+        for day in self.DAYS:
+            for change in ({"verb": "todo-add", "text": "x", "date": day}, {"verb": "todo-date", "line": "Invoice for September", "date": day}):
+                got = self.refused(FOUR[:2] + [change])
+                self.assertIn("Change 3 of 3", got["say"])
+                self.assertIn("a day of the calendar", got["say"])
+                made = self.call("prepare", zone="Work", **change)
+                self.assertEqual("not_prepared", made.get("error"), made)
+        self.assertEqual("saved", self.saved([{"verb": "todo-add", "text": "x", "date": "2028-02-29"}])["state"])
+
+    LINES = (("todo-done", {}), ("todo-undo", {}), ("todo-date", {"date": "2026-12-30"}), ("todo-edit", {"text": "y"}), ("todo-retire", {"reason": "y"}))
+
+    def test_a_line_that_is_not_there_or_not_one_is_refused_before_anything_runs(self):
+        todo = self.work / "Todo.md"
+        todo.write_text(todo.read_text().replace("## Inbox\n", "## Inbox\n\n- [ ] Count TWICEMARK one\n- [ ] Count TWICEMARK two\n", 1))
+        self.assertIn("TWICEMARK", todo.read_text())
+        git(self.work, "commit", "-qam", "two lines")
+        for verb, more in self.LINES:
+            for line, words in (("no such line anywhere", "line says that in Work"), ("count twicemark", "2 lines say that in Work")):
+                if verb == "todo-undo" and words[0] == "2":
+                    continue
+                got = self.refused(FOUR[:2] + [dict(more, verb=verb, line=line)])
+                self.assertIn("Change 3 of 3 (%s)" % verb, got["say"])
+                self.assertIn(words, got["say"], verb)
+                made = self.call("prepare", zone="Work", verb=verb, line=line, **more)
+                self.assertEqual("not_prepared", made.get("error"), made)
+                self.assertIn(words, made["say"])
+        self.assertEqual([], [p.name for p in Path(self.w.store.root).glob("lines-*")])
+
+    def test_a_copy_of_the_list_that_a_stopped_service_left_is_removed(self):
+        self.saved(FOUR[1])
+        left = Path(self.w.store.root) / "lines-old"
+        left.mkdir()
+        (left / "Todo.md").write_text("LEFTMARK")
+        os.utime(str(left), (time.time() - 600,) * 2)
+        self.assertEqual("prepared", self.call("prepare", zone="Work", verb="todo-done", line="Invoice for September")["state"])
+        self.assertFalse(left.exists())
+
+    def test_a_list_that_cannot_be_looked_at_is_a_refusal(self):
+        (self.root / "System" / "status" / "page_action.py").write_text("raise SystemExit(3)\n")
+        got = self.refused(FOUR[:3])
+        self.assertIn("could not be read", got["say"])
+
     def test_a_connection_that_only_reads_cannot_save(self):
         self.s.kind = "reader"
         self.assertEqual("read_only", self.call("save", zone="Work", changes=FOUR[1])["error"])
 
 
 class TestHalfway(SavesCase):
-    LIST = [FOUR[1], {"verb": "todo-done", "line": "no such line anywhere"}, FOUR[3]]
+    LIST = [FOUR[1], {"verb": "todo-add", "text": FOUR[1]["text"]}, FOUR[3]]            # the second is the first again, which the list says when it runs
 
     def test_a_change_that_fails_stops_the_ones_after_it(self):
         got = self.saved(self.LIST, operation_id="halfway-01")
         self.assertEqual(("stopped", False), (got["state"], got["saved"]), got)
         self.assertEqual(["saved", "refused", "not_run"], [r["state"] for r in got["receipts"]])
         self.assertIn("1 of 3 changes were saved", got["say"])
-        self.assertIn("Change 2 (todo-done) was not saved", got["say"])
-        self.assertIn("no open line says that", got["say"])
+        self.assertIn("Change 2 (todo-add) was not saved", got["say"])
+        self.assertIn("already in the list", got["say"])
         self.assertIn("Not run: change 3", got["say"])
         self.assertNotIn("status: parked", (self.root / TH).read_text())
 
@@ -317,12 +365,15 @@ class TestTheId(SavesCase):
         self.assertEqual("saved", self.ended("at-once-01")["state"])
         self.assertEqual((1, 1), (self.count("SAVEMARK"), self.count("ADDMARK")))
 
-    def test_an_id_the_service_made_works_as_one_the_assistant_made(self):
-        first = self.saved(FOUR[1])
-        again = self.saved(FOUR[1], operation_id=first["operation_id"])
-        first.pop("handle"), again.pop("handle")
-        self.assertEqual(first, again)
-        self.assertEqual(1, self.count("ADDMARK"))
+    def test_a_save_needs_an_id_and_says_when_to_make_a_new_one(self):
+        """An id the service made up would be lost with the answer, and a repeat would then be a new save."""
+        tool = next(t for t in asyncio.run(self.server.list_tools()) if t.name == "save")
+        self.assertIn("operation_id", tool.input_schema["required"])
+        self.assertIn("Make a new one for each new request", tool.description)
+        self.assertIn("send the same request with the same id again", tool.description)
+        for none in (None, ""):
+            self.assertEqual("not_saved", self.direct().save("Work", FOUR[1], none)["error"])
+        self.assertEqual(0, self.count("ADDMARK"))
 
     def test_an_id_is_the_connections_own(self):
         self.saved(FOUR[1], operation_id="shared-001")
@@ -374,6 +425,27 @@ class TestChangesThatDependOnEachOther(SavesCase):
         got = self.call("save", zone="Work", changes=[FOUR[1], FOUR[3], FOUR[1]])
         self.assertIn("Change 3 of 3 (todo-add): it is the same as change 1", got["say"])
         self.assertEqual(0, self.count("ADDMARK"))
+
+
+    def test_a_line_that_an_earlier_change_adds_ticks_or_takes_away(self):
+        got = self.saved([{"verb": "note-add", "project": "Acme Review", "thread": "Pricing", "text": "We spoke.\n\n- [ ] Call the NOTEMARK carrier"},
+                          {"verb": "todo-date", "line": "Call the NOTEMARK carrier", "date": "2026-12-29"},
+                          {"verb": "todo-add", "text": "Weigh the NEWMARK box", "target": "Acme Review/Pricing"},
+                          {"verb": "todo-done", "line": "Weigh the NEWMARK box"},
+                          {"verb": "todo-undo", "line": "Weigh the NEWMARK box"},
+                          {"verb": "todo-edit", "line": "Weigh the NEWMARK box", "text": "Weigh both NEWMARK boxes"},
+                          {"verb": "todo-retire", "line": "both NEWMARK boxes", "reason": "the carrier weighs them"}])
+        self.assertEqual("saved", got.get("state"), got)
+        self.assertRegex((self.work / "Todo.md").read_text(), r"NOTEMARK carrier.*2026-12-29")
+        before = self.tree()
+        for first in ({"verb": "todo-done"}, {"verb": "todo-retire", "reason": "x"}, {"verb": "todo-edit", "text": "Another thing"}):
+            got = self.call("save", zone="Work", changes=[dict(first, line="Invoice for September"),
+                                                          {"verb": "todo-date", "line": "Invoice for September", "date": "2026-12-29"}])
+            self.assertIn("Change 2 of 2 (todo-date): No open line says that in Work.", got.get("say", ""), first)
+        got = self.call("save", zone="Work", changes=[{"verb": "todo-add", "text": "Invoice for September, a copy"},
+                                                      {"verb": "todo-done", "line": "invoice for"}])
+        self.assertIn("2 lines say that in Work", got.get("say", ""))
+        self.assertEqual(before, self.tree())
 
 
 class TestTheWait(SavesCase):

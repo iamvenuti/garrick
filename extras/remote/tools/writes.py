@@ -24,20 +24,23 @@ Standard library only.
 
 from __future__ import annotations
 
+import datetime
 import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import checkpoint_shape, common, manifest, marks, run_op, wrap_verb
+from . import checkpoint_shape, common, line_check, manifest, marks, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -71,6 +74,7 @@ MUST = {
 }
 LONG = {"text": MOST_TODO, "line": MOST_TODO, "reason": 300, "title": MOST_TITLE, "target": 2 * MOST_NAME}
 NAMES = ("project", "thread")
+NO_LIST = "The Todo list could not be read, so the line was not looked for."
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 FIELDS = ("project", "thread", "text", "title", "line", "date", "target", "reason", "items", "drop",
           "resume", "entry", "message", "todo", "checkpoint")
@@ -158,6 +162,13 @@ class Store:
                         pass
 
 
+def real_day(value) -> bool:
+    try:
+        return isinstance(value, str) and bool(ISO.match(value)) and bool(datetime.date.fromisoformat(value))
+    except ValueError:
+        return False
+
+
 def payload_hash(verb, zone, fields):
     body = json.dumps({"verb": verb, "zone": zone, "fields": fields}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
@@ -224,8 +235,8 @@ class Writes:
                 if (not isinstance(v, str) or not v.strip() or len(v) > MOST_NAME or any(c in v for c in "/\\\0\n")
                         or v.startswith((".", "_")) or v in ("..", "Threads")):
                     return None, "%s is not the name of a %s." % (name, name)
-        if "date" in fields and not (isinstance(fields["date"], str) and ISO.match(fields["date"])):
-            return None, "date is a day as YYYY-MM-DD."
+        if "date" in fields and not real_day(fields["date"]):
+            return None, "date is a day of the calendar, as YYYY-MM-DD."
         if "target" in fields:
             parts = fields["target"].split("/")
             if len(parts) not in (1, 2) or any(not p or p.startswith((".", "_")) or p in ("..", "Threads") for p in parts):
@@ -331,6 +342,33 @@ class Writes:
                 "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
                 "origin": marks.origin(self.session, canonical, self.ws)}
 
+    def lines_refused(self, zone, changes):
+        """For each change, in order, why its `line` is not one line of the Todo list, or "": found as the change itself finds it, by the page
+        action, on the list as the changes before it leave it (line_check.py). `prepare` asks for one change, `save` for its list."""
+        none = [""] * len(changes)
+        if not any(verb in run_op.LINE_VERBS for verb, _ in changes):
+            return none
+        origin = marks.origin(self.session, zone, self.ws)
+        marked = [(verb, marks.words(verb, f, origin) if origin else f) for verb, f in changes]
+        root = common.private_dir(Path(self.store.root))
+        for left in root.glob("lines-*"):                   # what a service that was cut off left behind
+            if not left.is_symlink() and time.time() - left.lstat().st_mtime > 120:
+                shutil.rmtree(str(left), ignore_errors=True)
+        where = Path(tempfile.mkdtemp(prefix="lines-", dir=str(root)))
+        try:
+            env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
+            env["GARRICK_JOBS_DIR"] = str(where / "jobs")
+            done = subprocess.run([run_op.python(), "-I", "-B", str(Path(line_check.__file__).resolve())], capture_output=True, text=True, timeout=60,
+                                  input=json.dumps({"workspace": str(self.ws), "zone": zone, "changes": marked}), env=env, cwd=str(where))
+            got = json.loads(done.stdout) if done.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            got = None
+        finally:
+            shutil.rmtree(str(where), ignore_errors=True)
+        if not (isinstance(got, list) and len(got) == len(changes)):
+            return [NO_LIST if verb in run_op.LINE_VERBS else "" for verb, _ in changes]
+        return [w[:1].upper() + w[1:] + "." if w else "" for w in (str(w).rstrip(".")[:300] for w in got)]
+
     def prepared(self, verb, canonical, fields, digest, operation_id, extra=None):
         self.store.tidy()
         if operation_id not in (None, ""):
@@ -353,6 +391,9 @@ class Writes:
             if rec.get("grant") == self.grant and rec.get("hash") == digest and rec.get("state") == "prepared" and not rec.get("save") \
                     and not self.reach_changed(rec):     # one made under an earlier reach is not that operation: a new one is made
                 return self.view(rec)
+        why = self.lines_refused(canonical, [(verb, fields)])[0]
+        if why:
+            return say("not_prepared", why)
         op = secrets.token_hex(8)
         rec = self.record(op, verb, canonical, fields, digest, extra)
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields

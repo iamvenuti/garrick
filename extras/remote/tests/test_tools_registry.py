@@ -168,7 +168,7 @@ class TestARefusalIsAnError(support.ToolsCase):
         self.server, _ = build(lambda ctx: self.s)
 
     ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
-            "save": {"zone": "Work", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
+            "save": {"zone": "Work", "operation_id": "a-save-01", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
             "status": {"operation_id": "0" * 16}}
 

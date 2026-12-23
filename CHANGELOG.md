@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-23
+
 ### Fixed
 
 - A second computer no longer keeps running an old Garrick.app after an update on the other one. The app now records which version of its code it was built from. When you start it or press *Refresh*, it compares that record with the code in `System/status/app/`. If the code is newer and the last update recorded that same code (so the sync has finished), the app rebuilds itself and reopens. If the sync has not finished, or the app cannot build, it shows one line with the command to run. `check.py` reports the same mismatch. `docs/machines.md` says what the laptop does after an update on the server (#933).

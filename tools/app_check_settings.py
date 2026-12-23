@@ -248,7 +248,7 @@ def on(items, ident):
     return val(items, ident) in ("1", "true", "True")
 
 
-def each_view(d, section, check, shot=None, doc=None):
+def each_view(d, section, check, shot=None, doc=None, shots=(1280,)):
     """The section at the least width and at 1280, light and dark: `check(items)` holds at each. With a `shot` name and a folder asked for, a picture of it."""
     for width in SIZES:
         for dark in (False, True):
@@ -258,8 +258,8 @@ def each_view(d, section, check, shot=None, doc=None):
             st = state(d)
             assert st["width"] >= LEAST - 1, "the window is %s wide, less than its least %s" % (st["width"], LEAST)
             held_inside(items, width)
-            if shot and SHOTS["dir"] and width == 1280:
-                shoot(d, shot, dark)
+            if shot and SHOTS["dir"] and width in shots:
+                shoot(d, shot, dark, width)
     view(d, section, 1280, 800, False)
 
 
@@ -1238,8 +1238,13 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         press(d, "set-rel-update")
         assert sent(d) == [{"verb": "release-update"}]
         held = {"ok": True, "release": {"state": "held", "line": "2 Garrick files have changes not committed. Nothing was updated yet.",
+                                        "was": "2 Garrick files have changes not committed. Nothing was updated yet.", "needs": [],
                                         "uncommitted": [{"path": "System/rules.md", "repo": "."}, {"path": "AGENTS.md", "repo": "Zones/Work"}]}}
         d.ask("reply", request={"verb": "release-update"}, said=held)
+
+        items = ax_wait(d, "set-rel-commit")
+        assert "set-rep-files-0" not in items and "System/rules.md" not in shown(items), "a path is shown before Details is opened (#955)"
+        press(d, "set-fold-update-details")
 
         def check(items):
             assert txt(items["set-rep-line"]) == "2 Garrick files have changes not committed. Nothing was updated yet."
@@ -1253,22 +1258,30 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
             assert phrase in corpus, "the words %r are not in the window" % phrase
         press(d, "set-rel-rest")
         assert sent(d) == [{"verb": "release-update", "held": "rest"}], "Update the rest sent %s" % sent(d, clear=False)
-        done = {"ok": True, "release": {"state": "updated", "line": "Garrick 0.94.0 is installed.", "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
+        done = {"ok": True, "release": {"state": "updated", "line": "Garrick is now 0.94.0.", "was": "Updated to 0.94.0 from 0.93.0.",
+                                        "needs": [{"say": "1 file needs your choice: say \u201cmerge the update\u201d.", "act": ""}], "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
                                         "replaced": 12, "added": 3, "new": ["System/rules.md"], "split": ["AGENTS.md"], "skipped": [["System/old.md", "not a Garrick file"]],
                                         "then": ["Say merge the update"], "problems": ["one check warned"]}}
         d.ask("reply", request={"verb": "release-update", "held": "rest"}, said=done)
+        items = ax_wait(d, "set-rep-need-0")
+        assert "set-rep-counts" not in items, "the Details of the last report stayed open for the next one"
+        press(d, "set-fold-update-details")
         items = ax_wait(d, "set-rep-counts")
         assert txt(items["set-rep-counts"]) == "12 files replaced, 3 added."
         corpus = " ".join(txt(i) for i in items.values())
-        for phrase in ("System/rules.md.new", "AGENTS.md", "System/old.md: not a Garrick file", "Say \u201cmerge the update\u201d to your assistant.", "Left for you:", "The check found:",
-                       "one check warned"):
+        for phrase in ("System/rules.md.new", "AGENTS.md", "System/old.md: not a Garrick file", "Say \u201cmerge the update\u201d to your assistant.", "After the files:", "The check found:",
+                       "one check warned", "Updated to 0.94.0 from 0.93.0."):
             assert phrase in corpus, "%r is not in the report: %s" % (phrase, corpus[-500:])
         own = (ROOT / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")      # the report's words are the app's own now
         for phrase in ("Written as .new beside the file you changed. Merge each, then remove the .new.", "Instruction files you changed, left as they are (Split):", "Skipped:",
-                       "Left for you:", "The check found:", "merge the update"):
+                       "After the files:", "The check found:", "merge the update"):
             assert phrase in own, "the app's Settings do not say %r" % phrase
         # an update that waits shows the text of the wall step; Commit these and update sends the other answer
-        d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": {"state": "waits", "line": "A step waits for your yes.", "text": "The wall step: nothing installed."}})
+        d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": {"state": "waits", "line": "A step waits for your yes.", "was": "A step waits for your yes.",
+                                                                                       "needs": [{"say": "Say \u201cfinish the update\u201d to your assistant.", "act": ""}],
+                                                                                       "text": "The wall step: nothing installed."}})
+        ax_wait(d, "set-rep-need-0")
+        press(d, "set-fold-update-details")
         items = ax_wait(d, "set-rep-text")
         assert txt(items["set-rep-text"]) == "The wall step: nothing installed."
         d.ask("reply", request={"verb": "release-update"}, said=held)
@@ -1280,6 +1293,117 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         ax_wait(d, "set-rel-cancel")
         press(d, "set-rel-cancel")
         assert "set-rel-commit" not in ax(d) and txt(ax(d)["set-hint-rel-on"]) == "Nothing was changed."
+    finally:
+        clean(d)
+
+
+# ---- the update says only what needs you (#955) ----------------------------------------------------------------------------
+
+FULL = {"replaced": 12, "added": 3, "new": [], "split": [], "skipped": [], "problems": [], "commits": ["abc1234 in the workspace"], "was": "Updated to 0.94.0 from 0.93.0.",
+        "then": ["Rebuilt Garrick.app: /Users/dana/Applications/Garrick.app. Built with SDK 26.5", "Garrick restarted and now runs 0.94.0."]}
+HOOKS_NEED = {"say": "The guard hooks are from an older Garrick.", "act": "hooks-refresh"}
+RESTART_NEED = {"say": "Quit Garrick and open it again.", "act": "restart"}
+
+
+def shown(items):
+    return " ".join(txt(i) for i in items.values())
+
+
+def updated(d, needs, **more):
+    """The About section with the reply of an update that finished, and what it left to do."""
+    d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": dict(FULL, state="updated", line="Garrick is now 0.94.0.", needs=needs, **more)})
+    return ax_wait(d, "set-rep-line")
+
+
+def report_lines(items):
+    """What the report shows, from its first line to the fold, by identifier."""
+    return {k: txt(v) for k, v in items.items() if k.startswith("set-rep-")}
+
+
+def case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_more(d, fx, base):
+    """#955: the line and "All good."; the SDK, the restart, the path of the app and the commits are in Details, closed."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        updated(d, [])
+
+        def check(items):
+            assert report_lines(items) == {"set-rep-line": "Garrick is now 0.94.0.", "set-rep-good": "All good."}, report_lines(items)
+            assert items["set-fold-update-details"]["value"] != "1", "Details is open"
+            for word in ("SDK", "/Users", "restarted", "abc1234"):
+                assert word not in shown(items), "%r is shown outside Details" % word
+        each_view(d, "about", check, shot="About, update all good", shots=SIZES)
+        # a failed update never says All good
+        d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "say": "x", "release": dict(
+            FULL, state="stopped", line="The update did not finish.", needs=[{"say": "Ask your assistant to look at it.", "act": ""}])})
+        items = ax_wait(d, "set-rep-need-0")
+        assert "set-rep-good" not in items and txt(items["set-rep-line"]) == "The update did not finish.", report_lines(items)
+    finally:
+        clean(d)
+
+
+def case_settings_an_update_with_one_thing_to_do_shows_one_line_and_its_button(d, fx, base):
+    """#955: the kept hooks' line has a button that sends its request, with no path in it, through the bridge; the answer takes the line away, and what was
+    done is under Details. A refused one says so in place and keeps the line. A restart is one line with its button, and no second line about the build shows."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        updated(d, [HOOKS_NEED])
+        each_view(d, "about", one, shot="About, update one thing", shots=SIZES)
+        sent(d)
+        press(d, "set-rep-hooks")
+        assert sent(d) == [{"verb": "hooks-refresh"}], sent(d, clear=False)
+        items = ax(d)
+        assert not items["set-rep-hooks"]["enabled"], "a second press is open while the first is answered"
+        d.ask("reply", request={"verb": "hooks-refresh"}, said={"ok": False, "say": "The guard hooks were not updated.", "plain": {
+            "code": "hooks-refresh", "band": "The guard hooks were not updated.", "say": "The guard hooks were not updated.", "next": "why"}})
+        items = ax_wait(d, "set-rep-need-0")
+        assert "The guard hooks were not updated." in shown(items) and "set-rep-good" not in items
+        assert items["set-rep-hooks"]["enabled"]
+        d.ask("reply", request={"verb": "hooks-refresh"}, said={"ok": True, "say": "The guard hooks are up to date.", "detail": "Kept hooks: ~/kept now holds this Garrick's."})
+        items = ax_wait(d, "set-rep-good")
+        assert "set-rep-need-0" not in items and "~/kept" not in shown(items), report_lines(items)
+        press(d, "set-fold-update-details")
+        assert "Kept hooks: ~/kept now holds this Garrick's." in shown(ax_wait(d, "set-rep-counts"))
+        items = updated(d, [RESTART_NEED])
+        items = ax_wait(d, "set-rep-need-0")
+        said = [txt(v) for v in items.values() if "open it again" in txt(v) or "estart" in txt(v)]
+        assert txt(items["set-rep-need-0"]) == RESTART_NEED["say"] and "set-restart" not in items, said
+        assert items["set-rep-restart"]["enabled"]
+    finally:
+        clean(d)
+
+
+def one(items):
+    """One line to do and its button, and nothing else of the report."""
+    seen = report_lines(items)
+    assert seen.pop("set-rep-hooks", None) is not None, "no button beside the hooks' line: %s" % sorted(items)
+    assert seen == {"set-rep-line": "Garrick is now 0.94.0.", "set-rep-need-0": HOOKS_NEED["say"]}, seen
+
+
+def case_settings_an_updates_details_hold_every_line_of_the_report(d, fx, base):
+    """#955, decision 7: opened, Details holds what the report said before: counts, .new files, split files, skipped ones, each step, what the check found, the commits."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        updated(d, [{"say": "1 file needs your choice: say \u201cmerge the update\u201d.", "act": ""}], new=["System/status/status.py"], split=["AGENTS.md"],
+                merged=[["System/skills/todo/SKILL.md", "1 line added"]], undo=["def5678 in the workspace"],
+                waits=[["System/status/status.py", "you and Garrick changed the same lines"]],
+                skipped=[["System/old.md", "a symbolic link stands on the way to it"]], problems=["System/x.md: a line"])
+        press(d, "set-fold-update-details")
+
+        def check(items):
+            seen = shown(items)
+            for line in (FULL["was"], "12 files replaced, 3 added.", "System/status/status.py.new", "AGENTS.md", "System/skills/todo/SKILL.md: 1 line added",
+                         "def5678 in the workspace", "System/status/status.py: you and Garrick changed the same lines", "System/old.md: a symbolic link stands on the way to it",
+                         FULL["then"][0], FULL["then"][1], "System/x.md: a line", "abc1234 in the workspace"):
+                assert line in seen, "%r is not under Details: %s" % (line, seen[-900:])
+        each_view(d, "about", check, shot="About, update details", shots=SIZES)
+        press(d, "set-fold-update-details")
+        assert "set-rep-counts" not in ax(d), "Details does not close"
     finally:
         clean(d)
 
@@ -1620,6 +1744,9 @@ CASES = [
     ("K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero", case_settings_walls_counts_the_reads_the_guard_gave_up_on),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
+    ("Settings, an update with nothing left to do says All good and nothing more", case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_more),
+    ("Settings, an update with one thing to do shows one line and its button", case_settings_an_update_with_one_thing_to_do_shows_one_line_and_its_button),
+    ("Settings, an update's Details hold every line of the report", case_settings_an_updates_details_hold_every_line_of_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),

@@ -7,8 +7,8 @@ description: >
   instruction files into the local file beside each. Use when the user says
   "update Garrick", "update the workspace", "what would an update change?",
   "is my Garrick up to date?", "is there a newer Garrick?", "tell me when a
-  new Garrick is out", "what changed for me?", "merge the update", "finish the update", or "split my
-  rules", and when `System/tools/check.py` or the status page says a newer
+  new Garrick is out", "what changed for me?", "merge the update", "finish the update", "refresh the
+  hooks", or "split my rules", and when `System/tools/check.py` or the status page says a newer
   Garrick is out, an update waits to be merged, or an instruction file
   differs from what Garrick shipped.
 ---
@@ -19,7 +19,9 @@ A workspace is a copy of Garrick taken on the day it was installed. A newer
 Garrick reaches it only through this skill. The newer Garrick does the work:
 its `install.py --update` compares every file it would write with the one
 here, replaces only what is still as some Garrick wrote it, and puts its
-version of anything the user changed beside it as `<name>.new`. It does the
+version of anything the user changed beside it as `<name>.new`. Where the
+two sets of changes do not touch, it then merges the file itself, in a commit
+of its own, and removes the `.new`. It does the
 same for the extras the workspace has copied in (the status page, the
 scheduled jobs, desk), then rebuilds the Mac app, removes the retired Obsidian
 plugin where it is unchanged and points the `desk` link where they need it. This skill runs that
@@ -92,8 +94,9 @@ the same line.
    obvious:
    - *Replace*: files Garrick wrote that the user never changed. Safe.
    - *Add*: new in this Garrick, or missing from an extra the user has.
-   - *Merge*: changed on both sides. Garrick's version goes beside the file
-     as `.new`; the file itself is not touched.
+   - *Merge*: changed on both sides. One the report marks "nothing overlaps"
+     is merged by the update. For the others Garrick's version goes beside
+     the file as `.new`, and the file itself is not touched.
    - *Split*: one of Garrick's instruction files that the user changed. Left
      as it is, with no `.new`, until the split below moves their text out.
    - *Yours*: a starting file the user has filled in, such as a `Todo.md`.
@@ -118,8 +121,22 @@ the same line.
    Or only what the user picked, the paths exactly as the report gave them:
    `--apply --only "System/tools/check.py,System/status/status.py"`.
    Each repository gets one commit, `Garrick: update to <version>`, holding
-   the `.new` files too, so `git revert` undoes it. Say what it printed, in
-   short, the steps it took after the files included.
+   the `.new` files too, so `git revert` undoes it.
+
+   **Say its short report, and no more.** It prints "Garrick is now 0.16.0."
+   and then either "All good." or one line for each thing the user has to do.
+   Say those lines as they are, then offer the rest in one short question:
+   "Do you want the details?" Never add a file, a path, a build or a step it
+   took by itself to the first answer. An update that says it did not finish
+   is never "all good": say that first, and what it asks for. On a yes to the
+   details, or "what did it do?", read the full report, which names every file
+   and every step:
+   ```sh
+   python3 System/tools/release.py update --details
+   ```
+   It downloads nothing and changes nothing: it prints the report the last
+   update kept in `System/generated/garrick-update.txt`. For each line the
+   user has to act on, find in it what the line stands for before you help.
 
    **Garrick files with changes not committed.** When the report lists some
    (the dry run's `uncommitted`), do not apply yet. Say which files, and in
@@ -154,7 +171,7 @@ the same line.
    change or was skipped. If nothing applies, say nothing about it. Do not
    say it on a check, a preview or a merge of files this update left. If the
    user asks "what changed for me?", answer the same way.
-4. **Merge the `.new` files**, next section, now or whenever the user wants.
+4. **Merge the `.new` files that are left**, next section, now or whenever the user wants.
 5. **Split the instruction files** the report listed under *Split*, in the
    section after that, now or whenever the user wants.
 
@@ -170,6 +187,16 @@ always updates this way: `release.py` refuses a release older than the one
 the workspace runs.
 
 ## Merge a `.new` file
+
+Only the files the update could not merge by itself are left here: one where
+the user and Garrick changed the same lines, and one it never merges alone.
+Those are the wall check (`check.py`, `garrick_lib.py`), the guards and every
+hook, a file with changes not committed, one whose earlier version of
+Garrick's is not in the history, one whose merge was taken back or turned
+down before, one that would no longer read as what it is (Python, a shell
+script, JSON), and one that is not plain text. The details give each file's
+reason. For the wall check, a guard or a hook, show the user the whole
+difference between `.base` and `.new` even when nothing conflicts.
 
 Do one file at a time, and never more than the user has agreed to.
 
@@ -208,6 +235,13 @@ Do one file at a time, and never more than the user has agreed to.
    merge for Garrick's version, and the removal is what step 1 finds next
    time. If the user turns the update down instead, `git rm` the `.new` and
    commit that alone.
+
+**A merge the update made by itself** is a commit named `Merged Garrick's
+update into <file>`, or `... into N files`; the details name it. When the user
+wants it back, `git revert <that commit>` in its repository returns their file
+and the `.new`, and no later update merges that file by itself until the user
+has settled it here. If something misbehaves after an update, look at these
+commits first: `git log --grep="^Merged Garrick's update into"`.
 
 If the file has no commit by Garrick (a workspace older than its history),
 there is no base: show the differences between the file and `.new` and merge
@@ -275,7 +309,8 @@ per zone. Each is its own yes: `--apply --clean people`, `--clean ledger` or
 
 ## Kept hooks
 
-When the report's *Then* offers to refresh the kept hooks, the guard hooks run
+When the update says "The guard hooks are from an older Garrick", the user says
+"refresh the hooks", or the report of what would change offers it, the guard hooks run
 from a Garrick download kept outside the workspace, and its hook files differ
 from the newer Garrick's. Name the folder and the files as the report gives
 them, say that the settings are not changed, and ask: "Copy the newer hook

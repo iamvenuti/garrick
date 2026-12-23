@@ -36,7 +36,7 @@ manifest = _load("garrick_remote_manifest_under_test", EXTRA / "tools" / "manife
 operations = _load("garrick_operations_for_manifest", REPO / "template" / "System" / "tools" / "operations.py")
 SKILLS = sorted(p.name for p in (REPO / "template" / "System" / "skills").iterdir() if (p / "SKILL.md").is_file())
 PAGE_ONLY = ("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer",
-             "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update")
+              "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh")
 
 
 class TestEveryVerbHasADisposition(unittest.TestCase):
@@ -101,7 +101,7 @@ class TestTheCounts(unittest.TestCase):
     def test_the_counts_are_the_ones_the_issue_gives_and_one_internal_more(self):
         # 0.85.0 serves the six lifecycle verbs (#724) and wrap (#723): check-name, new-project, new-thread, rename, move and undo
         # 0.87.0 (#738) moves the verbs that are never served remotely out of "owner-approval", "not-yet" and "internal" to "at-the-mac"
-        self.assertEqual({"served": 17, "owner-approval": 4, "at-the-mac": 21, "internal": 7, "not-yet": 20}, manifest.counts(self.m))
+        self.assertEqual({"served": 17, "owner-approval": 4, "at-the-mac": 22, "internal": 7, "not-yet": 20}, manifest.counts(self.m))
         self.assertEqual(len(operations.DECLARED), sum(manifest.counts(self.m).values()))
 
     def test_the_served_verbs(self):
@@ -114,7 +114,7 @@ class TestTheCounts(unittest.TestCase):
             manifest.served_tools(self.m), key=["places", "thread_state", "search", "read", "owed"].index))
 
     AT_THE_MAC = {"walls-look", "walls-allow", "read-guard", "machine-role", "connected-service", "channel-answers",
-                  "settings", "release-check", "release-update", "band-update", "run", "commit-files", "layout", "new-project-party", "delete",
+                  "settings", "release-check", "release-update", "band-update", "hooks-refresh", "run", "commit-files", "layout", "new-project-party", "delete",
                   "note-open", "ask-desktop", "work-file", "open", "close", "session-url"}
 
     def test_each_verb_that_is_never_served_remotely_is_at_the_mac(self):

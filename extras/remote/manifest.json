@@ -156,6 +156,13 @@
    "reason": "Replaces software on this computer. It is done at the Mac."
   },
   {
+   "name": "hooks-refresh",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Replaces the guard hooks on this computer. It is done at the Mac."
+  },
+  {
    "name": "memory-preview",
    "kind": "verb",
    "disposition": "not-yet",

@@ -79,6 +79,7 @@ from garrick_lib import (  # noqa: E402
 )
 
 API = "https://api.github.com/repos/%s/releases/latest"
+UPDATE_REPORT = ("System", "generated", "garrick-update.txt")     # the full report the last update left (update.py)
 ARCHIVE = "https://github.com/%s/archive/refs/tags/%s.zip"
 TIMEOUT = 10                    # seconds, for the question; the download gets longer
 DOWNLOAD_TIMEOUT = 120
@@ -287,7 +288,8 @@ def ahead_of_release(root: Path) -> bool:
 
 
 def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_json: bool = False,
-           split: bool = False, yes: bool = False, clean: tuple = (), refresh_hooks: bool = False, band: bool = False) -> int:
+           split: bool = False, yes: bool = False, clean: tuple = (), refresh_hooks: bool = False, band: bool = False,
+           hooks: bool = False, details: bool = False) -> int:
     """Download the release `tag`, the newest when empty, and run its update
     on this workspace, or with `split` its split of the instruction files.
     Returns the update's exit code. Never a release older than the workspace
@@ -302,7 +304,7 @@ def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_js
         if older or (same and ahead_of_release(root)):
             raise ReleaseError("This workspace runs %s%s, so %s would take it back. Update from a newer Garrick." % (
                 current, " and changes from main after it" if same else "", tag))
-        if same and not named and not split and not clean and not refresh_hooks and not band:
+        if same and not named and not split and not clean and not refresh_hooks and not band and not hooks:
             print("Up to date: Garrick %s is the newest release, and this workspace runs it." % current)
             return 0
     repo = release_repository(root)
@@ -328,6 +330,8 @@ def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_js
         cmd += [a for c in clean for a in ("--clean", c)]
         cmd += ["--refresh-hooks"] if refresh_hooks else []
         cmd += ["--band"] if band else []
+        cmd += ["--hooks"] if hooks else []
+        cmd += ["--details"] if details else []
         return subprocess.run(cmd, cwd=str(tmp)).returncode
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -373,6 +377,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     up.add_argument("--json", action="store_true", help="the update's report as JSON")
     up.add_argument("--band", action="store_true",
                     help="only the Garrick band's own steps: bring the copy your assistant loads to this release (needs --apply)")
+    up.add_argument("--hooks", action="store_true",
+                    help="only the guard hooks kept outside the workspace: copy the release's over them (needs --apply)")
+    up.add_argument("--details", action="store_true",
+                    help="with --apply, print the full report too; without it, print the full report the last update left, and download nothing")
     up.add_argument("--split", action="store_true",
                     help="move your own text out of Garrick's instruction files, into the local file beside each")
     args = ap.parse_args(argv)
@@ -396,9 +404,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(say_latest(root))
         return 0
     if args.command == "update":
+        if args.details and not args.apply:
+            try:
+                print(root.joinpath(*UPDATE_REPORT).read_text(encoding="utf-8").rstrip("\n"))
+            except (OSError, ValueError):
+                print("No update has left a report here yet.")
+            return 0
         try:
             return update(root, args.tag, args.apply, args.only, args.json, args.split, args.yes, tuple(args.clean),
-                          args.refresh_hooks, args.band)
+                          args.refresh_hooks, args.band, args.hooks, args.details)
         except ReleaseError as exc:
             print(exc, file=sys.stderr)
             return 1

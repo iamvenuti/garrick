@@ -5,6 +5,7 @@
     python3 install.py --update ~/Garrick --apply            do it
     python3 install.py --update ~/Garrick --apply --only System/tools/check.py,System/rules.md
     python3 install.py --update ~/Garrick --json             the same report, for a program
+    python3 install.py --update ~/Garrick --details          the full report the last update left
     python3 install.py --update ~/Garrick --names            move People and Aliases to System/names.md, after your yes
     python3 install.py --update ~/Garrick --split            move your text out of Garrick's instruction files
 
@@ -16,8 +17,13 @@ it (`System/garrick-version.json`), and sorts each into one of these:
 - **replace**: a file still as some Garrick wrote it, with a newer version.
 - **add**: a file new in this Garrick.
 - **merge**: a file you changed that Garrick has changed too. Garrick's version
-  goes beside it as `<name>.new`, and yours stays as it is. The `.new` is
-  committed, so it survives a clean or a clone until you merge it. Once it is
+  goes beside it as `<name>.new`, and yours stays as it is. Where the two sets
+  of changes do not touch, a second commit, "Merged Garrick's update into ...",
+  then writes the merged file and removes the `.new` (#956); `git revert` of it
+  gives both back. A `.new` that stays is committed, so it survives a clean or
+  a clone until you merge it: one with lines both sides changed, and one for a
+  file that is never merged on its own (clean_merge() and never_merged() say
+  which). Once it is
   written the file counts as offered, and is offered again only when a later
   Garrick changes it again.
 - **split**: one of Garrick's instruction files, `System/rules.md` or an
@@ -64,6 +70,9 @@ to another copy at the workspace's. A remote access service that runs for
 this workspace starts again on its new files. What it cannot do, it prints: a merge to
 make first, or the zone guard and the Garrick band, which run from a Garrick
 kept outside the workspace.
+
+An update that ran says one line, "Garrick is now X.", and then only what is left for the user to do, or "All good." (#955). The full
+report, every file and step of it, is kept in `System/generated/garrick-update.txt` and printed by `--details`.
 
 Nothing is written without `--apply`, and nothing is ever deleted, but the Obsidian plugin folder just described and the
 older copies of Garrick that earlier updates set aside beside the one kept
@@ -118,8 +127,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+from xml.parsers.expat import ExpatError
 
 sys.dont_write_bytecode = True
 
@@ -146,6 +157,19 @@ EXTRAS = install.EXTRAS
 
 class UpdateError(Exception):
     """A refusal or failure, worded for the person updating."""
+
+
+class Said(str):
+    """A line of the full report that asks something of the user: the line itself, `need`, what the short report says in its place (#955:
+    plain words, one line, no path), `act`, the button the app may draw beside it, `word`, what to say to an assistant where there is no such
+    button, and `top`, the kept folder the step replaces."""
+    need = act = word = top = ""
+
+
+def said_with(text, need="", act="", word="", top=""):
+    out = Said(text)
+    out.need, out.act, out.word, out.top = need, act, word, str(top)
+    return out
 
 
 def digest(data):
@@ -589,7 +613,8 @@ def report(p, applied=None):
                 lines.append("  Run the update again with --split to see how your text would move there, "
                              "and what you would settle.")
                 continue
-            lines += ["  " + path for path in paths]
+            lines += ["  " + path + ("  (nothing overlaps, so the update merges it and leaves no .new)" if path in p.get("merges", ()) else "")
+                      for path in paths]
     if p["hooks"]:
         lines += ["", "Wall check: %d zone%s get%s the newer pre-commit check and the merge hooks: %s." % (
             len(p["hooks"]), "" if len(p["hooks"]) == 1 else "s", "s" if len(p["hooks"]) == 1 else "",
@@ -728,6 +753,37 @@ def uncommitted_files(root, p):
     return out
 
 
+NO_GIT_FOLDER = " is not a git repository with its own .git folder"
+
+
+def linked_worktree(folder):
+    """Whether `folder` is a git worktree in order: its .git is a file that names a folder of its main repository's worktrees/, which
+    names this .git back, and whose main repository is there. It shares that repository's hooks, so none is installed and none is
+    missing (#955). A .git file that leads nowhere, a submodule's, and a separate git folder are none of these."""
+    dot = Path(folder) / ".git"
+    try:
+        if dot.is_symlink() or not dot.is_file():
+            return False
+        named = re.fullmatch(r"gitdir: (.+)", dot.read_text(encoding="utf-8").strip())
+        if not named:
+            return False
+        own = Path(os.path.join(str(folder), named.group(1)))
+        back = Path(os.path.join(str(own), (own / "gitdir").read_text(encoding="utf-8").strip()))
+        main = Path(os.path.join(str(own), (own / "commondir").read_text(encoding="utf-8").strip()))
+        return same_place(back, dot) and own.resolve().parent == main.resolve() / "worktrees" and (main / "HEAD").is_file() \
+            and (main / "objects").is_dir()
+    except (OSError, ValueError):
+        return False
+
+
+def worktree_line(line):
+    """Whether a line of `check.py --install-hooks` only says that a worktree in order has no .git folder of its own."""
+    if not line.endswith(NO_GIT_FOLDER):
+        return False
+    named = line[:-len(NO_GIT_FOLDER)]
+    return any(linked_worktree(named[m.end():]) for m in re.finditer(r": (?=/)", named))
+
+
 def install_missing_hooks(root):
     """The wall check in every zone, in Wikis/ and in each repository inside a project, as `check.py --install-hooks` puts
     it (#550): the workspace's own check.py runs, as the update runs its other tools, so the logic is not copied here. A hook
@@ -749,10 +805,11 @@ def install_missing_hooks(root):
         repo, rest = line.split(marker, 1)
         advice = rest.split("; ", 1)[1].strip() if "; " in rest else "a hook of yours stands in the place of a merge hook"
         out.append(("%s/.git/hooks" % repo.strip(), "a hook of yours is there, so it is left as it is; " + advice))
-    failure = " ".join(l.strip() for l in r.stderr.splitlines() if l.strip())
-    if failure:
-        out.append(("a repository's hooks", "the wall check was not installed there: " + failure))
-    elif r.returncode:
+    lines = [l.strip() for l in r.stderr.splitlines() if l.strip()]
+    failures = [l for l in lines if not worktree_line(l)]
+    if failures:
+        out.append(("a repository's hooks", "the wall check was not installed there: " + " ".join(failures)))
+    elif r.returncode and not lines:
         out.append(("a repository's hooks", "the wall check was not installed everywhere"))
     return out
 
@@ -766,6 +823,215 @@ VIEW_TOOL = "System/tools/view.py"
 VIEW_EXTRAS = ("System/status/",)
 VIEW_HELD = "its view model (%s) is not in this workspace yet, so it waits; update again once the tool is there" % VIEW_TOOL
 WORK_HELD = "its reader (%s) is not in this workspace yet, so it waits; update again once the tool is there" % WORK_TOOL
+
+
+# --------------------------------------------------------------------------- a merge with nothing to decide (#956)
+#
+# A file both sides changed gets Garrick's version beside it as `.new`, in the update's own commit, as ever. Then, where the two sets of changes
+# do not touch, a second commit of its own writes the merged file and removes the `.new`. Two commits, because the next update looks for the
+# version of Garrick's the file last took in: with the merged file in a commit named "Garrick: update to ...", the user's own lines would
+# read as Garrick's there, and the next Garrick, which lacks them, would take them out. The second commit's name never starts with "Garrick:".
+
+GARRICK_WROTE = r"^Garrick: (workspace created|update to |.+ created$)"
+MERGED_SUBJECT = "Merged Garrick's update into "
+CONFLICT_MARK = re.compile(rb"(?m)^(?:<{7}|>{7}|\|{7})(?: |\r?$)")
+
+
+def git_bytes(repo, *args):
+    """What git prints, as bytes, or None when it fails."""
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def last_commit(repo, *args):
+    return git(repo, "log", "-1", "--format=%H", *args, check=False).stdout.strip()
+
+
+def never_merged(path):
+    """Whether a file's merge is always the user's to see: the wall check, the guards and every hook. A merge that reads well and is wrong
+    would open a wall there with nothing to show it."""
+    name = path.rsplit("/", 1)[-1]
+    return name in ("check.py", "garrick_lib.py") or name in HOOK_FILES and name.endswith(".py") or \
+        name.endswith(("_guard.py", "_hook.py")) or "/hooks/" in "/" + path or install.lib().is_instruction_file(path)
+
+
+def merge_base(repo, rel, recorded, known):
+    """(Garrick's version the file last took in, "") or (None, why): the later of the last commit in which Garrick wrote the file and the last
+    merge that removed a `.new` beside it, as the update skill finds it. It must be the version the stamp says Garrick last gave the file,
+    or, while an earlier `.new` still waits, one a release shipped. Anything else is no base: a guess there would lose lines."""
+    here, beside = ":(literal)" + rel, ":(literal)" + rel + NEW_SUFFIX
+    wrote = last_commit(repo, "-E", "--grep=" + GARRICK_WROTE, "--", here)
+    removed, waiting = "", []        # `waiting`: each update that wrote a `.new` nobody has merged since
+    for entry in git(repo, "log", "--format=%x00%H%x09%s", "--name-status", "--", beside, check=False).stdout.split("\0")[1:]:
+        head, _, rest = entry.partition("\n")
+        commit, _, subject = head.partition("\t")
+        if subject.startswith("Garrick: update to "):
+            waiting.append(commit)
+            continue
+        if not rest.strip().startswith("D"):        # the user brought a `.new` back: a merge was reverted
+            return None, "an earlier merge of it was taken back, so this one is yours to decide"
+        removed = commit
+        break
+    if wrote and removed:
+        later = [b for a, b in ((wrote, removed), (removed, wrote))
+                 if git(repo, "merge-base", "--is-ancestor", a, b, check=False).returncode == 0]
+        if len(later) != 1:
+            return None, "Garrick cannot tell which version of its own your file last took in"
+        wrote, removed = (wrote, "") if later[0] == wrote else ("", removed)
+    if removed:
+        subject = git(repo, "log", "-1", "--format=%s", removed, check=False).stdout
+        if not subject.startswith(MERGED_SUBJECT) and not git(repo, "diff", "--name-only", removed + "^", removed, "--", here, check=False).stdout.strip():
+            return None, "an earlier version of Garrick's was turned down for it, so this one is yours to decide"
+        data = git_bytes(repo, "show", "%s^:./%s%s" % (removed, rel, NEW_SUFFIX))
+    else:
+        data = git_bytes(repo, "show", "%s:./%s" % (wrote, rel)) if wrote else None
+    if data is None:
+        return None, "the version of Garrick's it came from is not in the history"
+    have = digest(data)
+    if have != recorded and not (have in known and (recorded is None or recorded in {
+            digest(git_bytes(repo, "show", "%s:./%s%s" % (commit, rel, NEW_SUFFIX)) or b"") for commit in waiting})):
+        return None, "the version of Garrick's it came from is not in the history"
+    return data, ""
+
+
+def three_way(mine, base, new):
+    """The merge of two sets of changes to `base` that do not touch, by git; None when they do, or when git could not say."""
+    with tempfile.TemporaryDirectory(prefix="garrick-merge-") as tmp:
+        names = []
+        for name, data in (("mine", mine), ("base", base), ("new", new)):
+            names.append(os.path.join(tmp, name))
+            with open(names[-1], "wb") as f:
+                f.write(data)
+        r = subprocess.run(["git", "merge-file", "-p", "--diff3"] + names, cwd=tmp, capture_output=True)
+        return r.stdout if r.returncode == 0 else None
+
+
+def once_each(pairs):
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("a key is there twice")
+    return out
+
+
+def still_reads(path, data):
+    """Whether a merged program or data file still parses: Python, a shell script, JSON (with no key twice, which is how two sides that both
+    added one read) and a property list. Another kind of file has no form to break."""
+    first = data.split(b"\n", 1)[0] if data.startswith(b"#!") else b""
+    try:
+        if path.endswith(".py") or b"python" in first:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                compile(data, path, "exec", dont_inherit=True)
+        elif path.endswith((".sh", ".bash", ".command")) or re.search(rb"\b(?:ba|z)?sh\b", first):
+            return subprocess.run(["/bin/bash", "-n"], input=data, capture_output=True, timeout=60).returncode == 0
+        elif path.endswith(".json"):
+            json.loads(data.decode("utf-8"), object_pairs_hook=once_each)
+        elif path.endswith(".plist"):
+            plistlib.loads(data)
+    except (SyntaxError, ValueError, RecursionError, MemoryError, OSError, subprocess.SubprocessError, plistlib.InvalidFileException, ExpatError):
+        return False
+    return True
+
+
+def clean_merge(root, p, path, known=None):
+    """{"mine", "merged", "mode", "what"} for a changed file whose merge leaves nothing to decide, or a sentence's end that says why it waits.
+    Reads files and git only. `mine` is the file as committed: with changes not committed, nothing is merged, but for the merged text itself,
+    which a run stopped before its second commit left there."""
+    lib = install.lib()
+    if never_merged(path):
+        return "it is part of the wall check, a guard or a hook, so its merge is always yours to see"
+    if lib.link_on_the_way(root, root / path) is not None:
+        return "a symbolic link stands on the way to it"
+    repo = repo_of(root, path)
+    rel = path_in_repo(root, path)
+    disk, mine = read(root / path), git_bytes(repo, "show", "HEAD:./" + rel)
+    if disk is None or mine is None or disk == mine and status(repo, rel):
+        return "it has changes not committed"
+    known = known_hashes(zones_of(root, install.lib().read_version(root))) if known is None else known
+    base, why = merge_base(repo, rel, p["recorded"].get(path), known.get(path, ()))
+    if base is None:
+        return why
+    new = p["files"][path][0]
+    for data in (mine, base, new):
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return "it is not a text file"
+        if b"\0" in data:
+            return "it is not a text file"
+        if CONFLICT_MARK.search(data):
+            return "it holds conflict marks"
+    merged = three_way(mine, base, new)
+    if disk not in (mine, merged):
+        return "it has changes not committed"
+    if merged is None:
+        return "you and Garrick changed the same lines"
+    if not still_reads(path, merged):
+        return "the merged file would no longer read as what it is"
+    return {"mine": mine, "merged": merged, "mode": (root / path).stat().st_mode & 0o777, "what": what_changed(base, new)}
+
+
+def what_changed(base, new):
+    """What Garrick changed, in a few words: how many lines it added and took out."""
+    import difflib
+    added = gone = 0
+    for tag, a, b, c, d in difflib.SequenceMatcher(None, base.splitlines(), new.splitlines(), autojunk=False).get_opcodes():
+        if tag != "equal":
+            gone, added = gone + b - a, added + d - c
+    said = [n for n in ("%d line%s added" % (added, "" if added == 1 else "s") if added else "", "%d taken out" % gone if gone else "") if n]
+    return " and ".join(said) or "nothing new"
+
+
+def merge_the_clean(root, p, paths):
+    """The second commit of an update, one for each repository: every file of `paths`, whose `.new` the first commit holds, that merges with
+    nothing to decide. The workspace's check reads each merged file before the commit, and the wall check runs on it as on any other. A file
+    that fails, or a commit that is refused, is put back with its `.new`. Returns ({path: what Garrick changed}, {path: why it waits},
+    [each commit, as the report names one])."""
+    merged, waits, commits, by_repo = {}, {}, [], {}
+    known = known_hashes(zones_of(root, install.lib().read_version(root))) if paths else {}
+    for path in paths:
+        got = clean_merge(root, p, path, known)
+        if isinstance(got, str):
+            waits[path] = got
+        else:
+            by_repo.setdefault(repo_of(root, path), {})[path] = got
+    for repo, items in sorted(by_repo.items()):
+        before = {}
+        try:
+            for path, got in items.items():
+                beside = root / (path + NEW_SUFFIX)
+                before[path] = (got["mine"], got["mode"], None)
+                before[path + NEW_SUFFIX] = (beside.read_bytes(), beside.stat().st_mode & 0o777, None)
+            for path, got in items.items():
+                if read(root / path) not in (got["mine"], got["merged"]):       # written since it was read: whoever wrote it goes first
+                    del before[path], before[path + NEW_SUFFIX]
+                    waits[path] = "it has changes not committed"
+                    continue
+                write_bytes(root / path, got["merged"], got["mode"])
+                (root / (path + NEW_SUFFIX)).unlink()
+            going = [path for path in items if path in before]
+            errors = check_errors(root, going)
+            bad = [path for path in going if any(e.startswith(path + ": ") for e in errors)]
+            for path in (bad or going) if errors else []:            # an error that names none of them stops them all
+                put_back(root, {k: before.pop(k) for k in (path, path + NEW_SUFFIX)})
+                waits[path] = "the workspace's check finds an error in the merged file"
+            going = [path for path in going if path in before]
+            if not going:
+                continue
+            rels = [":(literal)" + path_in_repo(root, x) for path in going for x in (path, path + NEW_SUFFIX)]
+            git(repo, "add", "-A", "--", *rels)
+            git(repo, "commit", "-q", "-m", MERGED_SUBJECT + (path_in_repo(root, going[0]) if len(going) == 1 else "%d files" % len(going)), "--", *rels)
+        except (UpdateError, OSError) as exc:
+            git(repo, "reset", "-q", "--", *[":(literal)" + path_in_repo(root, x) for x in before], check=False)
+            stuck = put_back(root, before)
+            for path in items:
+                if path in before:
+                    waits[path] = "its merge was refused, so it was put back: %s" % exc if not {path, path + NEW_SUFFIX} & set(stuck) else \
+                        "its merge was refused and it could not be put back (%s): restore it with git checkout" % exc
+            continue
+        commits.append(git(repo, "rev-parse", "--short", "HEAD").stdout.strip() + " in " + (os.path.relpath(repo, root) if repo != root else "the workspace"))
+        merged.update({path: items[path]["what"] for path in going})
+    return merged, waits, commits
 
 
 def apply(root, p, only=None, today=None):
@@ -806,6 +1072,12 @@ def apply(root, p, only=None, today=None):
                 if not state and read(root / dest) == data:
                     done["merge"].append(path)      # its .new is there and committed, from a run that stopped
                     continue
+                if state not in ("", "??") and not (root / dest).exists() and \
+                        git_bytes(repo_of(root, dest), "show", "HEAD:./" + path_in_repo(root, dest)) == data:
+                    write_bytes(root / dest, data, mode)        # a run stopped while it merged: its .new is back as committed
+                    git(repo_of(root, dest), "reset", "-q", "--", path_in_repo(root, dest), check=False)
+                    done["merge"].append(path)
+                    continue
                 if state not in ("", "??") and (root / dest).exists():
                     skipped.append((path, "its .new has changes not committed; commit or discard them, "
                                           "then run again"))
@@ -823,6 +1095,7 @@ def apply(root, p, only=None, today=None):
             skipped.append((path, WRAP_HELD))
         todo = [item for item in todo if item[0] == "merge" or not item[1].startswith(WRAP_SKILL)]
 
+    behind = []
     if any(path == RULES and kind == "replace" for kind, path, _, _, _ in todo):
         written_now = {path for kind, path, _, _, _ in todo if kind != "merge"}
         behind = [path for path in RULE_SKILLS if path in p["files"] and path not in written_now
@@ -881,13 +1154,15 @@ def apply(root, p, only=None, today=None):
     # date, in the user's own settings file, which it never replaces as a whole.
     allow = p.get("allowlist") or {}
     allowed = {"add": [], "remove": [], "record": False}
+    if picked is None and allow.get("problem"):
+        allowed["problem"] = allow["problem"]
     if picked is None and (allow.get("add") or allow.get("remove") or allow.get("record")):
         why = commit_files(root, allow["files"], "Garrick: allow rules, %d added, %d taken out" % (
             len(allow["add"]), len(allow["remove"])))
         if why:
             skipped.append((install.CLAUDE_SETTINGS, why))
         else:
-            allowed = {"add": allow["add"], "remove": allow["remove"], "record": allow["record"]}
+            allowed.update(add=allow["add"], remove=allow["remove"], record=allow["record"])
             commits.append(git(root, "rev-parse", "--short", "HEAD").stdout.strip() + " in the workspace")
 
     hooks, added = [], []
@@ -926,6 +1201,17 @@ def apply(root, p, only=None, today=None):
         gone, left = clear_retired_fonts(root)
         tidied += gone
         skipped += left
+    merged, waits, merge_commits = merge_the_clean(root, p, done["merge"])       # after the hooks, so that this Garrick's own check runs on it
+    done["merge"] = [path for path in done["merge"] if path not in merged]
+    done["merged"] = sorted(merged)
+    commits += merge_commits
+    if behind and set(behind) <= set(merged):       # the rules waited only for skills that are merged now
+        why = commit_files(root, {RULES: p["files"][RULES]}, "Garrick: update to %s, 1 file" % to)
+        skipped = [s for s in skipped if s[0] != RULES] + ([(RULES, why)] if why else [])
+        if not why:
+            done["replace"].append(RULES)
+            commits.append(git(root, "rev-parse", "--short", "HEAD").stdout.strip() + " in the workspace")
+
     page_gone = clear_retired_page(root) if picked is None else []
     app_gone, app_left = clear_retired_app(root, p, picked)
     skipped += app_left
@@ -937,14 +1223,24 @@ def apply(root, p, only=None, today=None):
             stamped = stamp(root, p, done, today)
         except (UpdateError, OSError) as exc:
             unstamped = str(exc)
-    then = []
-    for what, do in next_steps(root, p, done):
-        then.append(do() if do else "To do: %s." % what)
-    then = [said for said in then if said]      # a step that found nothing to do says nothing
+    then = run_steps(next_steps(root, p, done))
     return {"done": done, "skipped": skipped, "commits": commits, "hooks": hooks,
             "hooks_added": added, "tidied": tidied, "page_gone": page_gone, "app_gone": app_gone,
             "problems": problems, "stamped": stamped, "unstamped": unstamped, "then": then,
-            "allowlist": allowed}
+            "allowlist": allowed, "merged": merged, "waits": waits, "merge_commits": merge_commits}
+
+
+UNDECLARED = "One more step is left for you. The details say which."
+
+
+def to_do(what):
+    """The line of a step that is the user's. One that declares no short line still asks something, and the short report says so."""
+    return said_with("To do: %s." % what, getattr(what, "need", UNDECLARED), getattr(what, "act", ""), getattr(what, "word", ""))
+
+
+def run_steps(steps):
+    """What each step said, once it ran. A step that found nothing to do says nothing."""
+    return [line for line in (do() if do else to_do(what) for what, do in steps) if line]
 
 
 # State Garrick once kept in System/generated/, which belongs to the tools and is
@@ -1200,6 +1496,12 @@ def say_applied(p, result):
                          len(done["merge"]), "" if len(done["merge"]) == 1 else "s",
                          "" if len(done["merge"]) == 1 else "s",
                          ", ".join(path + NEW_SUFFIX for path in done["merge"])))
+        lines += ["%s waits for you: %s." % (path, result["waits"][path]) for path in done["merge"] if path in result.get("waits", {})]
+    for path, what in sorted((result.get("merged") or {}).items()):
+        lines.append("Merged your changes in %s with Garrick's: %s." % (path, what))
+    if result.get("merge_commits"):
+        lines.append("To take %s back, run git revert on %s: your file and Garrick's .new are then as they were." % (
+            "that merge" if len(result["merged"]) == 1 else "those merges", " and ".join(result["merge_commits"])))
     if result["commits"]:
         lines.append("Committed as %s." % ", ".join(result["commits"]))
     added = result.get("hooks_added", [])
@@ -1208,6 +1510,10 @@ def say_applied(p, result):
     refreshed = [h for h in result["hooks"] if h not in added]
     if refreshed:
         lines.append("Refreshed the wall check in: %s." % ", ".join(refreshed))
+    if p["actions"]["split"]:
+        lines.append("Instruction file%s of Garrick's that you changed, left as %s (Split): %s." % (
+            "" if len(p["actions"]["split"]) == 1 else "s", "it is" if len(p["actions"]["split"]) == 1 else "they are",
+            ", ".join(p["actions"]["split"])))
     lines += say_allowlist(result.get("allowlist"), applied=True)
     for rel in result.get("tidied", []):
         lines.append("Removed %s: %s." % (rel, "the page now carries its font itself, and nothing reads that folder"
@@ -1241,6 +1547,120 @@ def say_applied(p, result):
     return "\n".join(lines)
 
 
+# --------------------------------------------------------------------------- the short report (#955)
+#
+# What the user reads first: "Garrick is now X.", then only what they have to do, one line each, with no path; "All good." when nothing is.
+# say_applied() stays the full report, and every line of it is kept: under Details in the app, with --details, and in LAST_REPORT.
+
+LAST_REPORT = "System/generated/garrick-update.txt"
+# What the short report says of the files and folders the full one calls Skipped, by the group skip_group() puts each in: (one, many).
+SKIPS = {
+    "refused": ("1 file was not updated: the change was refused. Ask your assistant to look at it.",
+                "%d files were not updated: the change was refused. Ask your assistant to look at them."),
+    "uncommitted": ("1 file was not updated: it has changes that are not committed. Commit them, then update again.",
+                    "%d files were not updated: they have changes that are not committed. Commit them, then update again."),
+    "link": ("1 file was not updated: a link stands in its way. Ask your assistant to look at it.",
+             "%d files were not updated: a link stands in their way. Ask your assistant to look at them."),
+    "waits": ("1 file waits for another one. Update again once the rest is done.",
+              "%d files wait for another one. Update again once the rest is done."),
+    "own-hook": ("1 repository has a commit hook of your own, so the wall check is not whole there. Ask your assistant to add it.",
+                 "%d repositories have a commit hook of your own, so the wall check is not whole there. Ask your assistant to add it."),
+    "no-hook": ("The wall check could not be installed everywhere. Ask your assistant to look at it.",) * 2,
+    "other": ("1 part was not updated. Ask your assistant to look at it.",
+              "%d parts were not updated. Ask your assistant to look at them."),
+}
+
+
+def skip_group(path, why):
+    """The group of one Skipped line, None for one that asks nothing. A reason nobody placed is "other": it is said, never left out."""
+    if path.endswith("/.git/hooks") or "/.git/hooks/" in path or path in ("a repository's hooks", "System/tools/check.py"):
+        if why.startswith(("a hook of yours is there", "not Garrick's, so")) or "already has a pre-commit hook" in why:
+            return "own-hook"
+        if path != "System/tools/check.py" or why.startswith("the wall check was not installed"):
+            return "no-hook"
+    if "was refused" in why or "put back" in why or "could not be read or written" in why:
+        return "refused"
+    if "not committed" in why:
+        return "uncommitted"
+    if why.startswith("a symbolic link stands"):
+        return "link"
+    if why in (WRAP_HELD, WORK_HELD, VIEW_HELD) or path == RULES and why.startswith("the skills that carry"):
+        return "waits"
+    if path == RETIRED_FONTS and why.startswith("it holds files Garrick did not ship"):
+        return None                          # an old folder with a file of the user's: theirs to keep, and nothing waits for it
+    return "other"
+
+
+def asked(lines):
+    """The short lines of these full ones: [{"say", "act", "word"}], each once, in order."""
+    out = []
+    for line in lines:
+        need = getattr(line, "need", "")
+        if need and need not in [n["say"] for n in out]:
+            out.append({"say": need, "act": getattr(line, "act", ""), "word": getattr(line, "word", "")})
+    return out
+
+
+def short_report(p, result, only=None):
+    """{"line", "needs": [{"say", "act", "word"}], "good", "finished"}: what the update says first. `finished` is False for one that stopped or was
+    refused, which is never "All good."."""
+    needs = []
+
+    def need(text):
+        needs.append({"say": text, "act": "", "word": ""})
+    groups = {}
+    for path, why in result["skipped"]:
+        group = skip_group(path, why)
+        if group:
+            groups[group] = groups.get(group, 0) + 1
+    if result["problems"]:
+        need("The check found errors in the new files. Ask your assistant to mend them, or to take the update back.")
+    if result.get("unstamped"):
+        need("Garrick could not record the update. Update again.")
+    for group, (one, many) in SKIPS.items():
+        n = groups.get(group, 0)
+        if n:
+            need(one if n == 1 else many % n if "%d" in many else many)
+    n = len(result["done"]["merge"])
+    if n:
+        need("%s your choice: say \u201cmerge the update\u201d." % ("1 file needs" if n == 1 else "%d files need" % n))
+    n = len(p["actions"]["split"]) if only is None else 0
+    if n:
+        need("%s of Garrick's instruction files %s text of yours: say \u201csplit my rules\u201d." % (n, "has" if n == 1 else "have"))
+    if (result.get("allowlist") or {}).get("problem"):
+        need("Your assistant's settings file cannot be read, so Garrick left it as it is. Ask your assistant to mend it.")
+    needs += asked(result.get("then") or [])
+    n = len(p.get("renames") or [])
+    if n:
+        need("%s under an old name, and still %s. Ask your assistant to give %s the new name." % (
+            ("1 scheduled job runs", "works", "it") if n == 1 else ("%d scheduled jobs run" % n, "work", "them")))
+    finished = not (result["problems"] or result.get("unstamped") or groups.get("refused"))
+    number = release_of(REPO)
+    line = ("The update did not finish." if not finished else "The files you named are updated." if only is not None else
+            "Garrick is now %s." % number if number else "Garrick is updated.")
+    return {"line": line, "needs": needs, "good": finished and not needs, "finished": finished}
+
+
+def say_short(short):
+    return "\n".join([short["line"]] + (["All good."] if short["good"] else [" ".join(["-", n["say"], n["word"]]).rstrip() for n in short["needs"]]))
+
+
+def keep_report(root, text):
+    """Keep the full report of this update in LAST_REPORT, a tool's page no commit holds. Whether it was kept."""
+    path = root / LAST_REPORT
+    if lib_link(root, path):
+        return False
+    try:
+        write_bytes(path, (text + "\n").encode("utf-8"), 0o644)
+    except OSError:
+        return False
+    return True
+
+
+def kept_report(root):
+    return read_text(root / LAST_REPORT) or "No update has left a report here yet."
+
+
 # --------------------------------------------------------------------------- what an extra needs next
 
 
@@ -1253,6 +1673,30 @@ PLUGIN_ID = "garrick-status"
 PLUGIN_KEPT = ("data.json",)                   # what Obsidian itself writes there, which goes with the plugin
 DESK = "System/cmux/desk.py"
 STATUS_FOLDER = "System/status/"
+
+
+# What the short report says of a step that asks something (#955). One line each, plain words, no path and no command.
+NEED_APP = "The Garrick app was not rebuilt. Ask your assistant to rebuild it."
+NEED_APP_AGAIN = "The Garrick app was not rebuilt. Update again."
+NEED_APP_MERGE = "The Garrick app is rebuilt after that choice. Ask your assistant to rebuild it then."
+NEED_QUIT = "Quit Garrick and open it again."
+NEED_OPEN = "Open Garrick again."
+NEED_SETTINGS = "Garrick's settings file cannot be read. Ask your assistant to mend it."
+NEED_SAVE = "One of your settings could not be saved. Ask your assistant to look at it."
+NEED_FINDER = "The Finder menu is off. To turn it on, open System Settings, Login Items & Extensions, and switch Garrick on."
+NEED_REMOTE = "Remote access did not restart. If you use it, open Settings › Remote access, choose Pause, then Resume."
+NEED_REMOTE_MERGE = "Remote access still runs the older software. After that choice, open Settings › Remote access, choose Pause, then Resume."
+NEED_REMOTE_OFF = "Remote access is not running. Settings › Remote access shows where it stands."
+NEED_PLUGIN = "The old Obsidian plugin could not be removed. Ask your assistant to remove it."
+NEED_DESK = "The desk command still runs an older Garrick. Ask your assistant to link it again."
+NEED_QUIT_COMMANDS = "Garrick no longer runs your commands before cmux quits. Ask your assistant to move them."
+NEED_HOOKS, HOOKS_WORD = "The guard hooks are from an older Garrick.", "Say \u201crefresh the hooks\u201d to your assistant."
+NEED_HOOKS_OWN = "The guard hooks are from an older Garrick, in a folder Garrick does not change. Ask your assistant to look at them."
+NEED_BAND = "The Garrick band is from an older Garrick. Ask your assistant to update it."
+NEED_BAND_OFF = "The Garrick band could not be turned on. Ask your assistant to look at it."
+NEED_SIDEBAR = "The cmux sidebar could not be turned on. Ask your assistant to look at it."
+NEED_KEPT = "The copy of Garrick that the band and the sidebar run from was not updated. Update again."
+NEED_CHOICES = "Your theme, layout and other choices from the old status page were not carried over. Set them again in Garrick."
 
 
 def on_mac():
@@ -1776,6 +2220,13 @@ def hook_refresh(folder, root):
     return names or None
 
 
+def hooks_current(folder):
+    """Whether every hook file Garrick ships is in `folder` as this Garrick has it."""
+    ours = REPO / "extras" / "hooks"
+    shipped_here = [name for name in HOOK_FILES if (ours / name).is_file()]
+    return bool(shipped_here) and all(read(Path(folder) / name) == read(ours / name) for name in shipped_here)
+
+
 def put_file(dest, data):
     """Write `data` as `dest` through a temporary file in the same folder and `os.replace`: a link at `dest` is replaced, never
     followed. The file keeps the mode `dest` had, else 0644."""
@@ -1805,8 +2256,10 @@ def refresh_hooks(root, folder, shown=None, tty=None, accepted=None):
     written is put back as it was, and so is every file already copied. Writes no other file and never a settings file."""
     names = hook_refresh(folder, root)
     shown = shown or shown_path(str(folder))        # as the settings write it: a variable by its name, never its value
+    left = said_with("The kept hooks at %s were left as they are: they are no longer a folder this update may write." % shown, NEED_HOOKS_OWN)
     if not names:
-        return "The kept hooks at %s were left as they are: they are no longer a folder this update may write." % shown
+        # a step before this one may have put this Garrick's own hooks there, with the whole kept copy (#955): then nothing is left to say
+        return "" if hooks_current(folder) else left
     if accepted is None:
         accepted = REFRESH_HOOKS
     if accepted:
@@ -1823,12 +2276,12 @@ def refresh_hooks(root, folder, shown=None, tty=None, accepted=None):
         except EOFError:
             yes = False
     if not yes:
-        return ("Nothing was copied to the kept hooks at %s%s. To copy %s from this Garrick over them, run the update again "
-                "with --apply --refresh-hooks. Your settings are not changed." % (
-                    shown, "" if tty else ": nobody could be asked", ", ".join(names)))
+        return said_with("Nothing was copied to the kept hooks at %s%s. To copy %s from this Garrick over them, run the update again "
+                         "with --apply --refresh-hooks. Your settings are not changed." % (
+                             shown, "" if tty else ": nobody could be asked", ", ".join(names)), NEED_HOOKS, "hooks-refresh", HOOKS_WORD)
     names = hook_refresh(folder, root)           # again, after the yes: a link or a clone that appeared meanwhile ends it
     if not names:
-        return "The kept hooks at %s were left as they are: they are no longer a folder this update may write." % shown
+        return left
     folder = Path(os.path.abspath(str(folder)))
     ours = REPO / "extras" / "hooks"
     before, wrote = {}, []
@@ -1846,8 +2299,8 @@ def refresh_hooks(root, folder, shown=None, tty=None, accepted=None):
                     put_file(folder / name, before[name])
             except OSError:
                 pass
-        return ("The kept hooks at %s were not refreshed: %s. Each file was put back as it was. Copy extras/hooks/ from this "
-                "Garrick over them by hand." % (shown, exc.strerror or type(exc).__name__))
+        return said_with("The kept hooks at %s were not refreshed: %s. Each file was put back as it was. Copy extras/hooks/ from this "
+                         "Garrick over them by hand." % (shown, exc.strerror or type(exc).__name__), NEED_HOOKS_OWN)
     return "Kept hooks: %s now holds this Garrick's %s. Your settings are not changed." % (shown, ", ".join(wrote))
 
 
@@ -1958,7 +2411,7 @@ def refresh_band(root, top, old, new):
         commit = version_commit(top)
         aside = top.with_name("%s-%s" % (top.name, commit))
         if aside.exists() or aside.is_symlink():
-            return "The Garrick band at %s was not refreshed: %s already exists. %s" % (top, aside, BAND_BY_HAND % top)
+            return said_with("The Garrick band at %s was not refreshed: %s already exists. %s" % (top, aside, BAND_BY_HAND % top), NEED_BAND)
         tmp = Path(tempfile.mkdtemp(prefix="garrick-band-")).resolve()
         try:
             got = {}
@@ -1972,8 +2425,8 @@ def refresh_band(root, top, old, new):
                         hashes_after(read(top / f.name), read(got["v" + new] / f.name), old):
                     continue             # a copy of main from just after the tag: Garrick's own record, rewritten once the tag is there
                 if read(top / f.relative_to(got["v" + old])) != f.read_bytes():
-                    return ("The Garrick band at %s was left as it is: its files differ from Garrick %s, which it says it is. %s"
-                            % (top, old, BAND_BY_HAND % top))
+                    return said_with("The Garrick band at %s was left as it is: its files differ from Garrick %s, which it says it is. %s"
+                                     % (top, old, BAND_BY_HAND % top), NEED_BAND)
             os.rename(str(top), str(aside))
             try:
                 shutil.move(str(got["v" + new]), str(top))
@@ -1983,13 +2436,13 @@ def refresh_band(root, top, old, new):
                 try:
                     os.rename(str(aside), str(top))
                 except OSError:
-                    return ("The Garrick band was not refreshed, and its old copy could not be put back: it is now at %s, "
-                            "not at %s. Move it back by hand." % (aside, top))
+                    return said_with("The Garrick band was not refreshed, and its old copy could not be put back: it is now at %s, "
+                                     "not at %s. Move it back by hand." % (aside, top), NEED_BAND_OFF)
                 raise
         finally:
             shutil.rmtree(str(tmp), ignore_errors=True)
     except (OSError, ValueError, http.client.HTTPException, release.ReleaseError, install.InstallError) as exc:
-        return "The Garrick band at %s was not refreshed: %s. %s" % (top, exc, BAND_BY_HAND % top)
+        return said_with("The Garrick band at %s was not refreshed: %s. %s" % (top, exc, BAND_BY_HAND % top), NEED_BAND)
     return "Garrick band: %s is now Garrick %s; the old copy, Garrick %s, is at %s." % (top, new, old, aside)
 
 
@@ -2217,7 +2670,7 @@ def refresh_kept(kept):
             os.rename(str(aside), str(kept))
             raise
     except (OSError, subprocess.SubprocessError) as exc:
-        return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
+        return said_with("The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc), NEED_KEPT)
     return " ".join(["The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)] + clear_asides(kept, aside))
 
 
@@ -2227,10 +2680,11 @@ def band_step(root, first):
     try:
         said = install.band_on(REPO)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:      # a lone surrogate in a settings file (N3)
-        return "The Garrick band is not on: %s." % install.outside_failed(exc)
-    if first and install.band_line_state()[0] == "on":
+        return said_with("The Garrick band is not on: %s." % install.outside_failed(exc), NEED_BAND_OFF)
+    on = install.band_line_state()[0] == "on"
+    if first and on:
         said.append(marker_said(root, "band"))
-    return " ".join(said) or "The Garrick band was already on."
+    return said_with(" ".join(said) or "The Garrick band was already on.", "" if on else NEED_BAND_OFF)
 
 
 def sidebar_step(root, first):
@@ -2238,11 +2692,13 @@ def sidebar_step(root, first):
     try:
         said = install.sidebar_on(REPO)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        return "The cmux sidebar is not on: %s." % install.outside_failed(exc)
+        return said_with("The cmux sidebar is not on: %s." % install.outside_failed(exc), NEED_SIDEBAR)
     link = Path.home().joinpath(*install.SIDEBAR_LINK)
     if first and link.is_symlink() and same_place(link, install.kept_release().joinpath(*install.SIDEBAR_IN_RELEASE)):
         said.append(marker_said(root, "cmux-sidebar"))    # only Garrick's own link: one of the person's is theirs (L11)
-    return " ".join(said) or "The cmux sidebar was already on."
+    unsure = any(line.startswith(("cmux did not select", "Which sidebar cmux has selected could not be read")) for line in said)
+    return said_with(" ".join(said) or "The cmux sidebar was already on.",
+                     NEED_SIDEBAR if unsure or sidebar_needs(install.kept_release()) else "")
 
 
 def marker_said(root, part):
@@ -2300,15 +2756,15 @@ def finder_steps(root, folder):
         return []
     markers = install.part_markers(root)
     if markers is None:
-        return [("System/garrick-settings.json does not read, so the rebuild leaves the Finder menu as it is", None)]
+        return [(said_with("System/garrick-settings.json does not read, so the rebuild leaves the Finder menu as it is", NEED_SETTINGS), None)]
     if markers.get("finder") is False:
         return []
     before = finder_election()
     if "finder" in markers:
         return [("Check that the Finder menu, on before this rebuild, is still on after it", finder_kept)] if before == "+" else []
     if before == "-":
-        return [("The Finder menu stays off, as you switched it off in System Settings. To turn it on, switch Garrick on under "
-                 "Login Items & Extensions", None)]
+        return [(said_with("The Finder menu stays off, as you switched it off in System Settings. To turn it on, switch Garrick on under "
+                           "Login Items & Extensions"), None)]
     if before == "+":                    # on already, as a 0.96.0 install leaves it, with no marker (L11): not said to come on
         return [("The Finder menu is on and stays on with this rebuild. To turn it off, %s" % install.TURN_OFF["finder"],
                  lambda: finder_said(root) if finder_election() == "+" else finder_kept())]
@@ -2319,9 +2775,10 @@ def finder_steps(root, folder):
 def finder_said(root):
     after = finder_election()
     if after != "+":
-        return ("The Finder menu is not on after the rebuild (%s), so nothing was recorded and the next update says this again. "
-                "To turn it on, switch Garrick on under Login Items & Extensions." % (
-                    "pluginkit did not answer" if after is None else "it is switched off" if after == "-" else "no choice is made"))
+        return said_with("The Finder menu is not on after the rebuild (%s), so nothing was recorded and the next update says this again. "
+                         "To turn it on, switch Garrick on under Login Items & Extensions." % (
+                             "pluginkit did not answer" if after is None else "it is switched off" if after == "-" else "no choice is made"),
+                         NEED_FINDER)
     return "The Finder menu is on: right-click a folder of a project in Finder and choose Garrick. To turn it off, %s. %s" % (
         install.TURN_OFF["finder"], marker_said(root, "finder"))
 
@@ -2331,8 +2788,9 @@ def finder_kept():
     off. That off is the build's, not the person's, so it is said here (N2)."""
     if finder_election() == "+":
         return "The Finder menu is still on."
-    return ("The Finder menu was on before this rebuild and is not now: the rebuild could not switch it back on. Switch Garrick "
-            "on under Login Items & Extensions; the next rebuild would take this off for your own choice and leave it off.")
+    return said_with("The Finder menu was on before this rebuild and is not now: the rebuild could not switch it back on. Switch Garrick "
+                     "on under Login Items & Extensions; the next rebuild would take this off for your own choice and leave it off.",
+                     NEED_FINDER)
 
 
 def kept_band(root, path):
@@ -2349,14 +2807,14 @@ def outside_part_step(root, what, path, shown):
     if again:
         top, old, new = again
         aside = top.with_name("%s-%s" % (top.name, version_commit(top)))
-        return ("Refresh the Garrick band kept at %s, a download of Garrick %s: download Garrick %s from GitHub, "
-                "move %s to %s, and put the new one in its place" % (top, old, new, top, aside),
+        return (said_with("Refresh the Garrick band kept at %s, a download of Garrick %s: download Garrick %s from GitHub, "
+                          "move %s to %s, and put the new one in its place" % (top, old, new, top, aside), top=top),
                 lambda top=top, old=old, new=new: refresh_band(root, top, old, new))
     line = ("%s runs from %s, which differs from this Garrick's. Point your assistant's settings at a newer "
             "Garrick you keep outside the workspace" % (what[0].upper() + what[1:], shown))
     if what == "the Garrick band":
         line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
-    return line, None
+    return said_with(line, NEED_BAND if what == "the Garrick band" else NEED_HOOKS_OWN), None
 
 
 def band_steps(root):
@@ -2367,12 +2825,39 @@ def band_steps(root):
     return steps + outside_steps(root, sidebar=False)
 
 
-def band_only(root, apply):
-    """{"then": [what each step said, or would do], "applied"}. Only from the release the workspace runs: another one's band would not match it."""
+def hooks_only(root, apply):
+    """The kept hooks' own step of an update and no other: what the button beside its line in the app runs (--hooks, #955). The folders come
+    from the assistant's settings, never from the caller, and each is held to hook_refresh()'s rules, as in an update. Only from the
+    release the workspace runs. {"applied", "then", "needs"}; `needs` is empty once every guard is this Garrick's."""
+    same_release(root, "The guard hooks come")
+    steps, seen = [], set()
+    for word, full in hook_words(root):
+        folder = Path(full).parent if full else None
+        if folder is None or folder in seen:
+            continue
+        seen.add(folder)
+        names = hook_refresh(folder, root)
+        if names:
+            shown = shown_path(word).rsplit("/", 1)[0]
+            steps.append(("Copy %s from this Garrick over the kept hooks at %s" % (", ".join(names), shown),
+                          lambda folder=folder, shown=shown: refresh_hooks(root, folder, shown, accepted=True)))
+    then = run_steps(steps) if apply else [what for what, _ in steps]
+    if apply:
+        then += [to_do(outside_part_step(root, what, path, shown)[0]) for what, path, shown in outside_found(root) if what != "the Garrick band"]
+    return {"applied": bool(apply), "then": then, "needs": asked(then)}
+
+
+def same_release(root, what):
     mine, theirs = release_of(REPO), install.lib().workspace_release(root)
     if not mine or mine != theirs:
-        raise UpdateError("The band comes from Garrick %s, and this workspace runs %s. Nothing was changed." % (mine or "an unknown release", theirs or "an unknown release"))
-    return {"applied": bool(apply), "then": [(do() if do else "To do: %s." % what) if apply else what for what, do in band_steps(root)]}
+        raise UpdateError("%s from Garrick %s, and this workspace runs %s. Nothing was changed." % (
+            what, mine or "an unknown release", theirs or "an unknown release"))
+
+
+def band_only(root, apply):
+    """{"then": [what each step said, or would do], "applied"}. Only from the release the workspace runs: another one's band would not match it."""
+    same_release(root, "The band comes")
+    return {"applied": bool(apply), "then": run_steps(band_steps(root)) if apply else [what for what, _ in band_steps(root)]}
 
 
 def outside_steps(root, sidebar=True):
@@ -2386,23 +2871,23 @@ def outside_steps(root, sidebar=True):
     cmux = install.cmux_cli()
     if markers is None:
         if claude or cmux:
-            return [("System/garrick-settings.json does not read, so the Garrick band and the cmux sidebar are left as they "
-                     "are. Mend the file, then update again", None)]
+            return [(said_with("System/garrick-settings.json does not read, so the Garrick band and the cmux sidebar are left as they "
+                               "are. Mend the file, then update again", NEED_SETTINGS), None)]
         return []
     steps = []
     band = markers.get("band", True) and claude
     side = sidebar and markers.get("cmux-sidebar", True) and bool(cmux)
     stale = kept_stale(root) if band or side else None
     if stale:
-        steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
-                      "copy this Garrick in its place, and remove any older copy an earlier update put there that is still as Garrick "
-                      "shipped it" % stale, lambda kept=stale: refresh_kept(kept)))
+        steps.append((said_with("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
+                                "copy this Garrick in its place, and remove any older copy an earlier update put there that is still as "
+                                "Garrick shipped it" % stale, top=stale), lambda kept=stale: refresh_kept(kept)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers
         if state == "left":
-            steps.append(("%s. To load the band, add %s to %s in its env block" % (
-                why, install.kept_release().joinpath(*install.BAND_IN_RELEASE), install.PLUGIN_DIRS), None))
+            steps.append((said_with("%s. To load the band, add %s to %s in its env block" % (
+                why, install.kept_release().joinpath(*install.BAND_IN_RELEASE), install.PLUGIN_DIRS), NEED_BAND_OFF), None))
         elif state == "missing":
             what = ("Turn the Garrick band on, once, as every install now has it: keep a copy of this Garrick at %s and "
                     "add its band to %s in ~/.claude/settings.json, after a backup. To turn it off, %s" if first else
@@ -2542,7 +3027,7 @@ def new_version():
 def restart_app(app):
     """The app at `app`, just rebuilt, when it runs: asked to quit, and the new one opened (#906). "" when it does not run: it is not opened
     then. It is asked once and never forced: an app that stays is said, with the one thing to do."""
-    by_hand = "Quit Garrick and open it again to run %s." % new_version()
+    by_hand = said_with("To do: Quit Garrick and open it again to run %s." % new_version(), NEED_QUIT, "restart")
     if not app_reachable(app):
         return ""
     seen = processes()
@@ -2550,28 +3035,28 @@ def restart_app(app):
     if not pids:
         return ""
     if any(started_by(pid, seen) for pid in pids):
-        return "To do: " + by_hand          # quitting it here would take this report away with it; Settings › About offers Restart
+        return by_hand          # quitting it here would take this report away with it; Settings › About offers Restart
     quit_with = mac_program("osascript", "GARRICK_OSASCRIPT", "/usr/bin/osascript")
     open_with = mac_program("open", "GARRICK_OPEN", "/usr/bin/open")
     if not quit_with or not open_with or len(pids) != 1 or app_at_work(pids[0], seen):
-        return "To do: " + by_hand
+        return by_hand
     try:
         r = subprocess.run([quit_with, "-l", "JavaScript", "-e", APP_QUIT_SCRIPT, str(pids[0]), str(app)], capture_output=True, text=True, timeout=30)
         asked = r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         asked = ""
     if asked not in ("asked", "gone"):
-        return "To do: " + by_hand
+        return by_hand
     if not wait_until(lambda: not app_running(app), APP_QUIT_WAIT):
         # It refused by itself, or it closes after this report: the words hold for both, since nothing opens it later
-        return ("To do: Garrick was asked to quit and has not closed yet. Open it again once it has closed, to run %s. "
-                "If it stays open, quit it first." % new_version())
+        return said_with("To do: Garrick was asked to quit and has not closed yet. Open it again once it has closed, to run %s. "
+                         "If it stays open, quit it first." % new_version(), NEED_QUIT, "restart")
     try:
         opened = subprocess.run([open_with, "-g", str(app), "--args", "--after-update"], capture_output=True, timeout=60).returncode == 0
     except (OSError, subprocess.SubprocessError):
         opened = False
     if not opened or not wait_until(lambda: app_running(app), APP_OPEN_WAIT):
-        return "To do: Open Garrick to run %s: it quit for the update, and did not open again by itself." % new_version()
+        return said_with("To do: Open Garrick to run %s: it quit for the update, and did not open again by itself." % new_version(), NEED_OPEN)
     return "Garrick restarted and now runs %s." % new_version()
 
 
@@ -2654,16 +3139,16 @@ def remote_steps(root, p, written):
         return []                        # launchd knows the account and not HOME: a test's home never reaches this Mac's service
     look = remote_service(root, "look")["state"]
     if look == "failed":
-        return [("Remote access: the update could not tell whether its service runs. If you use it, %s" % (
-            REMOTE_BY_HAND[0].lower() + REMOTE_BY_HAND[1:]), None)]
+        return [(said_with("Remote access: the update could not tell whether its service runs. If you use it, %s" % (
+            REMOTE_BY_HAND[0].lower() + REMOTE_BY_HAND[1:]), NEED_REMOTE), None)]
     if look != "running":
         return []
     waits = [path for kind in ("replace", "add", "merge") for path in p["actions"][kind]
              if path.startswith(REMOTE_FOLDER) and path not in written]
     if waits:
-        return [("Remote access: the service still runs the software from before the update, because not every file of it is new yet (%s). "
-                 "Merge or commit %s first. Then, in Garrick, open Settings › Remote access, choose Pause, then Resume" % (
-                     ", ".join(waits), "it" if len(waits) == 1 else "them"), None)]
+        return [(said_with("Remote access: the service still runs the software from before the update, because not every file of it is new "
+                           "yet (%s). Merge or commit %s first. Then, in Garrick, open Settings › Remote access, choose Pause, then Resume" % (
+                               ", ".join(waits), "it" if len(waits) == 1 else "them"), NEED_REMOTE_MERGE), None)]
     return [("Restart the remote access service, which is running, so that it uses the new files. If it needs new service software, that is "
              "set up first, in the background", lambda: remote_restart(root))]
 
@@ -2676,11 +3161,11 @@ def remote_restart(root):
         return ("Remote access: the service needs new software, which is being set up in the background. That takes a few minutes and needs "
                 "the internet. Then the service restarts by itself. Settings › Remote access says when it is done.")
     if got["state"] != "failed":
-        return ("Remote access: the service was not restarted, because it stopped or was paused during the update. Settings › Remote access "
-                "shows where it stands.")
+        return said_with("Remote access: the service was not restarted, because it stopped or was paused during the update. Settings › "
+                         "Remote access shows where it stands.", NEED_REMOTE_OFF)
     # launchagent.py's own sentence ends with another way to start it: the report gives one instruction, the one the docs name
     say = got["say"].replace("Turn remote access off and on again.", "").strip()
-    return "Remote access: the service did not restart. %s%s." % (say + " " if say else "", REMOTE_BY_HAND)
+    return said_with("Remote access: the service did not restart. %s%s." % (say + " " if say else "", REMOTE_BY_HAND), NEED_REMOTE)
 
 
 def next_steps(root, p, done=None):
@@ -2691,10 +3176,10 @@ def next_steps(root, p, done=None):
     `done` is apply()'s record; without it, what the plan would write. Returns
     [(what it is, a function that does it, or None when it is for you)]."""
     if done is None:
-        written = set(p["actions"]["replace"]) | set(p["actions"]["add"])
-        merged = set(p["actions"]["merge"])
+        written = set(p["actions"]["replace"]) | set(p["actions"]["add"]) | set(p.get("merges", ()))
+        merged = set(p["actions"]["merge"]) - set(p.get("merges", ()))
     else:
-        written = {path for kind in ("replace", "add", "restore") for path in done[kind]}
+        written = {path for kind in ("replace", "add", "restore", "merged") for path in done.get(kind, ())}
         merged = set(done["merge"])
     ours = written | set(p["current"])          # files that are, or will be, as this Garrick ships them
     steps, last, rebuilt = [], [], []           # last: the app restarts after every other step, so nothing of the update waits for it
@@ -2703,14 +3188,14 @@ def next_steps(root, p, done=None):
     if any(path.startswith(APP_SOURCES) for path in written):
         for app, args in apps:
             if any(path.startswith(APP_SOURCES) for path in merged):
-                steps.append(("Garrick.app in %s: merge the .new files under System/status first, then rebuild it "
-                              "with System/status/app/make-app.sh" % app.parent, None))
+                steps.append((said_with("Garrick.app in %s: merge the .new files under System/status first, then rebuild it "
+                                        "with System/status/app/make-app.sh" % app.parent, NEED_APP_MERGE), None))
                 continue
             absent = app_sources_missing(root)
             if absent:
-                steps.append(("Garrick.app in %s: %s is not in System/status/app, though sources.txt names it, so the "
-                              "app was not rebuilt; update again, then rebuild it with System/status/app/make-app.sh"
-                              % (app.parent, absent[0]), None))
+                steps.append((said_with("Garrick.app in %s: %s is not in System/status/app, though sources.txt names it, so the "
+                                        "app was not rebuilt; update again, then rebuild it with System/status/app/make-app.sh"
+                                        % (app.parent, absent[0]), NEED_APP_AGAIN), None))
                 continue
             cmd = ["/bin/bash", str(root / "System" / "status" / "app" / "make-app.sh"), "--workspace", str(root),
                    "--dest", str(app.parent), "--"] + args
@@ -2733,8 +3218,8 @@ def next_steps(root, p, done=None):
             steps.append(("Remove the Obsidian plugin in %s, which is as Garrick wrote it: the Garrick App is the page's only "
                           "host now" % vault, lambda copy=copy: remove_plugin(root, copy)))
         else:
-            steps.append(("The Obsidian plugin in %s has changes of yours, so it is left as it is; delete "
-                          ".obsidian/plugins/garrick-status in that vault when you no longer use it" % vault, None))
+            steps.append((said_with("The Obsidian plugin in %s has changes of yours, so it is left as it is; delete "
+                                    ".obsidian/plugins/garrick-status in that vault when you no longer use it" % vault), None))
 
     if "cmux" in p.get("extras", ()) and DESK in ours:
         mine = (root / DESK).resolve() if (root / DESK).exists() else root / DESK
@@ -2747,37 +3232,51 @@ def next_steps(root, p, done=None):
     steps.extend(ask_steps(root))
     steps.extend(before_quit_steps(root))
 
-    kept = {}
+    # The kept copies first: a copy this run replaces whole brings this Garrick's hooks with it, so what is left of the hooks is asked only
+    # once those steps have run (#955). `after` holds the hooks' steps until then.
+    kept, after, outside = {}, [], []
     for word, full in hook_words(root):
         if full and Path(full).parent not in kept:
             names = hook_refresh(Path(full).parent, root)
             if names:
                 kept[Path(full).parent] = (shown_path(word).rsplit("/", 1)[0], names)
+    found, own = outside_found(root), outside_steps(root)
+    for what, path, shown in found:
+        if what == "the Garrick band" and not kept_band(root, path):     # the kept copy's: outside_steps() replaces it from this Garrick
+            outside.append(outside_part_step(root, what, path, shown))
+    tops = [Path(what.top) for what, _ in outside + own if getattr(what, "top", "")]
     said = set()
-    for what, path, shown in outside_found(root):
+    for what, path, shown in found:
+        if what == "the Garrick band":
+            continue
         folder = Path(path).parent
-        if what != "the Garrick band" and folder in kept:
+        replaced = any(inside(folder, top) for top in tops)
+        if replaced and done is None:
+            continue                     # the report of what an update would do: the whole copy is replaced, its hooks with it
+        if folder in kept:
             shown_folder, names = kept[folder]
             if folder not in said:
                 said.add(folder)
                 lines = " ".join("%s runs from %s, which differs from this Garrick's, in another version's hook files." % (
-                    w[0].upper() + w[1:], s) for w, p2, s in outside_found(root) if Path(p2).parent == folder and w != "the Garrick band")
-                steps.append(("%s Refresh the kept hooks at %s: with --refresh-hooks, the update copies %s from this "
+                    w[0].upper() + w[1:], s) for w, p2, s in found if Path(p2).parent == folder and w != "the Garrick band")
+                after.append(("%s Refresh the kept hooks at %s: with --refresh-hooks, the update copies %s from this "
                               "Garrick over them. Your settings are not changed" % (lines, shown_folder, ", ".join(names)),
                               lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
             continue
-        if what == "the Garrick band" and kept_band(root, path):
-            continue                     # the kept copy: outside_steps() replaces it from this Garrick
-        steps.append(outside_part_step(root, what, path, shown))
-    steps.extend(outside_steps(root))
+        step = outside_part_step(root, what, path, shown)
+        if replaced:
+            step = (step[0], lambda path=path, line=step[0]: to_do(line) if any(p2 == path for _, p2, _ in outside_found(root)) else "")
+        after.append(step)
     for folder, (shown_folder, names) in kept.items():
-        if folder not in said:           # both guards match, another hook file of the folder does not
-            steps.append(("The kept hooks at %s differ from this Garrick's in %s. Refresh them: with --refresh-hooks, the "
+        if folder not in said and not (done is None and any(inside(folder, top) for top in tops)):
+            # both guards match, another hook file of the folder does not
+            after.append(("The kept hooks at %s differ from this Garrick's in %s. Refresh them: with --refresh-hooks, the "
                           "update copies %s from this Garrick over them. Your settings are not changed" % (
                               shown_folder, ", ".join(names), ", ".join(names)),
                           lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
+    steps += outside + own + after
     if page_choices_lost(p):
-        steps.append((PAGE_CHOICES[:-1], lambda: PAGE_CHOICES))
+        steps.append((PAGE_CHOICES[:-1], lambda: said_with(PAGE_CHOICES, NEED_CHOICES)))
     return steps + last
 
 
@@ -2846,8 +3345,8 @@ def home_steps(root):
     except OSError:
         pass
     if kept:
-        steps.append(("Files kept under a project's Files/ folder stay where they are, in %s; they are ordinary files in the "
-                      "project's folder" % ", ".join(kept), None))
+        steps.append((said_with("Files kept under a project's Files/ folder stay where they are, in %s; they are ordinary files in the "
+                                "project's folder" % ", ".join(kept)), None))
     return steps
 
 
@@ -2861,7 +3360,7 @@ def remove_home_key(root):
         del data["home"]
         settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as exc:
-        return 'Could not remove "home" from System/garrick-settings.json: %s.' % exc
+        return said_with('Could not remove "home" from System/garrick-settings.json: %s.' % exc, NEED_SAVE)
     return 'Removed "home" from System/garrick-settings.json: the Garrick App opens on the full page only.'
 
 
@@ -2898,13 +3397,13 @@ def carry_ask_off(root):
         except FileNotFoundError:
             data = {}
         if not isinstance(data, dict):
-            return 'System/garrick-settings.json is not a settings file, so "ask": false was not carried over.'
+            return said_with('System/garrick-settings.json is not a settings file, so "ask": false was not carried over.', NEED_SAVE)
         if "ask" in data:
             return 'System/garrick-settings.json already has "ask"; it is left as it is.'
         data["ask"] = False
         settings.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     except (OSError, ValueError) as exc:
-        return 'Could not write "ask": false to System/garrick-settings.json: %s.' % exc
+        return said_with('Could not write "ask": false to System/garrick-settings.json: %s.' % exc, NEED_SAVE)
     return 'Ask is off, as System/garrick-flags.json had it: "ask": false is now in System/garrick-settings.json.'
 
 
@@ -2914,11 +3413,11 @@ def before_quit_steps(root):
         return []
     where = "before_quit in %s" % DESK_JSON
     if not (root / "System" / "jobs" / "nightly.py").is_file():
-        return [("desk no longer runs %s, and the jobs extra is not installed: run %s yourself, or install the jobs "
-                 "extra and put them in %s" % (where, "; ".join(lines), NIGHTLY_LOCAL), None)]
+        return [(said_with("desk no longer runs %s, and the jobs extra is not installed: run %s yourself, or install the jobs "
+                           "extra and put them in %s" % (where, "; ".join(lines), NIGHTLY_LOCAL), NEED_QUIT_COMMANDS), None)]
     if (root / NIGHTLY_LOCAL).exists():
-        return [("desk no longer runs %s. %s is yours and is left as it is: add %s to it, then delete the setting" % (
-            where, NIGHTLY_LOCAL, "; ".join(lines)), None)]
+        return [(said_with("desk no longer runs %s. %s is yours and is left as it is: add %s to it, then delete the setting" % (
+            where, NIGHTLY_LOCAL, "; ".join(lines)), NEED_QUIT_COMMANDS), None)]
     return [("Move %s into %s, which the jobs extra's nightly run executes, and delete the setting" % (where, NIGHTLY_LOCAL),
              lambda: move_before_quit(root, lines))]
 
@@ -2935,7 +3434,7 @@ def move_before_quit(root, lines):
         del given["before_quit"]
         config.write_text(json.dumps(given, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError) as exc:
-        return "The before_quit commands were not moved: %s. Put them in %s by hand." % (exc, NIGHTLY_LOCAL)
+        return said_with("The before_quit commands were not moved: %s. Put them in %s by hand." % (exc, NIGHTLY_LOCAL), NEED_QUIT_COMMANDS)
     return "Moved the before_quit commands into %s; commit it with %s." % (NIGHTLY_LOCAL, DESK_JSON)
 
 
@@ -2943,8 +3442,8 @@ def say_make_app(cmd, rebuilt=None, app=None):
     code, last = make_app(cmd)
     if code == 0 and rebuilt is not None:
         rebuilt.append(app)
-    return "Rebuilt Garrick.app: %s." % last if code == 0 else "Garrick.app was not rebuilt: %s. Run %s by hand." % (
-        last or "make-app.sh failed", " ".join(cmd[1:2]))
+    return "Rebuilt Garrick.app: %s." % last if code == 0 else said_with("Garrick.app was not rebuilt: %s. Run %s by hand." % (
+        last or "make-app.sh failed", " ".join(cmd[1:2])), NEED_APP)
 
 
 def plugin_unchanged(copy, known):
@@ -2964,13 +3463,13 @@ def remove_plugin(root, copy):
     """Delete one vault's garrick-status plugin folder and take the plugin out of that vault's
     community-plugins.json. Where git tracks them, the change is committed as the update's own are."""
     if lib_link(root, copy):
-        return "Skipped the Obsidian plugin in %s: a symbolic link stands on the way to it." % copy
+        return said_with("Skipped the Obsidian plugin in %s: a symbolic link stands on the way to it." % copy, NEED_PLUGIN)
     listing = copy.parent.parent / "community-plugins.json"
     repo = repo_of(root, os.path.relpath(copy, root))
     rel = os.path.relpath(copy, repo)
     tracked = git(repo, "ls-files", "--", rel, check=False).stdout.strip() != ""
     if tracked and status(repo, rel):
-        return "Skipped the Obsidian plugin in %s: it has changes not committed." % copy
+        return said_with("Skipped the Obsidian plugin in %s: it has changes not committed." % copy, NEED_PLUGIN)
     try:
         text = listing.read_text(encoding="utf-8") if listing.is_file() else None
         enabled = json.loads(text) if text else None
@@ -2987,7 +3486,7 @@ def remove_plugin(root, copy):
                 paths.append(lrel)
             git(repo, "commit", "-q", "-m", "Garrick: remove the Obsidian plugin", "--", *paths)
     except (OSError, ValueError, UpdateError) as exc:
-        return "The Obsidian plugin in %s could not be removed: %s." % (copy, exc)
+        return said_with("The Obsidian plugin in %s could not be removed: %s." % (copy, exc), NEED_PLUGIN)
     return "Removed the Obsidian plugin in %s." % copy
 
 
@@ -3003,7 +3502,7 @@ def relink(link, target):
         os.symlink(str(target), str(tmp))
         os.replace(str(tmp), str(link))
     except OSError as exc:
-        return "The desk command was not re-linked: %s. Run: ln -sf %s %s" % (exc, target, link)
+        return said_with("The desk command was not re-linked: %s. Run: ln -sf %s %s" % (exc, target, link), NEED_DESK)
     return "The desk command, %s, now runs %s." % (link, target)
 
 
@@ -4133,6 +4632,10 @@ def main(argv=None):
                          "(needs --apply)")
     ap.add_argument("--band", action="store_true",
                     help="only the Garrick band's own steps: bring the copy your assistant loads to this release, and nothing else (needs --apply)")
+    ap.add_argument("--hooks", action="store_true",
+                    help="only the guard hooks kept outside the workspace: copy this Garrick's over them, and nothing else (needs --apply)")
+    ap.add_argument("--details", action="store_true",
+                    help="with --apply, print the full report under the short one; without it, print the full report the last update left")
     ap.add_argument("--split", action="store_true",
                     help="move your own text out of Garrick's instruction files, into the local file beside each")
     ap.add_argument("--names", action="store_true",
@@ -4152,6 +4655,13 @@ def main(argv=None):
         REFRESH_HOOKS = bool(args.refresh_hooks and args.apply)       # without --apply nothing runs, the flag included
         install.check_git()
         root = find_workspace(args.workspace)
+        if args.details and not args.apply:
+            print(kept_report(root).rstrip("\n"))
+            return 0
+        if args.hooks:
+            got = hooks_only(root, args.apply)
+            print(json.dumps(got, indent=2) if args.json else "\n".join(got["then"]) or "The guard hooks are up to date.")
+            return 0
         if args.band:
             got = band_only(root, args.apply)
             print(json.dumps(got, indent=2) if args.json else "\n".join(got["then"]) or "The Garrick band is up to date.")
@@ -4165,6 +4675,8 @@ def main(argv=None):
             import split        # beside this file, from the same Garrick
             return split.main(root, p, args.apply, only, args.json)
         if not args.apply:
+            known = known_hashes(zones_of(root, install.lib().read_version(root))) if p["actions"]["merge"] else {}
+            p["merges"] = [path for path in p["actions"]["merge"] if not isinstance(clean_merge(root, p, path, known), str)]
             p["then"] = [what for what, _ in next_steps(root, p)]
             _, said, walls = walls_step(root, False, False)
             if args.json:
@@ -4201,20 +4713,27 @@ def main(argv=None):
         if walls is not None:
             result["walls"] = walls
         tty_now = sys.stdin.isatty() and sys.stdout.isatty() and not args.json
+        result["short"] = short = short_report(p, result, only)
+        full = [say_applied(p, result)] + (["", said] if said else []) + tidy
         if args.json:
             offer_data = link_offer(root, result, args.rewrite_links, tty_now, True)[1]
             if offer_data is not None:
                 result["obsidian_links"] = offer_data
+            keep_report(root, "\n".join([say_short(short), ""] + full))
             print(json.dumps(result, indent=2))
         else:
-            print(say_applied(p, result))
-            if said:
-                print("\n" + said)
-            if tidy:
-                print("\n".join(tidy))
             offer = link_offer(root, result, args.rewrite_links, tty_now)[0]
-            if offer:
-                print("\n".join(offer))
+            kept = keep_report(root, "\n".join([say_short(short), ""] + full + offer))
+            print(say_short(short))
+            # The full report follows where it was asked for, where the update did not finish, where the walls step or a clean-up list ran in
+            # this run, and where it could not be kept to be read later. Else one line says how to read it, when there is something to do.
+            if args.details or not kept or not short["finished"] or walls is not None or tidy:
+                print("\n".join(["", "Details:"] + full + offer))
+            else:
+                if not short["good"]:
+                    print("To read the details, run the update again with --details in place of --apply.")
+                if offer and (tty_now or args.rewrite_links):
+                    print("\n".join(offer))           # the question asked at the terminal, or the yes given with the flag, and what came of it
         return 1 if result["problems"] or result["unstamped"] else 0
     except (UpdateError, install.InstallError) as exc:
         print(exc, file=sys.stderr)

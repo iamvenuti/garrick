@@ -1959,6 +1959,9 @@ class WhatsOpenTest(FakeAssistants):
             other = whats_open.empty_folder()
             self.assertNotEqual(first, other)
             self.assertEqual([], list(other.iterdir()))
+            (first / "left.md").unlink()
+            first.chmod(0o755)
+            self.assertNotEqual(first, whats_open.empty_folder(), "a folder others can read is not the user's alone")
 
     def test_an_empty_zone_costs_no_call(self):
         for note in (self.ws / "Zones" / "Personal").rglob("Roof Repair.md"):

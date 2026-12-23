@@ -32,7 +32,9 @@ from __future__ import annotations
 import argparse
 import datetime
 import importlib.util
+import os
 import re
+import stat
 import secrets
 import sys
 import tempfile
@@ -162,7 +164,9 @@ def empty_folder() -> Path:
     each night, since Claude Code keeps a project of its own for every folder it was started in."""
     folder = Path(tempfile.gettempdir()) / "garrick-whats-open"
     folder.mkdir(mode=0o700, exist_ok=True)
-    if folder.is_symlink() or any(folder.iterdir()):
+    held = folder.lstat()
+    # /tmp is shared where a job runs with no TMPDIR: only a folder that is this user's alone is used
+    if not stat.S_ISDIR(held.st_mode) or held.st_uid != os.getuid() or held.st_mode & 0o077 or any(folder.iterdir()):
         return Path(tempfile.mkdtemp(prefix="garrick-whats-open-"))
     return folder
 

@@ -59,7 +59,8 @@ jobs:
                 branch=$json
               fi
             fi
-            left=$(python3 tests/shard.py --left-for-release "$BASE_SHA" "$HEAD_SHA")
+            left=$(python3 tests/shard.py --left-for-release "$BASE_SHA" "$HEAD_SHA") ||
+              left="The changed files could not be read: everything that needs a Mac waits for the release pull request."
             printf '%s\n' "$left" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"

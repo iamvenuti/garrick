@@ -48,6 +48,7 @@ It is safe to run again. A registered runner stays registered. Run it again afte
 - *Settings, Actions, Runners* shows the runner online, or `gh api repos/iamvenuti/garrick/actions/runners --jq '.runners[] | [.name, .status]'`.
 - `sudo launchctl print system/com.github.actions.garrick-ci` shows the service. Its log is `/Users/garrick-ci/actions-runner/runner.log`.
 - `cmp tools/ci-runner/job-check.sh /Library/GarrickCI/job-check.sh` prints nothing when the installed check is the one in the repository. If it prints a difference, run the setup again.
+- After the runner updates itself, or the setup is run again, check that a refusal still stops a job: on a branch named `runner-probe-<something>`, a workflow that runs on push, with a job on `garrick-mac` that has a step marked `if: always()` which echoes a line. The job fails and the line is not printed. If the log says "the worker was not stopped", the check no longer finds the runner's worker: empty `MAC_RUNNER` until it is fixed. Delete the branch.
 
 ## Stop and start
 

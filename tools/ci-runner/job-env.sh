@@ -5,8 +5,9 @@
 set -euo pipefail
 : "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}" "${GITHUB_PATH:?}"
 
-# node, npm and npx: the runner's service has only the system folders on its PATH. Links to the three, not the whole of
-# Homebrew, and a global folder of this job's own, so nothing a job installs is on the next job's PATH.
+# node, npm and npx: a runner installed before the setup named them has only the system folders on its PATH (a newer
+# one has Homebrew after them). Links to the three, put first, and a global folder of this job's own, so what a job
+# installs with npm is not on the next job's PATH.
 nodes=""
 for dir in ${CI_NODE_DIRS:-/opt/homebrew/bin /usr/local/bin}; do
   if [ -x "$dir/node" ] && [ -x "$dir/npm" ] && [ -x "$dir/npx" ]; then nodes="$dir"; break; fi

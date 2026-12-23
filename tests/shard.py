@@ -720,7 +720,7 @@ def run_jobs(repo, run, api):
     return jobs
 
 
-def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print, branch=None):
+def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=320, say=print, branch=None):
     """Wait for the runs of this commit and event in each of WATCHED, and rerun one while only runners are lost.
 
     A job cannot rerun its own run (GitHub: "This workflow is already running"), so this runs in
@@ -729,7 +729,7 @@ def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print, bran
     ran a step, so it is one), one with RERUNS reruns behind it, and a workflow that has no run after
     ABSENT_AFTER polls: Wall diff starts only for its paths. Each poll is a minute.
     """
-    handled, waiting, started, errors = {}, list(WATCHED), set(), 0
+    handled, waiting, started, errors, result = {}, list(WATCHED), set(), 0, 0
     # The branch too: two pull requests can have the same head commit, and each watcher follows its own runs.
     of_branch = f"&branch={urllib.parse.quote(branch, safe='')}" if branch else ""
     for poll in range(polls):
@@ -762,9 +762,10 @@ def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print, bran
                 try:
                     api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
                 except subprocess.CalledProcessError as error:
-                    # A fork's token only reads, so GitHub refuses (403): this attempt is done with, so stop.
-                    say(f"GitHub refused the rerun ({error}): stopping.")
-                    return 1
+                    # A fork's token only reads, so GitHub refuses (403): this run is done with; the others are not.
+                    say(f"GitHub refused the rerun of {workflow} ({error}).")
+                    waiting.remove(workflow)
+                    result = 1
             errors = 0
         except (subprocess.CalledProcessError, ValueError, KeyError) as error:
             errors += 1
@@ -772,10 +773,10 @@ def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print, bran
             if errors >= 5:
                 return 1
         if not waiting:
-            return 0
+            return result
         sleep(60)
     say("Gave up waiting for the runs.")
-    return 0
+    return result
 
 
 def modules(folder=HERE):

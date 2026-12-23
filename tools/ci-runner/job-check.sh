@@ -1,8 +1,9 @@
 #!/bin/bash
 # job-check.sh: the runner starts this before every job (ACTIONS_RUNNER_HOOK_JOB_STARTED, #954). It lets through a push
 # to main and a pull request from a release-* branch of this repository. Anything else, or anything it cannot read, is
-# refused: the job fails before its first step. The event file comes from GitHub; a workflow cannot change it.
-exec /usr/bin/python3 -I -c '
+# refused. The event file comes from GitHub; a workflow cannot change it. A refusal also stops the runner's worker: a
+# failed hook only fails the job, and a step with `if: always()` or an action's `pre:` step would still run.
+if /usr/bin/python3 -I -c '
 import json, os, sys
 REPO = "iamvenuti/garrick"
 def allowed():
@@ -23,4 +24,10 @@ except Exception:
     ok = False
 print("Runner check: allowed." if ok else "Runner check: refused. This runner takes only release-* pull requests from %s and pushes to main." % REPO)
 sys.exit(0 if ok else 1)
-'
+'; then exit 0; fi
+# Refused, or Python did not run. Only the runner's worker, and only when it started this hook itself; the listener
+# then marks the job failed and takes the next one.
+case "$(/bin/ps -o comm= -p "$PPID")" in
+  Runner.Worker | */Runner.Worker) sleep 2; kill -KILL "$PPID" ;;
+esac
+exit 1

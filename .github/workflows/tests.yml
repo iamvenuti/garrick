@@ -34,7 +34,7 @@ jobs:
       branch: ${{ steps.pick.outputs.branch }}
       mac: ${{ steps.pick.outputs.mac }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       - name: Check public names against the previous release
@@ -77,8 +77,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.branch) }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.9"
       - name: A git identity, as a Mac user's git has one of its own
@@ -119,8 +119,8 @@ jobs:
         # Not ubuntu-latest: Ubuntu 26.04 has no Python 3.9 for setup-python.
         runner: [ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.python == 'system' && '3.9' || matrix.python }}
       - name: Pick the interpreter
@@ -156,8 +156,8 @@ jobs:
       matrix:
         python: ["system", "3.13"]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         if: matrix.python != 'system' && runner.environment != 'self-hosted'
         with:
           python-version: ${{ matrix.python }}
@@ -214,8 +214,8 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         if: runner.environment != 'self-hosted'
         with:
           python-version: "3.12"
@@ -269,6 +269,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Everything that ran passed
+        # The head ref is the pull request author's text: it reaches the script as a variable, never as script.
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          FULL: ${{ needs.plan.outputs.full }}
         run: |
           plan="${{ needs.plan.result }}"; branch="${{ needs.branch.result }}"; test="${{ needs.test.result }}"
           mac="${{ needs.mac.result }}"; remote="${{ needs.remote.result }}"
@@ -278,4 +283,9 @@ jobs:
             case "$r" in success|skipped) ;; *) echo "A job did not pass: $r."; exit 1 ;; esac
           done
           if [ "$branch" != success ] && [ "$test" != success ]; then echo "Nothing ran."; exit 1; fi
+          if [ "$FULL" = true ] && [ "$test" != success ]; then echo "The full suite was asked for and its shards did not run."; exit 1; fi
+          # A release pull request, a push to main and a manual run take the Mac jobs: skipped is not passed there.
+          if [ "$EVENT" != pull_request ] || [ "${HEAD_REF#release-}" != "$HEAD_REF" ]; then
+            if [ "$mac" != success ] || [ "$remote" != success ]; then echo "A macOS job did not run: mac=$mac remote=$remote."; exit 1; fi
+          fi
           echo "Everything that ran passed."

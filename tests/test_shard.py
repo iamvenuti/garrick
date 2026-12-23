@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -312,6 +313,16 @@ class MacRunner(unittest.TestCase):
             code = "\n".join(l for l in w.read_text().splitlines() if not l.lstrip().startswith("#"))
             self.assertNotIn("macos-latest", code.replace(MAC_RUNS_ON, ""), w.name)
 
+    def test_no_job_names_the_runner_s_label_itself(self):
+        for w in sorted(WORKFLOWS.glob("*.yml")):
+            for line in re.findall(r"(?m)^\s*(?:runs-on|runner):.*$", w.read_text()):
+                self.assertNotRegex(line, r"garrick-mac|self-hosted", w.name)
+
+    def test_the_actions_a_macos_job_uses_are_pinned_to_a_commit(self):
+        for key, text in mac_jobs().items():
+            for used in re.findall(r"uses: (\S+)(.*)", text):
+                self.assertRegex(used[0] + used[1], r"@[0-9a-f]{40} # v\d+", key)
+
     def test_each_macos_job_makes_what_the_mac_s_runner_lacks(self):
         for key, text in mac_jobs().items():
             self.assertIn("if: runner.environment == 'self-hosted'\n        run: bash tools/ci-runner/job-env.sh", text, key)
@@ -342,7 +353,9 @@ class JobCheck(unittest.TestCase):
         if event is not None:
             path.write_text(event if isinstance(event, str) else json.dumps(event))
         env = dict(os.environ, GITHUB_EVENT_NAME=name, GITHUB_EVENT_PATH=str(path))
-        return subprocess.run(["bash", str(CI_RUNNER / "job-check.sh")], env=env, capture_output=True, text=True).returncode
+        # A shell in between, so a check that stopped the wrong parent fails a test here and does not stop the tests.
+        return subprocess.run(["bash", "-c", 'bash "$1"; exit $?', "_", str(CI_RUNNER / "job-check.sh")], env=env,
+                              capture_output=True, text=True).returncode
 
     def pull(self, ref, head=REPO):
         return {"repository": {"full_name": self.REPO},
@@ -372,14 +385,83 @@ class JobCheck(unittest.TestCase):
                             ("push", None)):
             self.assertEqual(self.check(name, event), 1, (name, event))
 
+    def stand_in(self, parent_name, event, script=None):
+        """The check started by a shell of that name, which says so if it lives to the next line."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "event.json").write_text(json.dumps(event))
+        parent = tmp / parent_name
+        os.symlink(shutil.which("bash"), parent)
+        env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(tmp / "event.json"))
+        return subprocess.run([str(parent), "-c", 'bash -e "$1"; echo "parent alive, rc $?"', "_",
+                               str(script or CI_RUNNER / "job-check.sh")], env=env, capture_output=True, text=True)
+
+    def test_a_refusal_stops_the_runner_s_worker(self):
+        # A failed hook only fails the job: `if: always()` steps and `pre:` steps would still run.
+        done = self.stand_in("Runner.Worker", self.pull("release-x", head="someone/fork"))
+        self.assertEqual(done.returncode, -signal.SIGKILL, done.stdout)
+        self.assertNotIn("parent alive", done.stdout)
+        self.assertIn("refused", done.stdout)
+
+    def test_an_allowed_job_leaves_the_worker_alone(self):
+        done = self.stand_in("Runner.Worker", self.pull("release-0.105.0"))
+        self.assertIn("parent alive, rc 0", done.stdout)
+
+    def test_only_a_parent_named_runner_worker_is_ever_stopped(self):
+        for name in ("bash", "Runner.Listener", "NotRunner.Worker"):
+            done = self.stand_in(name, self.pull("release-x", head="someone/fork"))
+            self.assertIn("parent alive, rc 1", done.stdout, name)
+
+    def test_the_worker_is_stopped_when_python_cannot_start(self):
+        text = (CI_RUNNER / "job-check.sh").read_text()
+        self.assertIn("/usr/bin/python3", text)
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        broken = tmp / "job-check.sh"
+        broken.write_text(text.replace("/usr/bin/python3", str(tmp / "no-python-here")))
+        done = self.stand_in("Runner.Worker", self.pull("release-0.105.0"), script=broken)
+        self.assertEqual(done.returncode, -signal.SIGKILL, done.stdout)
+
+    def test_the_service_has_system_folders_first_and_homebrew_after_them(self):
+        setup = (CI_RUNNER / "runner-setup.sh").read_text()
+        self.assertIn("<key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$H/.npm-global/bin</string>", setup)
+        self.assertNotIn("> .path", setup)          # nothing reads it: run.sh, which the service starts, does not
+
+    def test_the_setup_puts_no_secret_in_an_argument_and_checks_what_it_downloads(self):
+        setup = (CI_RUNNER / "runner-setup.sh").read_text()
+        self.assertNotIn("--token", setup)
+        self.assertEqual(setup.count('printf \'%s\\n\' "$TOKEN" | sudo -u $U -H bash -c'), 2)
+        self.assertRegex(setup, r"(?m)^SHA=[0-9a-f]{64}$")
+        self.assertLess(setup.index('shasum -a 256 -c -'), setup.index("tar xzf runner.tgz"))
+        self.assertNotRegex(setup, r"config\.sh remove[^\n]*\|\| true")       # a failed unregistration is said
+
+    def test_the_job_done_hook_does_not_fail_a_job_over_what_it_cannot_delete(self):
+        setup = (CI_RUNNER / "runner-setup.sh").read_text()
+        hook = setup.split("<<'DONE'\n", 1)[1].split("\nDONE\n", 1)[0]
+        home = Path(tempfile.mkdtemp())
+        work = home / "actions-runner" / "_work" / "garrick"
+        locked = work / "locked"
+        locked.mkdir(parents=True)
+        (locked / "file").write_text("x")
+        locked.chmod(0o500)
+        self.addCleanup(shutil.rmtree, home)
+        self.addCleanup(locked.chmod, 0o700)
+        done = subprocess.run(["bash", "-e", "-c", hook], env=dict(os.environ, HOME=str(home), RUNNER_WORKSPACE=str(work)),
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_the_setup_installs_this_check(self):
         setup = (CI_RUNNER / "runner-setup.sh").read_text()
         self.assertIn('HERE=$(cd "$(dirname "$0")" && pwd)', setup)
         self.assertIn('install -o root -g wheel -m 755 "$HERE/job-check.sh" "$HOOKS/job-check.sh"', setup)
         self.assertIn('ACTIONS_RUNNER_HOOK_JOB_STARTED=%s', setup)
         self.assertIn('"$HOOKS/job-check.sh" "$HOOKS/job-done.sh"', setup)
-        # The public copy names no account or home folder of the maintainer's.
-        self.assertNotIn("/Users/marco", setup)
+
+    def test_the_public_copies_name_no_home_folder_but_the_runner_s(self):
+        for path in sorted(CI_RUNNER.iterdir()):
+            # /Users/runner is GitHub's own, on its hosted machines.
+            self.assertNotRegex(path.read_text(), r"/Users/(?!garrick-ci\b|runner\b|\$U\b)", path.name)
+        self.assertNotIn("hostname", (CI_RUNNER / "runner-setup.sh").read_text())     # the Mac's name stays off job pages
 
 
 class JobEnvironment(unittest.TestCase):
@@ -397,19 +479,25 @@ class JobEnvironment(unittest.TestCase):
             (self.sdks / name).mkdir(parents=True)
         os.symlink("MacOSX26.5.sdk", self.sdks / "MacOSX26.sdk")
         self.tool("getconf", "echo %s/darwin/" % self.tmp)
+        self.nodes = self.tmp / "homebrew"
+        self.nodes.mkdir()
+        for name in ("node", "npm", "npx"):
+            self.tool(name, "exit 0", folder=self.nodes)
 
-    def tool(self, name, body):
-        path = self.bin / name
+    def tool(self, name, body, folder=None):
+        path = (folder or self.bin) / name
         path.write_text("#!/bin/sh\n%s\n" % body)
         path.chmod(0o755)
 
-    def run_script(self, script, *args, **env):
+    def run_script(self, script, *args, fails=False, **env):
+        env.setdefault("CI_NODE_DIRS", "%s %s" % (self.tmp / "none-here", self.nodes))
+        env.setdefault("CI_SDKS_DIR", str(self.sdks))
         self.env_file, self.path_file = self.tmp / "env", self.tmp / "path"
         base = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(self.temp),
-                    GITHUB_ENV=str(self.env_file), GITHUB_PATH=str(self.path_file), CI_SDKS_DIR=str(self.sdks), **env)
+                    GITHUB_ENV=str(self.env_file), GITHUB_PATH=str(self.path_file), **env)
         base.pop("SDKROOT", None)
         done = subprocess.run(["bash", str(CI_RUNNER / script), *args], env=base, capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.returncode, 1 if fails else 0, done.stdout + done.stderr)
         return done
 
     def named(self):
@@ -435,6 +523,59 @@ class JobEnvironment(unittest.TestCase):
         self.tool("xcrun", 'case "$1" in --find) exit 0;; esac\ncase "$SDKROOT" in */MacOSX26.5.sdk) exit 0;; esac\nexit 1')
         self.run_script("job-env.sh")
         self.assertEqual(self.named()["SDKROOT"], str(self.sdks / "MacOSX26.5.sdk"))
+
+    def compiles_with(self, *sdks):
+        """An xcrun whose swiftc builds only with one of these SDKROOTs."""
+        cases = "|".join("*/%s" % s for s in sdks)
+        self.tool("xcrun", 'case "$1" in --find) exit 0;; esac\ncase "$SDKROOT" in %s) exit 0;; esac\nexit 1' % cases)
+
+    def test_of_two_sdks_that_build_the_newest_is_named(self):
+        (self.sdks / "MacOSX26.4.sdk").mkdir()
+        self.compiles_with("MacOSX26.4.sdk", "MacOSX26.5.sdk")
+        self.run_script("job-env.sh")
+        self.assertEqual(self.named()["SDKROOT"], str(self.sdks / "MacOSX26.5.sdk"))
+
+    def test_a_link_to_an_sdk_is_never_named(self):
+        os.symlink("MacOSX26.5.sdk", self.sdks / "MacOSX28.sdk")         # sorts first
+        self.compiles_with("MacOSX26.5.sdk", "MacOSX28.sdk")
+        self.run_script("job-env.sh")
+        self.assertEqual(self.named()["SDKROOT"], str(self.sdks / "MacOSX26.5.sdk"))
+
+    def test_an_sdk_folder_with_a_space_in_its_name_is_found(self):
+        sdks = self.tmp / "Xcode beta" / "SDKs"
+        (sdks / "MacOSX26.5.sdk").mkdir(parents=True)
+        self.compiles_with("MacOSX26.5.sdk")
+        self.run_script("job-env.sh", CI_SDKS_DIR=str(sdks))
+        self.assertEqual(self.named()["SDKROOT"], str(sdks / "MacOSX26.5.sdk"))
+
+    def test_node_npm_and_npx_are_linked_and_npm_s_global_folder_is_the_job_s(self):
+        self.tool("xcrun", "exit 0")
+        self.run_script("job-env.sh")
+        self.assertEqual(self.path_file.read_text().split(), [str(self.temp / "node-bin"), str(self.temp / "npm" / "bin")])
+        self.assertEqual(sorted(p.name for p in (self.temp / "node-bin").iterdir()), ["node", "npm", "npx"])
+        for name in ("node", "npm", "npx"):
+            self.assertEqual(os.readlink(self.temp / "node-bin" / name), str(self.nodes / name))
+        self.assertEqual(self.named()["NPM_CONFIG_PREFIX"], str(self.temp / "npm"))
+        self.assertEqual(self.named()["NPM_CONFIG_CACHE"], str(self.temp / "npm-cache"))
+
+    def test_no_npm_fails_the_step_with_a_plain_sentence(self):
+        self.tool("xcrun", "exit 0")
+        done = self.run_script("job-env.sh", fails=True, CI_NODE_DIRS=str(self.tmp / "none-here"))
+        self.assertIn("Node is missing on this runner", done.stdout)
+
+    def test_a_git_config_left_over_is_not_added_to(self):
+        self.tool("xcrun", "exit 0")
+        (self.temp / "gitconfig-system").write_text("[alias]\n\tleftover = !true\n")
+        self.run_script("job-env.sh")
+        self.assertNotIn("leftover", (self.temp / "gitconfig-system").read_text())
+
+    def test_an_interpreter_of_another_version_never_reaches_the_path(self):
+        made = self.temp / "uv-python" / "bin"
+        self.tool("uv", 'case "$2" in install) mkdir -p %s; printf "#!/bin/sh\\necho 3.11\\n" > %s/python3.11; chmod +x %s/python3.11;; '
+                        'find) echo %s/python3.11;; esac' % (made, made, made, made))
+        done = self.run_script("python-from-uv.sh", "3.13", fails=True, UV_PYTHON_INSTALL_DIR=str(self.temp / "uv-python"))
+        self.assertIn("is 3.11, not 3.13", done.stdout)
+        self.assertFalse(self.path_file.exists())
 
     def test_no_compiler_names_no_sdk_and_does_not_fail(self):
         self.tool("xcrun", "exit 1")
@@ -490,10 +631,10 @@ class BranchHasNoMac(unittest.TestCase):
         self.assertEqual(self.plan("pull_request", "ci-01050", picked="ALL"), ("true", "false", "left-note"))
 
     def test_every_macos_job_waits_for_the_plan_to_ask_for_a_mac(self):
-        for name in ("mac", "remote"):
+        for name, want in (("mac", "needs.plan.outputs.full == 'true' && needs.plan.outputs.mac == 'true'"),
+                           ("remote", "needs.plan.outputs.mac == 'true'")):
             self.assertIn(name, jobs_of(WORKFLOW))
-            condition = re.search(r"(?m)^    if: (.*)$", jobs_of(WORKFLOW)[name]).group(1)
-            self.assertIn("needs.plan.outputs.mac == 'true'", condition, name)
+            self.assertEqual(re.search(r"(?m)^    if: (.*)$", jobs_of(WORKFLOW)[name]).group(1), want, name)
         self.assertNotIn("macos", jobs_of(WORKFLOW)["branch"])
         self.assertIn("needs: [plan, branch, test, mac, remote]", jobs_of(WORKFLOW)["tests"])
 
@@ -518,15 +659,33 @@ class BranchHasNoMac(unittest.TestCase):
         self.assertNotIn("Swift", every)
         self.assertEqual(shard.left_for_release(["tests/test_shard.py"], names), "Nothing this branch touches needs a Mac.")
 
+    def gate(self, event, head_ref, full, **results):
+        names = dict(plan="success", branch="skipped", test="success", mac="success", remote="success", **{})
+        names.update(results)
+        return run_step("tests", "name: Everything that ran passed", EVENT=event, HEAD_REF=head_ref, FULL=full,
+                        expressions={"needs.%s.result" % k: v for k, v in names.items()}).returncode
+
+    def test_a_release_cannot_pass_with_a_macos_job_skipped(self):
+        for event, head in (("pull_request", "release-0.105.0"), ("push", ""), ("workflow_dispatch", "")):
+            self.assertEqual(self.gate(event, head, "true"), 0, event)
+            for job in ("mac", "remote", "test"):
+                self.assertEqual(self.gate(event, head, "true", **{job: "skipped", "branch": "success"}), 1, (event, job))
+        # The plan asked for the full suite on a branch: its shards ran, and no Mac job is wanted.
+        self.assertEqual(self.gate("pull_request", "ci-01050", "true", mac="skipped", remote="skipped"), 0)
+        self.assertEqual(self.gate("pull_request", "ci-01050", "true", test="skipped", branch="success",
+                                   mac="skipped", remote="skipped"), 1)
+
+    def test_the_gate_reads_the_event_as_variables(self):
+        step = jobs_of(WORKFLOW)["tests"]
+        for line in ("EVENT: ${{ github.event_name }}", "HEAD_REF: ${{ github.head_ref }}",
+                     "FULL: ${{ needs.plan.outputs.full }}"):
+            self.assertIn(line, step)
+        self.assertNotIn("github.head_ref", step.split("        run: |")[1])
+
     def test_a_branch_touching_only_a_mac_module_ends_green(self):
-        done = run_step("tests", "name: Everything that ran passed", expressions={
-            "needs.plan.result": "success", "needs.branch.result": "success", "needs.test.result": "skipped",
-            "needs.mac.result": "skipped", "needs.remote.result": "skipped"})
-        self.assertEqual(done.returncode, 0, done.stdout)
-        done = run_step("tests", "name: Everything that ran passed", expressions={
-            "needs.plan.result": "success", "needs.branch.result": "skipped", "needs.test.result": "success",
-            "needs.mac.result": "failure", "needs.remote.result": "skipped"})
-        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual(self.gate("pull_request", "ci-01050", "false", branch="success", test="skipped",
+                                   mac="skipped", remote="skipped"), 0)
+        self.assertEqual(self.gate("pull_request", "ci-01050", "true", mac="failure", remote="skipped"), 1)
 
 
 class Watch(unittest.TestCase):
@@ -656,7 +815,7 @@ class WatchThreeWorkflows(unittest.TestCase):
     def test_a_workflow_that_did_not_start_is_not_waited_for_for_ever(self):
         api = self.github({"tests.yml": [("success", "")]})
         self.assertEqual(self.watch(api, polls=330), 0)
-        self.assertLess(self.polled.count("wall-diff.yml"), 20)
+        self.assertEqual(self.polled.count("wall-diff.yml"), 11)      # ten minutes, then not waited for
         self.assertEqual(self.reruns, [])
 
     def test_a_real_failure_in_one_leaves_the_others_watched(self):
@@ -665,10 +824,42 @@ class WatchThreeWorkflows(unittest.TestCase):
         self.assertEqual(self.reruns, ["11"])
 
     def test_a_job_the_runner_s_check_refused_is_never_rerun(self):
-        # The job ran the hook as a step and failed: it is no lost runner, in any of the three.
-        refused = {f: [("failure", "Process completed with exit code 1.")] for f in self.FILES}
+        # The job ran the hook as a step and failed: it is no lost runner, in any of the three, whatever its note says.
+        refused = {f: [("failure", Rerun.LOST)] for f in self.FILES}
         self.watch(self.github(refused, steps=[{"name": "Set up runner"}]))
         self.assertEqual(self.reruns, [])
+
+    def test_one_unanswered_call_for_the_jobs_does_not_lose_the_rerun(self):
+        answers = self.github({"tests.yml": [self.LOST, ("success", "")]})
+        failed = []
+
+        def api(*args):
+            if args[0] == "api" and "/jobs?" in args[1] and not failed:
+                failed.append(args)
+                raise subprocess.CalledProcessError(1, "gh")
+            return answers(*args)
+        self.assertEqual(self.watch(api), 0)
+        self.assertEqual(self.reruns, ["10"])
+
+    def test_the_watcher_follows_the_runs_of_its_own_branch(self):
+        asked = []
+        answers = self.github({"tests.yml": [("success", "")]})
+
+        def api(*args):
+            if "/runs?" in args[1]:
+                asked.append(args[1])
+            return answers(*args)
+        shard.watch("o/r", "abc", "pull_request", api=api, sleep=lambda s: None, polls=30, say=lambda s: None,
+                    branch="release-1/x&y")
+        self.assertTrue(asked)
+        for path in asked:
+            self.assertIn("&branch=release-1%2Fx%26y&", path)
+        with mock.patch.object(shard, "watch", return_value=0) as watched:
+            shard.main(["--watch-rerun", "o/r", "abc", "push", "--branch", "main"])
+        watched.assert_called_once_with("o/r", "abc", "push", branch="main")
+        rerun = RERUN.read_text()
+        self.assertIn("BRANCH: ${{ github.head_ref || github.ref_name }}", rerun)
+        self.assertIn('--branch "$BRANCH"', rerun)
 
     def test_the_rerun_workflow_names_the_three_runs(self):
         self.assertEqual(shard.WATCHED, self.FILES)

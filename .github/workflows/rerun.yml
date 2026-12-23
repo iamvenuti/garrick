@@ -33,7 +33,8 @@ jobs:
       REPO: ${{ github.repository }}
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       EVENT: ${{ github.event_name }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
       - name: Watch the three runs and rerun their lost runners
-        run: python3 tests/shard.py --watch-rerun "$REPO" "$SHA" "$EVENT"
+        run: python3 tests/shard.py --watch-rerun "$REPO" "$SHA" "$EVENT" --branch "$BRANCH"

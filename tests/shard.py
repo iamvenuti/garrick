@@ -51,6 +51,7 @@ import threading
 import time
 import traceback
 import unittest
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -702,7 +703,7 @@ def run_jobs(repo, run, api):
     return jobs
 
 
-def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
+def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print, branch=None):
     """Wait for the runs of this commit and event in each of WATCHED, and rerun one while only runners are lost.
 
     A job cannot rerun its own run (GitHub: "This workflow is already running"), so this runs in
@@ -712,11 +713,13 @@ def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
     ABSENT_AFTER polls: Wall diff starts only for its paths. Each poll is a minute.
     """
     handled, waiting, started, errors = {}, list(WATCHED), set(), 0
+    # The branch too: two pull requests can have the same head commit, and each watcher follows its own runs.
+    of_branch = f"&branch={urllib.parse.quote(branch, safe='')}" if branch else ""
     for poll in range(polls):
         try:
             for workflow in list(waiting):
                 runs = json.loads(api("api", f"/repos/{repo}/actions/workflows/{workflow}/runs"
-                                      f"?head_sha={sha}&event={event}&per_page=1"))["workflow_runs"]
+                                      f"?head_sha={sha}&event={event}{of_branch}&per_page=1"))["workflow_runs"]
                 if not runs:
                     if workflow not in started and poll >= ABSENT_AFTER:
                         say(f"{workflow} did not start for this commit.")
@@ -731,8 +734,9 @@ def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
                     waiting.remove(workflow)
                     continue
                 attempt = run["run_attempt"]
-                handled[workflow] = attempt
-                if not should_rerun(run_jobs(repo, run["id"], api), attempt):
+                jobs = run_jobs(repo, run["id"], api)
+                handled[workflow] = attempt        # only once its jobs were read: an error there is tried again
+                if not should_rerun(jobs, attempt):
                     say(f"{workflow} attempt {attempt} is not rerun: a failure is not a lost runner, "
                         f"or it had {RERUNS} reruns.")
                     waiting.remove(workflow)
@@ -978,6 +982,7 @@ def main(argv=None):
                         help="exit 0 when every failed job is a runner not acquired, on attempts 1 to 3")
     parser.add_argument("--watch-rerun", nargs=3, metavar=("REPO", "SHA", "EVENT"),
                         help="wait for the Tests, Acceptance and Wall diff runs of SHA and rerun their lost runners")
+    parser.add_argument("--branch", help="with --watch-rerun: the head branch whose runs are followed")
     parser.add_argument("--run", nargs="+", metavar="MODULE",
                         help="run just these modules, --jobs at a time (a branch pull request)")
     parser.add_argument("--only", nargs="+", metavar="MODULE", help=argparse.SUPPRESS)
@@ -1003,7 +1008,7 @@ def main(argv=None):
         jobs = json.loads(Path(args.should_rerun[0]).read_text())
         return 0 if should_rerun(jobs, args.should_rerun[1]) else 1
     if args.watch_rerun:
-        return watch(*args.watch_rerun)
+        return watch(*args.watch_rerun, branch=args.branch)
     if args.merge_times:
         seen = merge_times(args.merge_times)
         print(f"{len(seen)} module times read into {TIMES.name}.")

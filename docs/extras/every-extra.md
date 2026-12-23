@@ -86,6 +86,8 @@ The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: 
 - **Leaves this Mac:** to the company behind your assistant: a request from the chat, and what the assistant reads to answer it.
 - **The check looks for:** the Telegram receiver is loaded.
 
+<a id="remote-access-preview"></a>
+
 ## Remote access
 
 Garrick's own service that lets an assistant on a phone or another computer read your workspace and save a note or a Todo action, with a reach you set at the Mac. [Its page](remote-access.md) says how to set it up.

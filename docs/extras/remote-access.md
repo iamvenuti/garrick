@@ -1,5 +1,7 @@
 # Extra: remote access
 
+<a id="extra-remote-access-preview"></a>
+
 Remote access lets an assistant on your phone, or on another computer, work with your workspace over a remote connection. It can read a thread, answer follow-up questions, and save a note or an action, by voice where the assistant supports voice. The workspace stays on your Mac. Nothing is served until you turn remote access on in Settings, at the Mac.
 
 It is separate from [phone access](phone-access.md), which uses your assistant provider's own remote features and gives the phone the same reach as the desktop session. Remote access is Garrick's own service, with its own sign-in and its own limits on what a phone may see.

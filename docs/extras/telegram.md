@@ -35,6 +35,25 @@ A retained session saves setup, not tokens as such: the receiver records the inp
 
 **What you accept.** Bot chats on Telegram are not end-to-end encrypted. Every zone may answer in full once the channel is on, so an answer from a walled zone is held on Telegram's servers. Pairing your chat is your acceptance.
 
+## A message when you are away
+
+A session can wait for you for hours while you are out: its notice appears on the Mac and nowhere else. Turn on **Settings › Notifications › Tell my phone when I am away**, and Garrick also sends one Telegram message to your paired chat, with a link that starts a voice conversation with Claude on an iPhone. It is off until you turn it on, and you can turn it on only when a chat is paired (see *Set it up* above).
+
+**When it comes.** The Mac's notice goes out at once, as before. The message follows only when all of these are true:
+
+- The session has waited for at least a minute, and still waits.
+- The Mac is locked, or nobody has touched its keyboard or pointer for five minutes. If Garrick cannot read either of the two, it sends nothing.
+- It is not quiet hours. A wait that is still open when they end is told then, if you are still away.
+- *A session needs me* is on, in the same list.
+
+One wait sends one message, also after Garrick or the Mac restarts. Several waits share one message, and the next message comes at least fifteen minutes later. If you come back or answer first, none is sent. When the bot refuses the message or there is no network, Garrick tries three times, a minute apart. If Garrick stops in the middle of sending, that one message may be lost. It is never sent twice.
+
+**What it says.** The same as the Mac's notice: the thread, and whether it waits for a question or an approval. It never holds the question itself or a line of a note. A session outside your workspace is not named. The link is the same for everybody and carries nothing about your work.
+
+**Make the shortcut, once, on the iPhone.** In the Shortcuts app, make a new shortcut named exactly `Garrick`, with one action: **Start Voice Conversation**, from the Claude app. Then tap the link in a message. It takes one tap after the message, measured on an iPhone with iOS 27: voice starts, and the page behind it closes. With the [Garrick connector](remote-access.md) set up in Claude, ask "what needs me?".
+
+**What it cannot know.** Garrick sees only the Mac it runs on. If you work on another computer, or read this screen for five minutes without touching anything, you look away and get a message. A program that moves the pointer or types may make you look present. Garrick.app must be running.
+
 ## Working beside your desk
 
 An open desktop session does not stop remote questions or notes, and the receiver never types into a live session. A remote change is made by an assistant session that re-reads a file right before it edits, leaves a file with changes you have not committed alone and says so, and commits only the files it changed, by name. A note filed from the chat is a new file, so it never collides with your edits.

@@ -8,11 +8,14 @@ rewriting a file and its fingerprint as an older release would have left them;
 one test installs the v0.6.0 tag itself, when this clone has it.
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
+import re
 import shutil
 import subprocess
 import sys
@@ -1248,7 +1251,7 @@ class TestCommandLine(Case):
         self.assertEqual(["System/tools/scaffold.py"], data["actions"]["replace"])
         self.assertEqual([], json.loads(self.run_update("--json").stdout)["uncommitted"])      # the key is always there
         self.assertNotIn("Changes not committed", r.stdout)
-        r = self.run_update("--apply")
+        r = self.run_update("--apply", "--details")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("Updated 1 file.", r.stdout)
         self.assertIn("Committed as", r.stdout)
@@ -1318,6 +1321,181 @@ class TestCommandLine(Case):
         r = subprocess.run([sys.executable, str(self.root / "System/tools/check.py"), "--root", str(self.root),
                             "--version"], capture_output=True, text=True, env=self.env)
         self.assertIn("Updated on 6 October 2026 from", r.stdout)
+
+
+# What a line of the short report may never hold: a path, a file's name, a command or a flag (#955).
+A_PATH = re.compile(r"/|\\|~|\$|`|--|\b[\w-]+\.(?:py|md|new|json|app|sh|swift|txt|local)\b|\bSystem\b(?! Settings)|\bZones\b|\bgit\b|[0-9a-f]{7,}")
+
+
+class TestTheShortReport(Case):
+    """#955: an update says "Garrick is now X.", then only what the user has to do, one line each and with no path, or "All good."; the full
+    report stays whole, under Details, with --details and in the file it is kept in."""
+
+    def run_update(self, *args):
+        return subprocess.run([sys.executable, str(INSTALL), "--update", str(self.root), *args], capture_output=True, text=True, env=self.env,
+                              stdin=subprocess.DEVNULL)
+
+    @property
+    def now(self):
+        return "Garrick is now %s." % update.release_of(REPO)
+
+    def lines(self, said):
+        """What was printed up to the line that says how to read the details."""
+        return [line for line in said.splitlines() if not line.startswith("To read the details")]
+
+    def test_with_nothing_left_to_do_it_says_all_good_and_nothing_more(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        r = self.run_update("--apply")
+        self.assertEqual((0, self.now + "\nAll good.\n"), (r.returncode, r.stdout), r.stderr)
+
+    def test_the_full_report_is_kept_and_read_again_with_details(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        said = self.run_update("--apply", "--details").stdout
+        short, full = said.split("\nDetails:\n")
+        self.assertEqual(self.now + "\nAll good.\n", short)
+        for line in ("Updated 1 file.", "Committed as ", "System/garrick-version.json now records "):
+            self.assertIn(line, full)
+        head = self.head(self.root)
+        self.assertIn(full.strip(), self.run_update("--details").stdout)
+        r = subprocess.run([sys.executable, str(self.root / "System/tools/release.py"), "update", "--details"], capture_output=True, text=True, env=self.env)
+        self.assertIn(full.strip(), r.stdout)
+        self.assertEqual("", self.git(self.root, "status", "--porcelain"))      # kept where no commit takes it
+        self.assertEqual(head, self.head(self.root))                            # and reading it changes nothing
+
+    def test_every_line_of_the_full_report_is_kept(self):
+        """Decision 7 of the build: nothing of the report as it was is lost; only what is said first changes."""
+        path = "System/skills/threads/SKILL.md"
+        self.as_if_older(path, "older wording\n", "my own wording\n")
+        self.as_if_older("System/rules.md", "# older rules\n", "# my rules\n")
+        seen = {}
+        real = update.say_applied
+        with mock.patch.object(update, "say_applied", lambda p, result: seen.setdefault("full", real(p, result))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, update.main([str(self.root), "--apply"]))
+        kept = (self.root / "System/generated/garrick-update.txt").read_text()
+        self.assertIn(path + ".new", seen["full"])
+        for line in seen["full"].splitlines():
+            self.assertIn(line, kept.splitlines())
+
+    def test_a_file_to_choose_about_is_one_line_with_no_path(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n", "# mine\n")
+        said = self.lines(self.run_update("--apply").stdout)
+        self.assertEqual([self.now, "- 1 file needs your choice: say \u201cmerge the update\u201d."], said)
+
+    def test_a_file_with_changes_not_committed_is_said_and_counted_once(self):
+        for path in ("System/tools/scaffold.py", "System/tools/correct.py"):
+            self.as_if_older(path, "# older\n", "# committed\n")
+        for path in ("System/tools/scaffold.py", "System/tools/correct.py"):
+            (self.root / path).write_text("# older\n")
+        said = self.lines(self.run_update("--apply").stdout)
+        self.assertEqual([self.now, "- 2 files were not updated: they have changes that are not committed. Commit them, then update again."], said)
+
+    def test_an_update_that_was_refused_never_says_all_good(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\necho no\nexit 1\n")
+        hook.chmod(0o755)
+        r = self.run_update("--apply")
+        first = r.stdout.split("\nDetails:\n")[0]
+        self.assertEqual("The update did not finish.", first.splitlines()[0])
+        self.assertNotIn("All good", r.stdout)
+        self.assertIn("the change was refused", first)
+        self.assertIn("System/tools/scaffold.py", r.stdout.split("\nDetails:\n")[1])      # the details follow at once
+
+    def everything(self):
+        """A plan and a result that hold one of every kind of line the full report has."""
+        needs = {k: v for k, v in vars(update).items() if k.startswith("NEED_")}
+        skipped = [("System/tools/a.py", "it has changes not committed; commit or discard them, then run again"),
+                   ("System/tools/b.py", "a symbolic link stands on the way to it"),
+                   ("System/tools/c.py", "the commit was refused, so it was put back: git commit failed in /Users/dana/ws: no"),
+                   ("System/tools/d.py", "a file is there now"),
+                   ("System/skills/threads/SKILL.md", update.WRAP_HELD), ("System/status/x.py", update.VIEW_HELD), ("System/status/y.py", update.WORK_HELD),
+                   (update.RULES, "the skills that carry the procedures it points to are not updated yet (System/skills/x/SKILL.md); merge or commit them, then run again"),
+                   ("Zones/Work/.git/hooks", "a hook of yours is there, so it is left as it is; add this line to it: python3 /x/check.py"),
+                   ("Zones/Work/.git/hooks/post-merge", "not Garrick's, so it is left as it is; add python3 /x/check.py"),
+                   ("Wikis/.git/hooks/pre-commit", "the wikis' wall check was not installed: /x/Wikis already has a pre-commit hook; add this line"),
+                   ("a repository's hooks", "the wall check was not installed there: Work: /x/Zones/Work" + update.NO_GIT_FOLDER),
+                   (update.RETIRED_FONTS, "it holds files Garrick did not ship (System/status/fonts/mine.txt), so the folder was left as it is"),
+                   ("System/status/app/Old.swift", "it changed since the report, so it is left as it is")]
+        then = [update.said_with("To do: something with %s in /Users/dana/ws/System/x.py." % k, v) for k, v in sorted(needs.items())]
+        then += [update.to_do("move /Users/dana/ws/System/y.py by hand"), "Rebuilt Garrick.app: /Users/dana/Applications/Garrick.app."]
+        result = {"done": {"replace": ["System/tools/e.py"], "add": ["System/tools/f.py"], "restore": [], "merge": ["System/tools/g.py", "System/tools/h.py"]},
+                  "skipped": skipped, "commits": ["1234abc in the workspace"], "hooks": ["Work"], "hooks_added": [], "tidied": [], "page_gone": [],
+                  "app_gone": [], "problems": ["System/tools/e.py: broken"], "stamped": False, "unstamped": "the stamp in System/garrick-version.json was refused",
+                  "then": then, "allowlist": {"add": [], "remove": [], "record": False, "problem": ".claude/settings.json does not read"}}
+        p = {"actions": dict({k: [] for k in update.KINDS}, split=["System/rules.md"]), "to": {}, "renames": [
+            {"plist": "/Users/dana/Library/LaunchAgents/garrick.backup.plist", "state": "rename", "job": "backup", "new": "gr-backup", "commands": []}]}
+        return p, result, needs
+
+    def test_no_kind_of_line_puts_a_path_outside_the_details(self):
+        p, result, needs = self.everything()
+        short = update.short_report(p, result)
+        self.assertFalse(short["good"])
+        said = [short["line"]] + [n["say"] + " " + n["word"] for n in short["needs"]]
+        for line in said:
+            self.assertIsNone(A_PATH.search(line), line)
+            self.assertNotIn("\n", line)
+        for text in needs.values():
+            self.assertIn(text, " ".join(said))
+        self.assertIn(update.UNDECLARED, " ".join(said))
+        self.assertEqual(len(said), len(set(said)))
+
+    def test_every_kind_of_failure_is_said_first(self):
+        p, result, _ = self.everything()
+        clean = dict(result, skipped=[], problems=[], unstamped="", then=[], done={k: [] for k in ("replace", "add", "restore", "merge")},
+                     allowlist={"add": ["x"], "remove": [], "record": True, "problem": ""})
+        p = dict(p, renames=[], actions={k: [] for k in update.KINDS})
+        self.assertTrue(update.short_report(p, clean)["good"])
+        for more in ([dict(skipped=[s]) for s in result["skipped"] if s[0] != update.RETIRED_FONTS]
+                     + [dict(then=[t]) for t in result["then"] if getattr(t, "need", "")]
+                     + [dict(problems=["x"]), dict(unstamped="x"), dict(allowlist=result["allowlist"]), dict(skipped=[("a/new/kind", "a reason nobody placed")])]):
+            with self.subTest(more):
+                short = update.short_report(p, dict(clean, **more))
+                self.assertFalse(short["good"])
+                self.assertEqual(1, len(short["needs"]))
+        for quiet in (dict(skipped=[s for s in result["skipped"] if s[0] == update.RETIRED_FONTS]), dict(then=[result["then"][-1]])):
+            self.assertTrue(update.short_report(p, dict(clean, **quiet))["good"], quiet)
+
+    def worktree(self, where, name="copy"):
+        """A git worktree of a repository outside the workspace, at `where`."""
+        main = self.base / ("main-" + name)
+        main.mkdir()
+        self.git(main, "init", "-q")
+        (main / "a.txt").write_text("a\n")
+        self.commit(main, "first")
+        self.git(main, "worktree", "add", "-q", str(where), "-b", name)
+        self.assertTrue((where / ".git").is_file())
+        return main
+
+    def project(self):
+        """A project of Work's, committed, for a repository to stand in."""
+        sys.path.insert(0, str(REPO / "tests"))
+        from fixtures import project_hub, write
+        project = self.root / "Zones" / "Work" / "Cedar Review"
+        write(project / "Cedar Review.md", project_hub("Work", "Cedar Review", "acme"))
+        return project
+
+    def skipped(self):
+        return [line for line in update.say_applied(self.plan(), self.apply()).splitlines() if line.startswith("Skipped")]
+
+    def test_a_worktree_in_a_zone_gets_no_line(self):
+        self.worktree(self.project() / "code-copy")
+        self.assertEqual([], self.skipped())
+        self.assertEqual(self.now + "\nAll good.\n", self.run_update("--apply").stdout)
+
+    def test_a_folder_that_is_broken_and_no_worktree_keeps_its_line(self):
+        project = self.project()
+        self.worktree(project / "good-copy", "good")
+        main = self.worktree(project / "lost-copy", "lost")
+        shutil.rmtree(main)                                              # its main repository is gone: broken, and no longer a worktree in order
+        apart = project / "apart"
+        apart.mkdir()
+        self.git(apart, "init", "-q", "--separate-git-dir", str(self.base / "apart.git"))
+        (said,) = self.skipped()
+        self.assertIn("lost-copy" + update.NO_GIT_FOLDER, said)
+        self.assertIn("apart" + update.NO_GIT_FOLDER, said)
+        self.assertNotIn("good-copy", said)
+        self.assertIn("The wall check could not be installed everywhere.", self.run_update("--apply").stdout)
 
 
 class TestZoneWallsStep(Case):
@@ -3245,7 +3423,7 @@ class TestLinkOffer(Case):
 
     def test_with_no_terminal_it_says_how_many_changes_no_note_and_says_nurture_can_do_it_later(self):
         before = [f.read_bytes() for f in self.live()]
-        r = self.run_update()
+        r = self.run_update("--details")                                        # an offer nobody was asked is one of the details (#955)
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("4 lines in your notes write a link that opens Obsidian", r.stdout)
         self.assertIn("3 can become a link to the file itself", r.stdout)
@@ -3258,7 +3436,7 @@ class TestLinkOffer(Case):
     def test_an_update_with_no_terminal_asks_again_at_the_next_one(self):
         self.run_update()
         self.as_if_older("System/tools/scaffold.py", "# older again\n")
-        r = self.run_update()
+        r = self.run_update("--details")
         self.assertIn("lines in your notes write a link that opens Obsidian", r.stdout)
         self.assertEqual({}, self.offers())
         self.as_if_older("System/tools/scaffold.py", "# older once more\n")
@@ -3339,7 +3517,7 @@ class TestLinkOffer(Case):
         for f in self.live():
             f.write_text(f.read_text().replace(KICKOFF_LINK, GONE_LINK))
         self.commit(self.work, "links to nothing")
-        r = self.run_update()
+        r = self.run_update("--details")
         self.assertIn("None of them leads to one file", r.stdout)
         self.assertEqual({}, self.offers())
         lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, False, True)

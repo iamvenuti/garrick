@@ -7,8 +7,8 @@ description: >
   instruction files into the local file beside each. Use when the user says
   "update Garrick", "update the workspace", "what would an update change?",
   "is my Garrick up to date?", "is there a newer Garrick?", "tell me when a
-  new Garrick is out", "what changed for me?", "merge the update", "finish the update", or "split my
-  rules", and when `System/tools/check.py` or the status page says a newer
+  new Garrick is out", "what changed for me?", "merge the update", "finish the update", "refresh the
+  hooks", or "split my rules", and when `System/tools/check.py` or the status page says a newer
   Garrick is out, an update waits to be merged, or an instruction file
   differs from what Garrick shipped.
 ---
@@ -118,8 +118,22 @@ the same line.
    Or only what the user picked, the paths exactly as the report gave them:
    `--apply --only "System/tools/check.py,System/status/status.py"`.
    Each repository gets one commit, `Garrick: update to <version>`, holding
-   the `.new` files too, so `git revert` undoes it. Say what it printed, in
-   short, the steps it took after the files included.
+   the `.new` files too, so `git revert` undoes it.
+
+   **Say its short report, and no more.** It prints "Garrick is now 0.16.0."
+   and then either "All good." or one line for each thing the user has to do.
+   Say those lines as they are, then offer the rest in one short question:
+   "Do you want the details?" Never add a file, a path, a build or a step it
+   took by itself to the first answer. An update that says it did not finish
+   is never "all good": say that first, and what it asks for. On a yes to the
+   details, or "what did it do?", read the full report, which names every file
+   and every step:
+   ```sh
+   python3 System/tools/release.py update --details
+   ```
+   It downloads nothing and changes nothing: it prints the report the last
+   update kept in `System/generated/garrick-update.txt`. For each line the
+   user has to act on, find in it what the line stands for before you help.
 
    **Garrick files with changes not committed.** When the report lists some
    (the dry run's `uncommitted`), do not apply yet. Say which files, and in
@@ -275,7 +289,8 @@ per zone. Each is its own yes: `--apply --clean people`, `--clean ledger` or
 
 ## Kept hooks
 
-When the report's *Then* offers to refresh the kept hooks, the guard hooks run
+When the update says "The guard hooks are from an older Garrick", the user says
+"refresh the hooks", or the report of what would change offers it, the guard hooks run
 from a Garrick download kept outside the workspace, and its hook files differ
 from the newer Garrick's. Name the folder and the files as the report gives
 them, say that the settings are not changed, and ask: "Copy the newer hook

@@ -74,6 +74,8 @@ LIST = {
                        "TestThePanels"),
     "band-update": ("Settings, About, Update the band: AppSettings.swift updateBand(), page_action.py band-update", "TestThePanels"),
     "band-download": ("Settings, About, Update the band, with no release to be had: page_action.py band_update()", "TestThePanels"),
+    "hooks-refresh": ("Settings, About, Update the hooks beside its line of the update's report: AppSettings.swift refreshHooks(), "
+                      "page_action.py hooks_refresh()", "TestThePanels"),
     "count": ("Settings, Memory: what the changes would do, status.py MEMORY_JS, page_action.py memory-preview", "TestThePanels"),
     "note-read": ("Explore's Preview could not read the note: status.py NOTE_JS, page_action.py note-read", "TestThePanels"),
     "note-open": ("Open in default app did not open the note: status.py NOTE_JS, page_action.py note-open", "TestThePanels"),

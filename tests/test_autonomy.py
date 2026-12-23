@@ -303,8 +303,8 @@ NEW_VOCABULARY = ("approval matrix", "standing permission", "standing approval",
 
 
 def read_skill(path: Path) -> str:
-    """A file's text; the threads skill's (#512) is its dispatcher and its references together."""
-    if path == SKILLS / "threads" / "SKILL.md":
+    """A file's text; a split skill's (#512, #941) is its core and its references together."""
+    if path.name == "SKILL.md" and (path.parent / "reference").is_dir():
         files = [path] + sorted((path.parent / "reference").glob("*.md"))
         return "\n".join(f.read_text(encoding="utf-8") for f in files)
     return path.read_text(encoding="utf-8")
@@ -567,6 +567,7 @@ class WallRefusalTest(unittest.TestCase):
     # refused ends on them in the card that stays on the page (#107).
     ROUTES = (REPO / "template" / "System" / "rules.md",
               SKILLS / "meetings" / "SKILL.md",
+              SKILLS / "meetings" / "reference" / "prep.md",
               SKILLS / "intake" / "SKILL.md",
               SKILLS / "intake" / "intake.py",
               SKILLS / "threads" / "reference" / "wall-check.md",

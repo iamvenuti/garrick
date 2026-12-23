@@ -29,6 +29,11 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 SKILLS = REPO / "template" / "System" / "skills"
 MEETINGS = SKILLS / "meetings" / "SKILL.md"
+
+
+def meetings_text():
+    """The skill's core and its references together (#941)."""
+    return "\n".join(f.read_text(encoding="utf-8") for f in [MEETINGS] + sorted((MEETINGS.parent / "reference").glob("*.md")))
 ROUTE = "## Nothing there yet: from an ordinary request to a saved brief"
 PREP = '## Prep: "prep me for X", "brief me for X", "prepare a brief for X"'
 SCAFFOLD = REPO / "template" / "System" / "tools" / "scaffold.py"
@@ -112,7 +117,7 @@ JOURNEYS = [
 def route() -> str:
     """The route's section, with the blockquote markers taken off, so a question
     that wraps over two lines reads as the one sentence the user hears."""
-    return re.sub(r"(?m)^[ \t]*>[ \t]?", "", section(MEETINGS.read_text(encoding="utf-8"), ROUTE))
+    return re.sub(r"(?m)^[ \t]*>[ \t]?", "", section(meetings_text(), ROUTE))
 
 
 def preamble() -> str:
@@ -196,7 +201,7 @@ class JourneysTest(unittest.TestCase):
     def test_the_route_writes_and_says_so_without_loosening_prep(self):
         """Two promises, kept apart: *Prep* reads until it is asked, this route
         writes. Neither sentence is in the other's section."""
-        text = MEETINGS.read_text(encoding="utf-8")
+        text = meetings_text()
         prep, mine = flat(section(text, PREP)), preamble()
         self.assertIn("Read-only by default", prep)
         self.assertIn("It writes a file only when the user asks to save the brief (step 7).", prep)
@@ -227,7 +232,7 @@ class RoutesTest(unittest.TestCase):
     `test_skills.py` refuses, and an ordinary request has no phrase to own."""
 
     def test_prep_sends_the_dead_end_here(self):
-        prep = flat(section(MEETINGS.read_text(encoding="utf-8"), PREP))
+        prep = flat(section(meetings_text(), PREP))
         self.assertIn("Nothing found at all, and the request names work to prepare for: *Nothing there yet*, "
                       "below, which sets up just enough to answer it and comes back here.", prep)
         self.assertIn("Two parties of the same name: *Nothing there yet*, step 4, which is the same question.",

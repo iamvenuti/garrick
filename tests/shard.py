@@ -124,6 +124,10 @@ TOUCH_MAP = {
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
+    # A skill split into references (#941): the wall rules stay in the core, and each phrase leads to a file. Its readers too.
+    "template/System/skills/meetings/": ["test_skills", "test_docs", "test_skill_split", "test_meetings", "test_autonomy",
+                                         "test_onboarding", "test_recall_results", "test_work_in"],
+    "tests/test_skill_split.py": ["test_skill_split"],
     "tests/walls/": ["test_walls_cases"],
     # The concept check (#654) and the pages it reads.
     "tests/concept_gate.py": ["test_concept_gate"],

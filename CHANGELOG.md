@@ -15,6 +15,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 - Your to-do list gets fewer lines. The nightly sweep reads your meetings only and no longer copies each thread's next action, which stays in the thread. A line is something only you can do, or something a named person is waiting for. A reworded line keeps its first date, so it still expires on time, and lines a wrap adds follow the same rules as the rest. Lines already on your list stay as they are (#939).
 - The nightly sweep makes no assistant call when no meeting is new or changed. *What's open* gives the assistant the lines it needs, so it no longer opens each note (#940).
+- The `meetings`, `todo` and `intake` skills are split, as `threads` is: your assistant reads a short core and then only the procedure it needs. Filing one mail used to load the instructions for briefings and for the wiki's upkeep too. Every rule about walls stays in the core. If you have changed one of these three files, the update may leave Garrick's version beside yours as a `.new` (#941).
 - Remote access is no longer a preview. It stays off until you turn it on (#968).
 - The README and the introduction deck start from the written state of each piece of work: where it stands, what comes next and who it's waiting on. The README's *What Garrick keeps for you* now has four parts: your meetings and reading, how the record stays usable, walls, and asking from your phone. The deck loses one slide and has 12.
 

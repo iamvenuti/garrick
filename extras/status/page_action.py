@@ -2209,7 +2209,7 @@ def machine_lib(ws: Path):
     return box._machine(ws) if box is not None else None
 
 
-REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions")
+REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end")
 REMOTE_READS = ("waiting",)       # asks for the panel as it is now, and changes nothing: opening Settings › Remote access reads the waiting sign-ins again (#827)
 REMOTE_NOT_INSTALLED = "Remote access is not installed."
 
@@ -2244,7 +2244,7 @@ def remote_view(ws: Path, mod=None):
 
 
 def remote_access(ws: Path, req: dict) -> dict:
-    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, sessions, done by the extra's own
+    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, sessions, sessions-end, done by the extra's own
     settings_actions.run(ws, req) -> dict. Only the app's bridge sends it (PAGE_ONLY), so no remote caller, session or
     ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
     The reply carries `remote_view`, the panel read again after the action, a refusal's too."""

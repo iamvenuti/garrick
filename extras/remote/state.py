@@ -477,12 +477,13 @@ def view(ws: Path) -> Dict[str, Any]:
 
 
 def session_switch(g: Dict[str, Any]) -> Dict[str, Any]:
-    """Whether this connection may start a Claude Code session (#952), and why it cannot be turned on, or "". Reads; writes nothing."""
+    """Whether this connection may start a Claude Code session (#952), why it cannot be turned on, or "", and how many it has open. Reads; writes nothing."""
     try:
         start = sibling("tools/session_start")
-        return {"on": start.allowed(g["id"], home()), "cannot": start.cannot(str(g.get("kind") or ""), g.get("classes") or [])}
+        return {"on": start.allowed(g["id"], home()), "cannot": start.cannot(str(g.get("kind") or ""), g.get("classes") or []),
+                "open": len(start.open_of(g["id"], home()))}
     except Exception:
-        return {"on": False, "cannot": "It cannot be read now."}
+        return {"on": False, "cannot": "It cannot be read now.", "open": 0}
 
 
 def _ago(seconds: float) -> str:

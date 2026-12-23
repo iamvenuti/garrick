@@ -2,7 +2,7 @@
 """settings_actions.py: the changes Settings makes to remote access, at the Mac (preview).
 
 `run(ws, req)` is the one door. The page-only verb `remote` sends its `action` here: `enable`, `pause`, `resume`, `off`, `pair`,
-`zone`, `revoke`, `rename` and `sessions`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
+`zone`, `revoke`, `rename`, `sessions` and `sessions-end`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
 page-only, so a request that came from a chat or a remote client never reaches it.
 
 Each answer is a dict: {"ok": bool, "say": one plain sentence, ...}. `pair` also returns `code` and `seconds`: the code is shown once
@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, Optional
 
 sys.dont_write_bytecode = True
 
-ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions")
+ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end")
 
 
 def _sib(name: str):
@@ -280,9 +280,24 @@ def _rename(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "say": "The name is saved." if label else "The name is removed. The assistant's own name shows."}
 
 
+def _sessions_end(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
+    """End the Claude Code sessions a connection has open. It works with remote access off or paused too."""
+    state, start = _sib("state"), _sib("tools/session_start")
+    row = next((g for g in state.grants(ws) if g["id"] == str(req.get("grant") or "")), None)
+    if row is None:
+        return _no("That connection is not active.")
+    recs = start.open_of(row["id"], state.home())
+    if not recs:
+        return {"ok": True, "say": "It has no session open."}
+    still = len(start.finish(recs, state.home()))
+    if still:
+        return _no("%d of its sessions did not end yet. Try again in a moment." % still)
+    return {"ok": True, "say": "Its session is ended." if len(recs) == 1 else "Its %d sessions are ended." % len(recs)}
+
+
 _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
     "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke,
-    "rename": _rename, "sessions": _sessions}
+    "rename": _rename, "sessions": _sessions, "sessions-end": _sessions_end}
 
 
 def view(ws) -> Dict[str, Any]:

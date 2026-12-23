@@ -38,10 +38,13 @@ if how == "exits":
     sys.exit(1)
 if how == "stubborn":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if how in ("stays", "stubborn"):
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
 os.makedirs(home + "/.claude/sessions", exist_ok=True)
 mine = home + "/.claude/sessions/%%d.json" %% os.getpid()
 json.dump({"pid": os.getpid(), "startedAt": int(time.time() * 1000) - (9000000 if how == "left-over" else 0), "bridgeSessionId": None if how == "no-control" else "session_0123456789abcdefABCD%%04d" %% (os.getpid() %% 10000)}, open(mine, "w"))
-print("ready")
+if how != "stays":
+    print("ready")
 while not os.path.exists(home + "/leave"):
     time.sleep(0.05)
 ''' % sys.executable
@@ -66,7 +69,20 @@ class Case(support.ToolsCase):
         self.role("solo")
         self.trust(str(self.root))
         self.s = self.session(writable=("Work", "Knowledge", "docs"))
+        for gid in ("grant-one", "grant-two"):
+            self.connect(gid)
         ss.allow(self.s.grant_id, True)
+
+    def connect(self, gid):
+        """A connection in the service's own list, which is where a session's holder looks for it."""
+        with mod("store").txn() as db:
+            db["grants"][gid] = {"client_id": "c", "name": "Test phone", "classes": ["read", "write"], "created": "2026-12-01", "revoked": False, "zones": {}}
+
+    def ended(self, op, seconds=20):
+        until = time.time() + seconds
+        while ss.alive(op) and time.time() < until:
+            time.sleep(0.05)
+        self.assertFalse(ss.alive(op), "the session is still held")
 
     def tearDown(self):
         """Every stand-in this test started is gone when it ends."""
@@ -120,7 +136,9 @@ class TestAStart(Case):
         self.assertEqual(("preview", "Work", "Work"), (got["state"], got["zone"], got["name"]))
         self.assertEqual(ss.shown(self.root / "Zones" / "Work"), got["folder"])
         self.assertTrue(got["mac"])
-        self.assertIn("does not keep it inside the zone", got["say"])
+        self.assertIn("no thread is read until the owner writes to it", got["say"])
+        for true in ("also outside its zone", "settings allow runs without asking", "Garrick cannot check that the owner answered"):
+            self.assertIn(true, got["say"])
         self.assertEqual([], self.calls())
         self.assertEqual({"sessions": [], "say": "No session started from here is open."}, ss.listing(self.s))
 
@@ -131,9 +149,10 @@ class TestAStart(Case):
         self.assertEqual("Work, " + thread, got["name"])
         self.assertRegex(got["link"], r"^https://claude\.ai/code/session_[0-9A-Za-z]+$")
         call, = self.calls()
-        self.assertEqual(["--permission-mode", "manual", "--remote-control", "Work, " + thread,
-                          'Open the thread "%s" of the project "%s": read its Resume here block, say in a few words where it stands, and wait for me. '
-                          "Change nothing before I answer." % (thread, project)], call["argv"])
+        self.assertEqual(["--permission-mode", "manual", "--remote-control", "Work, " + thread], call["argv"])      # and no sentence after it: it waits for the owner
+        self.assertEqual("Open %s in %s" % (thread, project), got["first"])
+        self.assertIn("has read no thread", got["say"])
+        self.assertIn("say first: Open %s in %s." % (thread, project), got["say"])
         self.assertEqual((str(self.root / "Zones" / "Work"), True), (call["cwd"], call["tty"]))
 
     def test_nothing_of_the_services_environment_reaches_it(self):
@@ -205,6 +224,39 @@ class TestRefused(Case):
         from tools import reads
         with mock.patch.object(reads.Reads, "find_place", return_value=("Work", "Work/Acme $(id)", "")):
             self.refused(ss.preview(self.s, "Work", "Acme"), "bad_name")
+
+    def test_a_name_whose_note_claude_code_reads_as_instructions(self):
+        from tools import reads
+        project, _ = self.place()
+        for bad in ("claude", "CLAUDE", "Agents", "AGENTS.md", "Claude.local", "\uff23\uff2c\uff21\uff35\uff24\uff25"):
+            with self.subTest(bad=bad), mock.patch.object(reads.Reads, "find_place", lambda r, where: ("Work", where, "")):
+                for what in ((bad,), (project, bad)):
+                    got = ss.preview(self.s, "Work", *what)
+                    self.refused(got, "bad_name")
+                    self.assertIn("as instructions", got["say"])
+        with mock.patch.object(reads.Reads, "find_place", return_value=("Work", "Work/Acme/CLAUDE", "")):
+            self.refused(ss.preview(self.s, "Work", "Acme", "Other"), "bad_name")             # by the folder's own spelling too
+        self.assertFalse(ss.instructions("Claude rollout"))
+
+    def test_the_holder_makes_the_command_itself_and_takes_none_from_a_record(self):
+        op = "00112233445566bb"
+        exe = str(self.home / "claude")
+        rec = {"id": op, "state": "starting", "grant": ss.who("grant-one"), "zone": "Work", "project": None, "thread": None, "name": "--other", "created": time.time(),
+               "argv": [exe, "--from-the-record"], "folder": "/"}
+
+        def hold(rec, mode="manual"):
+            ss.write(ss.folder() / (op + ".json"), rec)
+            return subprocess.run([sys.executable, ss.__file__, "hold", str(ss.folder()), op, exe, mode], cwd=str(self.root / "Zones" / "Work"), env=ss.environment(),
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        for bad in ({"zone": "Work; id"}, {"zone": ""}, {"project": "--print"}, {"project": "Acme", "thread": "CLAUDE"}):
+            self.assertEqual(2, hold(dict(rec, **bad)), bad)
+        self.assertEqual(2, hold(rec, "auto"))
+        self.assertEqual([], self.calls())
+        self.assertEqual(0, hold(rec))
+        until = time.time() + 10
+        while not self.calls() and time.time() < until:
+            time.sleep(0.05)
+        self.assertEqual((["--permission-mode", "manual", "--remote-control", "Work"], str(self.root / "Zones" / "Work")), (self.calls()[0]["argv"], self.calls()[0]["cwd"]))
 
     def test_a_place_that_is_not_there_and_a_thread_with_no_project(self):
         self.refused(ss.preview(self.s, "Work", "No such project"))
@@ -278,6 +330,9 @@ class TestAPromptOrAFailure(Case):
                 self.assertEqual("needs_the_mac", got.get("error"), got)
                 self.assertIn(words, got["say"])
                 self.gone(self.calls()[-1]["pid"])
+                until = time.time() + 5                                    # its holder ends a moment after it
+                while ss.running() and time.time() < until:
+                    time.sleep(0.05)
                 self.assertEqual([], ss.running())
 
     def test_remote_control_that_does_not_come_on_or_a_session_that_ends_at_once(self):
@@ -366,6 +421,80 @@ class TestItsLife(Case):
             self.assertEqual("no_session", ss.end(self.s, odd)["error"])
         self.assertIsNone(stranger.poll())
 
+    def orphan(self):
+        """A session whose holder is killed and which goes on: it takes no notice that its terminal closed."""
+        self.how("stays")
+        got = self.go("Work")
+        self.assertEqual("started", got.get("state"), got)
+        rec = ss.read(ss.folder() / (got["session"] + ".json"))
+        out = subprocess.run(["/bin/ps", "-o", "ppid=", "-p", str(rec["pid"])], capture_output=True, text=True).stdout
+        os.kill(int(out), signal.SIGKILL)
+        self.ended(got["session"])
+        os.kill(rec["pid"], 0)                                             # it is still there
+        self.addCleanup(lambda: ss.left(rec) and os.kill(rec["pid"], signal.SIGKILL))
+        return got, rec
+
+    def test_one_whose_holder_died_is_still_listed_counted_and_ended(self):
+        got, rec = self.orphan()
+        self.assertEqual([got["session"]], [r["session"] for r in ss.listing(self.s)["sessions"]])
+        self.assertEqual(1, len(ss.running()))
+        self.assertEqual(1, len(ss.open_of("grant-one", self.remote)))
+        self.assertEqual("ended", ss.end(self.s, got["session"])["state"])
+        self.gone(rec["pid"])
+        self.assertEqual([], ss.running())
+
+    def test_an_id_used_again_is_not_it_and_one_that_cannot_be_told_is_kept(self):
+        got, rec = self.orphan()
+        path = ss.folder() / (got["session"] + ".json")
+        with mock.patch.object(ss, "began", return_value=None):
+            self.assertEqual(1, len(ss.running()))
+            with mock.patch.object(ss.os, "kill") as kill:
+                ss.tell_end(rec)
+                kill.assert_not_called()
+        (ss.folder() / (got["session"] + ".end")).unlink()
+        ss.write(path, dict(rec, began="Tue Dec 1 00:00:00 2026"))             # the same id, another start: somebody else's
+        self.assertEqual("no_session", ss.end(self.s, got["session"])["error"])
+        self.assertFalse(path.exists())
+        os.kill(rec["pid"], 0)
+
+    def test_an_orphan_of_a_connection_that_is_gone_is_ended_at_the_next_look(self):
+        got, rec = self.orphan()
+        mod("store").revoke("grant-one")
+        ss.running()
+        self.gone(rec["pid"])
+
+    def test_the_holder_looks_in_the_stores_own_file(self):
+        self.assertEqual(mod("store").AUTH_FILE, ss.GRANTS)
+
+    def test_the_stores_own_revoke_ends_the_sessions_of_that_connection_and_no_other(self):
+        """A refresh token used twice closes the grant inside the store (#952): the holder sees it in the service's own list."""
+        store = mod("store")
+        gid = store.create_grant("client-a", "Phone", ["read", "write"], None)
+        ss.allow(gid, True)
+        other, mine = self.go("Work"), self.go("Work", s=self.session(writable=("Work",), grant_id=gid))
+        pair = store.issue(gid, "client-a", ["read"], "https://home.example.test/mcp")
+        self.assertIsNotNone(store.rotate(pair["refresh"], ["read"]))
+        time.sleep(5)                                                      # longer than two looks of the holder
+        self.assertTrue(ss.alive(mine["session"]), "one in use was ended")
+        self.assertIsNone(store.rotate(pair["refresh"], ["read"]))
+        self.assertIsNone(store.get_grant(gid))
+        self.ended(mine["session"])
+        self.assertTrue(ss.alive(other["session"]))
+
+    def test_a_real_session_of_the_service_that_holds_two_zones_sees_only_the_one_its_chat_works_in(self):
+        base = mod("context").Session(grant_id="grant-two", workspace=self.root, classes=frozenset(("read", "write")), readable=frozenset(("Knowledge", "docs")),
+                                      writable=frozenset(), secret=b"k" * 32, held=(("Personal", True, True, "m-p"), ("Work", True, True, "m-w")))
+        ss.allow("grant-two", True)
+        work, personal, none = base.within("Work"), base.within("Personal"), base.within("")
+        self.assertEqual(common.CHANGE_ZONE, ss.preview(personal, "Work")["error"])
+        got = self.go("Work", s=work)
+        shown = ss.preview(work, "Work")
+        self.assertTrue(common.is_refusal(ss.start(personal, "Work", confirmation=shown["confirmation"])))
+        for other in (personal, none):
+            self.assertEqual([], ss.listing(other)["sessions"])
+            self.assertEqual("no_session", ss.end(other, got["session"])["error"])
+        self.assertEqual("ended", ss.end(work, got["session"])["state"])
+
     def test_another_connection_or_a_chat_in_another_zone_neither_sees_nor_ends_it(self):
         got = self.go("Work")
         for other in (self.session(writable=("Work",), grant_id="grant-two"), self.session(readable=("Personal",), writable=("Personal",))):
@@ -408,6 +537,8 @@ class TestTheTools(Case):
             for claim in ("owner agreed", "said yes", "approved", "approval", "consent", "garrick knows"):
                 self.assertNotIn(claim, t.description.lower(), name)
         self.assertIn("cannot check that", listed["session_start"].description)
+        self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True)},
+                         {n: (t.annotations.destructive_hint, t.annotations.idempotent_hint) for n, t in listed.items()})
 
     def test_a_session_from_the_preview_to_the_end_and_no_log_line_names_it_or_its_link(self):
         with self.assertLogs(level="DEBUG") as logs:
@@ -443,15 +574,31 @@ class TestTheSwitch(Case):
         return self.actions.run(self.root, dict({"action": "sessions"}, **req))
 
     def test_off_on_and_off_again_and_the_tool_follows(self):
-        self.assertEqual({"on": False, "cannot": ""}, self.state.session_switch(self.rows[0]))
+        self.assertEqual({"on": False, "cannot": "", "open": 0}, self.state.session_switch(self.rows[0]))
         self.assertEqual("sessions_off", ss.preview(self.s, "Work")["error"])
         self.assertTrue(self.do(grant="grant-one", on=True)["ok"])
-        self.assertEqual({"on": True, "cannot": ""}, self.state.session_switch(self.rows[0]))
+        self.assertEqual({"on": True, "cannot": "", "open": 0}, self.state.session_switch(self.rows[0]))
         got = self.go("Work", s=self.session(writable=("Work",), grant_id="grant-one"))
         self.assertEqual("started", got["state"])
         self.assertTrue(self.do(grant="grant-one", on=False)["ok"])
         self.assertTrue(ss.alive(got["session"]), "turning it off ended a session that is open")
-        self.assertNotIn("grant-one", (ss.folder() / "allowed.json").read_text())
+        self.assertFalse(ss.allowed("grant-one"))
+        self.assertEqual({}, json.loads((ss.folder() / "allowed.json").read_text()))
+
+    def test_settings_counts_the_open_ones_and_ends_them_with_remote_access_off_too(self):
+        self.do(grant="grant-one", on=True)
+        s = self.session(writable=("Work",), grant_id="grant-one")
+        first, second = self.go("Work", s=s), self.go("Work", s=s)
+        ss.allow("grant-two", True)
+        other = self.go("Work", s=self.session(writable=("Work",), grant_id="grant-two"))
+        self.do(grant="grant-one", on=False)
+        self.state.set_status("off")
+        self.assertEqual({"on": False, "cannot": "", "open": 2}, self.state.session_switch(self.rows[0]))
+        got = self.actions.run(self.root, {"action": "sessions-end", "grant": "grant-one"})
+        self.assertEqual({"ok": True, "say": "Its 2 sessions are ended."}, got)
+        self.assertEqual(0, self.state.session_switch(self.rows[0])["open"])
+        self.assertEqual([False, False, True], [ss.alive(x["session"]) for x in (first, second, other)])
+        self.assertFalse(self.actions.run(self.root, {"action": "sessions-end", "grant": "gone"})["ok"])
 
     def test_why_it_cannot_be_turned_on(self):
         self.assertIn("only reads", self.state.session_switch(self.rows[1])["cannot"])
@@ -468,12 +615,8 @@ class TestTheSwitch(Case):
     def test_a_connection_that_is_revoked_loses_the_switch_and_its_sessions_end(self):
         self.do(grant="grant-one", on=True)
         got = self.go("Work", s=self.session(writable=("Work",), grant_id="grant-one"))
-        with mock.patch.object(self.store, "revoke", lambda g: True):
-            self.assertTrue(self.actions.run(self.root, {"action": "revoke", "grant": "grant-one"})["ok"])
-        until = time.time() + 15
-        while ss.alive(got["session"]) and time.time() < until:
-            time.sleep(0.05)
-        self.assertFalse(ss.alive(got["session"]))
+        self.assertTrue(self.actions.run(self.root, {"action": "revoke", "grant": "grant-one"})["ok"])
+        self.ended(got["session"])
         self.assertFalse(ss.allowed("grant-one"))
 
 

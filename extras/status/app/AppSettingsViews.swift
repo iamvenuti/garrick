@@ -1504,6 +1504,7 @@ struct RemoteSettingsView: View {
 			let on: Bool = s["on"] as? Bool == true
 			let cannot: String = s["cannot"] as? String ?? ""
 			let shut: Bool = !on && !cannot.isEmpty
+			let open: Int = (s["open"] as? NSNumber)?.intValue ?? 0
 			HStack(alignment: .top, spacing: 8) {
 				Check(id: "remote-sessions-" + id, label: "It may start a Claude Code session on this Mac", on: on, disabled: shut, greyed: shut) {
 					m.remote("sessions", ["grant": id, "on": $0])
@@ -1512,12 +1513,19 @@ struct RemoteSettingsView: View {
 					Text("It may start a Claude Code session on this Mac").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
 					Text(verbatim: shut ? cannot : RemoteSettingsView.sessionsHint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 						.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-hint-" + id)
+					if open > 0 {
+						HStack(alignment: .firstTextBaseline, spacing: 8) {
+							Text(verbatim: open == 1 ? "1 session is open." : String(open) + " sessions are open.").font(PageMeasure.font(PageMeasure.meta))
+								.accessibilityIdentifier("set-remote-sessions-open-" + id)
+							Act(id: "remote-sessions-end-" + id, title: open == 1 ? "End it" : "End them", small: true) { m.remote("sessions-end", ["grant": id]) }
+						}
+					}
 				}
 			}
 		}
 	}
 
-	static let sessionsHint = "A session can run commands and change files. You use it in the Claude app, and it asks you there first. It starts in one zone's folder, which does not keep it inside that zone."
+	static let sessionsHint = "The assistant can start one without you: Garrick cannot check that you said yes. A session can run commands, also outside its zone, and what your Claude Code settings allow runs without asking. Turning this off ends no session that is open."
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {

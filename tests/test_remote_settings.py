@@ -183,15 +183,18 @@ class SeveralZones(Case):
 
         def switch(g):
             return next(row for row in view_settings.remote(self.root)["grants"] if row["id"] == g).get("sessions")
-        self.assertEqual({"on": False, "cannot": ""}, switch(gid))                          # off until the owner turns it on
+        self.assertEqual({"on": False, "cannot": "", "open": 0}, switch(gid))                          # off until the owner turns it on
         self.assertIn("only reads", switch(rid)["cannot"])
         self.assertFalse(self.go({"verb": "remote", "action": "sessions", "grant": rid, "on": True})["ok"])
         out = self.go({"verb": "remote", "action": "sessions", "grant": gid, "on": True})
         self.assertTrue(out["ok"], out)
         self.assertTrue(next(row for row in out["remote_view"]["grants"] if row["id"] == gid)["sessions"]["on"])
         self.assertTrue(switch(gid)["on"])
+        self.assertEqual(1, len(json.loads((Path(os.environ["GARRICK_REMOTE_HOME"]) / "sessions" / "allowed.json").read_text())))
+        self.assertEqual("It has no session open.", self.go({"verb": "remote", "action": "sessions-end", "grant": gid})["say"])
         self.assertTrue(self.go({"verb": "remote", "action": "revoke", "grant": gid})["ok"])
-        self.assertNotIn(gid, (Path(os.environ["GARRICK_REMOTE_HOME"]) / "sessions" / "allowed.json").read_text())
+        kept = Path(os.environ["GARRICK_REMOTE_HOME"]) / "sessions" / "allowed.json"
+        self.assertEqual({}, json.loads(kept.read_text()))                                     # the file holds no id, only a hash: nothing of any connection is left
 
 
 class Document(Case):

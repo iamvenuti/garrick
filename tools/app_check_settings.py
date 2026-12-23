@@ -2388,7 +2388,7 @@ CASES.append(("Settings, Tell my phone is off until a chat is paired and sends i
 def sessions_view():
     """Remote access on with the switch for a Claude Code session (#952) off, on, and not to be turned on; the third card is an extra's from before, with none."""
     v = named_view()
-    v["grants"] = [dict(v["grants"][0], sessions={"on": False, "cannot": ""}), dict(v["grants"][1], sessions={"on": True, "cannot": ""}),
+    v["grants"] = [dict(v["grants"][0], sessions={"on": False, "cannot": ""}), dict(v["grants"][1], sessions={"on": True, "cannot": "", "open": 2}),
                    dict(v["grants"][2], kind="reader", classes=["read"], sessions={"on": False, "cannot": "This connection only reads, so it cannot start a session."}),
                    dict(v["grants"][2], id="g4", short="90ab12cd")]
     return v
@@ -2405,8 +2405,10 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         def check(items):
             assert not on(items, "set-remote-sessions-g1") and items["set-remote-sessions-g1"]["enabled"], "the switch is not off and open"
             assert on(items, "set-remote-sessions-g2"), "a switch that is on is drawn off"
-            assert val(items, "set-remote-sessions-hint-g1").startswith("A session can run commands and change files."), val(items, "set-remote-sessions-hint-g1")
-            assert "does not keep it inside that zone" in val(items, "set-remote-sessions-hint-g1")
+            assert val(items, "set-remote-sessions-hint-g1") == ("The assistant can start one without you: Garrick cannot check that you said yes. A session can run commands, also outside "
+                                                                 "its zone, and what your Claude Code settings allow runs without asking. Turning this off ends no session that is open."), \
+                val(items, "set-remote-sessions-hint-g1")
+            assert val(items, "set-remote-sessions-open-g2") == "2 sessions are open." and "set-remote-sessions-open-g1" not in items, "the open sessions are not counted"
             assert not on(items, "set-remote-sessions-g3") and not items["set-remote-sessions-g3"]["enabled"], "one that cannot be turned on is open"
             assert val(items, "set-remote-sessions-hint-g3") == "This connection only reads, so it cannot start a session."
             assert "set-remote-sessions-g4" not in items, "an older extra's card has the switch"
@@ -2434,11 +2436,16 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g1", "on": True}]
         press(d, "set-remote-sessions-g2")
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
+        press(d, "set-remote-sessions-end-g2")
+        assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}]
         gone = sessions_view()
+        gone["grants"][1]["sessions"]["open"] = 1
         gone["grants"][1]["sessions"]["cannot"] = "Claude Code is not on this Mac."
         feed(d, seed(fx, remote=gone))
         time.sleep(0.5)
-        assert ax_wait(d, "set-remote-sessions-g2")["set-remote-sessions-g2"]["enabled"], "one that is on cannot be turned off"
+        items = ax_wait(d, "set-remote-sessions-g2")
+        assert items["set-remote-sessions-g2"]["enabled"], "one that is on cannot be turned off"
+        assert val(items, "set-remote-sessions-open-g2") == "1 session is open.", "one open session is not counted"
         press(d, "set-remote-sessions-g2")
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
     finally:

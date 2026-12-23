@@ -226,6 +226,19 @@ class LookNow(Base):
         self.assertEqual([], self.record()["fixed"])
         self.assertNotIn("claude", (TOOLS / "nurture.py").read_text().split("def main(")[1].split('a.action == "look"')[1][:600])
 
+    def test_a_kept_older_nurture_that_cannot_look_is_said_and_the_pane_hears_of_it(self):
+        """Release review Low 13: the run would fail on its first argument, after the press had said that Garrick is looking."""
+        write(self.ws / "System" / "tools" / "nurture.py", "# an older one, the user's own\n")
+        calls, patch = self.spawned()
+        with patch:
+            got = self.pa.perform(self.ws, {"verb": "look-now"}, self.ops, via="page")[0]
+        self.assertFalse(got["ok"])
+        self.assertIn("older than this button", json.dumps(got))
+        self.assertEqual([], calls)
+        sr = load("garrick_states_sr", STATUS / "status_reads.py")
+        said = sr.coverage(self.ws, self.today)
+        self.assertEqual(("partial", "failed"), (said["state"], said["look"]))
+
 
 class TheSentences(unittest.TestCase):
     """Every state the reader can send has words in the pane, and none of the words a person who is not technical cannot use."""

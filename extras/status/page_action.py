@@ -6188,6 +6188,9 @@ def look_now(ws: Path) -> object:
         raise Refused("System/tools/nurture.py is missing; update Garrick")
     folder = ws / "System" / "generated" / "nurture"
     folder.mkdir(parents=True, exist_ok=True)
+    if '"look"' not in tool.read_text(encoding="utf-8", errors="replace"):      # a kept older nurture.py has no such step: the run would only fail
+        (folder / "look.state").write_text('{"state": "failed"}\n', encoding="utf-8")        # so that the pane says it, and not only the toast
+        raise Refused("System/tools/nurture.py is older than this button, so Garrick cannot look: ask your assistant to merge the update")
     fd = os.open(str(folder / "look.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         try:

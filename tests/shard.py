@@ -543,6 +543,7 @@ for _key in ("extras/remote/agent/garrick.remote.plist", "extras/remote/agent/")
 TOUCH_MAP["tests/test_live_tabs.py"] = TOUCH_MAP.get("tests/test_live_tabs.py", []) + ["test_fake_cmux"]                           # a module that builds the page
 for _key in ("extras/status/guide.py", "tests/test_guide_page.py"):        # P4: the Guide's own page
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page"]
+TOUCH_MAP["extras/status/guide.py"] = TOUCH_MAP.get("extras/status/guide.py", []) + ["test_machine_docs", "test_status_readers", "test_contract_todo"]      # they read its contents
 TOUCH_MAP["extras/status/app/AppOpen.swift"] = TOUCH_MAP.get("extras/status/app/AppOpen.swift", []) + ["test_duties"]      # L7: a build for an app gone keeps the check's result
 for _key in ("install.py", "update.py", "extras/cmux/garrick-sidebar.js", "template/System/tools/check.py"):   # 0.96.0 I1 to I5: the parts outside
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_outside_parts"]

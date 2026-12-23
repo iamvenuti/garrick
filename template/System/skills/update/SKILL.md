@@ -8,7 +8,7 @@ description: >
   "update Garrick", "update the workspace", "what would an update change?",
   "is my Garrick up to date?", "is there a newer Garrick?", "tell me when a
   new Garrick is out", "what changed for me?", "merge the update", "finish the update", "refresh the
-  hooks", or "split my rules", and when `System/tools/check.py` or the status page says a newer
+  hooks", "what did the update merge?", or "split my rules", and when `System/tools/check.py` or the status page says a newer
   Garrick is out, an update waits to be merged, or an instruction file
   differs from what Garrick shipped.
 ---
@@ -121,7 +121,10 @@ the same line.
    Or only what the user picked, the paths exactly as the report gave them:
    `--apply --only "System/tools/check.py,System/status/status.py"`.
    Each repository gets one commit, `Garrick: update to <version>`, holding
-   the `.new` files too, so `git revert` undoes it.
+   the `.new` files too. Where the update merged files by itself, a second
+   commit follows it, `Merged Garrick's update into ...`. To undo an update,
+   `git revert` its commits in each repository, the newest first; the first
+   commit alone would leave the merged files.
 
    **Say its short report, and no more.** It prints "Garrick is now 0.16.0."
    and then either "All good." or one line for each thing the user has to do.
@@ -190,13 +193,19 @@ the workspace runs.
 
 Only the files the update could not merge by itself are left here: one where
 the user and Garrick changed the same lines, and one it never merges alone.
-Those are the wall check (`check.py`, `garrick_lib.py`), the guards and every
-hook, a file with changes not committed, one whose earlier version of
-Garrick's is not in the history, one whose merge was taken back or turned
-down before, one that would no longer read as what it is (Python, a shell
-script, JSON), and one that is not plain text. The details give each file's
-reason. For the wall check, a guard or a hook, show the user the whole
-difference between `.base` and `.new` even when nothing conflicts.
+Those are every Python program (the wall check and the guards run most of
+them), every hook, remote access, the settings of the scheduled jobs, a file
+with changes not committed, one whose earlier version of Garrick's is not in
+the history, one whose update or merge was taken back or turned down before,
+one that would no longer read as what it is (a shell script, JSON), and one
+that is not plain text. The details give each file's reason. For a program, a
+hook, remote access or the jobs' settings, show the user the whole difference
+between `.base` and `.new` even when nothing conflicts.
+
+When the reason is that an update or a merge was taken back, there is no base:
+the steps below would find the version the user undid, and leave its
+changes out. Show the differences between the file and its `.new`, and merge
+by hand with the user.
 
 Do one file at a time, and never more than the user has agreed to.
 
@@ -205,7 +214,7 @@ Do one file at a time, and never more than the user has agreed to.
    in which Garrick wrote the file itself, and the last one that removed a
    `.new` beside it, a merge or a `.new` the user turned down.
    ```sh
-   git log -1 --format=%H -E --grep='^Garrick: (workspace created|update to |.+ created$)' -- "<file>"
+   git log --format='%H %s' -- "<file>" | grep -E -m1 '^[0-9a-f]+ Garrick: (workspace created|update to |.+ created$)'
    git log -1 --format=%H --diff-filter=D -- "<file>.new"
    ```
    If only one prints a commit, that is the base commit. If both do, the
@@ -235,6 +244,11 @@ Do one file at a time, and never more than the user has agreed to.
    merge for Garrick's version, and the removal is what step 1 finds next
    time. If the user turns the update down instead, `git rm` the `.new` and
    commit that alone.
+
+**"What did the update merge?"** Read the full report
+(`release.py update --details`) and say, for each file it merged, its name in
+plain words and what Garrick changed, from `git show` of the commit the report
+names. Then ask if the user wants one taken back.
 
 **A merge the update made by itself** is a commit named `Merged Garrick's
 update into <file>`, or `... into N files`; the details name it. When the user

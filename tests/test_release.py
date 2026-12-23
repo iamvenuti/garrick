@@ -862,7 +862,7 @@ class TestTheButtonsVerbs(ReleaseCase):
             reply = self.pa.act(self.root, {"verb": "release-update"})
         self.assertEqual("stopped", reply["release"]["state"])
         self.assertIn("version stamp is not moved", reply["say"])
-        self.assertIn("git revert", reply["say"])
+        self.assertIn("git revert of its commits in each repository, the newest first", reply["say"])      # a merge is a second commit (U9)
 
     def test_a_plan_that_fails_starts_nothing(self):
         with self.runner({("latest", "--json"): (0, self.state(), ""),

@@ -2029,12 +2029,13 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
     problems = [str(x) for x in result.get("problems") or []]
     told = lambda key: sorted([str(k), str(v)] for k, v in result[key].items()) if isinstance(result.get(key), dict) else []      # (#956)
     more = {"url": release_notes_url(state), "replaced": len(names("replace")) + len(names("restore")), "added": len(names("add")),
-            "new": names("merge"), "waits": told("waits"), "merged": told("merged"), "undo": [str(x) for x in result.get("merge_commits") or []], "split": split, "skipped": skipped, "then": [str(x) for x in result.get("then") or []],
+            "new": names("merge"), "waits": told("waits"), "merged": told("merged"), "undo": [str(x) for x in result.get("merge_commits") or []], "split": split, "skipped": skipped, 
+            "then": [x for x in map(str, result.get("then") or []) if not (told("merged") and x.startswith("Merged your changes with Garrick's in "))],     # for an older app
             "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
     line, needs = short_of(result, str(state["latest"]))
     if problems or result.get("unstamped"):
         full = ("The update stopped: the check found errors in the files it wrote, so the version stamp is not moved. "
-                "git revert of the update commit in each repository undoes it." if problems else
+                "git revert of its commits in each repository, the newest first, undoes it." if problems else
                 "The update stopped: %s. Run it again to record the version." % str(result.get("unstamped")).rstrip("."))
         return update_said(state, "stopped", "The update did not finish.", needs, full, **more)
     return update_said(state, "updated", line, needs, "Updated to %s from %s." % (state["latest"], state["running"]), **more)

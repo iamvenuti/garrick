@@ -131,6 +131,10 @@ TOUCH_MAP = {
                                              "test_morning_brief"],
     "template/System/skills/todo/reference/": ["test_skills", "test_docs", "test_skill_split", "test_todo", "test_autonomy",
                                                "test_morning_brief"],
+    "template/System/skills/intake/SKILL.md": ["test_skills", "test_docs", "test_skill_split", "test_names", "test_autonomy",
+                                               "test_inbox_run", "test_rules_map", "test_reading", "test_install"],
+    "template/System/skills/intake/reference/": ["test_skills", "test_docs", "test_skill_split", "test_names", "test_autonomy",
+                                                 "test_inbox_run"],
     "tests/test_skill_split.py": ["test_skill_split"],
     "tests/walls/": ["test_walls_cases"],
     # The concept check (#654) and the pages it reads.

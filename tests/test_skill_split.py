@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parent.parent / "template" / "System" / "skills"
-SPLIT = ("meetings", "todo")
+SPLIT = ("intake", "meetings", "todo")
 
 # What makes a paragraph a wall rule.
 WALL = re.compile(r"\bwall(s|ed)?\b|--no-verify|\bguess\w*\s+(a|the|which)\s+zone|only\s+if\s+it\s+sits\s+in\s+this\s+zone|in\s+this\s+zone\s+only|never\s+two\s+in\s+one\s+pass|only\s+the\s+zones|another\s+zone|inside\s+this\s+zone",

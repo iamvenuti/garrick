@@ -569,6 +569,7 @@ class WallRefusalTest(unittest.TestCase):
               SKILLS / "meetings" / "SKILL.md",
               SKILLS / "meetings" / "reference" / "prep.md",
               SKILLS / "intake" / "SKILL.md",
+              SKILLS / "intake" / "reference" / "process.md",
               SKILLS / "intake" / "intake.py",
               SKILLS / "threads" / "reference" / "wall-check.md",
               SKILLS / "threads" / "reference" / "wrap.md",

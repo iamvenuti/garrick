@@ -141,7 +141,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("read this", triggers(SKILLS / "knowledge"))
 
     def test_intake_procedure_points_at_the_rules_and_the_two_memories(self):
-        text = flat((SKILLS / "intake" / "SKILL.md").read_text(encoding="utf-8"))
+        text = flat(skill_text("intake"))
         for needle in ("*Ways in*", "`meetings`", "`knowledge`", "file-reading", "file-to-project",
                        "extract-attachment",
                        "A wall holds some material back from this project, so I have not used it. "
@@ -327,7 +327,7 @@ class SkillsTest(unittest.TestCase):
     def test_mail_filed_as_reading_loses_its_recipients(self):
         """intake.py file-reading strips a mail's recipients before freezing it, so
         neither skill may say the mail goes into Knowledge untouched."""
-        intake = flat((SKILLS / "intake" / "SKILL.md").read_text(encoding="utf-8"))
+        intake = flat(skill_text("intake"))
         knowledge = flat((SKILLS / "knowledge" / "SKILL.md").read_text(encoding="utf-8"))
         self.assertIn("a mail with its recipients taken out first", intake)
         self.assertIn("`you@removed.invalid`", intake)
@@ -531,7 +531,8 @@ class SkillsTest(unittest.TestCase):
             self.assertNotIn(gone, offer, gone)
 
     def test_no_dashes_in_the_new_prose(self):
-        for path in (SKILLS / "intake" / "SKILL.md", SKILLS / "interview" / "SKILL.md",
+        for path in (SKILLS / "intake" / "SKILL.md", *sorted((SKILLS / "intake" / "reference").glob("*.md")),
+                     SKILLS / "interview" / "SKILL.md",
                      SKILLS / "knowledge" / "SKILL.md", *meetings_files(),
                      *threads_files(), SKILLS / "setup" / "SKILL.md", SKILLS / "update" / "SKILL.md",
                      REPO / "template" / "System" / "rules.md",

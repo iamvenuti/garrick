@@ -15,7 +15,7 @@ python3 System/tools/release.py update --apply --refresh-hooks    # and answer y
 python3 System/tools/release.py update --details          # read the full report of the last update again
 ```
 
-When it is done, an update says "Garrick is now 0.105.0." and then one line for each thing left for you, or "All good." Every file it wrote and every step it took is in the full report. Your assistant offers it, the app has it under *Details*, and `--details` prints it: with `--apply` straight after the short report, and without it from `System/generated/garrick-update.txt`, where the last one is kept. An update that did not finish says so first and prints the full report at once.
+When it is done, an update says "Garrick is now 0.105.0." and then one line for each thing left for you, or "All good." Every file it wrote and every step it took is in the full report. Your assistant offers it, the app has it under *Details*, and `--details` prints it: with `--apply` straight after the short report, and without it from `System/generated/garrick-update.txt`, where the last one is kept. The app's *Settings*, *About*, has it whole too, as *Full report of the last update*, also after a restart. An update that did not finish says so first and prints the full report at once.
 
 Or ask your assistant: "update Garrick". It runs the same command, tells you what would change, and changes it when you say yes.
 
@@ -62,7 +62,7 @@ Then the check runs when it is due, from two places. Each time the [Garrick App]
 - **A newer release.** Nothing is applied yet: the click was your consent to ask, not to update. The line says "Garrick 0.59.0 is out; this workspace runs 0.58.0", with a link to the release notes and two buttons. *Update now* runs the update (`release.py update --apply`), with a progress line while it runs. *Not now* changes nothing and stores nothing; the next check, or a reload, offers the same choice again. After *Update now* the section says "Garrick is now 0.59.0." and then only what is left for you, one line each, or "All good." Two of those lines have a button: *Restart*, when the older app still runs, and *Update the hooks*, when your guard hooks are still from an older Garrick. *Details*, closed until you open it, holds the rest: how many files were replaced and added, each file it merged, each one written as `.new` and why, each instruction file under *Split*, each file skipped, each step after the files, and the commits.
 - **A Garrick file has changes not committed.** Several assistant sessions often work in one workspace, so a file Garrick ships can be mid-edit when you press *Update now*. The update then waits: nothing is applied, and the section lists the files by path and repository, with three buttons. *Commit these and update* makes one commit per repository of those files only, "Before the update to 0.66.0: 2 files committed", through the repository's own commit and its wall check, and then applies. If the wall check refuses, nothing is applied, the section says which file and why, and the file stays as it was. Nothing else is staged and `--no-verify` is never used. *Update the rest* applies now and skips those files, and the report names them. *Cancel* changes nothing. A note of yours is never in the list and never committed. With no such file, *Update now* applies at once.
 - **The question fails**, because you are offline, rate-limited or without certificates: one line says why, nothing turns red, and the update never starts on a failed or partial answer.
-- **The update stops on an error**, because the workspace check finds one in the files it wrote: the version stamp is not moved, and the section says that `git revert` of the update commit in each repository undoes it.
+- **The update stops on an error**, because the workspace check finds one in the files it wrote: the version stamp is not moved, and the section says that `git revert` of the update's commits in each repository, the newest first, undoes it.
 - **A workspace that is not older than the newest release is never updated by the button.** The comparison is by version number, not by text. A workspace built from a clone or from `main` after its release, or one whose release cannot be read from `System/garrick-changelog.md`, counts as not older, and the line says what it runs and what the newest release is.
 
 What goes over the wire is one HTTPS request: a GET to `api.github.com/repos/iamvenuti/garrick/releases/latest`, with a User-Agent header that says `Garrick/` and the release your workspace runs, such as `Garrick/0.15.2`. Nothing about your workspace is sent: no file, name, path or setting. GitHub sees the request come from your address, as it does any web page you open. If the request fails, because you are offline or GitHub is slow, nothing shows and nothing turns red; it asks again the next day.
@@ -93,7 +93,7 @@ A file you changed that Garrick hasn't changed stays as you left it and isn't li
 
 ### The wall check in your repositories
 
-After `--apply` writes the files, the update installs the wall check in every repository that lacks it: each zone, `Wikis/` and each repository inside a project, with the four hooks `check.py --install-hooks` writes. You are not asked. A hook of your own in the place of one of Garrick's is never replaced; the update names it, and the Context card asks what to do about it. A git worktree inside a zone needs none: its main repository holds the hooks. A dry run, a report-only run, and an update that waits for your yes on the zone flags install nothing.
+After `--apply` writes the files, the update installs the wall check in every repository that lacks it: each zone, `Wikis/` and each repository inside a project, with the four hooks `check.py --install-hooks` writes. You are not asked. A hook of your own in the place of one of Garrick's is never replaced; the update names it, and the Context card asks what to do about it. A git worktree inside a zone uses the hooks of its main repository, so it needs none of its own when that repository is in the workspace. When the main repository is somewhere else, nothing checks a commit made in the worktree, and the update says so in one line: "A copy of a repository kept outside the workspace has no wall check." Commit there from the main repository, or move the main repository into the workspace and update again. A dry run, a report-only run, and an update that waits for your yes on the zone flags install nothing.
 
 ## Zone flags
 
@@ -213,10 +213,10 @@ Most need nothing from you. When none of your changes touches one of Garrick's, 
 A `.new` stays when there is something to decide, and the details say why:
 
 - You and Garrick changed the same lines.
-- The file is part of the wall check (`check.py`, `garrick_lib.py`), a guard or a hook. You see those merges every time.
+- The file is a program (every `.py` file: the wall check and the guards run most of them), a hook, part of remote access, or the settings of the scheduled jobs. You see those merges every time.
 - It has changes not committed, a symbolic link stands on the way to it, or it is not plain text.
 - The version of Garrick's it came from is not in the history.
-- You took back a merge of it, or turned down a version, before.
+- You took back an update or a merge of it, or turned down a version, before. Removing a `.new` in a commit of your own counts as turning it down.
 - The merged file would no longer read as Python, a shell script, JSON or a property list, the workspace's check finds an error in it, or the wall check refuses the commit.
 
 A merge can read well and still be wrong, for example when Garrick renames something your own lines use. If a tool misbehaves after an update, `git log --grep="^Merged Garrick's update into"` lists the merges to look at first.
@@ -225,11 +225,11 @@ For the ones that stay, say "merge the update" to your assistant. The `update` s
 
 To do it by hand, compare the file with its `.new`, edit the file, then `git rm` the `.new` and commit the two together.
 
-The `.new` is committed, so a `git clean` or a fresh clone keeps it until you merge. Once it is written, the update counts that version as offered. Merge it, take part of it or remove it unread: the next update leaves the file alone, and offers it again only when a newer Garrick changes it again. Commit the removal: the next merge starts from it.
+The `.new` is committed, so a `git clean` or a fresh clone keeps it until you merge. Once it is written, the update counts that version as offered. Merge it, take part of it or remove it unread: the next update leaves the file alone, and offers it again only when a newer Garrick changes it again. Commit the removal. After a merge, name the commit "Merged Garrick's update into" and the file's name, as the `update` skill does: the next merge starts from it. Under any other name the removal counts as turned down, and the next version waits for you.
 
 ## Undoing it
 
-Each repository the update touched has one commit of its own, `Garrick: update to <version>`, holding only the files the update wrote, `.new` files included. When it merged files by itself, a second commit after it, "Merged Garrick's update into ...", holds those. `git revert` the second one, then the first, in that repository, and the files are back as they were, and the `.new` files are gone.
+Each repository the update touched has one commit of its own, `Garrick: update to <version>`, holding only the files the update wrote, `.new` files included. When it merged files by itself, a second commit after it, "Merged Garrick's update into ...", holds those. To undo the update, `git revert` the second one, then the first, in that repository: the files are back as they were, and the `.new` files are gone. One revert undoes only its own commit. Reverting the second alone takes back the merges and brings their `.new` files back. Reverting the first alone leaves the merged files merged.
 
 ## What it won't do
 

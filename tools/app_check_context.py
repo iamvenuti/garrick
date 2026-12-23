@@ -511,6 +511,7 @@ def one_state(name):
             feed(d, doc)
             d.ask("todoact", do="tab", tab="questions")
             d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+            shots(d, "context-%s" % name.replace(" ", "-"))      # first, so a --fail-first-on run pictures the older pane too
             st = state(d)
             assert st.get("pane") == sentence, "the pane says %r, not %r" % (st.get("pane"), sentence)
             assert st.get("button") == button, "the button is %r, not %r" % (st.get("button"), button)
@@ -519,7 +520,6 @@ def one_state(name):
             assert drawn == ([button] if button else []), "the pane draws the buttons %s" % drawn
             if not listed:
                 assert not st.get("countShown"), "a count stands with no list under it"
-            shots(d, "context-%s" % name.replace(" ", "-"))
         finally:
             clean(d)
     case.__doc__ = "#969: the pane with %s says one plain sentence and offers one button." % name

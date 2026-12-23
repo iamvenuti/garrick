@@ -252,7 +252,7 @@ The check covers:
 - a Knowledge page that links into Meetings, or carries `party`, `parties` or a `zone` (a warning);
 - a raw record changed after it was filed, unless you accepted that change in the check settings (a rename that leaves its content as it was, or a move into `dormant/raw/` or `archive/raw/` when it fades, is no change);
 - a hub or thread note over `note-max-words`, a Resume here block over `resume-max-words`, and, for pages filed after `meetings-concise`, a meeting page over `meeting-max-words`; each names the note and both counts (warnings);
-- a `.new` file an update left beside one of yours, waiting to be merged, a version stamp that does not read, or one of Garrick's own tools in `System/tools/` changed here (warnings).
+- a `.new` file an update could not merge by itself and left beside one of yours, waiting for you to choose, a version stamp that does not read, or one of Garrick's own tools in `System/tools/` changed here (warnings).
 
 It reports two kinds of finding. An error breaks a rule; a warning is something to look at, such as a deliverable without its date or a project without a party. Plain text by default, grouped by check; add `--ear` for a three-sentence version meant to be read aloud, or `--json` for another program to consume. The exit code is 0 when there is no error, warnings included, 1 when there is at least one, and 2 when no workspace is found.
 

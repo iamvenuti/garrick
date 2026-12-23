@@ -49,6 +49,7 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `commit-files` | verb | At the Mac |  | Commits files that the owner has not reviewed. It is done at the Mac. |
 | `connected-service` | verb | At the Mac |  | Turns a connected service on or off. It is changed at the Mac. |
 | `delete` | verb | At the Mac |  | Deletes a project or a thread for good. It is done at the Mac. |
+| `hooks-refresh` | verb | At the Mac |  | Replaces the guard hooks on this computer. It is done at the Mac. |
 | `layout` | verb | At the Mac |  | Changes how a project is laid out. It is changed at the Mac. |
 | `machine-role` | verb | At the Mac |  | Sets the role of this computer. It is set at the Mac. |
 | `new-project-party` | verb | At the Mac |  | Adds a party, which decides which side of a wall a project is on. It is added at the Mac. |

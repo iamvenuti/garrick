@@ -534,6 +534,20 @@
    "reason": ""
   },
   {
+   "name": "list_files",
+   "kind": "read-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
+   "name": "read_file",
+   "kind": "read-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
    "name": "intake",
    "kind": "skill",
    "disposition": "not-yet",
@@ -573,7 +587,7 @@
    "kind": "skill",
    "disposition": "served",
    "release": "now",
-   "reason": "Answered by the five read tools."
+   "reason": "Answered by the read tools."
   },
   {
    "name": "setup",

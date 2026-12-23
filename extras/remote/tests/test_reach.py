@@ -22,9 +22,10 @@ from remote_fixture import EXTRA, mod  # noqa: E402
 from service_fixture import Raw, ServiceCase  # noqa: E402
 from tools import common, register, writes  # noqa: E402
 
-READS = ["places", "thread_state", "search", "read", "owed"]
-WRITES = ["prepare", "execute", "status"]
-ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {},
+READS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
+WRITES = ["save", "check_name", "prepare", "execute", "status"]
+ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
+        "save": {"zone": "Work", "operation_id": "a-save-01", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
         "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
         "status": {"operation_id": "0" * 16}}
 
@@ -165,7 +166,7 @@ class TheServiceListsToolsByKind(ServiceCase):
     class Tools:
         @staticmethod
         def register(server, session_for):
-            for name in ("places", "thread_state", "prepare", "execute", "status"):
+            for name in ("places", "thread_state", "save", "check_name", "prepare", "execute", "status"):
                 server.tool(name=name, description="A stand-in.")(lambda: {"ok": True})
 
     def setUp(self):
@@ -190,14 +191,14 @@ class TheServiceListsToolsByKind(ServiceCase):
 
     def test_a_writing_connection_lists_the_write_tools(self):
         token = self.raw.sign_in(write=True)["access_token"]
-        self.assertEqual(["execute", "places", "prepare", "status", "thread_state"], self.listed(token))
+        self.assertEqual(["check_name", "execute", "places", "prepare", "save", "status", "thread_state"], self.listed(token))
 
     def test_a_reader_lists_no_write_tool_and_is_refused_one_it_names(self):
         token = self.raw.sign_in(reader=True)["access_token"]
         self.assertEqual(["places", "thread_state"], self.listed(token))
         self.assertEqual("reader", self.store.listing()[0]["kind"])
         self.assertEqual(["read"], self.store.listing()[0]["classes"])
-        for name in ("prepare", "execute", "status"):
+        for name in ("save", "check_name", "prepare", "execute", "status"):
             result = self.called(token, name)
             self.assertTrue(result["isError"], name)
             self.assertEqual("read_only", json.loads(result["content"][0]["text"])["error"], name)

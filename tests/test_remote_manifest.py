@@ -1,6 +1,6 @@
 """The remote access manifest (#702, gate A17): every declared verb has a remote disposition.
 
-extras/remote/manifest.json lists each verb of operations.DECLARED, each shipped skill and the five read tools,
+extras/remote/manifest.json lists each verb of operations.DECLARED, each shipped skill and the read tools,
 each with one disposition. These tests fail when the list and the code disagree, whichever way, and hold the
 counts and the docs table to the manifest. Standard library only: the service's own tests, which need its
 runtime, are in extras/remote/tests/.
@@ -109,9 +109,9 @@ class TestTheCounts(unittest.TestCase):
                                  "park", "wake", "checkpoint", "wrap",
                                  "check-name", "new-project", "new-thread", "rename", "move", "undo"]), sorted(manifest.served_verbs(self.m)))
 
-    def test_the_five_read_tools_are_served_apart(self):
-        self.assertEqual(["places", "thread_state", "search", "read", "owed"], sorted(
-            manifest.served_tools(self.m), key=["places", "thread_state", "search", "read", "owed"].index))
+    def test_the_read_tools_are_served_apart(self):
+        self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file"], sorted(
+            manifest.served_tools(self.m), key=["places", "thread_state", "search", "read", "owed", "list_files", "read_file"].index))
 
     AT_THE_MAC = {"walls-look", "walls-allow", "read-guard", "machine-role", "connected-service", "channel-answers",
                   "settings", "release-check", "release-update", "band-update", "hooks-refresh", "run", "commit-files", "layout", "new-project-party", "delete",

@@ -355,7 +355,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         grant = tok.subject if tok else ""
         name = (getattr(call_ctx, "params", None) or {}).get("name", "")
         lim = _sib("limits")
-        over = budget.call(grant) if grant else None
+        over = budget.call(grant, lim.weight(name, (getattr(call_ctx, "params", None) or {}).get("arguments"))) if grant else None
         if over is None and grant and name in lim.READ_TOOLS:
             over = budget.reading(grant)
         if over is not None:
@@ -467,6 +467,9 @@ def main(argv: Optional[list] = None) -> int:
     quiet()
     import uvicorn
     built = build(ws)
+    files = sys.modules.get("garrick_remote_tools.files")
+    if files is not None:
+        files.clear_left_over()                             # what a service that was stopped while it read a file left behind
     logs.write("service", "-", "started", 0)
     uvicorn.run(built.app, host=HOST, port=built.port, log_level="critical", log_config=None, access_log=False, server_header=False,
                 date_header=False, proxy_headers=False)

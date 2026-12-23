@@ -1,6 +1,6 @@
 """The tools the service registers, through the SDK's own server object (#699, #702).
 
-The tool list is the manifest's served rows plus the five read tools; the read tools carry the read-only
+The tool list is the manifest's served rows plus the read tools; the read tools carry the read-only
 annotation; a request that carries a handle is checked and an answer carries one.
 """
 
@@ -17,8 +17,10 @@ import tools_support as support  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 from tools import common, manifest, register  # noqa: E402
 
-READ_TOOLS = ["places", "thread_state", "search", "read", "owed"]
-WRITE_TOOLS = ["prepare", "execute", "status"]
+READ_TOOLS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
+WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status"]
+# What each tool does to the workspace. A new tool is listed here before anything passes, and one that changes something is never marked read-only.
+CHANGES = {"save", "prepare", "execute"}
 
 
 def build(session_for):
@@ -42,7 +44,7 @@ class TestTheToolList(unittest.TestCase):
         self.manifest = manifest.load()
 
     def test_the_tool_list_is_the_served_rows(self):
-        """The five read tools the manifest serves, and the three write tools, which take only the verbs it serves."""
+        """The read tools the manifest serves, and the write tools, which take only the verbs it serves."""
         self.assertEqual(sorted(manifest.served_tools(self.manifest)), sorted(READ_TOOLS))
         self.assertEqual(sorted(READ_TOOLS + WRITE_TOOLS), sorted(self.listed))
         self.assertEqual(sorted(self.names), sorted(self.listed))
@@ -75,12 +77,10 @@ class TestTheToolList(unittest.TestCase):
             self.assertNotIn(name, self.listed)
 
     def test_the_read_tools_are_marked_read_only_and_the_rest_are_not_marked_so_by_accident(self):
-        for name in READ_TOOLS + ["status"]:
-            ann = self.listed[name].annotations
-            self.assertTrue(ann.read_only_hint, name)
-            self.assertFalse(ann.destructive_hint, name)
-        for name in ("prepare", "execute"):
-            self.assertFalse(self.listed[name].annotations.read_only_hint, name)
+        self.assertEqual({"status", "check_name"}, set(WRITE_TOOLS) - CHANGES)
+        for name, tool in self.listed.items():
+            self.assertIs(tool.annotations.read_only_hint, name not in CHANGES, name)
+            self.assertFalse(tool.annotations.destructive_hint, name)
 
     def test_no_tool_changes_a_reach_a_grant_or_a_setting(self):
         for name, tool in self.listed.items():
@@ -167,7 +167,8 @@ class TestARefusalIsAnError(support.ToolsCase):
         self.s = self.session(writable=("Work",))
         self.server, _ = build(lambda ctx: self.s)
 
-    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {},
+    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
+            "save": {"zone": "Work", "operation_id": "a-save-01", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
             "status": {"operation_id": "0" * 16}}
 
@@ -200,6 +201,44 @@ class TestARefusalIsAnError(support.ToolsCase):
             made = result(self.server, name, dict(args, handle=handle))
             self.assertTrue(made.is_error, (name, args))
             self.assertNotEqual(common.NEW_CHAT, said(made).get("error"), (name, args))          # it is the tool's own refusal, not a missing handle
+
+    def test_a_tool_marked_read_only_changes_no_file_of_the_workspace(self):
+        """Every registered tool that says it only reads is called, and the workspace is the same, git's own folder included."""
+        import hashlib
+        status = self.root / "System" / "status" / "page_action.py"
+        text = status.read_text()
+        self.assertIn('"remote"', text.split("CALLERS = (", 1)[1].split(")", 1)[0])
+        handle = self.handle()
+        said(result(self.server, "search", {"words": "pallet", "handle": handle}))              # the search index is made at the first search, as Ask makes it
+        tree = lambda: {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in self.root.rglob("*") if p.is_file() and ".recall.sqlite" not in p.name}
+        before = tree()
+        listed = {t.name: t for t in asyncio.run(self.server.list_tools())}
+        ran = []
+        for name, tool in listed.items():
+            if tool.annotations.read_only_hint:
+                ran.append(name)
+                result(self.server, name, dict(self.ARGS[name], handle=handle))
+        self.assertEqual(before, tree())
+        self.assertEqual(set(READ_TOOLS) | {"status", "check_name"}, set(ran))
+
+    def test_check_name_gives_the_answer_of_the_verb(self):
+        handle = self.handle()
+        for args in ({"kind": "project", "name": "Gamma"}, {"kind": "project", "name": "Acme Review"}, {"kind": "thread", "project": "Acme Review", "name": "Delta"}):
+            mine = said(result(self.server, "check_name", dict(args, zone="Work", handle=handle)))
+            theirs = said(result(self.server, "prepare", dict(args, verb="check-name", zone="Work", handle=handle)))
+            mine.pop("handle"), theirs.pop("handle")
+            self.assertEqual(theirs, mine)
+            self.assertEqual("checked", mine["state"], mine)
+
+    def test_save_says_to_use_it_and_which_verbs_it_takes(self):
+        from tools import saves
+        listed = {t.name: t.description for t in asyncio.run(self.server.list_tools())}
+        for verb in saves.VERBS:
+            self.assertIn(verb, listed["save"])
+        self.assertIn("use save instead", listed["prepare"])
+        self.assertIn("go through prepare", listed["save"])
+        for words in ('`target` is "Project" or "Project/Thread"', "`date` is YYYY-MM-DD", "one to 10", "never saves twice"):
+            self.assertIn(words, listed["save"])
 
     def test_an_answer_is_not_an_error(self):
         handle = self.handle()

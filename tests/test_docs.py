@@ -436,6 +436,13 @@ class MovedTextTest(unittest.TestCase):
     def test_the_architecture_page_keeps_its_old_headings_and_leads_to_their_text(self):
         self.left_behind("architecture.md", self.INTERNALS, "decisions/internals/architecture.md")
 
+    def test_the_apps_page_keeps_when_something_fails_and_leads_to_its_page(self):
+        text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        line = re.search(r"(?m)^## When something fails\n\n(.+)\n(?=\n|\Z)", text)
+        self.assertIsNotNone(line, "no line under the old heading")
+        self.assertIn("](../when-something-fails.md)", line.group(1))
+        self.assertTrue((REPO / "docs" / "when-something-fails.md").is_file())
+
 
 # Instructions of an older Garrick that a current page must not give (the changelog keeps them as history).
 RETIRED = (

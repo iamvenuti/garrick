@@ -622,6 +622,9 @@ TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.jso
 for _key in ("docs/decisions/internals/architecture.md",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_model", "test_view_rest", "test_wrap", "test_docs"]
 
+# docs-01050 (D4, #957): the failures the App can show, on a page of their own, which two modules hold to page_action.py.
+TOUCH_MAP["docs/when-something-fails.md"] = TOUCH_MAP.get("docs/when-something-fails.md", []) + ["test_failure_words", "test_failures_plain", "test_docs"]
+
 # docs-01050 (D1, #958): the safety page is held to outside_parts().
 for _key in ("docs/try-it-safely.md", "docs/", "install.py", "tests/test_safety_page.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_safety_page"]

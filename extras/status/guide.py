@@ -60,7 +60,7 @@ USE, ADVANCED = "Use Garrick", "Advanced"
 ADDONS, HOW = "Add-ons", "How it works"
 PARTS = ((USE, (("Start here", ("using-the-app", "first-session", "example")),
                 ("The Garrick App", ("extras/status-page",)),
-                ("Your workspace", ("concepts", "context", "principles", "updating", "try-it-safely")))),
+                ("Your workspace", ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely")))),
          (ADVANCED, ((ADDONS, ("extras/index",)),
                      ("Set up and command line", ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses")),
                      (HOW, ("architecture", "enforced", "read-guard")))))

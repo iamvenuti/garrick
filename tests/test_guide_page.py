@@ -88,7 +88,7 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertNotIn("<details", use)
         use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
         self.assertEqual(["using-the-app", "first-session", "example"], use_pages[:3])          # the example is in Start here
-        for page in ("extras-status-page", "concepts", "context", "principles", "updating", "try-it-safely"):
+        for page in ("extras-status-page", "concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"):
             self.assertIn(page, use_pages)
         for page in ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
                      "architecture", "enforced", "read-guard", "extras-index", "extras-cmux"):

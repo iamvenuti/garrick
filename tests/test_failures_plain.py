@@ -330,7 +330,7 @@ class TestTheUndoLine(unittest.TestCase):
 
 class TestSettingsRows(unittest.TestCase):
     def test_each_settings_row_is_in_the_docs_list(self):
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        docs = (REPO / "docs" / "when-something-fails.md").read_text(encoding="utf-8")
         for code, say, *_ in pa.FAILURES:
             if code.startswith(("role-", "guard-")):
                 self.assertIn(say, docs, code)
@@ -338,8 +338,8 @@ class TestSettingsRows(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_docs_list_every_sentence_and_the_failure_nothing_produces(self):
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
-        section = docs[docs.index("## When something fails"):docs.index("## What the actions keep")]
+        docs = (REPO / "docs" / "when-something-fails.md").read_text(encoding="utf-8")
+        section = docs
         for code, say, *_ in pa.FAILURES:
             if say:
                 self.assertIn(say, section, code)

@@ -4,6 +4,10 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- The README and the introduction deck start from the written state of each piece of work: where it stands, what comes next and who it's waiting on. The README's *What Garrick keeps for you* now has four parts: your meetings and reading, how the record stays usable, walls, and asking from your phone. The deck loses one slide and has 12.
+
 ## [0.105.0] - 2026-12-23
 
 ### Added

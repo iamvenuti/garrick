@@ -1979,7 +1979,7 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
         phrase = (places or {}).get(scope, "")
         scopes.append({"scope": scope, "name": names.get(scope, scope), "work": "work in the answers in %s" % phrase if phrase else "",
                        "questions": [question_document(q) for q in qs], "groups": groups_of(scope, qs)})
-    return dict({"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT)}, **LOWER_EMPTY)
+    return dict({"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT), "state": "whole", "missing": [], "look": ""}, **LOWER_EMPTY)
 
 
 # The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
@@ -2062,7 +2062,7 @@ def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, kee
         aged = '<p class="hint ckept">%s; a build by hand or on schedule runs it again.</p>' % S.E(age) if age else ""
         fragment = (S.need_lines(ws, history, said, queues, qdata, failed=failed, clean=listed and not found) + S.debt_line(history)
                     + (aged if listed else aged + body))
-        out["lines"] = card_lines(fragment)
+        out["lines"] = [t for t in card_lines(fragment) if not t.startswith("Nothing needs you")]      # the pane says that itself (#969)
     except Exception:
         out["lines"] = []
     try:
@@ -2084,10 +2084,12 @@ def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, kee
     return out
 
 
-def unreadable(today: str, lower: Optional[dict] = None) -> dict:
-    """The document of a queue that cannot be read: no scope and no question, and `readable` false, so that an app never takes "no
-    queue" for "nothing needs you". The card's lower part is still carried where it was read (P7c)."""
-    return dict({"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT)}, **(lower or LOWER_EMPTY))
+def unreadable(today: str, lower: Optional[dict] = None, state: str = "fault") -> dict:
+    """The document of a queue with no list: no scope and no question, and `readable` false, so that an app never takes "no
+    queue" for "nothing needs you". `state` says why (`fault`, `none`, `partial`). The card's lower part is still carried where
+    it was read (P7c)."""
+    return dict({"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT), "state": state, "missing": [], "look": ""},
+                **(lower or LOWER_EMPTY))
 
 
 def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None, lower: Optional[dict] = None) -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
@@ -2116,22 +2118,30 @@ def _queues_of(ws, S, now: dt.datetime, C, lower: Optional[dict] = None):
         C = S.check(ws, S.check_file(ws / "System" / "generated" / "status.html"), 1, now)
     qdata = S.questions_data(ws, C, today, link)
     history, said_scope = S.debt_history(ws, today)
+    cov = S.coverage(ws, today)
+    whole = cov["state"] == "whole"
+    seen = [(cov["day"], cov["debt"])] if cov["day"] else history     # the latest record's findings, a partial one's too (#969)
+    shown = history if whole else []                                  # the debt line is the whole workspace's, or none
     keeps: list = []
-    queues = S.finding_queues(ws, history, C, today, said_scope, keeps, [])
+    queues = S.finding_queues(ws, seen, C, today, said_scope, keeps, [])
     failed = queues is None
     asked = asked_questions(qdata, later_hidden(ws, today)) if qdata else {}
     places = {sc: S.work_place(sc, said_scope) for sc in ["Wikis/Knowledge"] + ["Zones/" + z for z in (qdata or {}).get("buckets", {})]} if qdata else {}
     if qdata:
         for sc, held in held_answers(ws, places, {sc: S.answered_in(qdata, sc) for sc in places}, later_hidden(ws, today)).items():
             asked.setdefault(sc, []).extend(held)
-    if not history and not any(asked.values()):
+    def card() -> None:
         if lower is not None:
-            lower.update(lower_document(ws, S, now, C, history, said_scope, queues, qdata, keeps, failed and queues is not None))
+            lower.update(lower_document(ws, S, now, C, shown, said_scope, queues, qdata, keeps, failed and queues is not None))
+            lower.update(state="fault" if failed else cov["state"], missing=list(cov["missing"]), look=cov["look"])
+            if not failed and cov["state"] == "whole" and cov["failed"]:
+                lower["state"] = "partial"           # a source did not run, so an empty list says nothing
+    if cov["state"] == "none" and not any(asked.values()):
+        card()
         return None, {}, {}              # no Nurture record and no question of a wiki: the page says nothing, as it would be guessing; so does the document
     if qdata and (queues is not None or any(asked.values())):
         queues = with_asked(queues if queues is not None else {}, asked)
-    if lower is not None:
-        lower.update(lower_document(ws, S, now, C, history, said_scope, queues, qdata, keeps, failed and queues is not None))
+    card()
     if queues is None:
         return None, {}, {}
     return queues, {sc: S.scope_title(sc, said_scope) for sc in queues}, places
@@ -2143,7 +2153,10 @@ def build_document(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = No
     queues, names, places = queues_of(ws, S, now, C, plans, lower)
     if queues is None:
         return unreadable(now.date().isoformat(), lower or None)
-    return dict(document({sc: qs for sc, qs in queues.items() if qs}, names, places, now.date().isoformat()), **(lower or LOWER_EMPTY))
+    full = {sc: qs for sc, qs in queues.items() if qs}
+    if not full and lower.get("state", "whole") != "whole":
+        return unreadable(now.date().isoformat(), lower or None)      # no list, and not every place looked at: an older app says nothing either
+    return dict(document(full, names, places, now.date().isoformat()), **(lower or LOWER_EMPTY))
 
 
 def dialog(root: str, queues: Dict[str, List[dict]], names: Dict[str, str], today: str = "", places: Optional[Dict[str, str]] = None) -> str:

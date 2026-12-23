@@ -20,6 +20,8 @@ needs the user. It reads nothing itself, writes nothing, starts no process and o
 The document (every field name is stable)
 
     CONTEXT   {"api": 1, "today": "2026-11-22", "readable": true,
+               "state": "whole",              # "none" (no record), "partial", "whole", "fault"; "" from an extra of before 0.106.0 (#969)
+               "missing": [], "look": "",     # places not looked at, by name; "running" or "failed" for Look now's run
                "scopes": [SCOPE, ...],        # each place that holds a question, in the page's order
                "left": [],                    # what the page's Context card still draws beside the queue, by name: nothing since 0.97.0
                "lines": ["Context debt 12, under 40 · Last nurture Tue 15 Dec", ...],   # the card's own lines, plain (0.97.0, P7c)
@@ -86,12 +88,15 @@ sys.dont_write_bytecode = True
 
 API = 1
 LEFT = ()          # 0.97.0, P7c: the context lines, Kept by you and Tidied for you are in the document (`lines`, `kept`, `tidied`)
-LOWER = ("lines", "kept", "kepthelp", "tidied", "overrides", "wallgo")
+LOWER = ("lines", "kept", "kepthelp", "tidied", "overrides", "wallgo", "state", "missing", "look")
 KEPT_HELP_EMPTY = {"text": "", "details": ""}
 GATES = ("", "look", "seen")
+# Why there is, or is not, a list (#969): "" is a source that does not say (an extra of before 0.106.0).
+STATES = ("", "none", "partial", "whole", "fault")
+LOOKS = ("", "running", "failed")
 
 FIELDS = {
-    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "overrides", "wallgo"),
+    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "overrides", "wallgo", "state", "missing", "look"),
     "kept": ("scope", "name", "rows"),
     "kepthelp": ("text", "details"),                      # Kept by you's help text and Details line, plain (the design gate of 0.97.0)
     "row": ("where", "name", "text", "note", "button", "send"),
@@ -225,7 +230,12 @@ def _kept(k) -> dict:
 
 def _lower(body) -> dict:
     """The card's lower part, checked: a part of the wrong shape is empty, never the whole document refused (the queue stands alone)."""
-    out = {"lines": [], "kept": [], "kepthelp": dict(KEPT_HELP_EMPTY), "tidied": [], "overrides": [], "wallgo": ""}
+    out = {"lines": [], "kept": [], "kepthelp": dict(KEPT_HELP_EMPTY), "tidied": [], "overrides": [], "wallgo": "", "state": "", "missing": [], "look": ""}
+    given = body if isinstance(body, dict) else {}
+    out["state"] = given.get("state") if given.get("state") in STATES else ""
+    out["look"] = given.get("look") if given.get("look") in LOOKS else ""
+    missing = given.get("missing")
+    out["missing"] = [v for v in missing if isinstance(v, str)] if isinstance(missing, list) else []
     wallgo = body.get("wallgo") if isinstance(body, dict) else None
     out["wallgo"] = wallgo if isinstance(wallgo, str) else ""
     try:
@@ -244,7 +254,9 @@ def _lower(body) -> dict:
 
 def unreadable(today: str, lower: Optional[dict] = None) -> dict:
     """The document of a queue that cannot be read: `readable` false and no question; the card's lower part where it was read."""
-    return dict({"api": API, "today": today, "readable": False, "scopes": [], "left": list(LEFT)}, **(lower or _lower(None)))
+    part = dict(lower or _lower(None))
+    part["state"] = part.get("state") or "fault"
+    return dict({"api": API, "today": today, "readable": False, "scopes": [], "left": list(LEFT)}, **part)
 
 
 def normalise(body, today: str) -> dict:
@@ -253,7 +265,7 @@ def normalise(body, today: str) -> dict:
     lower = _lower(body)
     try:
         if isinstance(body, dict):
-            body = dict(body, **{k: body.get(k, "" if k == "wallgo" else dict(KEPT_HELP_EMPTY) if k == "kepthelp" else []) for k in LOWER})
+            body = dict(body, **{k: body.get(k, "" if k in ("wallgo", "state", "look") else dict(KEPT_HELP_EMPTY) if k == "kepthelp" else []) for k in LOWER})
         out = _only("context", body, flags=("readable",))
         if out["api"] != API or not isinstance(out["today"], str) or not isinstance(out["scopes"], list) or not isinstance(out["left"], list):
             raise Unreadable("context")

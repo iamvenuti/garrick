@@ -348,6 +348,8 @@ DECLARED: Dict[str, Op] = {
                     "repo",
                     "old",
                     "new"), ("kind", "path", "answer"), "workspace", True),
+    # *Look now* on the Context tab (#969): Nurture over the whole workspace, started and not waited for. Only the app's bridge.
+    "look-now": _op((), (), "machine", retry="safe"),
     # Process the Inbox in the background (#634): one run at the workspace root, started and not waited for, and the answer to a
     # question it asked, which files that one item. Both only from the app's bridge (page_action.py's PAGE_ONLY).
     "inbox-run": _op((), (), "none"),

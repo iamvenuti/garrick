@@ -36,7 +36,7 @@ manifest = _load("garrick_remote_manifest_under_test", EXTRA / "tools" / "manife
 operations = _load("garrick_operations_for_manifest", REPO / "template" / "System" / "tools" / "operations.py")
 SKILLS = sorted(p.name for p in (REPO / "template" / "System" / "skills").iterdir() if (p / "SKILL.md").is_file())
 PAGE_ONLY = ("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer",
-              "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh")
+              "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh", "look-now")
 
 
 class TestEveryVerbHasADisposition(unittest.TestCase):

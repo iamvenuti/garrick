@@ -20,7 +20,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 - *Try it safely* said that the installer changes nothing outside the workspace. It can: with Claude Code or cmux on your Mac, it adds the Garrick band or the sidebar. The page now says what is changed and when, where the backup is, how to turn each part off, and how to install without them (#958).
 - The update no longer says that the kept hooks were not copied when the same update had just replaced them. When they do differ, Settings › About has a button that copies them (#955).
-- A git worktree inside a zone is no longer reported as a repository the update skipped when its main repository runs the wall check. When that repository is outside the workspace, no wall check runs on the worktree's commits, and the update says so (#955).
+- A git worktree inside a zone is no longer reported as a repository the update skipped when its main repository runs this workspace's wall check. When it does not, nothing checks the worktree's commits, and the update says so (#955).
 
 ## [0.104.0] - 2026-12-23
 

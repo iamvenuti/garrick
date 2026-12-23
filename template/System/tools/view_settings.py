@@ -419,14 +419,14 @@ def guard(root: Path, extras: Optional[Path]) -> Optional[dict]:
 
 
 def remote(root: Path) -> dict:
-    """Remote access (preview) as Settings shows it: what the extra's own `state.py` says (`System/remote/state.py`, standard library, run on the
+    """Remote access as Settings shows it: what the extra's own `state.py` says (`System/remote/state.py`, standard library, run on the
     Python macOS ships), or `{"installed": False, ...}` where the extra is not in this workspace or does not read. Reads; the extra's state
     folder is not made and nothing is written."""
     mod = _load(Path(root) / "System" / "remote" / "state.py", "garrick_settings_remote_state", ("view", "installed"))
     try:
-        return dict(mod.view(Path(root))) if mod is not None else {"installed": False, "name": "Remote access", "label": "Preview"}
+        return dict(mod.view(Path(root))) if mod is not None else {"installed": False, "name": "Remote access"}
     except Exception:
-        return {"installed": False, "name": "Remote access", "label": "Preview"}
+        return {"installed": False, "name": "Remote access"}
 
 
 def choices(root: Path, extras: Optional[Path] = None) -> dict:

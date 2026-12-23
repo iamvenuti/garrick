@@ -36,7 +36,7 @@ and says so, when that one failed:
               the morning summary reads "each", and the sweep's dry run gives each zone its own summary (#686)
     refused   a save the wall check refuses is not shown as saved
     ask       the fixed Ask set (ask_set.json) on the demo workspace
-    remote    remote access (preview): the service starts on loopback and the SDK's own OAuth client signs in, lists the tools and calls
+    remote    remote access: the service starts on loopback and the SDK's own OAuth client signs in, lists the tools and calls
               one (the extra's end-to-end test); it needs GARRICK_REMOTE_RUNTIME, the interpreter made from the extra's lock, and
               is skipped without it
 
@@ -985,7 +985,7 @@ class Run:
     compared = None
 
     def step_remote(self, s):
-        """Remote access (preview): start the service on loopback and drive it with an independent MCP client, the SDK's own, the whole
+        """Remote access: start the service on loopback and drive it with an independent MCP client, the SDK's own, the whole
         sign-in included (register, pairing code, token, initialize, tools/list, a read, a note, a retry, a walled zone refused). It needs the
         extra's runtime, made from its lock: GARRICK_REMOTE_RUNTIME names its interpreter. Without one the step is skipped and says why; it
         never fetches anything."""

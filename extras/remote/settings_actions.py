@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""settings_actions.py: the changes Settings makes to remote access, at the Mac (preview).
+"""settings_actions.py: the changes Settings makes to remote access, at the Mac.
 
 `run(ws, req)` is the one door. The page-only verb `remote` sends its `action` here: `enable`, `pause`, `resume`, `off`, `pair`,
 `zone`, `revoke`, `rename`, `sessions` and `sessions-end`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is

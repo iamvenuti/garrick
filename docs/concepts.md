@@ -253,7 +253,7 @@ The `parked/` folder inside your assistant's memory folder, where a parked threa
 
 ### Remote access
 
-The optional extra that serves the workspace to an assistant on a phone or another computer, over a remote connection. It is off until you turn it on in Settings, at the Mac, and it is a preview. Decided in [#695](https://github.com/iamvenuti/garrick/issues/695). See [Remote access](extras/remote-access.md).
+The optional extra that serves the workspace to an assistant on a phone or another computer, over a remote connection. It is off until you turn it on in Settings, at the Mac. Decided in [#695](https://github.com/iamvenuti/garrick/issues/695). See [Remote access](extras/remote-access.md).
 
 ### Grant
 

@@ -148,7 +148,7 @@ def seed(fx, **over):
 
 def remote_view(status="on", **over):
     """What `view_settings.remote()` says of the extra, for a connection with one walled zone and one open one; invented names."""
-    v = {"installed": True, "name": "Remote access", "label": "Preview", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
+    v = {"installed": True, "name": "Remote access", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
          "address": {"adapter": "relay", "url": "https://relay.acme.example", "connector": "https://relay.acme.example/mcp"}, "pairing": {"waiting": True, "locked": False, "request": ""},
          "requests": [{"id": "r1", "name": "Acme phone", "started": "10:02"}, {"id": "r2", "name": "Birch tablet", "started": "10:07"}],
          "steps": [{"key": "pick", "done": True, "text": "Choose how your assistant reaches this Mac", "note": ""}, {"key": "code", "done": False, "text": "Show a code", "note": "Once, for five minutes"}],
@@ -929,16 +929,17 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
     page's request: enable, pause, resume, off, pair, zone and revoke."""
     need_screen()
     try:
-        feed(d, seed(fx, remote={"installed": False, "name": "Remote access", "label": "Preview"}))
+        feed(d, seed(fx, remote={"installed": False, "name": "Remote access"}))
         view(d, "remote")
         items = ax_wait(d, "set-remote-add")
         assert val(items, "set-remote-state") == "Not installed"
         press(d, "set-remote-add")
         assert state(d)["handed"][-1].startswith("copy the folder extras/remote of my Garrick download"), state(d)["handed"]
-        feed(d, seed(fx, remote=remote_view("on")))
+        feed(d, seed(fx, remote=dict(remote_view("on"), label="Preview")))          # an extra from before 0.106.0 still sends its label: the app draws none
 
         def check(items):
             assert val(items, "set-heading") == "Remote access" and val(items, "set-remote-state").lower() == "on"
+            assert not [i for i in items if "preview" in str(val(items, i)).lower()] and "set-hint-remote-pill" not in items, "the pane still says Preview (#968)"
             assert "https://relay.acme.example/mcp" == val(items, "set-remote-address")
             assert "set-remote-pair" in items and "set-remote-pause" in items and "set-remote-off" in items and "set-remote-enable" not in items
             assert "set-remote-revoke-g1" in items and "set-remote-request-r1" in items
@@ -1848,7 +1849,7 @@ def case_settings_remote_access_is_spaced_as_the_other_sections(d, fx, base):
                 _, py, _, ph = frame(items, "set-remote-state")
                 if abs((py + ph / 2) - (ly + lh / 2)) > 2:
                     wrong.append("the pill's mid-line (%.1f) is not level with the name's (%.1f)" % (py + ph / 2, ly + lh / 2))
-                pairs = (("set-hint-remote-pill", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
+                pairs = (("set-remote-state", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
                          ("set-note-remote-waiting", "set-remote-steps"), ("set-remote-steps", "set-remote-grant-g1"))
                 for a, b in pairs:
                     if a not in items or b not in items:

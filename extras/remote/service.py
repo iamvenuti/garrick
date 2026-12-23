@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""service.py: the remote access service (preview): a remote MCP server for one owner's workspace.
+"""service.py: the remote access service: a remote MCP server for one owner's workspace.
 
     <the extra's python> service.py --workspace PATH         serve, on this computer's loopback only
     <the extra's python> service.py --workspace PATH --check say why it would not start, or "ok"

@@ -50,6 +50,29 @@ class RetiredClaims(unittest.TestCase):
                     found.append("%s: %s (%r)" % (rel, what, m.group(0)))
         self.assertEqual([], found)
 
+    # "Preview" said of remote access: beside its name, as its label, or in a sentence that says it is one. The preview a rename shows,
+    # *Preview features* and Explore's *Preview* are other things and stay.
+    PREVIEW = re.compile(r"\bpreview\)|\b(?:is|as|marked|labelled|says|access,)[ *]+(?:a )?preview\b|this is a preview|[>\"]preview[.\"<]", re.I)
+
+    def calls_it_a_preview(self, text, everywhere=False):
+        """The lines that name remote access and call it a preview; every line of a text that is about nothing else."""
+        return [ln.strip()[:160] for ln in text.splitlines() if (everywhere or "remote access" in ln.lower()) and self.PREVIEW.search(ln)]
+
+    def test_no_text_a_user_reads_calls_remote_access_a_preview(self):
+        """#968. The changelog and docs/decisions/ keep what was true when they were written."""
+        app = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
+        pane = app.split("struct RemoteSettingsView: View {", 1)[1].split("\n}\n", 1)[0]
+        texts = [(rel, text, rel == "docs/extras/remote-access.md") for rel, text in pages()]
+        texts += [("the Settings pane", pane, True)]
+        for rel in ("extras/status/settings_remote.py", "extras/remote/extra.json", "extras/remote/notice.md", "extras/remote/state.py"):
+            texts.append((rel, (REPO / rel).read_text(encoding="utf-8"), True))
+        for rel in ("install.py", "docs/assets/adoption-ladder.html", "template/System/tools/view_settings.py", "template/System/skills/setup/SKILL.md"):
+            texts.append((rel, (REPO / rel).read_text(encoding="utf-8").replace("\n   ", " "), False))
+        for path in sorted((REPO / "presentation").glob("*.html")):
+            texts.append((path.name, path.read_text(encoding="utf-8"), False))
+        found = {rel: hits for rel, text, whole in texts for hits in [self.calls_it_a_preview(text, whole)] if hits}
+        self.assertEqual({}, found)
+
     def test_the_ladder_image_source_walls_zones(self):
         html = (REPO / "docs" / "assets" / "adoption-ladder.html").read_text(encoding="utf-8")
         self.assertIn("Walls around the zones you mark walled.", html)

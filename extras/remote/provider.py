@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""provider.py: the sign-in of remote access (preview): the service is its own authorization server, for one owner.
+"""provider.py: the sign-in of remote access: the service is its own authorization server, for one owner.
 
 Built on the MCP SDK's `OAuthAuthorizationServerProvider`. The SDK serves the routes, the metadata, PKCE and the check that a token
 was issued for this server. These pieces are this module's, because the SDK leaves them to the provider:

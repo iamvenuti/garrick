@@ -1,4 +1,4 @@
-"""Remote access (preview): the pinned interpreter and the locked packages (#695).
+"""Remote access: the pinned interpreter and the locked packages (#695).
 
     cd tests && python3 -m unittest test_remote_runtime
 

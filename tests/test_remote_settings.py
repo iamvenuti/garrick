@@ -1,9 +1,9 @@
-"""Remote access (preview) in Settings: each state, drawn (#695, #697, #698, #696).
+"""Remote access in Settings: each state, drawn (#695, #697, #698, #696).
 
     cd tests && python3 -m unittest test_remote_settings
 
 The section is drawn from what `view_settings.py` reads through the extra's `state.py`; `status.py` only draws it. Every state is rendered:
-not installed, off, on, paused, a roaming computer, a pairing code waiting, grants with their reach. Each says Preview, and none shows a
+not installed, off, on, paused, a roaming computer, a pairing code waiting, grants with their reach. None shows a
 path, a key or a command outside its Details fold.
 """
 from __future__ import annotations
@@ -203,7 +203,7 @@ class Document(Case):
         doc = view_settings.read(self.root, REPO / "extras" / "status", only=("remote",))
         self.assertEqual(set(doc), {"api", "remote"})
         self.assertTrue(doc["remote"]["installed"])
-        self.assertEqual(doc["remote"]["label"], "Preview")
+        self.assertNotIn("label", doc["remote"])
         self.assertNotIn("remote", view_settings.read(self.root, REPO / "extras" / "status", only=("desk",)))
         json.dumps(view_settings.read(self.root, REPO / "extras" / "status"))
 

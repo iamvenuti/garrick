@@ -389,7 +389,7 @@ for _key in ("extras/status/live.py", "extras/status/outbox.py", "template/Syste
 # duties-0940 (D1): the app's two requests for the duties are pinned in test_duties by the source of AppLive.swift and AppPage.swift.
 for _key in ("extras/status/app/AppLive.swift", "extras/status/app/AppPage.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties"]
-# remote-0820 (#695, #696, #697, #698): remote access (preview), an extra with its own runtime. A change to the extra runs the core modules that
+# remote-0820 (#695, #696, #697, #698): remote access, an extra with its own runtime. A change to the extra runs the core modules that
 # read it on the Python macOS ships; the extra's own tests need its runtime and have a job of their own (tests.yml, "Remote access extra").
 TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test_remote_address", "test_remote_imports", "test_remote_context",
                                "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh", "test_remote_logs", "test_remote_checkpoint_shape"]

@@ -31,7 +31,7 @@ ACCOUNT_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
 
 # The remote extra's health checks as Garrick ships them, written here so that the case reads the same on a tree without manifests.
 REMOTE = {
-    "schema": 1, "name": "remote", "title": "Remote access (preview)", "summary": "A service.", "page": "docs/extras/remote-access.md",
+    "schema": 1, "name": "remote", "title": "Remote access", "summary": "A service.", "page": "docs/extras/remote-access.md",
     "requires": {"extras": [], "tools": []}, "secrets": [],
     "installed": [{"kind": "file", "path": "System/remote/service.py"}],
     "on": [{"kind": "setting", "file": "~/Library/Application Support/Garrick/remote/settings.json", "key": "status", "equals": "on"}],
@@ -96,9 +96,9 @@ class Region(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         f = found[0]
         self.assertEqual((f["severity"], f["path"]), ("warning", "System/remote/extra.json"))
-        self.assertIn("Remote access (preview) is installed, but this is not so: the service would start", f["message"])
+        self.assertIn("Remote access is installed, but this is not so: the service would start", f["message"])
         self.assertIn("docs/extras/remote-access.md", f["message"])
-        self.assertEqual(f["ear"], "Remote access (preview) is not working")
+        self.assertEqual(f["ear"], "Remote access is not working")
 
     def test_a_healthy_extra_says_nothing(self):
         self.service("print('ok')\n")

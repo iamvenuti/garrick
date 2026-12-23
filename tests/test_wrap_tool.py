@@ -150,6 +150,20 @@ class ListRules(Base):
         self.assertIn("[[Pricing]]: send the lane map \U0001F4C5 2026-12-01\n", text)
         self.assertIn("[[Pricing]]: send the tier sheet \U0001F4C5 2026-12-01\n", text)
 
+    def test_a_line_of_the_users_that_holds_action_in_brackets_stays(self):
+        """Release review H1: only the template's own placeholder line goes with the first real one."""
+        mine = "- [ ] [[Pricing]]: Replace the <action> placeholder in the price template"
+        other = "- [ ] Dana: ask what <action> means on her form"
+        write(self.work / "Todo.md", "# Work: open actions\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \U0001F4C5 <YYYY-MM-DD>\n%s\n%s\n\n## Done\n"
+              % (mine, other))
+        commit_all(self.work, "todo")
+        got = self.run_wrap(payload(todo={"add": ["[[Pricing]]: send the lane map"]}))
+        self.assertEqual("saved", got["outcome"], got)
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        self.assertIn(mine + "\n", text)
+        self.assertIn(other + "\n", text)
+        self.assertNotIn("[[<Thread>]]", text)
+
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
 class Saved(Base):

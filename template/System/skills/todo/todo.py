@@ -254,7 +254,7 @@ def expire(root: Path, zone: Path, today: datetime.date, days: Optional[int] = N
     inbox = range(*where.get("Inbox", (0, 0)))
     waiting = range(*where.get("Waiting on", (0, 0)))
     watched = [(i, ANY_DATE) for i in inbox] + [(i, CHASE) for i in waiting]       # a line is safe once it carries this
-    watched = [(i, safe) for i, safe in watched if lines[i].startswith("- [ ] ") and "<action>" not in lines[i]]
+    watched = [(i, safe) for i, safe in watched if lines[i].startswith("- [ ] ") and not is_example(lines[i])]
     for i, _ in watched:
         seen.setdefault(key(lines[i]), today.isoformat())
     gone = []
@@ -418,6 +418,15 @@ def day_of(m) -> Optional[datetime.date]:
         return None
 
 
+# The example a list starts with: nothing but `<action>`, after a thread's link or none, with its source and date places. A line of the
+# user's that only holds the text `<action>` among other words is theirs.
+EXAMPLE = re.compile(r"^- \[ \] (\[\[[^\]]*\]\]: )?<action>( · \[<short title>\]\([^)]*\))?( +(📅|⏳|🛫) (<YYYY-MM-DD>|\d{4}-\d{2}-\d{2}))*\s*$")
+
+
+def is_example(line: str) -> bool:
+    return bool(EXAMPLE.match(line))
+
+
 def classify(lines: List[str], today: datetime.date) -> dict:
     """The open lines a digest names, read once for every reader: "overdue",
     (days late, line) pairs; "due", due today; "chase", waiting lines whose
@@ -435,7 +444,7 @@ def classify(lines: List[str], today: datetime.date) -> dict:
     waiting = set(range(*where.get("Waiting on", (0, 0))))
     out = {"overdue": [], "due": [], "chase": [], "undated": 0, "no_chase": 0, "later": [], "open": [], "waiting": []}
     for i, line in enumerate(lines):
-        if not line.startswith("- [ ] ") or "<action>" in line:
+        if not line.startswith("- [ ] ") or is_example(line):
             continue
         theirs = i in waiting or "#waiting" in line
         d, c = day_of(DUE.search(line)), day_of(CHASE_ON.search(line))
@@ -860,7 +869,7 @@ def _insert_inbox(lines: List[str], new: List[str]) -> List[str]:
         raise SystemExit("todo: the list has no Inbox section")
     start, end = where["Inbox"]
     keep = [i for i in range(start, end)
-            if not (lines[i].startswith("- [ ] ") and "<action>" in lines[i]) and lines[i].strip() != "*Nothing recorded yet.*"]
+            if not is_example(lines[i]) and lines[i].strip() != "*Nothing recorded yet.*"]
     body = [lines[i] for i in keep]
     while body and not body[-1].strip():
         body.pop()

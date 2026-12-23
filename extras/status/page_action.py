@@ -157,9 +157,9 @@ zone's repository, as the skills would:
                 System/garrick-usage.json when the setting `usage-counts` is on. Nothing else is kept; any other value is
                 refused and nothing is written. Only the app's bridge (`via: page`). It commits nothing and keeps no
                 operations record
-    first-steps  what the Start here card records (#959): {"done": "resumed" | "closed"}, *Resume* pressed once or the
-                card closed, kept in System/generated/first-steps.json. Any other value is refused and nothing is
-                written. Only the app's bridge (`via: page`). It commits nothing and keeps no operations record
+    first-steps  what the Start here card records (#959): {"done": "resumed" | "closed" | "back"}, *Resume* pressed once,
+                the card closed, or brought back from Settings, kept in System/generated/first-steps.json. Any other value
+                is refused and nothing is written. Only the app's bridge (`via: page`). It commits nothing and keeps no operations record
     memory-preview  what Settings › Memory's unsaved values would do now:
                 {"memory": {...}}; System/tools/fade.py's counts() for
                 them, per wiki, as "counts", and, from a fade.py with
@@ -6778,11 +6778,11 @@ def count_card(ws: Path, req) -> dict:
 
 
 FIRST_STEPS_FILE = ("System", "generated", "first-steps.json")      # view.py's STEPS_FILE
-FIRST_STEPS = ("resumed", "closed")
+FIRST_STEPS = ("resumed", "closed", "back")      # back: Settings' "Show it again" takes `closed` away
 
 
 def first_steps(ws: Path, req) -> dict:
-    """`first-steps` (#959): keep that *Resume* was pressed once, or that the card was closed. It commits nothing and keeps
+    """`first-steps` (#959): keep that *Resume* was pressed once, or that the card was closed or brought back. It commits nothing and keeps
     no operations record, and the reply is only read: no toast. A file that cannot be read is replaced, keeping
     nothing it might have said."""
     done = req.get("done")
@@ -6796,10 +6796,13 @@ def first_steps(ws: Path, req) -> dict:
         path.parent.mkdir(exist_ok=True)
         try:
             kept = json.loads(path.read_text(encoding="utf-8"))
-            kept = {k: True for k in FIRST_STEPS if kept.get(k) is True}
+            kept = {k: True for k in ("resumed", "closed") if kept.get(k) is True}
         except (OSError, ValueError, AttributeError):
             kept = {}
-        kept[done] = True
+        if done == "back":
+            kept.pop("closed", None)
+        else:
+            kept[done] = True
         tmp = path.with_name(path.name + ".%d.tmp" % os.getpid())
         tmp.write_text(json.dumps(kept, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(str(tmp), str(path))

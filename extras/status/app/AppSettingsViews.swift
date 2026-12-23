@@ -1639,6 +1639,18 @@ struct LookSettingsView: View {
 
 // MARK: About
 
+// The line that brings the Overview's Start here card back after its cross (#959): there only while the card is closed with a step left.
+struct StartBackRow: View {
+	@ObservedObject var o: OverviewModel
+	var body: some View {
+		if o.canReturn {
+			SRow("start-back", "The Start here card", hint: "You closed it.", help: "The four first steps, at the top of the Overview.") {
+				Act(id: "start-back", title: "Show it again") { o.bringBack() }
+			}
+		}
+	}
+}
+
 struct AboutSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let roles: [(String, String, String)] = [
@@ -1691,6 +1703,7 @@ struct AboutSettingsView: View {
 			SRow("usage-on", "Count which cards I open", help: "Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.") {
 				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
 			}
+			if let o = m.overview { StartBackRow(o: o) }
 			machine
 			ExtrasRows(m: m)                     // G3 (#872): AppSettings.swift
 			// The three links as the page lists them: a line above each and one under the last, the name in the link's own ink, in the label column; the "?" at the far right

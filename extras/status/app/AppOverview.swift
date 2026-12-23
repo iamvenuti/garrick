@@ -157,6 +157,18 @@ final class OverviewModel: ObservableObject {
 		return s.closed != true && !s.all && (stepsNew || s.wrapped == false)
 	}
 
+	// *Settings* can bring a closed card back, until its four steps are done.
+	var canReturn: Bool { steps.map { $0.closed == true && !$0.all } ?? false }
+
+	func bringBack() {
+		guard canReturn, var s = steps else { return }
+		s.closed = false
+		steps = s
+		if !stepsNew { stepsNew = true; defaults.set(workspace.path, forKey: "steps.new") }
+		show("start")                 // and out of Hidden cards, where an older release's cross put it
+		record("back")
+	}
+
 	func record(_ what: String) {
 		recorded.append(what)
 		onRecord(what)

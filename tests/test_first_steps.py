@@ -115,6 +115,12 @@ class Recorded(WorkspaceCase):
         self.record("closed")
         self.assertEqual(dict(NOTHING, resumed=True, closed=True), self.steps())
 
+    def test_settings_brings_a_closed_card_back(self):
+        self.record("resumed")
+        self.record("closed")
+        self.record("back")
+        self.assertEqual(dict(NOTHING, resumed=True), self.steps())
+
     def test_the_record_is_never_committed(self):
         self.record("closed")
         out = subprocess.run(["git", "-C", str(self.ws), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True, check=True)

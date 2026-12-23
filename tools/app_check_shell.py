@@ -932,6 +932,17 @@ def case_closing_start_here_is_kept_in_the_workspace(d, fx, base):
     assert not shown and recorded == ["closed"], (shown, recorded)
     assert "start" not in d.ask("overview")["hidden"]
     keep_steps(fx, closed=True)
+    steps_become(d, "the record of the close", closed=True)
+    d.wait(lambda: d.ask("settings").get("readable"), 60, "Settings' document")
+    d.ask("settingsact", do="open", text="about")
+    d.ask("settingsact", do="section", text="about")
+    pressed = lambda: d.ask("settingspress", ident="set-start-back").get("pressed") == 0      # Settings' own button, through accessibility
+    d.wait(pressed, 30, "Settings' line that brings the card back")
+    d.ask("settingsact", do="close")
+    shown, s, recorded = start_here(d)
+    assert shown and recorded == ["closed", "back"], (shown, recorded)
+    d.ask("overviewact", do="hide", card="start")
+    assert not start_here(d)[0]
     d.close()
     d2 = A.Drive(d.app, fx, fx.base / "app-closed-again.log", live=True)
     try:

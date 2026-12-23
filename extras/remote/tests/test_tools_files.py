@@ -483,6 +483,10 @@ class OnlyReads(Files):
 
 
 class TheLog(Files):
+    def test_a_list_and_a_read_count_against_the_day(self):
+        from tools import manifest
+        self.assertEqual(set(manifest.READ_TOOLS) - {"places"}, set(mod("limits").READ_TOOLS))
+
     def test_a_line_for_each_list_and_read_with_no_name_in_it(self):
         from tools import register
         from mcp.server.mcpserver import MCPServer

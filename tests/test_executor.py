@@ -358,7 +358,8 @@ class TestTheSkillsDegrade(unittest.TestCase):
     def setUp(self):
         folder = SKILLS / "threads"
         self.threads = "\n".join(f.read_text(encoding="utf-8") for f in [folder / "SKILL.md"] + sorted((folder / "reference").glob("*.md")))
-        self.todo = (SKILLS / "todo" / "SKILL.md").read_text(encoding="utf-8")
+        folder = SKILLS / "todo"           # split the same way (#941)
+        self.todo = "\n".join(f.read_text(encoding="utf-8") for f in [folder / "SKILL.md"] + sorted((folder / "reference").glob("*.md")))
 
     def flat(self, text):
         return " ".join(text.split())

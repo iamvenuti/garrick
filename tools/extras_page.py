@@ -56,6 +56,10 @@ def routes(m: dict) -> list:
     return out or ["Nothing"]
 
 
+# A heading that was renamed keeps its old link: the anchor stands directly before it.
+OLD_HEADINGS = {"remote": "remote-access-preview"}
+
+
 def render() -> str:
     em = loader()
     manifests = {}
@@ -83,6 +87,7 @@ def render() -> str:
                                                      cell(m["setup_time"]), cell(m["cost"]), cell("; ".join(routes(m)))))
     for name in order:
         m = manifests[name]
+        lines += ["", '<a id="%s"></a>' % OLD_HEADINGS[name]] if name in OLD_HEADINGS else []
         lines += ["", "## %s" % m["title"], "", m["summary"] + " " + link(m["page"], "Its page") + " says how to set it up.", ""]
         for e in m["requires"]["extras"]:
             lines.append("- **Needs** %s first." % inline(manifests[e]["title"]))

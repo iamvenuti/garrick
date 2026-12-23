@@ -136,6 +136,22 @@ jobs:
       - name: Install Claude Code, for the mod's checks
         # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
+      - name: TEMPORARY - wall diff verdicts on Linux, to compare with the Mac's
+        if: matrix.shard == 1 && matrix.python == 'system'
+        run: |
+          git fetch --no-tags --depth=1 origin tag v0.104.0
+          python tests/wall_diff.py v0.104.0
+          python - <<'PY'
+          import json, pathlib, sys, tempfile
+          sys.path.insert(0, "tests")
+          import wall_diff as w
+          with tempfile.TemporaryDirectory() as t:
+              tools = w.tag_tools("v0.104.0", pathlib.Path(t) / "tag")
+              for side, path in (("old", tools), ("new", w.TOOLS)):
+                  rows = w.finish(w.start(path, False))["rows"]
+                  for key in sorted(rows):
+                      print("VERDICT", json.dumps([side, *key, rows[key]]))
+          PY
       - name: Run the shard
         env:
           # Comma-separated real names that must never appear. Empty on forks: the test skips.

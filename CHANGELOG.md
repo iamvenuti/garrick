@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-23
+
 ### Added
 
 - The Overview of a new workspace has a first steps card: ask for something you need, give Garrick one conversation, save where you stand, and come back to it. The first three have the words to say, with *Copy*, the fourth names the button to press, and each links to its place in the Guide. A step ticks itself when the workspace shows it is done, and the worked example does not count. The card goes when all four are done or when you close it, and Settings can bring it back. A workspace that already has saved work never shows it (#959).

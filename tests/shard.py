@@ -445,6 +445,10 @@ for _key, _mods in (("template/System/tools/view_work.py", ["test_contract_work"
 for _key in ("template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_work", "test_contract_sessions", "test_contract_launchers", "test_contract_inbox", "test_contract_waiting"]
 # questions-0920 (C1, #811): the Context queue's questions as one document, held to the page's own queue.
+for _key in ("template/System/tools/nurture.py", "template/System/tools/view_context.py", "extras/status/finding_queue.py",
+             "extras/status/status_reads.py", "extras/status/page_action.py", "extras/status/app/AppContext.swift",
+             "tests/test_context_states.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_states"]
 for _key, _mods in (("template/System/tools/view_context.py", ["test_contract_context", "test_live", "test_live_crash"]),
                     ("tests/test_contract_context.py", ["test_contract_context"]), ("tests/context_seeds.py", ["test_contract_context"]),
                     ("extras/status/finding_queue.py", ["test_contract_context"]), ("extras/status/live.py", ["test_contract_context"]),

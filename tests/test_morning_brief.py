@@ -157,6 +157,10 @@ class SweepBriefTest(unittest.TestCase):
             fixtures.stand_in_hook(z)
             git(z, "add", "-A")
             git(z, "commit", "-q", "-m", "start")
+        for zone in ("Work", "Personal"):                 # a new page each, so each zone's sweep has something to ask about (#940)
+            write(self.root / "Wikis" / "Meetings" / "wiki" / "sources" / ("today-%s.md" % zone.lower()),
+                  "---\ntitle: %s call\ndate: %s\nzone: %s\n---\n\n## Actions\n\n| What | Who | By when |\n|---|---|---|\n"
+                  % (zone, dt.date.today().isoformat(), zone))
         sys.path.insert(0, str(JOBS))
         self.addCleanup(lambda: sys.path.remove(str(JOBS)) if str(JOBS) in sys.path else None)
         self.job = _load("garrick_todo_sweep_brief", JOBS / "todo_sweep.py")

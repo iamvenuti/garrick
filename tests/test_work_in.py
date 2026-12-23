@@ -483,6 +483,31 @@ class TestNoCallItCannotFinish(TestOneCallForEachAnswer):
         self.assertIn("(assistant)", said)
 
 
+    def test_a_place_no_call_ran_for_keeps_the_reason_an_earlier_night_gave(self):
+        """R1: the first place takes the night, so the second only waits, and its card question stays as it was."""
+        places = [("Zones/Work", "Work", 1), ("Zones/Personal", "Personal", 1)]
+        write(self.ws.joinpath(*work_in.HELD_FILE),
+              json.dumps({"held": {"Zones/Personal": {"why": "assistant", "day": "2026-11-12"}}}))
+        code, calls, said = self.timed([440], [(0, DONE, "Wikis/Meetings/wiki/a1.md")], places=places)
+        self.assertEqual(1, len(calls))
+        self.assertEqual({"Zones/Personal": {"why": "assistant", "day": "2026-11-12"}}, self.held())
+
+    def test_a_long_question_behind_a_slow_failing_one_goes_first_and_is_held_as_too_long(self):
+        """R2: an older answer fails after 100 s of 600, so the long one never has nine tenths behind it. It is called first next
+        time, is counted on the whole allowance, and the older one is called again once it is held."""
+        slow = [(1, "", None), (agent.EXIT_TIMEOUT, "", None)]
+        self.timed([100, 480], slow, places=self.TWO, limit="600")
+        self.assertEqual({}, self.stops())
+        for _ in range(2):
+            code, calls, said = self.timed([580], [(agent.EXIT_TIMEOUT, "", None)], places=self.TWO, limit="600")
+            self.assertEqual(1, len(calls))
+            self.assertIn("`questions/q2.md`", calls[0])
+        self.assertEqual([2], [v["n"] for v in self.stops().values()])
+        code, calls, said = self.timed([100], [(1, "", None)], places=self.TWO, limit="600")
+        self.assertIn("`questions/q1.md`", calls[0])
+        self.assertNotIn("first", json.loads(self.ws.joinpath(*work_in.HELD_FILE).read_text()))
+
+
 class TestAQuestionStoppedTwice(TestOneCallForEachAnswer):
     """#629, the optional part: a question whose call is stopped at the limit on two runs is held as too long, the card says so, and the
     night works in the others. The file keeps a hash of the question, never its path."""

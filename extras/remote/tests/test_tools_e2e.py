@@ -36,8 +36,8 @@ from fixtures import project_hub, thread_note, write  # noqa: E402
 sys.path.insert(0, str(EXTRA))
 from tools import manifest  # noqa: E402
 
-READS = ["places", "thread_state", "search", "read", "owed"]
-WRITES = ["prepare", "execute", "status"]
+READS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
+WRITES = ["save", "check_name", "prepare", "execute", "status"]
 
 
 def data_of(result):
@@ -64,6 +64,7 @@ class RealTools(ServiceCase):
         shutil.copytree(str(REPO / "template" / "System" / "skills"), str(ws / "System" / "skills"), ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(str(REPO / "extras" / "status"), str(ws / "System" / "status"), ignore=shutil.ignore_patterns("__pycache__", "app"))
         write(ws / "System" / "rules.md", "# Rules\n")
+        shutil.copytree(str(REPO / "template" / "System" / "templates"), str(ws / "System" / "templates"))
         home = ws / "Zones" / "Home"
         write(home / "Todo.md", "# Home: open actions\n\n## Inbox\n\n- [ ] Cedar: book the plumber\n\n## Done\n")
         write(home / "Cedar" / "Cedar.md", project_hub("Home", "Cedar", "", ["Kitchen"]))
@@ -160,6 +161,11 @@ class RealTools(ServiceCase):
                     ids = re.findall(r"\[([0-9a-f]{12}~[^\]]+)\]", out["search"].get("text", ""))
                     out["read"] = await call("read", {"id": ids[0]}) if ids else {}
                     out["read_id"] = ids[0] if ids else ""
+                    out["files"] = await call("list_files", {"place": "Kitchen"})
+                    ids = re.findall(r"\[([0-9a-f]{12}~f[0-9a-f]{16})\] Kitchen\.md", out["files"].get("text", ""))
+                    out["file_id"] = ids[0] if ids else ""
+                    out["file"] = await call("read_file", {"id": out["file_id"]})
+                    out["work_files"] = await call("list_files", {"place": "Birch/Pricing"})
                     out["work_read"] = await call("places", {"zone": "Work"})
                     out["work_place"] = await call("thread_state", {"place": "Birch/Pricing"})
                     out["work_write"] = await call("prepare", {"verb": "note-add", "zone": "Work", "project": "Birch", "text": "x"})
@@ -179,6 +185,14 @@ class RealTools(ServiceCase):
                     out["retry"] = await call("execute", {"operation_id": made["operation_id"]})
                     out["bare"] = await call("search", {"words": "tiles"}, bare=True)
                     out["bare_places"] = await call("places", {}, bare=True)
+                    out["save"] = await call("save", {"zone": "Home", "operation_id": "e2e-save-01", "changes": [
+                        {"verb": "note-add", "project": "Cedar", "thread": "Kitchen", "text": "The tiler comes on Friday. E2ESAVE"},
+                        {"verb": "todo-add", "text": "Pay the tiler E2ELINE"}, {"verb": "todo-done", "line": "book the plumber"},
+                        {"verb": "park", "project": "Cedar", "thread": "Kitchen"}]})
+                    end = time.time() + 90
+                    while out["save"].get("state") == "running" and time.time() < end:
+                        await asyncio.sleep(0.3)
+                        out["save"] = await call("status", {"operation_id": "e2e-save-01"})
                     out["retry_prepare"] = await call("prepare", {"verb": "note-add", "zone": "Home", "project": "Cedar", "thread": "Kitchen",
                                                                   "text": "The plumber comes on Tuesday. E2EMARK", "operation_id": made["operation_id"]})
 
@@ -216,6 +230,11 @@ class RealTools(ServiceCase):
         self.assertEqual(out["read_id"], lines[0]["record"])
         self.assertIn(lines[0]["zone"], ("Home", "Garden"))                                                  # the zone the hit was in
         self.assertNotIn("TILEMARK", json.dumps(lines))
+        self.assertIn("Resume here", out["file"]["text"], out["files"])                                      # #951: a file by its id, and a line for each call
+        self.assertEqual("No such place. places() lists the projects and threads.", out["work_files"]["text"])
+        self.assertEqual([("Home", "-")], [(l["zone"], l["record"]) for l in log if l["tool"] == "list_files" and "zone" in l])
+        self.assertEqual([("Home", out["file_id"])], [(l["zone"], l["record"]) for l in log if l["tool"] == "read_file"])
+        self.assertNotIn("Kitchen", json.dumps(log))
         self.assertEqual("new_context_required", out["work_read"]["error"])
         self.assertEqual("new_context_required", out["work_write"]["error"])
         self.assertEqual("No such place. places() lists the projects and threads.", out["work_place"]["text"])
@@ -232,6 +251,12 @@ class RealTools(ServiceCase):
         self.assertEqual("", git(self.ws / "Zones" / "Home", "status", "--porcelain").strip())
         self.assertNotIn("E2EMARK", "".join(p.read_text() for p in (self.ws / "Zones" / "Work").rglob("*.md")))
         self.assertEqual("", git(self.ws / "Zones" / "Work", "status", "--porcelain").strip())
+        self.assertEqual(("saved", 4), (out["save"].get("state"), len(out["save"].get("receipts", []))), out["save"])       # #963: four things, one write call
+        self.assertEqual({"saved"}, {r["state"] for r in out["save"]["receipts"]})
+        self.assertIn("status: parked", (self.ws / "Zones" / "Home" / "Cedar" / "Threads" / "Kitchen" / "Kitchen.md").read_text())
+        self.assertEqual(1, (self.ws / "Zones" / "Home" / "Todo.md").read_text().count("E2ELINE"))
+        self.assertEqual(1, len([l for l in log if l["tool"] == "save"]))
+        self.assertNotIn("E2E", json.dumps(log))
         record = (self.state.home() / "operations" / (out["made"]["operation_id"] + ".json")).read_text()
         self.assertNotIn("E2EMARK", record)
 

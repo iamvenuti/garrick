@@ -1,9 +1,8 @@
 ---
 name: todo
 description: >
-  Keep each zone's Todo.md complete and short. Sweeps the actions the records
-  hold but the list does not (Meetings pages, each live thread's Next action)
-  into its Inbox, folds repeats into the line already there, then expires what
+  Keep each zone's Todo.md complete and short. Sweeps the actions the Meetings
+  pages hold but the list does not into its Inbox, folds repeats into the line already there, then expires what
   nobody triaged, archives what is done and tidies the rest. Use when the user
   says "sweep my actions", "sweep the todo list", "tidy my todo list", "what
   do I owe people", or "what am I waiting on", which also follows up on each
@@ -47,13 +46,12 @@ check and the status page find the thread in `System/`.
 1. **Which zone.** The one named, or the one the session is in. Never two in
    one pass: each zone is its own list and its own repository.
 2. **Re-read `Todo.md` now.** Another session may be writing to it.
-3. **Read what may hold actions**, in this zone only:
-   - the Meetings pages whose `zone` is this one, from the last 30 days
-     (`Wikis/Meetings/wiki/sources/`), each one's actions table;
-   - each live thread's `Next action` row, in its Resume here block. Never
-     the `### Checkpoint` block beside it: what is in there is unconfirmed,
-     including its own next action and its To file lines, and the wrap that
-     folds it in is what files them.
+3. **Read what may hold actions**, in this zone only: the Meetings pages whose
+   `zone` is this one, from the last 30 days (`Wikis/Meetings/wiki/sources/`),
+   each one's actions table. A thread's note is not read. Never the
+   `### Checkpoint` block beside its Resume here block: what is in there is
+   unconfirmed, and the wrap that folds it in files its lines. Its
+   `Next action` stays in the note, where the App and "what's open" read it.
 4. **Keep only what someone can act on**: one named owner and a concrete
    verb. A row owned by "the team" or by nobody, or one that restates a
    decision, stays on its page.
@@ -215,6 +213,9 @@ questions, in this order.
 
 ### One line, one commitment
 
+- **A line is something only the user can do, or something a named person is
+  waiting for.** Any other step, one an assistant can do in the next session
+  among them, goes in the thread note.
 - **One line is something a named person will check was done, or a
   deliverable the user owes.** The steps of one deliverable are one line:
   "Bring the price list structure and the royalty framework to the 20

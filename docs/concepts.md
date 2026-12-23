@@ -60,7 +60,7 @@ No host's close event is used for any of it: none of them fires on a crash, a ki
 
 ### Next action
 
-The row of the Resume here block that names the single next thing, small enough to start in two minutes, and whose it is. Open actions live in the zone's [`Todo.md`](#todomd), and the `todo` skill sweeps each live thread's next action into it, so the two say the same thing.
+The row of the Resume here block that names the single next thing, small enough to start in two minutes, and whose it is. Open actions live in the zone's [`Todo.md`](#todomd). The next action stays in this row and is not copied to the list.
 
 ### Keep in mind
 

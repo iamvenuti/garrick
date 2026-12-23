@@ -485,6 +485,13 @@
    "reason": "Records what the App's Start here card did. It has no meaning for a remote assistant."
   },
   {
+   "name": "look-now",
+   "kind": "verb",
+   "disposition": "internal",
+   "release": "none",
+   "reason": "The App's Look now button, which starts a look through the whole workspace. It has no meaning for a remote assistant."
+  },
+  {
    "name": "remote",
    "kind": "verb",
    "disposition": "internal",
@@ -521,6 +528,20 @@
   },
   {
    "name": "owed",
+   "kind": "read-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
+   "name": "list_files",
+   "kind": "read-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
+   "name": "read_file",
    "kind": "read-tool",
    "disposition": "served",
    "release": "now",
@@ -566,7 +587,7 @@
    "kind": "skill",
    "disposition": "served",
    "release": "now",
-   "reason": "Answered by the five read tools."
+   "reason": "Answered by the read tools."
   },
   {
    "name": "setup",

@@ -386,7 +386,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "count-card",
          "first-steps",
          "remote",
-         "wrap", "session-url")
+         "wrap", "session-url", "look-now")
 SKIP = {"archive", "_template", ".git", ".obsidian", ".trash"}
 # The ways to open a thread Settings lists: the note's own link, Explore's Preview (#219),
 # which is switched on and off with them but opens nothing, then status.py's LAUNCHERS.
@@ -6178,6 +6178,36 @@ def fix_finding(ws: Path, req: dict) -> str:
     return "Fixed: %s" % "; ".join(str(i.get("said") or i.get("line") or "") for i in fixed)
 
 
+def look_now(ws: Path) -> object:
+    """*Look now* on the Context tab (#969): Nurture over the whole workspace, started in the background and not waited for,
+    as `fix` runs it (GARRICK_HEADLESS=1, so drift is read from what drift.py last saved). It lists and records; it applies
+    no fix and calls no assistant. Nothing of the request is used. One run at a time: the run holds the lock, and a second
+    press says that it is looking already."""
+    tool = ws / "System" / "tools" / "nurture.py"
+    if fcntl is None or not tool.is_file():
+        raise Refused("System/tools/nurture.py is missing; update Garrick")
+    folder = ws / "System" / "generated" / "nurture"
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(folder / "look.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return {"say": "Garrick is looking already."}
+        state = folder / "look.state"
+        state.write_text('{"state": "running"}\n', encoding="utf-8")
+        try:
+            subprocess.Popen([sys.executable, str(tool), "--root", str(ws), "look"], cwd=str(ws), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=(fd,),
+                             env=dict(os.environ, GARRICK_HEADLESS="1"))
+        except OSError:
+            state.write_text('{"state": "failed"}\n', encoding="utf-8")
+            raise Refused("Garrick could not start looking")
+    finally:
+        os.close(fd)            # the run holds its own copy of the open lock
+    return {"say": "Garrick is looking through your workspace."}
+
+
 # ---- an answer to a finding on the queue (#535) ------------------------------------------------------------------
 _FQ = None
 FINDING_RUN = 240       # seconds a history.py or check.py run may take, apart from its commit
@@ -6906,6 +6936,8 @@ def act(ws: Path, req, today=None, now=None):
         return example(ws, req)
     if req["verb"] == "fix":
         return fix_finding(ws, req)
+    if req["verb"] == "look-now":
+        return look_now(ws)
     if req["verb"] == "count-card":
         return count_card(ws, req)
     if req["verb"] == "first-steps":
@@ -6969,7 +7001,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
              "first-steps",
              "session-url",
              "band-update", "hooks-refresh",
-             "remote")
+             "remote", "look-now")
 
 
 # What a remote assistant is refused (#701), on top of everything `via != "page"` is refused already (PAGE_ONLY, a party,

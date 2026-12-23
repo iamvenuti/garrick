@@ -2,7 +2,7 @@
 """manifest.py: what a remote assistant may do, one row for each thing Garrick can do.
 
 `extras/remote/manifest.json` lists every verb in `operations.DECLARED`, every
-shipped skill, and the five read tools, each with one disposition:
+shipped skill, and the read tools, each with one disposition:
 
     served          a remote assistant can use it now
     owner-approval  runs only after the owner approves that exact operation;
@@ -35,7 +35,7 @@ MANIFEST = HERE.parent / "manifest.json"
 DISPOSITIONS = ("served", "owner-approval", "at-the-mac", "not-yet", "internal")
 KINDS = ("verb", "skill", "read-tool")
 RELEASES = ("now", "next", "later", "none")
-READ_TOOLS = ("places", "thread_state", "search", "read", "owed")
+READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "list_files", "read_file")
 WHEN = {"now": "now", "next": "in the next release", "later": "in a later release"}
 
 
@@ -111,7 +111,7 @@ def check(manifest: dict, declared, skills=()) -> list:
         bad.append("the manifest lists the skill %s, which is not shipped" % s)
     tools = {r.get("name") for r in manifest.get("rows", []) if r.get("kind") == "read-tool"}
     if tools != set(READ_TOOLS):
-        bad.append("the read tools in the manifest are not the five the service has")
+        bad.append("the read tools in the manifest are not the ones the service has")
     return bad
 
 

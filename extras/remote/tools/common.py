@@ -111,8 +111,9 @@ def elsewhere(session, zone) -> bool:
     return session.holds(zone) not in ("", session.zone)
 
 
-WRITE_TOOLS = ("prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
+WRITE_TOOLS = ("save", "check_name", "prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
+NO_ROLE_SAY = "The role of this computer cannot be read, so nothing was started."
 NO_HANDLE_SAY = "Call places first, in this chat, then send the handle it gives."
 NEEDS_HANDLE = " It needs the handle from an earlier answer: `places` gives the first."      # the end of every tool's description but places (#831)
 
@@ -128,6 +129,13 @@ def opened(session, handle, required=False):
     except Exception as e:                      # HandleRefused, or anything a session raises: fail closed
         words = str(e)
         return None, refusal(NEW_CHAT, words if "start a new chat" in words.lower() else NEW_CHAT_SAY)
+
+
+def host_refusal(ws) -> str:
+    """"" when this computer may serve remote access, else the plain sentence: the service's own state.py, asked again now. With no service
+    around the tools there is nothing to ask, and that is a no."""
+    state = sys.modules.get("garrick_remote_state")
+    return state.host_refusal(Path(ws)) if state is not None else NO_ROLE_SAY
 
 
 def clean_zone_name(name) -> str:

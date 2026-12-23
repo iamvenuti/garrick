@@ -5,6 +5,7 @@ what a fix needs, and the mechanical ones applied on one yes.
     python3 System/tools/nurture.py [list] [--scope PATH]... [--json | --ear]
     python3 System/tools/nurture.py fix [--scope PATH]... [--yes] [--json]
     python3 System/tools/nurture.py nightly [--scope PATH]... [--json]
+    python3 System/tools/nurture.py look
     python3 System/tools/nurture.py answered --path PATH --asked "<question>" --answer "<answer>"
     python3 System/tools/nurture.py correct --old OLD --new NEW [--scope PATH]... [--yes] [--why "..."] [--leave PATH]...
     python3 System/tools/nurture.py import-review [--json]
@@ -2169,7 +2170,8 @@ def record_run(ctx: Ctx, scopes: List[str], items: List[Item], done: Optional[di
         carry_holds(ctx, rec, left)
     rec["left"][scope_key(scopes)] = left
     rec["failed"] = sorted(set(ctx.failed))        # the last run's: a source that runs again is not left named
-    settle(ctx, rec, lambda s: in_scope(Item("", "", s["path"], ""), scopes), left, whole=not scopes)
+    settle(ctx, rec, lambda s: in_scope(Item("", "", s["path"], ""), scopes), left,
+           ran=covered(ctx.root, scopes), everything=not scopes)
     return write_report(ctx, rec)
 
 
@@ -2252,9 +2254,73 @@ def weigh(findings: List[dict], weights: Dict[str, float]) -> dict:
             "scopes": {s: {k: whole_number(v) for k, v in sorted(ks.items())} for s, ks in sorted(scopes.items())}}
 
 
-def earlier_standing(ctx: Ctx) -> Tuple[List[dict], bool]:
-    """What stood in the most recent record before today's, within
-    CARRY_DAYS, and whether it stood for the whole workspace."""
+def places(root: Path) -> List[str]:
+    """Every zone and every wiki as it is on disk now: what a run has to look at to have looked at the whole workspace."""
+    out = []
+    for top in ("Zones", "Wikis"):
+        try:
+            names = sorted(os.listdir(str(Path(root) / top)))
+        except OSError:
+            continue
+        out += ["%s/%s" % (top, n) for n in names if not n.startswith((".", "_")) and (Path(root) / top / n).is_dir()]
+    return out
+
+
+def covered(root: Path, scopes: List[str]) -> List[str]:
+    """The places a run of these scopes looked at. No scope is all of them. A scope covers a place when it is that
+    place or holds it, compared as folders on disk, so one written another way still counts; a scope inside a place,
+    a project say, does not cover it."""
+    every = places(root)
+    if not scopes:
+        return every
+    given = [Path(root) / s for s in scopes]
+
+    def held(place: str) -> bool:
+        at = Path(root) / place
+        for above in [at] + list(at.parents):
+            for g in given:
+                try:
+                    if os.path.samefile(str(above), str(g)):
+                        return True
+                except OSError:
+                    continue
+            if above == Path(root):
+                break
+        return False
+
+    return [p for p in every if held(p)]
+
+
+def born_after(root: Path, place: str, day: datetime.date) -> bool:
+    """Whether the place's folder was made after `day` (where the system keeps that), so no run of that day saw it."""
+    try:
+        born = getattr(os.stat(str(Path(root) / place)), "st_birthtime", None)
+    except OSError:
+        return False
+    return born is not None and datetime.date.fromtimestamp(born) > day
+
+
+def looked_at(root: Path, rec: dict, day: datetime.date) -> Dict[str, str]:
+    """{place: the last day a run looked at it} as `rec` holds it. A record of an older Garrick holds none: it is read
+    from the scopes its runs name."""
+    kept = rec.get("looked")
+    if isinstance(kept, dict):
+        return {str(k): str(v) for k, v in kept.items()}
+    out: Dict[str, str] = {}
+    for run in rec.get("runs") or []:
+        said = str(run.get("scope") or "") if isinstance(run, dict) else ""
+        if not said:
+            continue
+        scopes = [] if said == "the workspace" else said.split(", ")
+        for p in covered(root, scopes):
+            if not born_after(root, p, day):
+                out[p] = day.isoformat()
+    return out
+
+
+def earlier_standing(ctx: Ctx) -> Tuple[List[dict], bool, Dict[str, str]]:
+    """What stood in the most recent record before today's, within CARRY_DAYS, whether it stood for the whole
+    workspace, and when each place was last looked at."""
     for back in range(1, CARRY_DAYS + 1):
         day = ctx.today - datetime.timedelta(days=back)
         try:
@@ -2262,22 +2328,101 @@ def earlier_standing(ctx: Ctx) -> Tuple[List[dict], bool]:
         except (OSError, ValueError):
             continue
         if isinstance(rec, dict) and isinstance(rec.get("standing"), list):
-            return list(rec["standing"]), bool((rec.get("debt") or {}).get("whole"))
-    return [], False
+            return list(rec["standing"]), bool((rec.get("debt") or {}).get("whole")), looked_at(ctx.root, rec, day)
+    return [], False, {}
 
 
-def settle(ctx: Ctx, rec: dict, replaced: Callable[[dict], bool], now: List[dict], whole: bool = False) -> dict:
-    """The record's standing findings with those `replaced` says this run
-    has seen taken out and `now` put in their place, and the debt worked out
-    again from them. `whole` when the run saw the whole workspace."""
+def settle(ctx: Ctx, rec: dict, replaced: Callable[[dict], bool], now: List[dict], ran: Optional[List[str]] = None,
+           everything: bool = False) -> dict:
+    """The record's standing findings with those `replaced` says this run has seen taken out and `now` put in their
+    place, and the debt worked out again from them. `ran` names the places this run looked at (None: no run), and
+    `everything` is a run with no scope. The debt says `whole` when every place on disk has been looked at within
+    CARRY_DAYS."""
     if isinstance(rec.get("standing"), list):
         before, was_whole = rec["standing"], bool((rec.get("debt") or {}).get("whole"))
+        seen = looked_at(ctx.root, rec, ctx.today)
     else:
-        before, was_whole = earlier_standing(ctx)
+        before, was_whole, seen = earlier_standing(ctx)
+    seen = {p: d for p, d in seen.items() if d >= (ctx.today - datetime.timedelta(days=CARRY_DAYS)).isoformat()}
+    if ran is not None:
+        seen.update({p: ctx.today.isoformat() for p in ran})
+    if seen:
+        rec["looked"] = dict(sorted(seen.items()))
+    every = places(ctx.root)
+    if ran is None:
+        whole = was_whole and (not seen or all(p in seen for p in every))
+    else:
+        whole = everything or (bool(every) and all(p in seen for p in every))
     rec["standing"] = [s for s in before if not replaced(s)] + list(now)
     weights, threshold = debt_settings(ctx.root)
-    rec["debt"] = dict(weigh(rec["standing"], weights), whole=whole or was_whole, threshold=whole_number(threshold))
+    rec["debt"] = dict(weigh(rec["standing"], weights), whole=whole, threshold=whole_number(threshold))
     return rec["debt"]
+
+
+def coverage(root: Path, today: datetime.date, days: int = 30) -> dict:
+    """What the latest record of the last `days` days looked at, for the Context tab: `state` ("none" with no record,
+    "whole" or "partial"), `missing` (how each place not looked at is said), that record's `day` and `debt`, and
+    `failed` (some source of the run did not run). Read from the records alone: nothing runs."""
+    out = {"state": "none", "missing": [], "day": None, "debt": {}, "failed": False}
+    folder = Path(root).joinpath(*REPORTS)
+    for back in range(days):
+        day = today - datetime.timedelta(days=back)
+        try:
+            rec = json.loads(folder.joinpath("%s.json" % day.isoformat()).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        debt = rec.get("debt") if isinstance(rec, dict) else None
+        if not isinstance(debt, dict) or not isinstance(debt.get("total"), (int, float)):
+            continue
+        seen = looked_at(root, rec, day)
+        missing = [p for p in places(root) if p not in seen]
+        if not seen and debt.get("whole"):
+            missing = []
+        out.update(state="partial" if missing else "whole", missing=[scope_said(p)[0] for p in missing], day=day,
+                   debt=debt, failed=bool(rec.get("failed")))
+        return out
+    return out
+
+
+LOOK_STATE = ("System", "generated", "nurture", "look.state")       # *Look now*'s run: running, done or failed
+LOOK_LOCK = ("System", "generated", "nurture", "look.lock")         # held by that run for as long as it lives
+
+
+def write_look(root: Path, state: str) -> None:
+    target = Path(root).joinpath(*LOOK_STATE)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"state": state, "at": datetime.datetime.now().isoformat(timespec="seconds")}) + "\n")
+    os.replace(tmp, str(target))
+
+
+def look_running(root: Path) -> bool:
+    """Whether a run holds the lock now. Takes it shared and lets it go: nothing is written."""
+    try:
+        import fcntl
+        fd = os.open(str(Path(root).joinpath(*LOOK_LOCK)), os.O_RDONLY)
+    except (ImportError, OSError):
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+def look_state(root: Path) -> str:
+    """"running", "failed" or "": what *Look now*'s last run is doing. A run that ended without saying done, or one
+    whose sources did not all run, failed."""
+    try:
+        state = json.loads(Path(root).joinpath(*LOOK_STATE).read_text(encoding="utf-8")).get("state")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if look_running(root):
+        return "running" if state == "running" else ""
+    return "failed" if state in ("running", "failed") else ""
 
 
 def debt_history(root: Path, today: datetime.date, days: int = 30) -> List[Tuple[datetime.date, dict]]:
@@ -2541,6 +2686,22 @@ def digest_head(ctx: Ctx, done: dict, items: List[Item]) -> str:
 # The command line
 # ---------------------------------------------------------------------------
 
+def on_disk(root: Path, rel: Path) -> str:
+    """`rel` with each part named as the folder names it, so a scope written in another case still matches the paths
+    of its findings."""
+    at, parts = Path(root), []
+    for part in rel.parts:
+        try:
+            names = os.listdir(str(at))
+            if part not in names:
+                part = next((n for n in names if os.path.samefile(str(at / n), str(at / part))), part)
+        except OSError:
+            pass
+        parts.append(part)
+        at = at / part
+    return "/".join(parts) or "."
+
+
 def resolve_scopes(root: Path, given: List[str]) -> List[str]:
     out = []
     for s in given or []:
@@ -2548,7 +2709,10 @@ def resolve_scopes(root: Path, given: List[str]) -> List[str]:
         p = p if p.is_absolute() else root / p
         if not p.exists():
             raise FileNotFoundError("there is no %s in the workspace" % s)
-        out.append(p.resolve().relative_to(root).as_posix())
+        rel = on_disk(root, p.resolve().relative_to(root))
+        if rel == ".":
+            return []                       # the workspace itself: everything
+        out.append(rel)
     return out
 
 
@@ -2563,7 +2727,7 @@ def item_json(item: Item) -> dict:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Sort the workspace's findings by what a fix needs; apply the mechanical ones on a yes.")
     ap.add_argument("action", nargs="?", default="list",
-                    choices=("list", "fix", "nightly", "answered", "correct", "import-review", "links"))
+                    choices=("list", "fix", "nightly", "look", "answered", "correct", "import-review", "links"))
     ap.add_argument("--root", help="the workspace (default: the one this script sits in)")
     ap.add_argument("--scope", action="append", default=[], help="a zone, project, thread or wiki, from the workspace's top")
     ap.add_argument("--yes", action="store_true", help="fix, correct: apply them; without it, only say what would change")
@@ -2607,6 +2771,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if a.action == "links":
         return main_links(ctx, scopes, a)
+
+    if a.action == "look":
+        # *Look now* (the Context tab): the whole workspace, listed and recorded; no fix is applied and no commit made.
+        state = "failed"
+        try:
+            record_run(ctx, [], gather(ctx, []))
+            state = "failed" if ctx.failed else "done"
+        finally:
+            write_look(root, state)
+        return EXIT_FAILED if ctx.failed else 0
 
     items = gather(ctx, scopes)
     if a.action == "nightly":

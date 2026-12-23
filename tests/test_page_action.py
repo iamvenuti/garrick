@@ -436,6 +436,15 @@ class TestDistilVerbs(ActionCase):
         self.assertIn("- [ ] Acme Corp: Invoice for September and October (also in [Review](../../Wikis/Meetings/wiki/sources/review.md))\n",
                       (self.work / "Todo.md").read_text())
 
+    def test_edit_keeps_the_day_the_line_was_first_seen(self):
+        """#939: a line reworded on day 13 still expires on day 14."""
+        lines = [l for l in (self.work / "Todo.md").read_text().splitlines() if "Book the room" in l]
+        skill = pa.todo_skill(self.root)
+        write(self.work / ".todo-seen.json", json.dumps({skill.key(lines[0]): "2026-09-01"}))
+        self.act(verb="todo-edit", zone="Work", file="Todo.md", key=self.key("Book the room"), text="Book the large room")
+        new = [l for l in (self.work / "Todo.md").read_text().splitlines() if "large room" in l][0]
+        self.assertEqual("2026-09-01", json.loads((self.work / ".todo-seen.json").read_text()).get(skill.key(new)))
+
     def test_edit_refusals_change_nothing(self):
         before = (self.work / "Todo.md").read_bytes()
         head = git(self.work, "rev-parse", "HEAD")
@@ -2751,7 +2760,7 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(len(accepted), len(set(accepted)), accepted)
         # The wall question's two verbs and *Commit them* are the page's own buttons (#548, #550, #595): no row names them, so that no document an
         # assistant reads offers one. The section says so in words.
-        self.assertEqual(("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer", "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh", "remote"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
+        self.assertEqual(("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer", "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh", "remote", "look-now"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
         # The wrap (#645) is a session's verb, documented in commands.md under Opening and wrapping, with its receipt.
         self.assertIn("System/tools/wrap.py", (REPO / "docs" / "commands.md").read_text(encoding="utf-8"))
         self.assertEqual(sorted(v for v in accepted if v not in pa.PAGE_ONLY and v != "wrap"), sorted(documented))

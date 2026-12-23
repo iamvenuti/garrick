@@ -747,6 +747,24 @@ def debt_history(ws: Path, today: dt.date) -> Tuple[List[Tuple[dt.date, dict]], 
         return [], N.scope_said
 
 
+def coverage(ws: Path, today: dt.date) -> dict:
+    """What the latest Nurture record looked at, and what *Look now*'s run is doing, as nurture.py's coverage() and
+    look_state() read them; a nurture.py older than both says "whole" where it keeps a whole record, else "none"."""
+    lib = nurture_lib(ws)
+    N = lib[0] if lib is not None else None
+    out = {"state": "none", "missing": [], "day": None, "debt": {}, "failed": False, "look": ""}
+    if N is not None and callable(getattr(N, "coverage", None)) and callable(getattr(N, "look_state", None)):
+        try:
+            out.update(N.coverage(ws, today, DEBT_DAYS), look=N.look_state(ws))
+        except Exception:
+            out["state"] = "fault"
+        return out
+    history, _ = debt_history(ws, today)
+    if history:
+        out.update(state="whole", day=history[-1][0], debt=history[-1][1])
+    return out
+
+
 def debt_points(n):
     return int(n) if float(n).is_integer() else round(n, 2)
 

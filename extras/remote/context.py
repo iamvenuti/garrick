@@ -215,7 +215,7 @@ def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, Any]:
     return {"readable": frozenset(readable | {KNOWLEDGE, DOCS}), "writable": frozenset(readable), "classes": classes, "marks": (), "held": held}
 
 
-WRITE_TOOLS = ("prepare", "execute", "status")                     # the tools a connection that only reads does not list and is refused
+WRITE_TOOLS = ("save", "check_name", "prepare", "execute", "status")   # the tools a connection that only reads does not list and is refused
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
 READS_ONLY = "This connection only reads, so it cannot write in %s."
 READER_PLACES = "The projects and threads this connection may reach, with their status. Name a zone to list only that one."     # `places`, as a connection that only reads lists it

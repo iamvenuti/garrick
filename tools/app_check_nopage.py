@@ -350,7 +350,9 @@ def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, 
         d.wait(lambda: any(k["rows"] for k in d.ask("context").get("lower", {}).get("kept", [])), 60, "Kept by you in the helper's context document")
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: d.ask("context").get("paneShown"), 15, "the Context tab drawn by the app")
-        assert ax_find(d, "AXStaticText", "1 error"), "the check's count is not in the Context tab's accessibility tree"
+        # #969 (todo-01060): a count stands with a list under it only; with no question in the fixture it is not drawn
+        listed = bool(d.ask("context")["scopes"])
+        assert bool(ax_find(d, "AXStaticText", "1 error")) == listed, "the check's count and the list disagree: a list is %s" % ("drawn" if listed else "not drawn")
         kept = d.ask("context")["lower"]["kept"]
         d.ask("contextact", do="loweropen", text="kept:" + kept[0]["scope"])
         d.wait(lambda: ax_find(d, "AXButton", "Remove"), 10, "Remove in the accessibility tree")

@@ -174,10 +174,9 @@ One meeting at a time, even when several files are waiting.
    thread in place of an append: what the meeting settled is ticked, what it
    changed is reworded in the line already there, a new commitment is added,
    and a line it drops moves to the expired archive with this page as its
-   source. One line is one commitment: the steps of a deliverable are one
-   line, a task of a few minutes is a line only when someone waits on it and
-   a date is set, and a `Waiting on` line is written only when it blocks a
-   line of the user's. A line the user moved to another section is changed
+   source. What makes a line, what folds into one and when a `Waiting on`
+   line is written are in the `todo` skill's *One line, one commitment*,
+   and nowhere else. A line the user moved to another section is changed
    only on their yes in a session they are in; in a run with nobody to ask,
    such as the nightly intake, it is proposed to `.todo-proposals.json` and
    left as it is. Say the counts: "Distilled Acme, pricing: one added, two

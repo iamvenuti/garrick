@@ -968,6 +968,7 @@
     "trigger update update Garrick": "phrase",
     "trigger update update the workspace": "phrase",
     "trigger update what changed for me?": "phrase",
+    "trigger update what did the update merge?": "phrase",
     "trigger update what would an update change?": "phrase",
     "verb check-name": "served",
     "verb checkpoint": "served",

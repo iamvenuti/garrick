@@ -111,7 +111,6 @@ downloads a release and runs this from it in one step.
 """
 
 import argparse
-import collections
 import datetime
 import fnmatch
 import hashlib
@@ -754,7 +753,7 @@ def uncommitted_files(root, p):
     return out
 
 
-NO_CHECK_COPY = "a copy of a repository (a git worktree) whose main repository has no wall check, so a commit there is not checked"
+NO_CHECK_COPY = "a copy of a repository (a git worktree) whose main repository does not run this workspace's wall check, so a commit there is not checked"
 NO_GIT_FOLDER = " is not a git repository with its own .git folder"
 
 
@@ -833,8 +832,8 @@ def install_missing_hooks(root):
         elif not wall_check_runs(root, copy):           # one whose main repository runs the check needs none of its own, and no line (#955)
             bare.append(os.path.relpath(copy, os.path.realpath(root)) if inside(copy, root) else copy)
     if bare:
-        out.append(("a repository's hooks", NO_CHECK_COPY + ": %s. Commit there from the main repository, or make the main repository part of the "
-                    "workspace and update again" % ", ".join(sorted(bare))))
+        out.append(("a repository's hooks", NO_CHECK_COPY + ": %s. Move the main repository into a project here and update again. Where it is in one "
+                    "already, the check has to go into its own commit hook" % ", ".join(sorted(bare))))
     if failures:
         out.append(("a repository's hooks", "the wall check was not installed there: " + " ".join(failures)))
     elif r.returncode and not lines:
@@ -912,16 +911,24 @@ def last_removal(repo, rel):
 
 def taken_back(repo, rel, commit):
     """Whether what `commit` did to the file was undone since: a later commit put the file back to what it was before it, or says that it
-    reverts it, or none of its changes is in the file now. Then the file never kept that version of Garrick's, and it is no base."""
+    reverts it, or no line that it alone brought is in the file now. Then the file never kept that version of Garrick's, and it is no base.
+    Lines the file had already, blank ones above all, prove nothing: when the commit brought no line of its own, any later change is a doubt,
+    and a doubt counts as taken back, so the file waits."""
     blob = lambda at: git(repo, "rev-parse", "--verify", "-q", "%s:./%s" % (at, rel), check=False).stdout.strip()
     before = blob(commit + "^")
-    for later, _, message in commits_of(repo, "--format=%x00%H%x09%s%n%b", commit + "..HEAD", "--", ":(literal)" + rel):
+    since = commits_of(repo, "--format=%x00%H%x09%s%n%b", commit + "..HEAD", "--", ":(literal)" + rel)
+    for later, _, message in since:
         if blob(later) == before or commit in message:
             return True
     was, became, now = (git_bytes(repo, "show", "%s:./%s" % (at, rel)) or b"" for at in (commit + "^", commit, "HEAD"))
-    was, became, now = (collections.Counter(data.splitlines()) for data in (was, became, now))
-    added, gone = became - was, was - became
-    return bool(added or gone) and not (added & now) and not any(now[line] < n for line, n in gone.items())
+    if was == became:
+        return False
+    was, became, now = ({line for line in data.splitlines() if line.strip()} for data in (was, became, now))
+    if became - was:
+        return not (became - was) & now
+    if was - became:                # it only took lines out: one that is back says that it was undone
+        return bool((was - became) & now)
+    return bool(since)
 
 
 def merge_base(repo, rel, recorded, known):
@@ -972,7 +979,9 @@ def merged_before(repo, rel, new):
 
 def merged_mode(repo, rel, commit, mine, new):
     """The mode of a merged file: whether it runs is a change like any other. Where the user left that as Garrick had it, Garrick's new one counts."""
-    listed = git(repo, "ls-tree", commit, "--", rel, check=False).stdout or git(repo, "ls-tree", commit + "^", "--", rel + NEW_SUFFIX, check=False).stdout
+    merge = git(repo, *PLAIN_LOG, "-1", "--format=%s", commit, check=False).stdout.startswith(MERGED_SUBJECT)
+    at, name = (commit + "^", rel + NEW_SUFFIX) if merge else (commit, rel)         # after a merge the file has the user's mode; Garrick's was the `.new`'s
+    listed = git(repo, "ls-tree", at, "--", name, check=False).stdout
     if not listed or listed.startswith("100755") != bool(mine & 0o100):
         return mine
     return mine | (mine & 0o444) >> 2 if new & 0o100 else mine & ~0o111
@@ -1663,7 +1672,7 @@ SKIPS = {
     "own-hook": ("1 repository has a commit hook of your own, so the wall check is not whole there. Ask your assistant to add it.",
                  "%d repositories have a commit hook of your own, so the wall check is not whole there. Ask your assistant to add it."),
     "no-hook": ("The wall check could not be installed everywhere. Ask your assistant to look at it.",) * 2,
-    "copy": ("A copy of a repository kept outside the workspace has no wall check. Ask your assistant to look at it.",) * 2,
+    "copy": ("A copy of a repository has no wall check. Ask your assistant to look at it.",) * 2,
     "other": ("1 part was not updated. Ask your assistant to look at it.",
               "%d parts were not updated. Ask your assistant to look at them."),
 }

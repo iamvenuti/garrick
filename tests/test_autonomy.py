@@ -478,7 +478,7 @@ class CheckpointDialogueTest(unittest.TestCase):
         self.assertIn("in the same commit as the `Todo.md` lines it files", said)
         self.assertIn("**To file** items are the actions for step 8, word for word, each compared with the "
                       "list as that step compares any line", said)
-        todo_skill = (SKILLS / "todo" / "SKILL.md").read_text(encoding="utf-8")
+        todo_skill = read_skill(SKILLS / "todo" / "SKILL.md")
         self.assertIn("Never the `### Checkpoint` block beside it", flat(todo_skill))
 
 

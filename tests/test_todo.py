@@ -915,7 +915,8 @@ class CheckpointStaysOutTest(unittest.TestCase):
         self.assertNotIn("row 14", said)
 
     def test_the_skill_says_the_block_is_not_read(self):
-        skill = (REPO / "template" / "System" / "skills" / "todo" / "SKILL.md").read_text(encoding="utf-8")
+        folder = REPO / "template" / "System" / "skills" / "todo"           # the core and its references (#941)
+        skill = "\n".join(f.read_text(encoding="utf-8") for f in [folder / "SKILL.md"] + sorted((folder / "reference").glob("*.md")))
         self.assertIn("A thread's note is not read", skill)
         self.assertIn("Never the `### Checkpoint` block beside", " ".join(skill.split()))
 

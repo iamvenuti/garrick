@@ -89,7 +89,10 @@ def skill_text(name: str) -> str:
     """A skill's text; a split skill's is its core and its references together."""
     if name == "meetings":
         return meetings_all()
-    return threads_all() if name == "threads" else (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+    if name == "threads":
+        return threads_all()
+    files = [SKILLS / name / "SKILL.md"] + sorted((SKILLS / name / "reference").glob("*.md"))     # a split skill (#941)
+    return "\n".join(f.read_text(encoding="utf-8") for f in files)
 
 
 def listing_snippet() -> str:

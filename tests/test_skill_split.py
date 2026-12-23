@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parent.parent / "template" / "System" / "skills"
-SPLIT = ("meetings",)
+SPLIT = ("meetings", "todo")
 
 # What makes a paragraph a wall rule.
-WALL = re.compile(r"\bwall(s|ed)?\b|--no-verify|\bguess\w*\s+(a|the|which)\s+zone|only\s+if\s+it\s+sits\s+in\s+this\s+zone",
+WALL = re.compile(r"\bwall(s|ed)?\b|--no-verify|\bguess\w*\s+(a|the|which)\s+zone|only\s+if\s+it\s+sits\s+in\s+this\s+zone|in\s+this\s+zone\s+only|never\s+two\s+in\s+one\s+pass|only\s+the\s+zones|another\s+zone|inside\s+this\s+zone",
                   re.I)
 ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
 
@@ -38,7 +38,7 @@ def missing_walls(core, reference):
 
 
 def phrases(core):
-    description = core.split("---", 2)[1]
+    description = " ".join(core.split("---", 2)[1].split())
     used = description.split("when the user says", 1)[1].split("Also use", 1)[0]
     return [" ".join(p.split()) for p in re.findall(r'"([^"]+)"', used)]
 

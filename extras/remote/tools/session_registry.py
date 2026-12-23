@@ -1,7 +1,7 @@
 """session_registry.py: the four tools of session_start.py, added to the MCP server (#952).
 
-Imports the SDK, so it runs in the extra's runtime only. A connection that only reads is refused in session_start.py, and the names belong in
-WRITE_TOOLS (common.py, context.py), which keeps them off its list.
+Imports the SDK, so it runs in the extra's runtime only. A connection that only reads is refused by WRITE_TOOLS (common.py, context.py), which
+keeps the names off its list too. For one whose switch is off, service.py takes off the names that `session_start.unlisted` gives.
 """
 
 import sys

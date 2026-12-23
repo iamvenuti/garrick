@@ -70,6 +70,7 @@ ENDING = 12                         # seconds an end waits for the session to be
 STOPPING = 8                        # seconds between asking the session to stop and stopping it
 LOOK = 2                            # seconds between two looks at whether the connection is still there
 MOST_NAME = 80
+STARTS, ENDS = ("session_preview", "session_start"), ("session_list", "session_end")
 MODES = ("manual", "default")        # the permission mode that asks, by the names Claude Code has given it
 GRANTS = "auth.json"                # the service's list of connections, store.AUTH_FILE
 PYTHON = "/usr/bin/python3"
@@ -167,16 +168,8 @@ def cannot(kind: str, classes) -> str:
 
 
 def _state():
-    """The service's own state.py, which knows this Mac's role; None with no service around the tools."""
+    """The service's own state.py, which knows this Mac's name; None with no service around the tools."""
     return sys.modules.get("garrick_remote_state")
-
-
-def role_refusal(ws) -> str:
-    """"" when this Mac may serve remote access, asked again now. What cannot be asked is a no."""
-    try:
-        return _state().host_refusal(Path(ws))
-    except Exception:
-        return "This Mac's role cannot be read. Nothing was started."
 
 
 # ------------------------------------------------------------------ Claude Code on this Mac
@@ -286,7 +279,7 @@ def plan_of(s, zone, project, thread):
     Mac's role, the characters of the names, the zone and the reach, the place, Claude Code's own two yeses."""
     if not allowed(s.grant_id):
         return None, common.refusal("sessions_off", OFF_SAY)
-    roaming = role_refusal(s.workspace)
+    roaming = common.host_refusal(s.workspace)
     if roaming:
         return None, common.refusal("not_this_mac", roaming)
     for name in (zone, project, thread):
@@ -417,6 +410,17 @@ def open_of(grant_id, root) -> list:
     return [r for r in recs if r and r.get("grant") == who(grant_id) and r.get("state") != "preview" and there(r, root)]
 
 
+def unlisted(grant_id, root) -> tuple:
+    """The tools a connection's list leaves out: all four while its switch is off, but the list and the end stay for one with a session open, or
+    nothing in the chat could end it. What cannot be read leaves out all four."""
+    try:
+        if allowed(grant_id, root):
+            return ()
+        return STARTS if open_of(grant_id, root) else STARTS + ENDS
+    except Exception:
+        return STARTS + ENDS
+
+
 def forget(op) -> None:
     for end in (".json", ".run", ".end"):
         try:
@@ -511,7 +515,7 @@ def start(s, zone, project=None, thread=None, confirmation=None) -> dict:
             return common.refusal("too_many", FULL_SAY)
         if not allowed(s.grant_id):                                # asked again here: Settings turns it off under the same lock
             return common.refusal("sessions_off", OFF_SAY)
-        roaming = role_refusal(s.workspace)
+        roaming = common.host_refusal(s.workspace)
         if roaming:
             return common.refusal("not_this_mac", roaming)
         forget(good["id"])                                         # once: it is spent before anything starts

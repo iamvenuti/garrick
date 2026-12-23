@@ -149,11 +149,12 @@ struct SRow<C: View>: View {
 	var tint: Color?               // the label in a colour, with its icon in front (Look's zones)
 	var symbol: String?
 	var slot = false               // keep the icon's place when there is no icon, so every name in the list starts at one x (Look)
+	var soft = false               // a hint that must be read, such as what to do first: the lede's ink, not the grey
 	let control: C
 	@State private var open = false
-	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false,
+	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false, soft: Bool = false,
 	     @ViewBuilder control: () -> C) {
-		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot
+		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot; self.soft = soft
 		self.control = control()
 	}
 	var body: some View {
@@ -167,7 +168,7 @@ struct SRow<C: View>: View {
 							.accessibilityIdentifier("set-label-" + id)
 					}.foregroundColor(tint ?? .primary).frame(minHeight: tall ? PageMeasure.line : 0, alignment: .leading)
 					if !hint.isEmpty {
-						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 							.accessibilityIdentifier("set-hint-" + id)
 					}
 				}.frame(maxWidth: .infinity, alignment: .leading)
@@ -190,6 +191,11 @@ struct Note: View {
 				.padding(.vertical, 2).accessibilityIdentifier("set-note-" + id)
 		}
 	}
+}
+
+// The words under the one notice that leaves this computer (#966).
+enum PhoneWords {
+	static let what = "When a session needs you and this computer is locked or not in use: one Telegram message that names the thread, with a link to Claude."
 }
 
 // A checkbox of the system's own, drawn the page's way: empty when it is off (a box with its edge, never a grey square), ticked when on, the same size in every row.
@@ -905,11 +911,15 @@ struct NotifySettingsView: View {
 				// The one notice that leaves this computer (#966): off until it is turned on here, and only with a chat paired.
 				if m.value(["notifications", "settings", "phone"]) != nil {
 					let on = m.bool(["notifications", "settings", "phone"]), paired = m.bool(["notifications", "phone_paired"])
-					SRow("nt-phone", "Tell my phone when I am away", hint: !paired ? "Pair a Telegram chat first. Ask your assistant to set it up."
+					let shut = !on && (!paired || !m.notify("needs-you"))
+					SRow("nt-phone", "Tell my phone when I am away", hint: !paired ? "Connect a Telegram chat first. Ask your assistant to set it up."
 					     : !m.notify("needs-you") ? "Turn on \u{201C}a session needs me\u{201D} first." : "",
-					     help: "A session needs you, and this computer is locked or not used for 5 minutes. You get one Telegram message, with a link to talk to Claude. Quiet hours hold it.") {
-						Check(id: "nt-phone", label: "Tell my phone when I am away", on: on, disabled: !on && (!paired || !m.notify("needs-you"))) { m.setPhone($0) }
+					     help: "Not in use is 5 minutes with no key and no pointer. Several sessions that wait are one message. Quiet hours hold it.", soft: true) {
+						Check(id: "nt-phone", label: "Tell my phone when I am away", on: on, disabled: shut, greyed: shut) { m.setPhone($0) }
 					}
+					// What leaves this computer, and when, is said in the open: no press on the help button is needed to know it.
+					Text(PhoneWords.what).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+						.padding(.vertical, 2).accessibilityIdentifier("set-nt-phone-what")
 				}
 				if m.value(["notifications", "settings", "morning"]) != nil && own["todo-summary"] == nil {
 					SRow("n-morning", "Morning summary") {
@@ -1505,13 +1515,19 @@ struct RemoteSettingsView: View {
 			let cannot: String = s["cannot"] as? String ?? ""
 			let shut: Bool = !on && !cannot.isEmpty
 			let open: Int = (s["open"] as? NSNumber)?.intValue ?? 0
+			VStack(alignment: .leading, spacing: 6) {
+			// What the switch gives away stands above the box, so it is read before the box is ticked.
+			if !shut {
+				Text(verbatim: RemoteSettingsView.sessionsWarning).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-warning-" + id)
+			}
 			HStack(alignment: .top, spacing: 8) {
 				Check(id: "remote-sessions-" + id, label: "It may start a Claude Code session on this Mac", on: on, disabled: shut, greyed: shut) {
 					m.remote("sessions", ["grant": id, "on": $0])
 				}
 				VStack(alignment: .leading, spacing: 2) {
 					Text("It may start a Claude Code session on this Mac").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
-					Text(verbatim: shut ? cannot : RemoteSettingsView.sessionsHint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+					Text(verbatim: shut ? cannot : RemoteSettingsView.sessionsHint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
 						.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-hint-" + id)
 					if open > 0 {
 						HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1522,10 +1538,12 @@ struct RemoteSettingsView: View {
 					}
 				}
 			}
+			}
 		}
 	}
 
-	static let sessionsHint = "The assistant can start one without you: Garrick cannot check that you said yes. A session can run commands, also outside its zone, and what your Claude Code settings allow runs without asking. Turning this off ends no session that is open."
+	static let sessionsWarning = "A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. What your Claude Code settings allow runs without asking."
+	static let sessionsHint = "Turning this off ends no session that is open."
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {

@@ -17,6 +17,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -2344,21 +2345,77 @@ def phone_doc(fx, paired, on):
     return doc
 
 
+PHONE_WHAT = "When a session needs you and this computer is locked or not in use: one Telegram message that names the thread, with a link to Claude."
+SESSIONS_WARNING = ("A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. "
+                    "What your Claude Code settings allow runs without asking.")
+
+
+def seen(d, items, idents):
+    """What the window's own picture shows of each element: (its ground, the pixel farthest from it). No screen is read."""
+    px = sys.modules["app_check_status"].png_pixels
+    out = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        shot = Path(tmp) / "window.png"
+        got = d.ask("settingsshot", path=str(shot))
+        assert got.get("ok"), "no picture of the Settings window: %s" % got
+        w, h, rows = px(shot)
+    win = d.ask("settingsax")["win"]                       # the tree's places are the screen's, the picture is the window's with its title bar
+    scale = w / win["w"]
+    left, top = win["x"], win["y"] - (h / scale - win["h"])
+    for ident in idents:
+        x, y, wide, high = frame(items, ident)
+        x, y = x - left, y - top
+        part = [row[int(x * scale):int((x + wide) * scale)] for row in rows[int(y * scale):int((y + high) * scale)]]
+        assert part and part[0], "%s is not in the picture" % ident
+        flat = [p for row in part for p in row]
+        ground = max(set(flat), key=flat.count)
+        out[ident] = (ground, max(flat, key=lambda p: sum((a - b) ** 2 for a, b in zip(p, ground))))
+    return out
+
+
+def contrast(a, b):
+    def lum(c):
+        r, g, b = [(v / 255 / 12.92 if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4) for v in c]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def reads_well(d, items, idents):
+    """Each of these lines is drawn with 4.5 to 1 or more against its ground."""
+    weak = {i: round(contrast(*c), 2) for i, c in seen(d, items, idents).items() if contrast(*c) < 4.5}
+    assert not weak, "lines that must be read are drawn too faint: %s" % weak
+
+
+def greyed(d, items, shut, free):
+    """The box that cannot be pressed is filled with another colour than one that can."""
+    got = seen(d, items, [shut, free])
+    a, b = got[shut][0], got[free][0]
+    assert sum(abs(x - y) for x, y in zip(a, b)) >= 30, "%s cannot be pressed and looks as %s does: %s and %s" % (shut, free, a, b)
+
+
 def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb(d, fx, base):
     """B4 (#966): with no chat paired the box is off, greyed out, and says what to do; paired it is off until pressed, and a press sends the app's own
     verb and nothing with the other notices; on it is on; a chat gone since leaves it open to be turned off, and an older helper draws no row."""
     need_screen()
     try:
+        def says(items):              # one line under the row, always there, two lines of text at most at the least width
+            assert txt(items.get("set-nt-phone-what", {"value": "", "label": ""})) == PHONE_WHAT, "the row does not say what is sent and when"
+            assert frame(items, "set-nt-phone-what")[3] <= 40, "the line under the row takes %.0f points" % frame(items, "set-nt-phone-what")[3]
         feed(d, phone_doc(fx, False, False))
 
         def none(items):
             assert not on(items, "set-nt-phone") and not items["set-nt-phone"]["enabled"], "the box is open with no chat paired"
-            assert txt(items["set-hint-nt-phone"]) == "Pair a Telegram chat first. Ask your assistant to set it up.", txt(items["set-hint-nt-phone"])
+            assert txt(items["set-hint-nt-phone"]) == "Connect a Telegram chat first. Ask your assistant to set it up.", txt(items["set-hint-nt-phone"])
+            says(items)
+            reads_well(d, items, ["set-hint-nt-phone", "set-nt-phone-what"])
+            greyed(d, items, "set-nt-phone", "set-nt-needs-you")
         each_view(d, "notify", none, shot="Notifications, phone not paired", shots=SIZES)
         feed(d, phone_doc(fx, True, False))
 
         def off(items):
             assert not on(items, "set-nt-phone") and items["set-nt-phone"]["enabled"] and "set-hint-nt-phone" not in items, items["set-nt-phone"]
+            says(items)
         each_view(d, "notify", off, shot="Notifications, phone off", shots=SIZES)
         sent(d)
         press(d, "set-nt-phone")
@@ -2406,12 +2463,15 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         def check(items):
             assert not on(items, "set-remote-sessions-g1") and items["set-remote-sessions-g1"]["enabled"], "the switch is not off and open"
             assert on(items, "set-remote-sessions-g2"), "a switch that is on is drawn off"
-            assert val(items, "set-remote-sessions-hint-g1") == ("The assistant can start one without you: Garrick cannot check that you said yes. A session can run commands, also outside "
-                                                                 "its zone, and what your Claude Code settings allow runs without asking. Turning this off ends no session that is open."), \
-                val(items, "set-remote-sessions-hint-g1")
+            for g in ("g1", "g2"):          # what it gives away is read before the box, what turning it off does after it
+                assert val(items, "set-remote-sessions-warning-" + g) == SESSIONS_WARNING, val(items, "set-remote-sessions-warning-" + g)
+                assert gap(items, "set-remote-sessions-warning-" + g, "set-remote-sessions-" + g) >= 0, "the warning does not stand above the box"
+                assert val(items, "set-remote-sessions-hint-" + g) == "Turning this off ends no session that is open."
+                assert gap(items, "set-remote-sessions-" + g, "set-remote-sessions-hint-" + g) >= -4, "what turning it off does is not under the box"
             assert val(items, "set-remote-sessions-open-g2") == "2 sessions are open." and "set-remote-sessions-open-g1" not in items, "the open sessions are not counted"
             assert not on(items, "set-remote-sessions-g3") and not items["set-remote-sessions-g3"]["enabled"], "one that cannot be turned on is open"
             assert val(items, "set-remote-sessions-hint-g3") == "This connection only reads, so it cannot start a session."
+            assert "set-remote-sessions-warning-g3" not in items, "a switch that cannot be turned on has the warning"
             assert "set-remote-sessions-g4" not in items, "an older extra's card has the switch"
         for width in SIZES:
             for dark in (False, True):
@@ -2421,17 +2481,20 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
                 held_inside(items, width)
                 if SHOTS["dir"]:
                     shoot(d, "Remote access, a session at %d" % width, dark)
-        if SHOTS["dir"]:                      # the picture seed of the one that cannot be turned on: its card first
-            shut = sessions_view()
-            shut["grants"] = shut["grants"][2:3] + shut["grants"][:2]
-            feed(d, seed(fx, remote=shut))
-            for width in SIZES:
-                for dark in (False, True):
-                    view(d, "remote", width, 1500, dark)
-                    ax_wait(d, "set-remote-sessions-g3")
+        shut = sessions_view()                # the one that cannot be turned on first, so that it and the next card are both in the window
+        shut["grants"] = shut["grants"][2:3] + shut["grants"][:2]
+        feed(d, seed(fx, remote=shut))
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1500, dark)
+                items = ax_wait(d, "set-remote-sessions-g3")
+                reads_well(d, items, ["set-remote-sessions-hint-g3", "set-remote-sessions-warning-g1", "set-remote-sessions-hint-g1"])
+                greyed(d, items, "set-remote-sessions-g3", "set-remote-sessions-g1")
+                if SHOTS["dir"]:
                     shoot(d, "Remote access, a session that cannot be turned on at %d" % width, dark)
-            feed(d, seed(fx, remote=sessions_view()))
-            view(d, "remote", 1280, 1500, False)
+        feed(d, seed(fx, remote=sessions_view()))
+        view(d, "remote", 1280, 1500, False)
+        ax_wait(d, "set-remote-sessions-g1")
         sent(d)
         press(d, "set-remote-sessions-g1")
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g1", "on": True}]

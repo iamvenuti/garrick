@@ -398,6 +398,21 @@ class FilesThatDoHarm(Files):
         self.put_file("Deck.pptx", data)
         self.assertEqual({"text": self.DAMAGED}, self.open(self.id_of("Deck.pptx"), slide=1))
 
+    def test_a_document_type_is_refused_in_a_part_of_any_name(self):
+        import io
+        import zipfile
+        deck, typed = made.deck(), '<?xml version="1.0" encoding="%s"?>\n<!DOCTYPE w [<!ENTITY x "DOCTYPEMARK">]><w>&x;</w>'
+        bad = [typed % "utf-8", (typed % "utf-16").encode("utf-16"), (typed % "utf-16").encode("utf-16-be"), (typed % "gb2312"), (typed % "utf-32").encode("utf-32"),
+               (typed % "cp037").encode("cp037"), "\ufeff <!DOCTYPE w><w/>", " \n" * 60 + "<!DOCTYPE w><w/>"]
+        for name in ("ppt/slides/slide1.sld", "ppt/media/image1.png", "ppt/media/image1.svg", "noname"):
+            for body in bad:
+                body = body if isinstance(body, bytes) else body.encode("utf-8")
+                self.assertEqual("No picture of that slide could be made here. Its text can still be read.", one_slide(self.root, made.with_parts(deck, **{name: body}), 1)[0], (name, body[:60]))
+        fine = {"ppt/media/image1.png": b"\x89PNG\r\n\x1a\n<!DOCTYPE in a comment", "ppt/media/image2.svg": b'<svg xmlns="http://www.w3.org/2000/svg"/>', "ppt/embeddings/a.bin": b"", "b.emf": b"\1\0\0\0l\0", "c.bin": bytes(5000)}
+        out = one_slide(self.root, made.with_parts(deck, **fine), 1)[0]
+        with zipfile.ZipFile(io.BytesIO(out)) as z:
+            self.assertEqual(fine, {n: z.read(n) for n in fine})
+
     def test_a_deck_that_unpacks_to_too_much_for_a_picture_is_still_read(self):
         big = {"ppt/media/film%d.bin" % n: bytes(50 * 1024 * 1024) for n in range(2)}
         self.put_file("Heavy.pptx", made.with_parts(made.deck(), **big))

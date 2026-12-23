@@ -5,7 +5,10 @@
 
 For each zone named, the script lists the live threads itself, with no
 assistant involved, reads each one's Resume here rows (view.py's
-resume_read()), and hands the assistant the rows, allowing no tool, to write a
+resume_read()), and hands the assistant the rows, allowing no tool and running
+it in an empty folder, so no workspace file is in reach of the reads a headless
+call makes unasked (an allow rule in your own settings still applies, and
+Codex's read-only run can still read), to write a
 short brief: what is open, the next action, any deadline. One assistant call
 per zone, so no single turn ever holds two
 zones, and one file per zone. Nothing in the workspace is written: the brief
@@ -32,6 +35,7 @@ import importlib.util
 import re
 import secrets
 import sys
+import tempfile
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -186,8 +190,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             target.write_text("# What's open in %s, %s\n\nNothing open.\n" % (zone.name, today), encoding="utf-8")
             print("%s: nothing open, no call made" % zone.name)
             continue
-        code, text = agent.run(args.tier, prompt_for(zone.name, workspace, threads, today),
-                               allow=[], cwd=workspace)
+        with tempfile.TemporaryDirectory() as empty:      # Claude Code reads inside its folder unasked: this one holds nothing
+            code, text = agent.run(args.tier, prompt_for(zone.name, workspace, threads, today),
+                                   allow=[], cwd=Path(empty))
         brief = finish(text) if code == 0 else None
         if brief is None:
             code = code or EXIT_INCOMPLETE

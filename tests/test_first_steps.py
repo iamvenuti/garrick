@@ -22,6 +22,7 @@ from test_page_action import pa
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "extras" / "status"))
 import guide  # noqa: E402
+import live  # noqa: E402
 
 SHARED = SharedInstall(install_example)
 NOTHING = {"project": False, "meeting": False, "wrapped": False, "resumed": False, "closed": False, "example": ""}
@@ -101,6 +102,39 @@ class EachStep(WorkspaceCase):
         self.addCleanup(note.chmod, 0o644)
         self.assertIsNone(self.steps()["wrapped"])
 
+    def closed_to_listing(self, folder):
+        if not hasattr(os, "geteuid") or os.geteuid() == 0:
+            self.skipTest("a folder that cannot be listed")
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o755)
+
+    def test_a_folder_that_cannot_be_listed_is_unknown_and_never_not_done(self):
+        """D1: `false` would show an established workspace the card of a new one, and keep it there."""
+        self.wrap(self.scaffold())
+        work = self.ws / "Zones" / "Work"
+        for folder in (work / "Supplier Review" / "Threads", work / "Supplier Review", work, self.ws / "Zones"):
+            with self.subTest(folder=folder.relative_to(self.ws).as_posix()):
+                self.closed_to_listing(folder)
+                said = self.steps()
+                folder.chmod(0o755)
+                self.assertEqual((None, None), (said["project"], said["wrapped"]))
+
+    def test_what_another_zone_holds_still_ticks(self):
+        self.wrap(self.scaffold("Personal", "Trade Show", "Stand"))
+        self.closed_to_listing(self.ws / "Zones" / "Work")
+        said = self.steps()
+        self.assertEqual((True, True), (said["project"], said["wrapped"]))
+
+    def test_the_worked_example_still_counts_for_nothing_beside_a_zone_that_cannot_be_read(self):
+        self.example()
+        self.closed_to_listing(self.ws / "Zones" / "Work")
+        self.assertEqual(dict(NOTHING, project=None, wrapped=None, example="Personal"), self.steps())
+
+    def test_a_meetings_folder_that_cannot_be_listed_is_unknown(self):
+        self.meeting("Work")
+        self.closed_to_listing(self.ws / "Wikis" / "Meetings" / "wiki")
+        self.assertIsNone(self.steps()["meeting"])
+
 
 class Recorded(WorkspaceCase):
     def record(self, done):
@@ -132,6 +166,44 @@ class Recorded(WorkspaceCase):
                 pa.act(self.ws, {"verb": "first-steps", "done": bad})
         self.assertFalse((self.ws / "System" / "generated" / "first-steps.json").exists())
 
+    def test_a_write_that_fails_leaves_no_temporary_file(self):
+        """D3."""
+        folder = self.ws / "System" / "generated"
+        (folder / "first-steps.json").mkdir(parents=True)
+        before = sorted(p.name for p in folder.iterdir())
+        with self.assertRaises(pa.Refused):
+            pa.act(self.ws, {"verb": "first-steps", "done": "resumed"})
+        self.assertEqual(before, sorted(p.name for p in folder.iterdir()))
+
+    def test_nothing_is_written_through_a_link(self):
+        for linked in (("System", "generated"), ("System",)):
+            with self.subTest(linked="/".join(linked)):
+                there = self.ws.joinpath(*linked)
+                there.mkdir(parents=True, exist_ok=True)
+                elsewhere = self.base / ("moved-" + linked[-1])
+                os.rename(str(there), str(elsewhere))
+                os.symlink(str(elsewhere), str(there))
+                try:
+                    with self.assertRaises(pa.Refused):
+                        pa.first_steps(self.ws, {"done": "resumed"})
+                    self.assertEqual([], list(elsewhere.rglob("first-steps.json*")))
+                finally:
+                    there.unlink()
+                    os.rename(str(elsewhere), str(there))
+
+    def test_the_record_keeps_only_its_own_two_keys(self):
+        folder = self.ws / "System" / "generated"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "first-steps.json").write_text('{"resumed": true, "closed": 1, "project": true}', encoding="utf-8")
+        self.record("resumed")
+        self.assertEqual({"resumed": True}, json.loads((folder / "first-steps.json").read_text(encoding="utf-8")))
+
+    def test_a_request_that_names_a_file_or_a_zone_is_refused(self):
+        for more in ({"path": "System/context.md"}, {"zone": "Work"}):
+            with self.assertRaises(pa.Refused):
+                pa.act(self.ws, dict({"verb": "first-steps", "done": "resumed"}, **more))
+        self.assertFalse((self.ws / "System" / "generated" / "first-steps.json").exists())
+
     def test_only_the_app_may_send_it(self):
         self.assertIn("first-steps", pa.PAGE_ONLY)
 
@@ -141,6 +213,22 @@ class Recorded(WorkspaceCase):
         (folder / "first-steps.json").write_text("not json", encoding="utf-8")
         said = self.steps()
         self.assertEqual((None, None), (said["resumed"], said["closed"]))
+
+
+class ForTheApp(WorkspaceCase):
+    """The read helper: the steps travel with the work document, and the record is watched."""
+
+    def builder(self):
+        return live.Builder(self.ws, self.base / "jobs", live.Readers(self.ws), live.Inputs(), live.Clock("2026-10-05T12:00:00"))
+
+    def test_the_work_document_carries_the_steps(self):
+        self.meeting("Work")
+        self.assertEqual(dict(NOTHING, meeting=True), self.builder()._work().get("steps"))
+
+    def test_the_record_and_nothing_else_builds_the_work_document_again(self):
+        kinds = live.Classifier(self.ws, self.base / "jobs").kinds
+        record = Path(os.path.realpath(str(self.ws))) / "System" / "generated" / "first-steps.json"
+        self.assertEqual({"work"}, kinds(str(record)))
 
 
 class TheWords(unittest.TestCase):
@@ -162,7 +250,15 @@ class TheWords(unittest.TestCase):
             if say == "nil":
                 self.assertIn(line.replace("Resume", "*Resume*"), item)
             else:
-                self.assertIn("“%s”" % say.strip('"'), item)
+                self.assertIn("“%s”%s." % (say.strip('"'), " " + line if line else ""), item)
+
+    def test_the_card_and_the_guide_say_whom_to_tell_and_what_goes_with_the_request(self):
+        swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
+        said = "Say these to your assistant."
+        self.assertIn('Text("%s")' % said, swift)
+        self.assertIn(said, self.page.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0])
+        self.assertEqual(["Ask for something you need", "Give Garrick one conversation", "Save where you stand", "Come back to it"], [s[0] for s in self.steps])
+        self.assertEqual(("with your notes", "Press Resume on your work's row."), (self.steps[1][2], self.steps[3][2]))
 
     def test_each_step_links_to_a_heading_the_guide_has(self):
         heads = {guide.page_id("first-session.md", guide.slug(h)) for h in re.findall(r"^## (.+)$", self.page, re.M)}

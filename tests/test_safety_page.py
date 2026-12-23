@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import re
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -90,10 +91,22 @@ class SafetyPage(unittest.TestCase):
                       "leaves no trace anywhere else"):
             self.assertNotIn(claim, flat)
 
+    def test_the_page_names_each_backup_as_the_installer_writes_it(self):
+        install = installer()
+        for target in (install.CLAUDE_SETTINGS_FILE[-1], install.CMUX_JSON[-1]):
+            with tempfile.TemporaryDirectory() as tmp:
+                there = Path(tmp) / target
+                there.write_text("{}", encoding="utf-8")
+                made = install.backup(there).name
+            self.assertIn("`%s`" % re.sub(r"\d{8}-\d{6}$", "<date and time>", made), self.page)
+
+    def test_the_page_never_says_the_installer_changes_nothing_outside_the_folder(self):
+        self.assertNotIn("it changes nothing outside that folder", re.sub(r"\s+", " ", self.page))
+
     def test_no_page_says_the_installer_builds_the_app(self):
-        for path in sorted((REPO / "docs").rglob("*.md")):
+        for path in sorted((REPO / "docs").rglob("*.md")) + sorted((REPO / "extras").glob("*/extra.json")):
             text = path.read_text(encoding="utf-8")
-            self.assertNotRegex(text, r"built by the installer|and builds it once", path.name)
+            self.assertNotRegex(text, r"built by the installer|and builds (it once|the app)\b", path.relative_to(REPO).as_posix())
 
 
 if __name__ == "__main__":

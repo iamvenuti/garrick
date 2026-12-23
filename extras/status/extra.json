@@ -31,7 +31,7 @@
    "what": "the app is built in ~/Applications"
   }
  ],
- "setup_time": "None: the installer puts it in place and builds the app, in about two minutes",
+ "setup_time": "About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app",
  "cost": "Nothing. A question in the Ask box runs your assistant, which counts against its plan",
  "leaves_machine": {
   "routes": [

@@ -6805,8 +6805,13 @@ def first_steps(ws: Path, req) -> dict:
         else:
             kept[done] = True
         tmp = path.with_name(path.name + ".%d.tmp" % os.getpid())
-        tmp.write_text(json.dumps(kept, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(str(tmp), str(path))
+        try:
+            tmp.write_text(json.dumps(kept, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(str(tmp), str(path))
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            raise
     except OSError:
         raise Refused("that could not be kept")
     return {"say": "Kept."}

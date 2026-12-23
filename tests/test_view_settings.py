@@ -94,6 +94,30 @@ class Fixtures(SettingsCase):
         return {"bare": self.bare, "rich": self.rich, "broken": self.broken}
 
 
+class TestTheReportOfTheLastUpdate(Fixtures):
+    """R1 of the 0.105.0 review: About shows the full report as the update kept it, read from the file each time, so it is there after a restart."""
+
+    def report(self):
+        return view_settings.read(self.root, EXTRAS, {}, only=("release",))["release"]["report"]
+
+    def test_it_is_the_kept_file_whole_and_empty_where_there_is_none(self):
+        self.bare()
+        self.assertEqual("", self.report())
+        path = self.root / "System" / "generated" / "garrick-update.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = "Garrick is now 0.105.0.\nAll good.\n\nRefreshed the wall check in Work.\nAdded 2 allow rules."
+        path.write_text(text + "\n")
+        self.assertEqual(text, self.report())
+        path.write_text("x" * 70000)
+        self.assertTrue(self.report().endswith("(The rest is in System/generated/garrick-update.txt.)"))
+        self.assertLess(len(self.report()), 61000)
+        away = self.base / "away.txt"
+        away.write_text("another file")
+        path.unlink()
+        path.symlink_to(away)
+        self.assertEqual("", self.report())                          # never read through a link
+
+
 class TestTheDocument(Fixtures):
     def doc(self, **kw):
         return view_settings.read(self.root, EXTRAS, **kw)
@@ -141,7 +165,7 @@ class TestTheDocument(Fixtures):
         doc = self.doc()
         self.assertIsNone(doc["memory"])
         self.assertEqual({"flags": {}, "pending": False}, {"flags": doc["walls"]["flags"], "pending": doc["walls"]["pending"]})
-        self.assertEqual({"number": "", "installed": None, "notice_on": False, "notice_every": 1, "stale": [], "last": ""}, doc["release"])
+        self.assertEqual({"number": "", "installed": None, "notice_on": False, "notice_every": 1, "stale": [], "last": "", "report": ""}, doc["release"])
         self.assertTrue(doc["usage_counts"])
 
     def test_the_view_hands_it_on_and_the_page_no_longer_lists_it_as_left(self):

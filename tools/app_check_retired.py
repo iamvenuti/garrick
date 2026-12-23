@@ -128,6 +128,7 @@ MOVED = [
 ADDED = ["Settings, an update with nothing left to do says All good and nothing more",      # update-01050 (#955)
          "Settings, an update with one thing to do shows one line and its button",
          "Settings, an update's Details hold every line of the report",
+         "Settings, the full report of the last update is there after a restart",
          "K1: clicking each shortcut field starts recording and saves the next keys",
          "L2: Older pages has a switch for related notes that sends `related` through the settings verb",
          "T1: Your work shows recorded time, list price and a check on the right thread",

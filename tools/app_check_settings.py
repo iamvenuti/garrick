@@ -1259,7 +1259,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         press(d, "set-rel-rest")
         assert sent(d) == [{"verb": "release-update", "held": "rest"}], "Update the rest sent %s" % sent(d, clear=False)
         done = {"ok": True, "release": {"state": "updated", "line": "Garrick is now 0.94.0.", "was": "Updated to 0.94.0 from 0.93.0.",
-                                        "needs": [{"say": "1 file needs your choice: say \u201cmerge the update\u201d.", "act": ""}], "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
+                                        "needs": [{"say": "1 file needs your choice: say \u201cmerge the update\u201d to your assistant.", "act": ""}], "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
                                         "replaced": 12, "added": 3, "new": ["System/rules.md"], "split": ["AGENTS.md"], "skipped": [["System/old.md", "not a Garrick file"]],
                                         "then": ["Say merge the update"], "problems": ["one check warned"]}}
         d.ask("reply", request={"verb": "release-update", "held": "rest"}, said=done)
@@ -1383,13 +1383,39 @@ def one(items):
     assert seen == {"set-rep-line": "Garrick is now 0.94.0.", "set-rep-need-0": HOOKS_NEED["say"]}, seen
 
 
+KEPT = ("Garrick is now 0.94.0.\nAll good.\n\nUpdated 12 files.\nRefreshed the wall check in Work.\n"
+        "Added 2 allow rules to .claude/settings.json.\nSystem/garrick-version.json now records 0.94.0.")
+
+
+def case_settings_the_full_report_of_the_last_update_is_there_after_a_restart(d, fx, base):
+    """R1 of the 0.105.0 review: About has the report as the update kept it, every line, with no reply of an update in the window: what a window opened after
+    Restart has. It is closed until opened, and a workspace no update has left a report in has no such fold."""
+    need_screen()
+    try:
+        feed(d, seed(fx, release=dict(seed(fx)["release"], report=KEPT)))
+        view(d, "about")
+        items = ax_wait(d, "set-fold-update-kept")
+        assert "set-rep-line" not in items and "set-update-kept" not in items and "allow rules" not in shown(items), sorted(items)
+        press(d, "set-fold-update-kept")
+
+        def check(items):
+            for line in KEPT.splitlines():
+                assert line in shown(items), "%r is not in the report" % line
+        each_view(d, "about", check, shot="About, update full report", shots=SIZES)
+        feed(d, seed(fx, release=dict(seed(fx)["release"], report="")))
+        time.sleep(0.5)
+        assert "set-fold-update-kept" not in ax(d), "a fold with nothing in it"
+    finally:
+        clean(d)
+
+
 def case_settings_an_updates_details_hold_every_line_of_the_report(d, fx, base):
     """#955, decision 7: opened, Details holds what the report said before: counts, .new files, split files, skipped ones, each step, what the check found, the commits."""
     need_screen()
     try:
         feed(d, seed(fx))
         view(d, "about")
-        updated(d, [{"say": "1 file needs your choice: say \u201cmerge the update\u201d.", "act": ""}], new=["System/status/status.py"], split=["AGENTS.md"],
+        updated(d, [{"say": "1 file needs your choice: say \u201cmerge the update\u201d to your assistant.", "act": ""}], new=["System/status/status.py"], split=["AGENTS.md"],
                 merged=[["System/skills/todo/SKILL.md", "1 line added"]], undo=["def5678 in the workspace"],
                 waits=[["System/status/status.py", "you and Garrick changed the same lines"]],
                 skipped=[["System/old.md", "a symbolic link stands on the way to it"]], problems=["System/x.md: a line"])
@@ -1747,6 +1773,7 @@ CASES = [
     ("Settings, an update with nothing left to do says All good and nothing more", case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_more),
     ("Settings, an update with one thing to do shows one line and its button", case_settings_an_update_with_one_thing_to_do_shows_one_line_and_its_button),
     ("Settings, an update's Details hold every line of the report", case_settings_an_updates_details_hold_every_line_of_the_report),
+    ("Settings, the full report of the last update is there after a restart", case_settings_the_full_report_of_the_last_update_is_there_after_a_restart),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),

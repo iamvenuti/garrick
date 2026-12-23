@@ -170,11 +170,28 @@ def last_answer(root: Path, lib, number: str) -> str:
         return ""
 
 
+UPDATE_REPORT = ("System", "generated", "garrick-update.txt")      # the full report the last update left (update.py keeps it)
+UPDATE_REPORT_MOST = 60000                                         # characters: far over any report, and no more than a window can draw
+
+
+def update_report(root: Path) -> str:
+    """The full report of the last update, "" where none is kept. Read again each time, so it is there after the app restarted."""
+    path = Path(root).joinpath(*UPDATE_REPORT)
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(UPDATE_REPORT_MOST + 1)
+    except OSError:
+        return ""
+    return text.strip() if len(text) <= UPDATE_REPORT_MOST else text[:UPDATE_REPORT_MOST] + "\n(The rest is in %s.)" % "/".join(UPDATE_REPORT)
+
+
 def release(root: Path) -> dict:
     """About Garrick: the release the workspace runs (`number`, "" where unknown), the line `check.py --version` gives
     (`installed`, None where unknown), whether the check for a newer Garrick is on and its cadence in days (off and daily
     where it cannot be read), and a band kept outside the workspace from another commit (`stale`),
-    and what GitHub last answered (`last`)."""
+    what GitHub last answered (`last`), and the full report of the last update (`report`)."""
     lib = own_lib(root)
     read = getattr(lib, "workspace_release", None)
     try:
@@ -192,7 +209,7 @@ def release(root: Path) -> dict:
     except Exception:
         stale = []
     return {"number": number, "installed": installed_line(root), "notice_on": choice[0], "notice_every": choice[1], "stale": stale,
-            "last": last_answer(root, lib, number)}
+            "last": last_answer(root, lib, number), "report": update_report(root)}
 
 
 def usage_on(root: Path) -> bool:

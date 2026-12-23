@@ -461,7 +461,7 @@ def view(ws: Path) -> Dict[str, Any]:
             reach = sibling("context").reach_rows(ws, g["id"])
         except Exception:
             reach = []
-        row = dict(g, reach=reach, writes=last_writes(g["id"]))
+        row = dict(g, reach=reach, writes=last_writes(g["id"]), sessions=session_switch(g))
         if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
             row["notice"] = reader_notice()
         else:                                              # and a writing one shows the second notice for each walled zone beside one it holds (#908)
@@ -474,6 +474,15 @@ def view(ws: Path) -> Dict[str, Any]:
             "address": dict(cfg["address"], connector=sibling("address").connector(cfg["address"]["url"])), "role": role(ws), "refusal": refusal, "can_enable": not refusal,
             "steps": steps(ws, cfg, refusal), "grants": rows, "notice": notice,
             "pairing": pairing_state(), "requests": waiting_requests(), "limits": cfg["limits"]}
+
+
+def session_switch(g: Dict[str, Any]) -> Dict[str, Any]:
+    """Whether this connection may start a Claude Code session (#952), and why it cannot be turned on, or "". Reads; writes nothing."""
+    try:
+        start = sibling("tools/session_start")
+        return {"on": start.allowed(g["id"], home()), "cannot": start.cannot(str(g.get("kind") or ""), g.get("classes") or [])}
+    except Exception:
+        return {"on": False, "cannot": "It cannot be read now."}
 
 
 def _ago(seconds: float) -> str:

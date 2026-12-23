@@ -170,6 +170,30 @@ class SeveralZones(Case):
         self.assertNotIn("one more walled zone", reader)
 
 
+    def test_a_connection_starts_a_session_only_when_its_switch_is_turned_on(self):                                      # #952
+        self.install()
+        self.turn_on()
+        claude = Path(self._tmp.name) / "claude"
+        claude.write_text("#!/bin/sh\nexit 1\n")
+        claude.chmod(0o755)
+        os.environ["GARRICK_CLAUDE"] = str(claude)
+        self.addCleanup(os.environ.pop, "GARRICK_CLAUDE", None)
+        gid = self.store.create_grant("client-a", "Phone", ["read", "write"], None)
+        rid = self.store.create_grant("client-b", "Reader", ["read"], None, "reader")
+
+        def switch(g):
+            return next(row for row in view_settings.remote(self.root)["grants"] if row["id"] == g).get("sessions")
+        self.assertEqual({"on": False, "cannot": ""}, switch(gid))                          # off until the owner turns it on
+        self.assertIn("only reads", switch(rid)["cannot"])
+        self.assertFalse(self.go({"verb": "remote", "action": "sessions", "grant": rid, "on": True})["ok"])
+        out = self.go({"verb": "remote", "action": "sessions", "grant": gid, "on": True})
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(next(row for row in out["remote_view"]["grants"] if row["id"] == gid)["sessions"]["on"])
+        self.assertTrue(switch(gid)["on"])
+        self.assertTrue(self.go({"verb": "remote", "action": "revoke", "grant": gid})["ok"])
+        self.assertNotIn(gid, (Path(os.environ["GARRICK_REMOTE_HOME"]) / "sessions" / "allowed.json").read_text())
+
+
 class Document(Case):
     def test_the_document_holds_the_remote_part_and_only_when_asked(self):
         self.install()

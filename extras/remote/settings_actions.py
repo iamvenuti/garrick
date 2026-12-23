@@ -2,7 +2,7 @@
 """settings_actions.py: the changes Settings makes to remote access, at the Mac (preview).
 
 `run(ws, req)` is the one door. The page-only verb `remote` sends its `action` here: `enable`, `pause`, `resume`, `off`, `pair`,
-`zone`, `revoke` and `rename`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
+`zone`, `revoke`, `rename` and `sessions`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
 page-only, so a request that came from a chat or a remote client never reaches it.
 
 Each answer is a dict: {"ok": bool, "say": one plain sentence, ...}. `pair` also returns `code` and `seconds`: the code is shown once
@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, Optional
 
 sys.dont_write_bytecode = True
 
-ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename")
+ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions")
 
 
 def _sib(name: str):
@@ -240,9 +240,31 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
 
 def _revoke(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     store = _sib("store")
-    if not store.revoke(str(req.get("grant") or "")):
+    grant = str(req.get("grant") or "")
+    if not store.revoke(grant):
         return _no("That connection is not active.")
+    try:
+        _sib("tools/session_start").allow(grant, False, _sib("state").home(), end=True)
+    except Exception:
+        return {"ok": True, "say": "That connection is revoked. Its next call is refused. A Claude Code session it started may still be open: end it in the Claude app."}
     return {"ok": True, "say": "That connection is revoked. Its next call is refused."}
+
+
+def _sessions(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
+    """May this connection start a Claude Code session on this Mac (#952)? Off until the owner says so here; turning it off ends none that is open."""
+    state, start = _sib("state"), _sib("tools/session_start")
+    if not isinstance(req.get("on"), bool):
+        return _no("Say on or off.")
+    row = next((g for g in state.grants(ws) if g["id"] == str(req.get("grant") or "")), None)
+    if row is None:
+        return _no("That connection is not active.")
+    if req["on"]:
+        why = state.host_refusal(ws) or start.cannot(str(row.get("kind") or ""), row.get("classes") or [])
+        if why:
+            return _no(why)
+    start.allow(row["id"], req["on"], state.home())
+    return {"ok": True, "say": "This connection can now start a Claude Code session on this Mac, in a zone it can write." if req["on"]
+            else "This connection can no longer start a session. One that is open goes on until it is ended."}
 
 
 def _rename(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
@@ -260,7 +282,7 @@ def _rename(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
 
 _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
     "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke,
-    "rename": _rename}
+    "rename": _rename, "sessions": _sessions}
 
 
 def view(ws) -> Dict[str, Any]:

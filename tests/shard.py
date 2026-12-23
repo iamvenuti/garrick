@@ -32,7 +32,8 @@ a full CI run's logs with --merge-times when that number grows.
     python3 tests/shard.py --should-rerun JOBS.json ATTEMPT
                                           exit 0 when the run's only failures are runners not acquired
     python3 tests/shard.py --watch-rerun REPO SHA EVENT
-                                          wait for the Tests run of SHA and rerun its lost runners
+                                          wait for the Tests, Acceptance and Wall diff runs of SHA and rerun
+                                          their lost runners
                                           (.github/workflows/rerun.yml)
     python3 tests/shard.py --merge-times LOG...
                                           write the times a run printed into shard-times.json
@@ -358,6 +359,9 @@ RUNNER_LOST = "not acquired by runner"
 SUPERSEDED = "canceling since a higher priority"
 # A lost runner is rerun on attempts 1 to 3, so a run has at most four attempts.
 RERUNS = 3
+# The workflows whose runs one watcher follows (C5, 0.105.0), and the polls after which one with no run did not start.
+WATCHED = ("tests.yml", "acceptance.yml", "wall-diff.yml")
+ABSENT_AFTER = 10
 # The jobs of tests.yml that run no tests.
 NOT_TEST_JOBS = {"Plan", "Tests", "Rerun a lost runner"}
 # viewmodel-0810 (#650): the jobs folder and the launchd agents have a reader in the core.
@@ -699,44 +703,57 @@ def run_jobs(repo, run, api):
 
 
 def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
-    """Wait for the Tests run of this commit and event, and rerun it while only runners are lost.
+    """Wait for the runs of this commit and event in each of WATCHED, and rerun one while only runners are lost.
 
     A job cannot rerun its own run (GitHub: "This workflow is already running"), so this runs in
-    a workflow of its own. It stops at anything it cannot read, at a run that was cancelled (a
-    newer push, or a person), and after RERUNS reruns. Each poll is a minute.
+    a workflow of its own. It stops watching a run that ended any way but "failure" (a newer push or a
+    person cancelled it), one with a failure that is not a lost runner (a job the runner's check refused
+    ran a step, so it is one), one with RERUNS reruns behind it, and a workflow that has no run after
+    ABSENT_AFTER polls: Wall diff starts only for its paths. Each poll is a minute.
     """
-    handled, errors = 0, 0
-    for _ in range(polls):
+    handled, waiting, started, errors = {}, list(WATCHED), set(), 0
+    for poll in range(polls):
         try:
-            runs = json.loads(api("api", f"/repos/{repo}/actions/workflows/tests.yml/runs"
-                                  f"?head_sha={sha}&event={event}&per_page=1"))["workflow_runs"]
-            run = runs[0] if runs else None
+            for workflow in list(waiting):
+                runs = json.loads(api("api", f"/repos/{repo}/actions/workflows/{workflow}/runs"
+                                      f"?head_sha={sha}&event={event}&per_page=1"))["workflow_runs"]
+                if not runs:
+                    if workflow not in started and poll >= ABSENT_AFTER:
+                        say(f"{workflow} did not start for this commit.")
+                        waiting.remove(workflow)
+                    continue
+                started.add(workflow)
+                run = runs[0]
+                if run["status"] != "completed" or run["run_attempt"] <= handled.get(workflow, 0):
+                    continue
+                if run["conclusion"] != "failure":
+                    say(f"{workflow} ended {run['conclusion']}: nothing to rerun.")
+                    waiting.remove(workflow)
+                    continue
+                attempt = run["run_attempt"]
+                handled[workflow] = attempt
+                if not should_rerun(run_jobs(repo, run["id"], api), attempt):
+                    say(f"{workflow} attempt {attempt} is not rerun: a failure is not a lost runner, "
+                        f"or it had {RERUNS} reruns.")
+                    waiting.remove(workflow)
+                    continue
+                say(f"{workflow} attempt {attempt} lost its runners only: rerun {attempt} of {RERUNS}.")
+                try:
+                    api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
+                except subprocess.CalledProcessError as error:
+                    # A fork's token only reads, so GitHub refuses (403): this attempt is done with, so stop.
+                    say(f"GitHub refused the rerun ({error}): stopping.")
+                    return 1
             errors = 0
-            if not run or run["status"] != "completed" or run["run_attempt"] <= handled:
-                sleep(60)
-                continue
-            if run["conclusion"] != "failure":
-                say(f"The run ended {run['conclusion']}: nothing to rerun.")
-                return 0
-            handled = run["run_attempt"]
-            if not should_rerun(run_jobs(repo, run["id"], api), handled):
-                say(f"Attempt {handled} is not rerun: a failure is not a lost runner, or it had {RERUNS} reruns.")
-                return 0
-            say(f"Attempt {handled} lost its runners only: rerun {handled} of {RERUNS}.")
-            try:
-                api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
-            except subprocess.CalledProcessError as error:
-                # A fork's token only reads, so GitHub refuses (403): this attempt is done with, so stop.
-                say(f"GitHub refused the rerun ({error}): stopping.")
-                return 1
-            sleep(60)
         except (subprocess.CalledProcessError, ValueError, KeyError) as error:
             errors += 1
             say(f"GitHub did not answer ({error}).")
             if errors >= 5:
                 return 1
-            sleep(60)
-    say("Gave up waiting for the run.")
+        if not waiting:
+            return 0
+        sleep(60)
+    say("Gave up waiting for the runs.")
     return 0
 
 
@@ -960,7 +977,7 @@ def main(argv=None):
     parser.add_argument("--should-rerun", nargs=2, metavar=("JOBS_JSON", "ATTEMPT"),
                         help="exit 0 when every failed job is a runner not acquired, on attempts 1 to 3")
     parser.add_argument("--watch-rerun", nargs=3, metavar=("REPO", "SHA", "EVENT"),
-                        help="wait for the Tests run of SHA and rerun its lost runners")
+                        help="wait for the Tests, Acceptance and Wall diff runs of SHA and rerun their lost runners")
     parser.add_argument("--run", nargs="+", metavar="MODULE",
                         help="run just these modules, --jobs at a time (a branch pull request)")
     parser.add_argument("--only", nargs="+", metavar="MODULE", help=argparse.SUPPRESS)

@@ -534,6 +534,8 @@ class Watch(unittest.TestCase):
                 return ""
             path = args[1]
             number = min(len(self.reruns), len(attempts) - 1)
+            if "/runs?" in path and "/tests.yml/" not in path:
+                return json.dumps({"workflow_runs": []})       # only Tests started for this commit
             if "/runs?" in path:
                 run = {"id": 7, "status": "completed", "conclusion": conclusion, "run_attempt": len(self.reruns) + 1}
                 return json.dumps({"workflow_runs": [run]})
@@ -588,6 +590,82 @@ class Watch(unittest.TestCase):
         self.assertIn("tests/shard.py --watch-rerun", text)
         self.assertIn("actions: write", text)
         self.assertIn("cancel-in-progress", text)
+
+
+class WatchThreeWorkflows(unittest.TestCase):
+    """C5 (0.105.0, #954): one watcher follows Tests, Acceptance and Wall diff of the commit."""
+
+    FILES = ("tests.yml", "acceptance.yml", "wall-diff.yml")
+    REAL = ("failure", "Process completed with exit code 1.")
+    LOST = ("cancelled", Rerun.LOST)
+
+    def github(self, runs, steps=()):
+        """runs: {workflow file: [(job conclusion, message) of attempt 1, 2, ...]}; a file not in it never started."""
+        self.reruns, self.polled = [], []
+        ids = {f: str(10 + i) for i, f in enumerate(self.FILES)}
+
+        def api(*args):
+            if args[0] == "run":
+                self.reruns.append(args[2])
+                return ""
+            path = args[1]
+            if "/runs?" in path:
+                name = path.split("/workflows/")[1].split("/")[0]
+                self.polled.append(name)
+                if name not in runs:
+                    return json.dumps({"workflow_runs": []})
+                done = self.reruns.count(ids[name])
+                jobs = runs[name]
+                last = jobs[min(done, len(jobs) - 1)][0]
+                return json.dumps({"workflow_runs": [{"id": int(ids[name]), "status": "completed", "run_attempt": done + 1,
+                                                      "conclusion": "success" if last == "success" else "failure"}]})
+            if "/jobs?" in path:
+                run = path.split("/runs/")[1].split("/")[0]
+                name = next(f for f in ids if ids[f] == run)
+                done = self.reruns.count(run)
+                conclusion, _ = runs[name][min(done, len(runs[name]) - 1)]
+                return json.dumps({"jobs": [{"id": int(run) * 100 + done, "name": "Run", "conclusion": conclusion,
+                                             "steps": list(steps)}]})
+            job = int(path.split("/check-runs/")[1].split("/")[0])
+            run, done = str(job // 100), job % 100
+            name = next(f for f in ids if ids[f] == run)
+            return json.dumps([{"message": runs[name][min(done, len(runs[name]) - 1)][1]}])
+        return api
+
+    def watch(self, api, polls=50):
+        return shard.watch("o/r", "abc", "pull_request", api=api, sleep=lambda s: None, polls=polls, say=lambda s: None)
+
+    def test_a_lost_runner_in_acceptance_or_wall_diff_is_rerun(self):
+        for name, run_id in (("acceptance.yml", "11"), ("wall-diff.yml", "12")):
+            api = self.github({"tests.yml": [("success", "")], name: [self.LOST, ("success", "")]})
+            self.assertEqual(self.watch(api), 0, name)
+            self.assertEqual(self.reruns, [run_id], name)
+
+    def test_each_run_has_its_three_reruns_and_no_more(self):
+        self.assertEqual(self.watch(self.github({f: [self.LOST] for f in self.FILES})), 0)
+        self.assertEqual(sorted(self.reruns), ["10"] * 3 + ["11"] * 3 + ["12"] * 3)
+
+    def test_a_workflow_that_did_not_start_is_not_waited_for_for_ever(self):
+        api = self.github({"tests.yml": [("success", "")]})
+        self.assertEqual(self.watch(api, polls=330), 0)
+        self.assertLess(self.polled.count("wall-diff.yml"), 20)
+        self.assertEqual(self.reruns, [])
+
+    def test_a_real_failure_in_one_leaves_the_others_watched(self):
+        api = self.github({"tests.yml": [self.REAL], "acceptance.yml": [self.LOST, ("success", "")]})
+        self.watch(api)
+        self.assertEqual(self.reruns, ["11"])
+
+    def test_a_job_the_runner_s_check_refused_is_never_rerun(self):
+        # The job ran the hook as a step and failed: it is no lost runner, in any of the three.
+        refused = {f: [("failure", "Process completed with exit code 1.")] for f in self.FILES}
+        self.watch(self.github(refused, steps=[{"name": "Set up runner"}]))
+        self.assertEqual(self.reruns, [])
+
+    def test_the_rerun_workflow_names_the_three_runs(self):
+        self.assertEqual(shard.WATCHED, self.FILES)
+        for name in self.FILES:
+            self.assertTrue((WORKFLOW.parent / name).is_file(), name)
 
 
 class Parallel(unittest.TestCase):

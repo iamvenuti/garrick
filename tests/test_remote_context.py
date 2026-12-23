@@ -363,7 +363,7 @@ class ZoneMadeAgain(Case):
         for new in ("taps", "`save`", "PDF text", "slide pictures", "Claude Code session"):
             self.assertIn(new, still)
         limits = text.split("## Known limits\n", 1)[1].split("\n## ", 1)[0]
-        for limit in ("The caller's address", "saved copies of the sign-in documents", "drawn differently from PowerPoint"):
+        for limit in ("cannot reach chatgpt.com", "keeps the document for an hour", "other than `read` and `write` is refused", "The caller's address", "saved copies of the sign-in documents", "drawn differently from PowerPoint"):
             self.assertIn(limit, limits)
             self.assertNotIn(limit, still)
 

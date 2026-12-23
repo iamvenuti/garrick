@@ -50,6 +50,7 @@ MOST_ITEMS, MOST_DROP = 20, 20
 PREPARED_KEEP = 3600            # seconds an operation waits to be executed
 DONE_KEEP = 7 * 86400           # and how long a receipt is kept: longer than any client's wait or retry
 UNKNOWN_AFTER = 30              # seconds before a running operation with no worker is called unknown
+LINE_WAIT = 20                  # seconds the look for a Todo line may take
 NOT_FOUND = "There is no such operation."
 
 # What each verb takes, besides `zone`, and what it must have.
@@ -331,6 +332,13 @@ class Writes:
         if verb == "wrap" and not wrap_verb.inside(self.ws / "Zones" / canonical, fields):
             return say("not_prepared", "That project or thread is not a folder of this zone.")
         digest = payload_hash(verb, canonical, fields)
+        with self.store.locked("prepare"):
+            found = self.known(digest, operation_id)
+        if found is not None:
+            return found
+        why = self.lines_refused(canonical, [(verb, fields)])[0]        # outside the lock: it waits for another process, and every connection's prepare takes that lock
+        if why:
+            return say("not_prepared", why)
         with self.store.locked("prepare"):               # two prepares of one request at once are still one operation
             return self.prepared(verb, canonical, fields, digest, operation_id)
 
@@ -343,7 +351,8 @@ class Writes:
                 "origin": marks.origin(self.session, canonical, self.ws)}
 
     def lines_refused(self, zone, changes):
-        """For each change, in order, why its `line` is not one line of the Todo list, or "": found as the change itself finds it, by the page
+        """What the change would be told if it ran now; the change itself looks for its line again when it runs, so nothing rests on this look.
+        For each change, in order, why its `line` is not one line of the Todo list, or "": found as the change itself finds it, by the page
         action, on the list as the changes before it leave it (line_check.py). `prepare` asks for one change, `save` for its list."""
         none = [""] * len(changes)
         if not any(verb in run_op.LINE_VERBS for verb, _ in changes):
@@ -358,7 +367,7 @@ class Writes:
         try:
             env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
             env["GARRICK_JOBS_DIR"] = str(where / "jobs")
-            done = subprocess.run([run_op.python(), "-I", "-B", str(Path(line_check.__file__).resolve())], capture_output=True, text=True, timeout=60,
+            done = subprocess.run([run_op.python(), "-I", "-B", str(Path(line_check.__file__).resolve())], capture_output=True, text=True, timeout=LINE_WAIT,
                                   input=json.dumps({"workspace": str(self.ws), "zone": zone, "changes": marked}), env=env, cwd=str(where))
             got = json.loads(done.stdout) if done.returncode == 0 else None
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -369,7 +378,8 @@ class Writes:
             return [NO_LIST if verb in run_op.LINE_VERBS else "" for verb, _ in changes]
         return [w[:1].upper() + w[1:] + "." if w else "" for w in (str(w).rstrip(".")[:300] for w in got)]
 
-    def prepared(self, verb, canonical, fields, digest, operation_id, extra=None):
+    def known(self, digest, operation_id):
+        """The answer for a request that has an operation already, or None. The caller holds the prepare lock."""
         self.store.tidy()
         if operation_id not in (None, ""):
             if not common.op_id_ok(operation_id) or len(operation_id) != 16:
@@ -391,9 +401,12 @@ class Writes:
             if rec.get("grant") == self.grant and rec.get("hash") == digest and rec.get("state") == "prepared" and not rec.get("save") \
                     and not self.reach_changed(rec):     # one made under an earlier reach is not that operation: a new one is made
                 return self.view(rec)
-        why = self.lines_refused(canonical, [(verb, fields)])[0]
-        if why:
-            return say("not_prepared", why)
+        return None
+
+    def prepared(self, verb, canonical, fields, digest, operation_id, extra=None):
+        found = self.known(digest, operation_id)
+        if found is not None:
+            return found
         op = secrets.token_hex(8)
         rec = self.record(op, verb, canonical, fields, digest, extra)
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields

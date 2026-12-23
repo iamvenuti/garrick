@@ -27,6 +27,7 @@ def register(server, run, data):
     todo_words = ("Todo words: `target` is \"Project\" or \"Project/Thread\"; `date` is YYYY-MM-DD. "
                   "todo-add adds a new line, to the Inbox unless it has a `date`, and with the thread as its prefix when it has a `target`. "
                   "`line` is the words of one open line; a part of them is enough when only one line matches. "
+                  "A line is something only the user can do, or something a named person is waiting for. "
                   "An action already on the list, such as one a note filed, is dated with todo-date, never added again. ")
 
     @tool("save", WRITE_EXECUTE, (
@@ -35,7 +36,7 @@ def register(server, run, data):
           "When the owner asks for several things at once, send them as one list. They run in the order given. Every one is checked first, and if one is refused nothing is saved. "
           "One that fails while it runs stops the ones after it, and the answer says what was saved. "
           "`operation_id` is an id you make up, 8 to 64 letters and digits. Make a new one for each new request. When an answer did not arrive, send the same request "
-          "with the same id again: it never saves twice. If the answer says it is still running, ask for the status with that id. "
+          "with the same id again: it never saves twice. An answer with `repeated` is the receipt of the earlier save with that id: nothing was saved again, and a new request needs a new id. If the answer says it is still running, ask for the status with that id. "
           "A rename, a move, an undo, a wrap and a new project or thread go through prepare. %s%s")
           % (small, saves.MOST, todo_words, checkpoint_shape.DESCRIPTION) + common.NEEDS_HANDLE)
     async def save(ctx: Context, zone: str, changes: list[dict] | dict, operation_id: str, handle: str | None = None) -> dict:

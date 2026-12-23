@@ -143,7 +143,7 @@ class Budget:
         now, most = self.clock(), clean_limits(self.limits())["calls_per_minute"]
         q = self._window(self.calls, grant, now, MINUTE)
         if count > most:
-            return "too_many", LIST_SAY, 0                          # waiting would never let it through
+            return "list_too_long", LIST_SAY, 0                          # waiting would never let it through
         if len(q) + count > most:
             return "slow_down", CALLS_SAY, max(1, int(q[len(q) + count - most - 1] + MINUTE - now) + 1)
         q.extend([now] * count)

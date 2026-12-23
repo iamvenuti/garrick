@@ -199,7 +199,7 @@ it needs, how long it takes, what it costs and what it sends.
 2. **Offer one at a time**, in that order, and only an extra that is not
    installed, whose `requires.extras` are installed, and whose
    `requires.tools` the probe found. Leave out remote access unless the
-   user names it: it is a preview, turned on in Settings at the Mac.
+   user names it: it is turned on in Settings, at the Mac.
 3. **Say it in two sentences:** what it does, then its time and cost and
    what it sends. Spoken: "Scheduled jobs run the check and an assistant
    while you sleep. About fifteen minutes a job; nothing for a script, and

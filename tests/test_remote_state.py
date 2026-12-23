@@ -1,4 +1,4 @@
-"""Remote access (preview): the switch, its state folder, the host check and the actions of Settings (#695).
+"""Remote access: the switch, its state folder, the host check and the actions of Settings (#695).
 
     cd tests && python3 -m unittest test_remote_state
 
@@ -339,7 +339,7 @@ class View(Case):
         self.assertEqual(done, {"on": False, "software": True, "address": False, "service": False, "assistant": False})
         self.turn_on()
         self.assertTrue({s["key"]: s["done"] for s in self.state.view(self.ws)["steps"]}["address"])
-        self.assertEqual(v["label"], "Preview")
+        self.assertNotIn("label", v)
 
     def service_step(self):
         return {s["key"]: s for s in self.state.view(self.ws)["steps"]}["service"]

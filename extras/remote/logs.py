@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""logs.py: the one log of the remote access service (preview).
+"""logs.py: the one log of the remote access service.
 
 A line holds the time, the tool, the grant id, the outcome and how long it took, and nothing else. A line whose outcome is `error` adds a
 `reason`, one word from the fixed list `REASONS` (#850): never a message, a path, a name or anything of the request. A line for a read adds the zone and the

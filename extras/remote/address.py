@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""address.py: the one stable HTTPS address of remote access (preview), from a relay or from an address of your own.
+"""address.py: the one stable HTTPS address of remote access, from a relay or from an address of your own.
 
 Two adapters. They differ in who carries the traffic, and nothing else downstream knows which one is in use.
 

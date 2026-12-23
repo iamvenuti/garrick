@@ -1,4 +1,4 @@
-"""Remote access (preview): the core stays on the standard library (decision 1 of the release).
+"""Remote access: the core stays on the standard library (decision 1 of the release).
 
     cd tests && python3 -m unittest test_remote_imports
 

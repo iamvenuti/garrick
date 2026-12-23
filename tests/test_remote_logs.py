@@ -1,4 +1,4 @@
-"""Remote access (preview): the call log's reason for an error line (#850).
+"""Remote access: the call log's reason for an error line (#850).
 
     cd tests && python3 -m unittest test_remote_logs
 

@@ -1,4 +1,4 @@
-"""Remote access (preview): the one stable address, from a relay or from an address of your own (#696).
+"""Remote access: the one stable address, from a relay or from an address of your own (#696).
 
     cd tests && python3 -m unittest test_remote_address
 

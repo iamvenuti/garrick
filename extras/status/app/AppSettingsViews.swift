@@ -1244,7 +1244,7 @@ struct RemoteSettingsView: View {
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
-			SecHead(title: "Remote access", lede: "Preview. Lets an assistant on your phone work with this workspace, when you allow it.",
+			SecHead(title: "Remote access", lede: "Lets an assistant on your phone work with this workspace, when you allow it.",
 			        help: "Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
 			if v["installed"] as? Bool != true {
 				SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {
@@ -1276,8 +1276,8 @@ struct RemoteSettingsView: View {
 		let state = v["status"] as? String ?? "off"
 		let addr = v["address"] as? SetJSON ?? [:]
 		let own = addr["adapter"] as? String == "own"
-		// The pill level with the section's name, never between its two lines (#856): a tall row puts the control on the first line.
-		SRow("remote-pill", "Remote access", hint: "Preview", tall: true) {
+		// The pill level with the row's name (#856): a tall row puts the control on the first line.
+		SRow("remote-pill", "Remote access", tall: true) {
 			Text(RemoteSettingsView.states[state] ?? state).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.horizontal, 8).padding(.vertical, 2)
 				.background(Capsule().fill(state == "on" ? Color.green.opacity(0.2) : Color.gray.opacity(0.2))).accessibilityIdentifier("set-remote-state")
 				.accessibilityValue(state)

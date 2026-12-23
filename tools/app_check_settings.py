@@ -148,7 +148,7 @@ def seed(fx, **over):
 
 def remote_view(status="on", **over):
     """What `view_settings.remote()` says of the extra, for a connection with one walled zone and one open one; invented names."""
-    v = {"installed": True, "name": "Remote access", "label": "Preview", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
+    v = {"installed": True, "name": "Remote access", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
          "address": {"adapter": "relay", "url": "https://relay.acme.example", "connector": "https://relay.acme.example/mcp"}, "pairing": {"waiting": True, "locked": False, "request": ""},
          "requests": [{"id": "r1", "name": "Acme phone", "started": "10:02"}, {"id": "r2", "name": "Birch tablet", "started": "10:07"}],
          "steps": [{"key": "pick", "done": True, "text": "Choose how your assistant reaches this Mac", "note": ""}, {"key": "code", "done": False, "text": "Show a code", "note": "Once, for five minutes"}],
@@ -929,7 +929,7 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
     page's request: enable, pause, resume, off, pair, zone and revoke."""
     need_screen()
     try:
-        feed(d, seed(fx, remote={"installed": False, "name": "Remote access", "label": "Preview"}))
+        feed(d, seed(fx, remote={"installed": False, "name": "Remote access"}))
         view(d, "remote")
         items = ax_wait(d, "set-remote-add")
         assert val(items, "set-remote-state") == "Not installed"

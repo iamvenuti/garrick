@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""store.py: the sign-in records of remote access (preview): clients, grants, pairing codes, authorization codes, tokens.
+"""store.py: the sign-in records of remote access: clients, grants, pairing codes, authorization codes, tokens.
 
 One file, `auth.json` in the state folder, mode 0600, outside the workspace and outside git. Every token, every code and
 the pairing code are kept as SHA-256 hashes: this file never holds a value that a caller could present. Two processes

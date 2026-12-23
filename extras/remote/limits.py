@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""limits.py: how many times a caller may knock on the sign-in routes of remote access (preview).
+"""limits.py: how many times a caller may knock on the sign-in routes of remote access.
 
 A sign-in page on the internet is open by nature: anyone can register a client and ask for the consent page. Each route has a
 window and two thresholds. Over the first, a request is slowed. Over the second, it is refused until the window moves on. One

@@ -1,4 +1,4 @@
-"""Remote access (preview): one reach for each client, set on the Mac (#698).
+"""Remote access: one reach for each client, set on the Mac (#698).
 
     cd tests && python3 -m unittest test_remote_context
 
@@ -353,17 +353,19 @@ class ZoneMadeAgain(Case):
         self.assertIn("stays off until you turn it on here again", text)
         self.assertIn("Garrick 0.82.0 or earlier has no marker", (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text())
 
-    def test_the_docs_say_chatgpt_is_tested_against_a_stand_in_and_name_the_hand_check(self):
-        """M1: the docs claim for ChatGPT only what the tests prove, and say how to check the real one."""
-        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
-        self.assertNotIn("You can sign in from ChatGPT", text)
-        self.assertIn("has not yet been tried with the real ChatGPT", text)
-        self.assertIn("ChatGPT's sign-in is tested against a stand-in only", text)
-        for unproved in ("fetch the document from chatgpt.com", "signs in without a secret", "the browser goes back to chatgpt.com",
-                         "carries the handle between calls", "works in the phone app", "the scope ChatGPT asks for",
-                         "after an hour", "use it again the next day"):
-            self.assertIn(unproved, text)
-        self.assertIn("The hand check for ChatGPT:", text)
+    def test_the_docs_list_no_done_check_as_open_and_say_what_nobody_has_tried(self):
+        """#968: the relay on a real Mac, voice from a phone and the sign-in with the real ChatGPT are done; what 0.106.0 adds is not."""
+        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        self.assertIn("You can sign in from Claude, from ChatGPT,", text)
+        for done in ("not yet verified on a real Mac", "real ChatGPT", "hand check", "stand-in only", "(A2)", "(A13)"):
+            self.assertNotIn(done, text)
+        still = text.split("## What is not verified yet\n", 1)[1].split("\n## ", 1)[0]
+        for new in ("taps", "`save`", "PDF text", "slide pictures", "Claude Code session"):
+            self.assertIn(new, still)
+        limits = text.split("## Known limits\n", 1)[1].split("\n## ", 1)[0]
+        for limit in ("The caller's address", "saved copies of the sign-in documents", "drawn differently from PowerPoint"):
+            self.assertIn(limit, limits)
+            self.assertNotIn(limit, still)
 
     def test_the_docs_say_what_the_sign_in_number_proves_and_what_it_does_not(self):
         text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()

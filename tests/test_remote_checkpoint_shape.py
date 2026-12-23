@@ -1,4 +1,4 @@
-"""Remote access (preview): prepare's check of a checkpoint item says what the core says (#833, N6 of the 0.93.1 confirmation).
+"""Remote access: prepare's check of a checkpoint item says what the core says (#833, N6 of the 0.93.1 confirmation).
 
     cd tests && python3 -m unittest test_remote_checkpoint_shape
 

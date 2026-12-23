@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""context.py: what a grant may reach, and the handle that keeps a chat to it (preview).
+"""context.py: what a grant may reach, and the handle that keeps a chat to it.
 
 A grant's reach is the zones it may read and the zones it may write, set at the Mac. The default reach is every zone whose
 walled flag is off, as the workspace's own zone function reads it (`garrick_lib.load_context`, never a parse of

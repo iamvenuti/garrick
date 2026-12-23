@@ -21,7 +21,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Fixed
 
-- The Context tab is never blank. When it has no list, it says why in one sentence and has one button: *Look now*, *Look again* or *Try again*. *Nothing needs you* gives the day of the last look. It lists what needs you in the places Garrick has looked at and names the others. A nightly run that names every zone and both wikis now counts as a look at the whole workspace. Before, it did not, and the tab went blank after a week (#969).
+- The Context tab no longer stays blank. When it has no list, it says why in one sentence and has one button: *Look now*, *Look again* or *Try again*. *Nothing needs you* gives the day of the last look. It lists what needs you in the places Garrick has looked at and names the others. A nightly run that names every zone and both wikis now counts as a look at the whole workspace. Before, it did not, and the tab went blank after a week (#969).
 - A remote `prepare` refuses a date that does not exist, and a to-do line that is not on the list. Before, it accepted them and the change failed later (#963).
 - The nightly answers step no longer drops the reason it is holding a question when no call ran for that place. A long question behind a slow one now gets its turn on the next night.
 

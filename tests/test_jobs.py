@@ -1950,6 +1950,15 @@ class WhatsOpenTest(FakeAssistants):
         (where, held), = seen
         self.assertNotIn(self.ws.resolve(), [where, *where.parents])
         self.assertEqual([], held)
+        self.assertEqual(where, whats_open.empty_folder().resolve())          # the same folder each night: Claude Code keeps a project for each
+
+    def test_a_folder_that_is_not_empty_is_not_used(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(whats_open.tempfile, "tempdir", tmp):
+            first = whats_open.empty_folder()
+            (first / "left.md").write_text("LEFT", encoding="utf-8")
+            other = whats_open.empty_folder()
+            self.assertNotEqual(first, other)
+            self.assertEqual([], list(other.iterdir()))
 
     def test_an_empty_zone_costs_no_call(self):
         for note in (self.ws / "Zones" / "Personal").rglob("Roof Repair.md"):

@@ -157,6 +157,16 @@ def finish(text: str) -> Optional[str]:
     return "\n".join(lines[:-1]).rstrip() + "\n"
 
 
+def empty_folder() -> Path:
+    """The folder the call runs in: the assistant reads inside its folder unasked, so this one holds nothing. It is the same one
+    each night, since Claude Code keeps a project of its own for every folder it was started in."""
+    folder = Path(tempfile.gettempdir()) / "garrick-whats-open"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if folder.is_symlink() or any(folder.iterdir()):
+        return Path(tempfile.mkdtemp(prefix="garrick-whats-open-"))
+    return folder
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="A what's-open brief per zone, written outside the workspace.")
     ap.add_argument("--workspace", required=True)
@@ -190,9 +200,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             target.write_text("# What's open in %s, %s\n\nNothing open.\n" % (zone.name, today), encoding="utf-8")
             print("%s: nothing open, no call made" % zone.name)
             continue
-        with tempfile.TemporaryDirectory() as empty:      # Claude Code reads inside its folder unasked: this one holds nothing
-            code, text = agent.run(args.tier, prompt_for(zone.name, workspace, threads, today),
-                                   allow=[], cwd=Path(empty))
+        code, text = agent.run(args.tier, prompt_for(zone.name, workspace, threads, today), allow=[], cwd=empty_folder())
         brief = finish(text) if code == 0 else None
         if brief is None:
             code = code or EXIT_INCOMPLETE

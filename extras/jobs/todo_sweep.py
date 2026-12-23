@@ -110,7 +110,7 @@ MEETINGS = ("Wikis", "Meetings", "wiki", "sources")
 RECENT_DAYS = 30
 FIELD = re.compile(r"^(zone|date|status|title|parties):\s*(.*?)\s*$", re.M)
 ACTIONS = re.compile(r"^(##|###)[ \t]+Action(?:s| items)\b.*$", re.M | re.I)
-PAGE_LIMIT = 20_000         # characters of one page a call is handed; a page cut at it stays out of the digest
+PAGE_LIMIT = 20_000         # characters of one page a call is handed; a longer page is read up to here, once, and the log names it
 CALL_LIMIT = 150_000        # bytes of pages one call is handed: a command line has a limit, and a first sweep holds 30 days
 SEEN = ("System", "generated", "todo-sweep")
 
@@ -443,7 +443,7 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
                     leave = False
         else:
             added, folded = found
-    seen = {p: d for p, d in seen.items() if p not in left and p not in cut}
+    seen = {p: d for p, d in seen.items() if p not in left}           # a cut page was read as far as it ever is: it must not take each night's call
     script = workspace / "System" / "skills" / "todo" / "todo.py"
     r = subprocess.run([sys.executable, str(script), "all", "--zone", zone.name, "--root", str(workspace), "--json"],
                        capture_output=True, text=True, timeout=300)
@@ -457,7 +457,7 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
     if left:
         said += "; %d page(s) left for the next sweep" % len(left)
     if cut:
-        said += "; %d page(s) too long to read whole" % len(cut)
+        said += "; read only the first %d characters of %s" % (PAGE_LIMIT, ", ".join(Path(p).stem for p in cut))
     if wrong:                       # the list is still tidied; nothing is added, and every page stays new
         said = "%s: no complete sweep (exit %d), no line added; %s" % (zone.name, wrong, said.split(": ", 1)[1])
         if not leave:

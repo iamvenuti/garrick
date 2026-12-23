@@ -493,11 +493,25 @@ class SweepJobTest(unittest.TestCase):
         for word in ("AFTER", "HOMEWORD", "(no actions table)", "zone: Work"):
             self.assertNotIn(word, prompt)
 
-    def test_a_page_too_long_to_hand_over_whole_stays_out_of_the_digest(self):
+    def test_a_page_too_long_to_hand_over_whole_is_read_once_and_named(self):
         sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
         write(sources / "261005-long.md", "---\ntitle: L\ndate: 2026-10-05\nzone: Work\n---\n\n" + "said again\n" * 4000)
-        self.assertIn("too long", self.sweep()[1])
-        self.assertEqual(1, self.sweep()[2], "what was cut was not read, so the page stays new")
+        said = self.sweep()[1]
+        self.assertIn("read only the first 20000 characters of 261005-long", said)
+        self.assertEqual(0, self.sweep()[2], "the same characters again every night would hold back the pages after it")
+
+    def test_long_pages_do_not_hold_back_the_ones_after_them(self):
+        """The confirmation's M6: nine long pages took every night's call, and the newer pages were never read."""
+        sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
+        for n in range(9):
+            write(sources / ("261004-long%d.md" % n), "---\ntitle: L\ndate: 2026-10-04\nzone: Work\n---\n\n" + "said again\n" * 4000)
+        self.page("261005-a.md")
+        heard = ""
+        for _ in range(3):
+            if self.sweep()[2]:
+                heard += self.prompts[0]
+        self.assertIn("Send the volumes", heard)
+        self.assertEqual(0, self.sweep()[2])
 
     def test_one_sweep_sends_so_much_and_leaves_the_rest_for_the_next(self):
         """Release review Low 2: a command line has a limit, and a first sweep holds 30 days of pages."""

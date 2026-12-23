@@ -150,6 +150,14 @@ class ListRules(Base):
         self.assertIn("[[Pricing]]: send the lane map \U0001F4C5 2026-12-01\n", text)
         self.assertIn("[[Pricing]]: send the tier sheet \U0001F4C5 2026-12-01\n", text)
 
+    def test_the_lines_of_one_wrap_keep_their_order(self):
+        adds = ["Note: buy envelopes", "ring the depot", "Note: sort the labels", "[[Pricing]]: send the lane map", "Dana: send the volumes"]
+        got = self.run_wrap(payload(todo={"add": adds}))
+        self.assertEqual("saved", got["outcome"], got)
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        where = [text.index("- [ ] %s" % a) for a in adds]
+        self.assertEqual(sorted(where), where, text)
+
     def test_a_line_of_the_users_that_holds_action_in_brackets_stays(self):
         """Release review H1: only the template's own placeholder line goes with the first real one."""
         mine = "- [ ] [[Pricing]]: Replace the <action> placeholder in the price template"

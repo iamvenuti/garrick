@@ -2331,3 +2331,55 @@ CASES_REMOTE_0990 = [
 CASES.extend(CASES_REMOTE_0990)
 CASES.append(("Settings, the dictation key message names the pane of the version and opens it", case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_opens_it))
 CASES.append(("Settings, Remote access gives one connection several walled zones, each after its notice", case_settings_remote_access_gives_one_connection_several_walled_zones))
+
+
+# ---- away-01060 (#966): the one notice that leaves this computer ----------------------------------------------------------
+
+def phone_doc(fx, paired, on):
+    doc = seed(fx)
+    doc["notifications"]["notify_set_up"] = True
+    doc["notifications"]["settings"]["tell"]["needs-you"] = True
+    doc["notifications"]["settings"]["phone"], doc["notifications"]["phone_paired"] = on, paired
+    return doc
+
+
+def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb(d, fx, base):
+    """B4 (#966): with no chat paired the box is off, greyed out, and says what to do; paired it is off until pressed, and a press sends the app's own
+    verb and nothing with the other notices; on it is on; a chat gone since leaves it open to be turned off, and an older helper draws no row."""
+    need_screen()
+    try:
+        feed(d, phone_doc(fx, False, False))
+
+        def none(items):
+            assert not on(items, "set-nt-phone") and not items["set-nt-phone"]["enabled"], "the box is open with no chat paired"
+            assert txt(items["set-hint-nt-phone"]) == "Pair a Telegram chat first. Ask your assistant to set it up.", txt(items["set-hint-nt-phone"])
+        each_view(d, "notify", none, shot="Notifications, phone not paired", shots=SIZES)
+        feed(d, phone_doc(fx, True, False))
+
+        def off(items):
+            assert not on(items, "set-nt-phone") and items["set-nt-phone"]["enabled"] and "set-hint-nt-phone" not in items, items["set-nt-phone"]
+        each_view(d, "notify", off, shot="Notifications, phone off", shots=SIZES)
+        sent(d)
+        press(d, "set-nt-phone")
+        assert sent(d) == [{"verb": "channel-answers", "channel": "telegram", "away": True}]
+        assert on(ax(d), "set-nt-phone")
+        press(d, "set-nt-finished")
+        got = sent(d)
+        assert len(got) == 1 and got[0]["verb"] == "settings" and "phone" not in got[0]["notifications"], got
+        each_view(d, "notify", lambda items: on(items, "set-nt-phone") or (_ for _ in ()).throw(AssertionError("the box is not on")),
+                  shot="Notifications, phone on", shots=SIZES)
+        feed(d, phone_doc(fx, False, True))
+        time.sleep(0.5)
+        assert ax(d)["set-nt-phone"]["enabled"], "a chat gone since holds the box on"
+        press(d, "set-nt-phone")
+        assert sent(d) == [{"verb": "channel-answers", "channel": "telegram", "away": False}]
+        older = phone_doc(fx, True, False)
+        del older["notifications"]["settings"]["phone"]
+        feed(d, older)
+        time.sleep(0.5)
+        assert "set-nt-phone" not in ax(d), "an older helper's document draws the row"
+    finally:
+        clean(d)
+
+
+CASES.append(("Settings, Tell my phone is off until a chat is paired and sends its own verb", case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb))

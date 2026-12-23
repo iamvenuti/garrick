@@ -67,7 +67,47 @@ struct OverviewLayout: Equatable {
 	}
 }
 
+// The four first steps (#959), as the helper's `work` document says them: each true, false, or nil where the workspace cannot be read, which shows no tick
+// and closes nothing. `example` is the worked example's zone, whose rows count for no step.
+struct FirstSteps: Equatable {
+	var project, meeting, wrapped, resumed, closed: Bool?
+	var example = ""
+
+	init?(_ doc: Any?) {
+		guard let d = doc as? [String: Any] else { return nil }
+		func flag(_ k: String) -> Bool? { d[k] as? Bool }
+		project = flag("project"); meeting = flag("meeting"); wrapped = flag("wrapped"); resumed = flag("resumed"); closed = flag("closed")
+		example = d["example"] as? String ?? ""
+	}
+
+	var done: [Bool?] { [project, meeting, wrapped, resumed] }
+	var all: Bool { done.allSatisfy { $0 == true } }
+}
+
+// A step's one line: its title, the words to say (none where the step is a button of Garrick's own), what stands after them or instead of them, and its
+// place in the Guide. docs/first-session.md says
+// the same words in *The four steps*; tests/test_first_steps.py holds them together.
+struct FirstStep {
+	let title: String, say: String?, line: String, guide: String
+}
+
+let firstSteps = [
+	FirstStep(title: "Ask for something you need", say: "help me prepare my next supplier call", line: "",
+	          guide: "guide-first-session--1-say-what-you-need-to-prepare"),
+	FirstStep(title: "Give Garrick one conversation", say: "file these as notes of my call", line: "with your notes", guide: "guide-first-session--2-give-it-one-conversation"),
+	FirstStep(title: "Save where you stand", say: "wrap it", line: "", guide: "guide-first-session--4-save-where-you-stand"),
+	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on the row of the work you saved.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
+]
+
 final class OverviewModel: ObservableObject {
+	@Published var steps: FirstSteps?
+	// Whether this workspace's card began on a workspace with nothing wrapped: it then stays through the wrap, until it is done or closed. Kept in the app's
+	// settings by the workspace's path; a workspace first seen with a wrapped piece of work is never marked, so it never shows the card.
+	@Published var stepsNew = defaults.string(forKey: "steps.new") == workspace.path
+	var onRecord: (String) -> Void = { _ in }       // "resumed" or "closed", to be kept in the workspace
+	var recorded: [String] = []                     // --drive: what was asked to be kept
+	var onGuide: (String) -> Void = { _ in }
+	var guided: [String] = []                       // --drive: the Guide places asked for
 	@Published var layout = OverviewLayout()
 	@Published var folded: Set<String> = []
 	var moves: [[String: String]] = []              // --drive: what Move to, a drag and Hide did, in order
@@ -105,7 +145,68 @@ final class OverviewModel: ObservableObject {
 		save()
 	}
 
+	func take(_ now: FirstSteps?) {
+		guard let now else { return }            // a document with no steps says nothing new of them: the card stays as it was
+		if steps != now { steps = now }          // and one that says the same steps redraws nothing
+		if now.all { if stepsNew { stepsNew = false; defaults.removeObject(forKey: "steps.new") } }
+		else if now.wrapped == false && now.closed != true && !stepsNew { stepsNew = true; defaults.set(workspace.path, forKey: "steps.new") }
+	}
+
+	// Start here. With no steps to read (an older workspace's core) it shows where the Overview has nothing, as it did.
+	func startShown(nothing: Bool) -> Bool {
+		guard let s = steps else { return nothing }
+		return s.closed != true && !s.all && (stepsNew || s.wrapped == false)
+	}
+
+	// *Settings* can bring a closed card back, until its four steps are done.
+	var canReturn: Bool { steps.map { $0.closed == true && !$0.all } ?? false }
+
+	func bringBack() {
+		guard canReturn, var s = steps else { return }
+		s.closed = false
+		steps = s
+		if !stepsNew { stepsNew = true; defaults.set(workspace.path, forKey: "steps.new") }
+		show("start")                 // and out of Hidden cards, where an older release's cross put it
+		record("back")
+	}
+
+	func record(_ what: String) {
+		recorded.append(what)
+		onRecord(what)
+	}
+
+	// *Resume* pressed on a row of the zone `zone`: kept once, while the card is there to tick it.
+	func resumed(zone: String) {
+		guard var s = steps, s.resumed != true, startShown(nothing: false), zone != s.example else { return }
+		s.resumed = true
+		steps = s             // shown at once; the workspace's own word, in the next document, is what is kept (take)
+		record("resumed")
+	}
+
+	func copy(step: Int) {
+		guard firstSteps.indices.contains(step), let words = firstSteps[step].say else { return }
+		copied += 1
+		if !driving {
+			NSPasteboard.general.clearContents()
+			NSPasteboard.general.setString(words, forType: .string)
+		}
+		onCopy()
+	}
+
+	func guide(step: Int) {
+		guard firstSteps.indices.contains(step) else { return }
+		guided.append(firstSteps[step].guide)
+		onGuide(firstSteps[step].guide)
+	}
+
 	func hide(_ id: String) {
+		// Closing Start here is kept in the workspace, not in the layout: *Settings* can bring it back.
+		if id == "start", var s = steps {
+			s.closed = true
+			steps = s
+			moves.append(["hide": id])
+			return record("closed")
+		}
 		guard !layout.hidden.contains(id) else { return }
 		layout.hidden.append(id)
 		moves.append(["hide": id])
@@ -263,7 +364,7 @@ struct OverviewView: View {
 		case "waiting-now": return needs.loaded
 		case "your-work": return !work.rows.isEmpty
 		case "threads": return !threads.zones.isEmpty
-		case "start": return work.rows.isEmpty && threads.zones.isEmpty
+		case "start": return o.startShown(nothing: work.rows.isEmpty && threads.zones.isEmpty)
 		case "graph": return o.graphOn && o.graphView != nil
 		default: return false
 		}
@@ -318,7 +419,7 @@ struct OverviewView: View {
 		case "threads":
 			OverviewCardView(o: o, id: id, title: "Threads", tools: AnyView(DialogHeadButtons())) { ThreadsSectionView(m: threads) }
 		case "start":
-			OverviewCardView(o: o, id: id, title: "Start here", meta: "nothing is set up yet, and nothing needs to be") { StartHereView(o: o) }
+			OverviewCardView(o: o, id: id, title: "Start here", meta: "\(o.steps?.done.filter { $0 == true }.count ?? 0) of \(firstSteps.count) done") { StartHereView(o: o) }
 		case "graph":
 			OverviewCardView(o: o, id: id, title: "Explore") { GraphHost(view: o.graphView).frame(height: overviewGraphHeight) }
 		default:
@@ -377,19 +478,38 @@ struct ThoughtLeftView: View {
 
 struct StartHereView: View {
 	@ObservedObject var o: OverviewModel
-	let ask = "help me prepare my next supplier call"
 	var body: some View {
+		// The step to do next: the first not done, one that cannot be read included. Its title alone is semibold.
+		let next = o.steps?.done.firstIndex { $0 != true } ?? 0
 		VStack(alignment: .leading, spacing: 8) {
-			Text("Ask your assistant for the thing you actually need, in your own words. There is no tag, zone or thread to learn first.")
-			Text("\u{201C}\(ask)\u{201D}").italic().foregroundColor(.secondary)
-			Button("Copy the request") {
-				NSPasteboard.general.clearContents()
-				NSPasteboard.general.setString(ask, forType: .string)
-				o.copied += 1
-				o.onCopy()
-			}
-			Text("Your next step is that one request. Your assistant asks you one question, then sets up your first project and saves the brief in it. Your work then lists here, with what to do next.")
-				.font(.caption).foregroundColor(.secondary)
+			Text("Say these to your assistant.").font(.caption).foregroundColor(.secondary)
+			ForEach(firstSteps.indices, id: \.self) { i in row(i, next: i == next) }
 		}
+	}
+
+	func row(_ i: Int, next: Bool) -> some View {
+		let step = firstSteps[i]
+		let done = o.steps?.done[i] == true
+		return HStack(alignment: .firstTextBaseline, spacing: 10) {
+			Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundColor(done ? .green : .secondary)
+				.accessibilityLabel(done ? "Done" : "Not done")
+			VStack(alignment: .leading, spacing: 1) {
+				Text(step.title).fontWeight(next ? .semibold : .regular)
+				if let say = step.say {
+					HStack(alignment: .firstTextBaseline, spacing: 8) {
+						let lead = Text("Say ").foregroundColor(.secondary), tail = Text(step.line.isEmpty ? "" : " " + step.line).foregroundColor(.secondary)
+						Text("\(lead)\(Text("\u{201C}" + say + "\u{201D}"))\(tail)").fixedSize(horizontal: false, vertical: true)
+						Button("Copy") { o.copy(step: i) }.controlSize(.small).accessibilityLabel("Copy the words for " + step.title)
+							.accessibilityIdentifier("start-copy-\(i + 1)").reportFrame("start-copy-\(i + 1)")
+					}
+				} else {
+					Text(step.line).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+				}
+			}
+			Spacer(minLength: 8)
+			Button("Guide") { o.guide(step: i) }.buttonStyle(.link).accessibilityLabel(step.title + " in the Guide")
+				.accessibilityIdentifier("start-guide-\(i + 1)").reportFrame("start-guide-\(i + 1)")
+		}
+		.accessibilityIdentifier("start-step-\(i + 1)").reportFrame("start-step-\(i + 1)")
 	}
 }

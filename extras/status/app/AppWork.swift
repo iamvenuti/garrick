@@ -150,6 +150,7 @@ final class WorkModel: ObservableObject {
 	@Published var listOpen: String?                    // --drive: the scope of the chip whose list a case opened, "" for none (A2)
 	var opened: [[String: String]] = []                 // what a Resume or an Open asked to open, and the way it took (--drive records, and opens nothing)
 	var ways: (([String: Any]) -> [OpenWay])?
+	var resumed: ((String) -> Void)?                    // *Resume* pressed on a row of a zone: the Start here card's fourth step (#959)
 	weak var threads: ThreadsModel?                     // the hover card of a row is the Threads card's (AppThreads.swift)
 
 	func apply(_ doc: [String: Any]) {
@@ -188,6 +189,7 @@ final class WorkModel: ObservableObject {
 	func press(_ r: WorkRow, _ way: OpenWay?) {
 		guard let way else { return }
 		opened.append(["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path, "with": way.k])
+		if way.resumes && !r.example { resumed?(r.zone) }
 		if !driving { way.run() }
 	}
 
@@ -433,6 +435,13 @@ final class NativeWork {
 			self.overview.thought = nil
 		}
 		overview.onCopy = { [weak self] in self?.shared.say("Copied the request. Paste it to your assistant.") }
+		overview.onGuide = { [weak app] place in app?.openGuide(at: place) }
+		overview.onRecord = { [weak app] what in
+			if workActions.app == nil { workActions.app = app }
+			workActions.act(["verb": "first-steps", "done": what], say: "", lines: nil)
+		}
+		work.resumed = { [weak self] zone in self?.overview.resumed(zone: zone); self?.layout() }
+		threads.resumed = work.resumed
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
 		// Process the Inbox from the helper's row, as the menu's row runs it, with the same visible session to fall back on (P3)
 		needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }
@@ -500,6 +509,7 @@ final class NativeWork {
 		}
 		work.apply(doc)
 		threads.apply(doc)
+		overview.take(FirstSteps(doc["steps"]))
 		threads.dropGoneCard()
 		threads.refreshOffers()
 		if !threadsEnabled {

@@ -57,6 +57,9 @@ extension StatusApp {
 			var said: [String: Any] = ["id": id, "places": o.layout.places, "hidden": o.layout.hidden, "folded": Array(o.folded).sorted(), "moves": o.moves,
 			                           "imported": o.imported, "copied": o.copied, "saved": defaults.string(forKey: "overview.layout") ?? NSNull(),
 			                           "shown": !n.nativeWork.pane.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
+			                           "steps": o.steps.map { s in ["project": s.project as Any? ?? NSNull(), "meeting": s.meeting as Any? ?? NSNull(), "wrapped": s.wrapped as Any? ?? NSNull(),
+			                                                "resumed": s.resumed as Any? ?? NSNull(), "closed": s.closed as Any? ?? NSNull()] as [String: Any] } ?? NSNull(),
+			                           "stepsNew": o.stepsNew, "recorded": o.recorded, "guided": o.guided,
 			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn, "narrow": o.narrow,
 			                           "graphLoads": exploreCard?.loads ?? 0, "graphPlace": graphPlaceIsOverview() ? "overview" : "window"]
 			said["visible"] = overviewCardIds.filter { cid in
@@ -64,7 +67,7 @@ extension StatusApp {
 				case "waiting-now": return n.nativeWork.needs.loaded
 				case "your-work": return !n.nativeWork.work.rows.isEmpty
 				case "threads": return !n.nativeWork.threads.zones.isEmpty
-				case "start": return n.nativeWork.work.rows.isEmpty && n.nativeWork.threads.zones.isEmpty
+				case "start": return o.startShown(nothing: n.nativeWork.work.rows.isEmpty && n.nativeWork.threads.zones.isEmpty)
 				default: return o.graphOn && o.graphView != nil
 				}
 			}.filter { !o.layout.hidden.contains($0) }
@@ -86,7 +89,8 @@ extension StatusApp {
 			case "hide": o.hide(card)
 			case "show": o.show(card)
 			case "fold": o.fold(card)
-			case "copy": o.copied += 1; o.onCopy()
+			case "copy": o.copy(step: (command["step"] as? Int ?? 1) - 1)
+			case "guide": o.guide(step: (command["step"] as? Int ?? 1) - 1)
 			case "forget":
 				defaults.removeObject(forKey: "overview.layout")
 				defaults.removeObject(forKey: "overview.imported")

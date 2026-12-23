@@ -210,7 +210,8 @@ TICK = 1.0                          # the poll of the watched trees, and the pro
 CHECK_NAME = ("System", "generated", "status.check.json")
 INBOX_NAME = ("System", "generated", "status-inbox.json")       # the last background run of Process the Inbox: watched by name (0.90.0)
 EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which explore.py writes: watched by name (0.95.0, P5)
-KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME)
+STEPS_NAME = ("System", "generated", "first-steps.json")            # what was recorded of the first steps (#959): watched by name
+KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME, STEPS_NAME)
 # What the Context queue is made of besides notes and the kept check (0.92.0, C1): the page's own files of what is put off, what the night
 # could not work in and what it tidied, and the Nurture records, a file a day. Watched by name, or by the folder, and read by `context` alone.
 QUEUE_NAMES = (("System", "generated", "status-later.json"), ("System", "generated", "status-answers.json"), ("System", "generated", "status-tidy.json"))
@@ -530,6 +531,10 @@ class Builder:
         i = self.inputs
         today = self.clock.today()
         doc = self.readers.work.document(self.ws, today=today, sessions=i.sessions, desk=self.drive())
+        try:                                    # the Start here card's steps (#959); a core with none leaves the card as it was
+            doc["steps"] = self.readers.view.first_steps(self.ws)
+        except Exception:
+            doc.pop("steps", None)
         try:
             if not self.readers.view.settings(self.ws, only=("flags",))["flags"].get("effort"):
                 return doc
@@ -921,6 +926,8 @@ class Classifier:
             return {"inbox", "waiting"}
         if rel == EXPLORE_NAME:
             return {"explore"}
+        if rel == STEPS_NAME:
+            return {"work"}
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:
             return {"context"}
         kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context", "tabs"}

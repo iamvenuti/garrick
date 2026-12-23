@@ -712,7 +712,7 @@ class Run:
     def step_hooks(self, s):
         """#670, #672: the settings name the zone guard and the read guard through `$HOME`, in a download kept in the home folder, of the
         release `kept_source` picks. The update's report names each guard that differs and offers the refresh; an apply with nobody
-        to ask copies nothing and names `--refresh-hooks`; an apply with the flag and stdin closed copies Garrick's own hook
+        to ask copies nothing, says so in one line and names `--refresh-hooks` in its details; an apply with the flag and stdin closed copies Garrick's own hook
         files (#680), and the settings file is the same bytes afterwards."""
         tag = self.previous_tag()
         old = self.tag_tree(tag, "hooks-previous")
@@ -749,10 +749,15 @@ class Run:
                      timeout=900, stdin="").stdout
         if any((folder / n).read_bytes() == (self.cand / "extras" / "hooks" / n).read_bytes() for n in differing):
             raise Fail("the update copied hook files with nobody to ask")
-        if "--refresh-hooks" not in applied:
-            raise Fail("with nobody to ask and no flag, the update does not name --refresh-hooks: %s" % applied.strip()[-300:])
+        # What the user sees first is one plain line (#955); the flag an assistant passes is in the details.
+        if "The guard hooks are from an older Garrick." not in applied or "All good" in applied:
+            raise Fail("with nobody to ask, the short report does not say the hooks are older: %s" % applied.strip()[-300:])
+        details = sh([sys.executable, self.cand / "update.py", "--details", target], env=self.env, cwd=self.cand,
+                     timeout=900, stdin="").stdout
+        if "--refresh-hooks" not in details:
+            raise Fail("with nobody to ask and no flag, the update's details do not name --refresh-hooks: %s" % details.strip()[-300:])
         # The yes an assistant's session passes (#680): stdin closed, and --refresh-hooks on the apply.
-        r = sh([sys.executable, self.cand / "update.py", "--apply", "--yes", "--refresh-hooks", target], env=self.env,
+        r = sh([sys.executable, self.cand / "update.py", "--apply", "--yes", "--refresh-hooks", "--details", target], env=self.env,
                cwd=self.cand, timeout=900, stdin="", check=False)
         if "now holds this Garrick's" not in r.stdout:
             raise Fail("the refresh with --refresh-hooks said: %s" % (r.stdout or r.stderr).strip()[-300:])

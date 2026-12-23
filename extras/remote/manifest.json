@@ -156,6 +156,13 @@
    "reason": "Replaces software on this computer. It is done at the Mac."
   },
   {
+   "name": "hooks-refresh",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Replaces the guard hooks on this computer. It is done at the Mac."
+  },
+  {
    "name": "memory-preview",
    "kind": "verb",
    "disposition": "not-yet",
@@ -469,6 +476,13 @@
    "disposition": "internal",
    "release": "none",
    "reason": "Counts a card the status page showed. It has no meaning for a remote assistant."
+  },
+  {
+   "name": "first-steps",
+   "kind": "verb",
+   "disposition": "internal",
+   "release": "none",
+   "reason": "Records what the App's Start here card did. It has no meaning for a remote assistant."
   },
   {
    "name": "remote",

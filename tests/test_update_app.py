@@ -232,6 +232,30 @@ class TestTheStepOfAnUpdate(Case):
         self.assertEqual("restarted", result["then"][-1])
         restart.assert_called_once_with(self.app)
 
+    def short(self, app_answer, build=(0, "/Users/dana/Applications/Garrick.app. Built with SDK 26.5")):
+        """What the update prints, with the app built and `app_answer` the running app's part."""
+        import contextlib
+        import io
+        with mock.patch.object(update, "on_mac", lambda: True), mock.patch.object(update, "make_app", return_value=build), \
+                mock.patch.object(update, "restart_app", return_value=app_answer), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(0, update.main([str(self.root), "--apply"]))
+        return [line for line in said.getvalue().splitlines() if not line.startswith("To read the details")]
+
+    def test_an_app_that_restarted_by_itself_leaves_nothing_to_do(self):
+        """#955: "Garrick is now X. All good.", and nothing of the SDK, the restart or where the app is."""
+        self.assertEqual(["Garrick is now %s." % self.number, "All good."], self.short("Garrick restarted and now runs %s." % self.number))
+
+    def test_an_app_to_restart_is_exactly_one_line(self):
+        with mock.patch.object(update, "app_at_work", return_value=True), mock.patch.dict(os.environ, {"HOME": str(self.base)}):
+            self.start()
+            answer = update.restart_app(self.app)
+        self.assertEqual(self.by_hand, answer)
+        self.assertEqual(["Garrick is now %s." % self.number, "- Quit Garrick and open it again."], self.short(answer))
+
+    def test_an_app_that_was_not_built_is_said(self):
+        self.assertEqual(["Garrick is now %s." % self.number, "- The Garrick app was not rebuilt. Ask your assistant to rebuild it."],
+                         self.short("", (1, "error: /Users/dana/x.swift:3: no")))
+
     def test_a_failed_build_restarts_nothing(self):
         _, result, restart = self.run_update(code=1)
         self.assertFalse(restart.called)

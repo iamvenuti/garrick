@@ -42,6 +42,7 @@ final class SettingsModel: ObservableObject {
 	@Published var code = ""                          // remote access: the sign-in code on show
 	@Published var zonePending: SetJSON?             // remote access: a walled zone's notice, waiting for its yes
 	@Published var release: SetJSON?                  // the answer to Check for updates
+	var overview: OverviewModel?                      // the Overview's, for About's row that brings the Start here card back (#959)
 	// The graph follows the zone you read: the app's own setting (0.95.0, P2), no key while on. The page is not asked.
 	@Published var follows: Bool = defaults.object(forKey: kGraphFollows) as? Bool ?? true {
 		didSet {
@@ -550,6 +551,18 @@ final class SettingsModel: ObservableObject {
 		send(["verb": "band-update"])
 	}
 
+	// The button beside "The guard hooks are from an older Garrick" in the update's report (#955). The request names no folder.
+	func refreshHooks() {
+		asking = true
+		said["hooks"] = "Updating the hooks\u{2026} This downloads Garrick again and takes a minute."; bad.remove("hooks")
+		send(["verb": "hooks-refresh"])
+	}
+
+	// What an update left for the person to do, as its report lists it: the line, and the button the app draws beside it.
+	static func needs(_ r: SetJSON?) -> [(say: String, act: String)] {
+		(r?["needs"] as? [SetJSON] ?? []).map { ($0["say"] as? String ?? "", $0["act"] as? String ?? "") }
+	}
+
 	// MARK: replies
 
 	// A reply to a request a control sent. A refusal puts the document back and says the one sentence that is the line a person sees.
@@ -558,13 +571,20 @@ final class SettingsModel: ObservableObject {
 		let ok = reply["ok"] as? Bool == true
 		let plain = (reply["plain"] as? SetJSON)?["band"] as? String
 		let line = ok ? (reply["say"] as? String ?? "") : (plain ?? reply["say"] as? String ?? "That did not work.")
-		if verb == "release-check" || verb == "release-update" || verb == "band-update" { asking = false }
+		if verb == "release-check" || verb == "release-update" || verb == "band-update" || verb == "hooks-refresh" { asking = false }
 		func tellPart(_ part: String) { said[part] = line; if ok { bad.remove(part) } else { bad.insert(part) } }
 		switch verb {
 		case "machine-role": tellPart("role")
 		case "band-update":
 			tellPart("band")
 			detail["band"] = reply[ok ? "detail" : "say"] as? String
+		case "hooks-refresh":
+			tellPart("hooks")
+			if ok, var r = report {                    // done: its line leaves the report, and what was done is with the other steps, under Details
+				r["needs"] = (r["needs"] as? [SetJSON] ?? []).filter { $0["act"] as? String != "hooks-refresh" }
+				r["then"] = (r["then"] as? [String] ?? []) + [reply["detail"] as? String ?? line]
+				report = r; said["hooks"] = nil
+			}
 		case "read-guard", "connected-service": tellPart("guard")
 		case "release-check":
 			if ok, let r = reply["release"] as? SetJSON {
@@ -573,8 +593,10 @@ final class SettingsModel: ObservableObject {
 			} else { tellPart("release") }
 		case "release-update":
 			if ok, let r = reply["release"] as? SetJSON {
-				release = nil; said["release"] = r["line"] as? String ?? ""; bad.remove("release")
-				report = ["updated", "stopped", "waits", "held"].contains(r["state"] as? String ?? "") ? r : nil
+				// An update's own report says its line itself, once; any other answer is the line under Check for updates.
+				report = r["was"] != nil ? r : nil
+				release = nil; said["release"] = report == nil ? r["line"] as? String ?? "" : ""; bad.remove("release")
+				folds.remove("update-details"); said["hooks"] = nil; bad.remove("hooks")
 			} else { report = nil; tellPart("release") }
 		case "remote":
 			if request["action"] as? String == "waiting" { break }
@@ -729,6 +751,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func open(_ section: String? = nil) {
 		guard enabled else { return }
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
+		model.overview = app?.nativeTodo?.nativeWork.overview
 		scan()
 		restartModel.look()
 		model.appv = app?.appState() ?? model.appv
@@ -804,7 +827,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.replied(request, reply)
 		if request["verb"] as? String == "release-update" { restartModel.look() }
 		let verb = request["verb"] as? String ?? ""
-		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote", "band-update"].contains(verb), request["action"] as? String != "waiting" {
+		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote", "band-update", "hooks-refresh", "release-update"].contains(verb), request["action"] as? String != "waiting" {
 			reread()
 		}
 		if reply["ok"] as? Bool == true, ["settings", "channel-answers", "connected-service"].contains(verb) { model.appv = app?.appState() ?? model.appv }

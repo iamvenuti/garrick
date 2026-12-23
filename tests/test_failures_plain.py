@@ -74,6 +74,8 @@ LIST = {
                        "TestThePanels"),
     "band-update": ("Settings, About, Update the band: AppSettings.swift updateBand(), page_action.py band-update", "TestThePanels"),
     "band-download": ("Settings, About, Update the band, with no release to be had: page_action.py band_update()", "TestThePanels"),
+    "hooks-refresh": ("Settings, About, Update the hooks beside its line of the update's report: AppSettings.swift refreshHooks(), "
+                      "page_action.py hooks_refresh()", "TestThePanels"),
     "count": ("Settings, Memory: what the changes would do, status.py MEMORY_JS, page_action.py memory-preview", "TestThePanels"),
     "note-read": ("Explore's Preview could not read the note: status.py NOTE_JS, page_action.py note-read", "TestThePanels"),
     "note-open": ("Open in default app did not open the note: status.py NOTE_JS, page_action.py note-open", "TestThePanels"),
@@ -330,7 +332,7 @@ class TestTheUndoLine(unittest.TestCase):
 
 class TestSettingsRows(unittest.TestCase):
     def test_each_settings_row_is_in_the_docs_list(self):
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        docs = (REPO / "docs" / "when-something-fails.md").read_text(encoding="utf-8")
         for code, say, *_ in pa.FAILURES:
             if code.startswith(("role-", "guard-")):
                 self.assertIn(say, docs, code)
@@ -338,8 +340,8 @@ class TestSettingsRows(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_docs_list_every_sentence_and_the_failure_nothing_produces(self):
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
-        section = docs[docs.index("## When something fails"):docs.index("## What the actions keep")]
+        docs = (REPO / "docs" / "when-something-fails.md").read_text(encoding="utf-8")
+        section = docs
         for code, say, *_ in pa.FAILURES:
             if say:
                 self.assertIn(say, section, code)

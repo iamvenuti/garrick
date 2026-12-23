@@ -408,7 +408,7 @@ class TheWorkflow(unittest.TestCase):
         self.assertNotIn("concept_gate", text)
         self.assertNotRegex(text, r"(?m)^  concept:")
         # The one result branch protection names still waits for every test job, the remote access extra's included.
-        self.assertRegex(text, r"needs: \[plan, branch, test, remote\]")
+        self.assertRegex(text, r"needs: \[plan, branch, test, mac, remote\]")
 
 
 if __name__ == "__main__":

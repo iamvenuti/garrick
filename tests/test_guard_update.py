@@ -321,6 +321,43 @@ class TestRefreshingTheKeptHooks(GuardCase):
     def test_the_running_garrick_is_never_refreshed_over_itself(self):
         self.assertIsNone(update.hook_refresh(REPO / "extras" / "hooks", self.root))
 
+    def hooks_only(self, apply=True):
+        with mock.patch.object(update.install.lib(), "workspace_release", lambda root: update.release_of(update.REPO)):
+            return update.hooks_only(self.root, apply)
+
+    def test_the_hooks_alone_are_copied_and_the_workspace_is_left(self):
+        """#955, --hooks: what the button in the app runs. It copies this Garrick's own hook files, and commits and changes nothing else."""
+        head, before = self.head(self.root), self.settings.read_bytes()
+        self.assertEqual("# an older guard\n", (self.hooks_only(False), (self.folder / "zone_guard.py").read_text())[1])
+        got = self.hooks_only()
+        self.assertTrue(self.matches())
+        self.assertEqual([], got["needs"])
+        self.assertIn("Kept hooks: ~/kept/extras/hooks now holds this Garrick's", " ".join(got["then"]))
+        self.assertEqual((head, before, ""), (self.head(self.root), self.settings.read_bytes(), self.git(self.root, "status", "--porcelain")))
+        self.assertEqual({"applied": True, "then": [], "needs": []}, self.hooks_only())       # and a second press finds nothing to do
+
+    def test_the_hooks_alone_write_nothing_where_the_update_would_not(self):
+        inside = self.root / "System" / "copy" / "extras" / "hooks"
+        clone = self.kept(name="clone")
+        (self.home / "clone" / ".git").mkdir()
+        outside = self.base / "elsewhere" / "extras" / "hooks"
+        real = self.kept(name="real")
+        (self.home / "link").symlink_to(self.home / "real")
+        for folder in (inside, clone, outside, real):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "zone_guard.py").write_text("# an older guard\n")
+        for named, folder in ((inside, inside), (clone, clone), (outside, outside), (self.home / "link" / "extras" / "hooks", real)):
+            with self.subTest(named):
+                self.name("python3 %s/zone_guard.py" % named)
+                got = self.hooks_only()
+                self.assertEqual("# an older guard\n", (folder / "zone_guard.py").read_text())
+                self.assertEqual([update.NEED_HOOKS_OWN], [n["say"] for n in got["needs"]])
+
+    def test_the_hooks_alone_come_only_from_the_release_the_workspace_runs(self):
+        with mock.patch.object(update.install.lib(), "workspace_release", lambda root: "0.1.0"), self.assertRaises(update.UpdateError):
+            update.hooks_only(self.root, True)
+        self.assertEqual("# an older guard\n", (self.folder / "zone_guard.py").read_text())
+
     def test_a_folder_the_settings_name_with_another_variable_shows_the_variable_never_its_value(self):
         with mock.patch.dict(os.environ, {"GARRICK_KEEP": str(self.home / "kept")}):
             self.name('python3 "$GARRICK_KEEP/extras/hooks/zone_guard.py"')

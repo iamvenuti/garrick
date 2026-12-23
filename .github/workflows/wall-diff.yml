@@ -24,12 +24,26 @@ concurrency:
 jobs:
   diff:
     name: Zone verdicts against the last release
-    runs-on: macos-latest
+    # A branch pull request runs no macOS job (C4): the verdicts on Linux equal the Mac's, row for row, on v0.104.0.
+    runs-on: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-') && 'ubuntu-24.04' || (vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest') }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.9"
+      - name: A git identity, as a Mac user's git has one of its own
+        if: runner.os == 'Linux'
+        run: |
+          sudo git config --system user.name "CI"
+          sudo git config --system user.email "ci@example.invalid"
+          sudo git config --system init.defaultBranch main
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
       - name: Fetch the tags
         run: git fetch --tags --force
       - name: Compare with the newest tag
@@ -38,7 +52,8 @@ jobs:
           if [ -z "$tag" ]; then echo "No release tag to compare with."; exit 1; fi
           echo "Newest release tag: $tag"
           set +e
-          /usr/bin/python3 tests/wall_diff.py "$tag" | tee wall-diff.txt
+          if [ "$RUNNER_OS" = Linux ]; then py=python; else py=/usr/bin/python3; fi
+          "$py" tests/wall_diff.py "$tag" | tee wall-diff.txt
           status=${PIPESTATUS[0]}
           {
             echo "### Wall check against $tag"

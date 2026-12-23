@@ -10,6 +10,8 @@ is not here.
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 
 A = None          # tools/app_check.py, as the run loaded it
@@ -141,7 +143,6 @@ def tabs_on(d):
 def case_the_head_says_the_helpers_time_and_role_and_the_theme_is_the_apps_with_no_page(d, fx, base):
     """P2: with no page, the head says when the helper last read what the window shows and this machine's role (none, on one computer), and a theme
     chosen in the head is kept in the app's own settings and said back. Fails on P1 alone, whose head waits for a page to say its time."""
-    import subprocess
     subprocess.run(["defaults", "delete", SCRATCH, "headTheme"], capture_output=True)
     tabs_on(d)
     d.wait(lambda: A.head_of(d)["built"] is not None, 30, "the head to say when the window's data was read, with no page")
@@ -778,7 +779,223 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
 case_commit_them_commits_its_own_zone_when_two_zones_say_the_same.live = True        # the commit reaches page_action.py (--worklive)
 
 
+def guide_js(d):
+    def js(code):
+        got = d.ask("guideact", do="js", js=code)
+        assert not got.get("error"), got
+        return got["result"]
+    return js
+
+
+def open_guide_fresh(d):
+    """The Guide's window, on its first page, whatever an earlier case left it on."""
+    d.ask("guideact", do="open")
+    d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window to load its page")
+    js = guide_js(d)
+    loads = d.ask("guide")["loads"]
+    js("GarrickGuide.go('guide-using-the-app');0")          # the page the window remembers is one of Use Garrick's
+    d.ask("guideact", do="open")
+    d.wait(lambda: d.ask("guide")["loads"] > loads and d.ask("guide").get("ready"), 60, "the Guide's page to load again")
+    return js
+
+
+GUIDE_SHOWN = "[].filter.call(document.querySelectorAll('.gd-page'),function(p){return !p.hidden}).map(function(p){return p.id}).join()"
+
+
+@no_page
+def case_the_guide_opens_in_two_parts_with_advanced_folded(d, fx, base):
+    """#957: Use Garrick is open and comes first, Advanced is folded, and opening a page of Advanced unfolds it. Fails on v0.104.0,
+    whose contents are five open groups."""
+    js = open_guide_fresh(d)
+    assert js("[].map.call(document.querySelectorAll('.gd-part>h2,.gd-adv>summary'),function(h){return h.textContent}).join()") == "Use Garrick,Advanced"
+    assert js("document.querySelector('.gd-adv').open") is False, "Advanced is not folded"
+    assert js("document.querySelector('.gd-adv .gd-it>a').checkVisibility()") is False, "a page of Advanced shows while it is folded"
+    assert js("document.querySelector('.gd-it>a').checkVisibility()") is True, "Use Garrick is not open"
+    js("document.querySelector('.gd-adv>summary').click();0")
+    assert js("document.querySelector('.gd-adv').open") is True
+    js("document.querySelector('.gd-adv>summary').click();0")
+    js("GarrickGuide.go('guide-commands');0")
+    assert js(GUIDE_SHOWN) == "guide-commands" and js("document.querySelector('.gd-adv').open") is True, "the page in view is folded away"
+
+
+@no_page
+def case_a_search_of_the_guide_covers_both_parts_and_lists_use_garrick_first(d, fx, base):
+    """#957: a search opens Advanced, its results come after Use Garrick's, and clearing it folds Advanced again. Fails on v0.104.0, which
+    has no parts."""
+    js = open_guide_fresh(d)
+    search = "(function(){var q=document.querySelector('.gd-q');q.value='%s';q.dispatchEvent(new Event('input'))})()"
+    js(search % "walls")
+    assert js("document.querySelector('.gd-adv').open") is True, "a search did not open Advanced"
+    seen = "[].filter.call(document.querySelectorAll('.gd-it'),function(l){return l.checkVisibility()}).map(function(l){return l.closest('.gd-adv')?1:0}).join('')"
+    got = js(seen)
+    assert "0" in got and "1" in got, "the search did not find pages in both parts: %s" % got
+    assert got == "".join(sorted(got)), "an Advanced page is listed above a Use Garrick page: %s" % got
+    js(search % "")
+    assert js("document.querySelector('.gd-adv').open") is False, "Advanced stayed open after the search was cleared"
+
+
+@no_page
+def case_a_link_to_a_pointer_page_opens_it_in_the_guides_window(d, fx, base):
+    """#957: a page that only says where its text went has no line in the contents, and a link to it opens it in the window. Fails on
+    v0.104.0, where the link opened the first page."""
+    js = open_guide_fresh(d)
+    js("(function(){var a=document.createElement('a');a.href='#guide-getting-started';a.id='probe';a.textContent='probe';"
+       "[].filter.call(document.querySelectorAll('.gd-page'),function(p){return !p.hidden})[0].appendChild(a);a.click()})()")
+    assert js(GUIDE_SHOWN) == "guide-getting-started", "the pointer page did not open: %s" % js(GUIDE_SHOWN)
+    assert not d.ask("guide")["opened"], "the link was handed to the app: %s" % d.ask("guide")["opened"]
+
+
+# ---- Start here (#959): the four first steps, on new workspaces of their own.
+
+def start_here(d):
+    """What the app says of the card: whether it shows, the steps as it holds them, and what it asked to keep."""
+    o = d.ask("overview")
+    return "start" in o["visible"], o["steps"], o["recorded"]
+
+
+def card_is_laid_out(d):
+    """The design gate's F1 and F2: *Copy* stands beside the words and *Guide* at the card's far edge, and the card is no more than 20 points
+    taller than the 245 it was."""
+    frames = lambda: {f["ident"]: f for f in d.ask("overview").get("frames", [])}
+    d.wait(lambda: {"overview-card-start", "start-copy-3", "start-guide-4"} <= set(frames()), 20, "the card's frames")
+    got = frames()
+    card = got["overview-card-start"]
+    for n in (1, 2, 3):
+        copy, guide = got["start-copy-%d" % n], got["start-guide-%d" % n]
+        assert copy["left"] + copy["width"] < card["left"] + 520, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
+        assert guide["left"] + guide["width"] > card["left"] + card["width"] - 30, "Guide %d is not at the far edge: %s in %s" % (n, guide, card)
+    assert card["height"] <= 265, "the card grew: %s" % card
+
+
+def steps_become(d, what, **want):
+    d.wait(lambda: all((start_here(d)[1] or {}).get(k) is v for k, v in want.items()), 60, what)
+
+
+def forget_steps(d):
+    """At the case's end, the scratch app's note of which workspace's card began new goes."""
+    d.undo = getattr(d, "undo", []) + [lambda: subprocess.run(["defaults", "delete", SCRATCH, "steps.new"], capture_output=True)]
+
+
+def new_thread(fx):
+    """A project and its first thread, as the assistant's one question makes them; the thread note."""
+    out = subprocess.run([sys.executable, str(fx.ws / "System" / "tools" / "scaffold.py"), "--root", str(fx.ws), "project", "--zone", "Work",
+                          "--name", "Supplier Review", "--thread", "Next Call"], capture_output=True, text=True, env=fx.env, cwd=str(fx.ws))
+    assert out.returncode == 0, out.stdout + out.stderr
+    return fx.ws / "Zones" / "Work" / "Supplier Review" / "Threads" / "Next Call" / "Next Call.md"
+
+
+def wrap_note(note):
+    text = note.read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.startswith("| Next action |"))
+    note.write_text(text.replace(line, "| Next action | Send Dana the price sheet |"), encoding="utf-8")
+
+
+def keep_steps(fx, **kept):
+    """The record as page_action.py writes it: a scratch app's own request is refused (PAGE_ONLY), so the case writes it."""
+    path = fx.ws / "System" / "generated" / "first-steps.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(kept), encoding="utf-8")
+
+
+@no_page
+def case_start_here_ticks_each_step_and_goes_when_all_four_are_done(d, fx, base):
+    """#959: the card on a new workspace, each step ticking from what the workspace holds; it stays through the wrap, *Resume* is asked to
+    be kept, and the card then goes and stays gone. Fails on v0.104.0, whose card holds no steps and goes with the first project."""
+    forget_steps(d)
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the four steps from the helper")
+    shown, s, recorded = start_here(d)
+    assert shown and recorded == [], (shown, recorded)
+    assert [s[k] for k in ("project", "meeting", "wrapped", "resumed", "closed")] == [False] * 5, s
+    card_is_laid_out(d)
+    d.ask("overviewact", do="copy", step=3)
+    assert d.ask("overview")["copied"] == 1
+    d.ask("overviewact", do="guide", step=3)
+    d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window")
+    assert d.ask("overview")["guided"] == ["guide-first-session--4-save-where-you-stand"]
+    note = new_thread(fx)
+    steps_become(d, "the first tick", project=True)
+    assert start_here(d)[0], "the card went with the first project"
+    page = fx.ws / "Wikis" / "Meetings" / "wiki" / "sources" / "261005 - Call with Acme.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("---\ntype: meeting\nzone: Work\n---\n\n# Call with Acme\n", encoding="utf-8")
+    steps_become(d, "the second tick", meeting=True)
+    keep_steps(fx)
+    (fx.ws / "System" / "generated" / "first-steps.json").write_text("not json", encoding="utf-8")
+    d.wait(lambda: start_here(d)[1].get("closed") is None, 60, "a record that cannot be read")
+    assert start_here(d)[0] and start_here(d)[1].get("resumed") is None, "a record that cannot be read ticked a step or closed the card"
+    (fx.ws / "System" / "generated" / "first-steps.json").unlink()
+    wrap_note(note)
+    steps_become(d, "the third tick", wrapped=True, resumed=False)
+    assert start_here(d)[0], "the wrap closed the card before Resume was pressed"
+    d.ask("rowact", do="press", zone="Work", project="Supplier Review", thread="Next Call", which="resume")
+    d.wait(lambda: start_here(d)[2] == ["resumed"], 20, "Resume to be asked to be kept")
+    keep_steps(fx, resumed=True)
+    steps_become(d, "the fourth tick", resumed=True)
+    assert not start_here(d)[0], "the card stayed with all four done"
+    d.wait(lambda: not d.ask("overview")["stepsNew"], 10, "the note of a new workspace to go")
+
+
+@no_page
+def case_closing_start_here_is_kept_in_the_workspace(d, fx, base):
+    """#959: the card's cross asks for it to be kept, puts no button in Hidden cards, and the card stays gone in the next launch. Fails on
+    v0.104.0, whose cross hides the card in the app's own settings."""
+    forget_steps(d)
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the four steps from the helper")
+    assert start_here(d)[0]
+    d.ask("overviewact", do="hide", card="start")
+    shown, s, recorded = start_here(d)
+    assert not shown and recorded == ["closed"], (shown, recorded)
+    assert "start" not in d.ask("overview")["hidden"]
+    keep_steps(fx, closed=True)
+    steps_become(d, "the record of the close", closed=True)
+    d.wait(lambda: d.ask("settings").get("readable"), 60, "Settings' document")
+    d.ask("settingsact", do="open", text="about")
+    d.ask("settingsact", do="section", text="about")
+    pressed = lambda: d.ask("settingspress", ident="set-start-back").get("pressed") == 0      # Settings' own button, through accessibility
+    d.wait(pressed, 30, "Settings' line that brings the card back")
+    d.ask("settingsact", do="close")
+    shown, s, recorded = start_here(d)
+    assert shown and recorded == ["closed", "back"], (shown, recorded)
+    d.ask("overviewact", do="hide", card="start")
+    assert not start_here(d)[0]
+    d.close()
+    d2 = A.Drive(d.app, fx, fx.base / "app-closed-again.log", live=True)
+    try:
+        d2.wait(lambda: (d2.ask("overview").get("steps") or {}).get("closed") is True, 60, "the record, read at a new launch")
+        assert not start_here(d2)[0], "the closed card came back"
+    finally:
+        d2.close()
+
+
+@no_page
+def case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here(d, fx, base):
+    """#959: a workspace that already has a resume point of its own shows no card, before the meeting and the Resume that would finish it."""
+    forget_steps(d)
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the four steps from the helper")
+    d.close()
+    wrap_note(new_thread(fx))
+    subprocess.run(["defaults", "delete", SCRATCH, "steps.new"], capture_output=True)      # as an app first opened on this workspace has none
+    d2 = A.Drive(d.app, fx, fx.base / "app-established.log", live=True)
+    try:
+        d2.wait(lambda: (d2.ask("overview").get("steps") or {}).get("wrapped") is True, 60, "the wrapped piece of work")
+        shown, s, recorded = start_here(d2)
+        assert not shown and not d2.ask("overview")["stepsNew"] and recorded == [], (shown, s, recorded)
+    finally:
+        d2.close()
+
+
+case_start_here_ticks_each_step_and_goes_when_all_four_are_done.seed = "new-walk"
+case_closing_start_here_is_kept_in_the_workspace.seed = "new-close"
+case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here.seed = "new-established"
+for _case in (case_start_here_ticks_each_step_and_goes_when_all_four_are_done, case_closing_start_here_is_kept_in_the_workspace,
+              case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here):
+    _case.live = True
+
+
 CASES = [
+    ("Start here ticks each step and goes when all four are done", case_start_here_ticks_each_step_and_goes_when_all_four_are_done),
+    ("closing Start here is kept in the workspace", case_closing_start_here_is_kept_in_the_workspace),
+    ("a workspace with a wrapped piece of work never shows Start here", case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here),
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
     ("the head says the helper's time and role and the theme is the app's, with no page", case_the_head_says_the_helpers_time_and_role_and_the_theme_is_the_apps_with_no_page),
@@ -789,6 +1006,9 @@ CASES = [
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
     ("every page of the Guide opens from its contents", case_every_page_of_the_guide_opens_from_its_contents),
+    ("the Guide opens in two parts, with Advanced folded", case_the_guide_opens_in_two_parts_with_advanced_folded),
+    ("a search of the Guide covers both parts and lists Use Garrick first", case_a_search_of_the_guide_covers_both_parts_and_lists_use_garrick_first),
+    ("a link to a pointer page opens it in the Guide's window", case_a_link_to_a_pointer_page_opens_it_in_the_guides_window),
     ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),

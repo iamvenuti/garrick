@@ -12,25 +12,60 @@ Run it from the folder Garrick came in: `~/Downloads/garrick` if you downloaded 
 
 For a first look at one person's ordinary work instead, one employer and no walls, build [the example](example.md): `python3 examples/example-work/build.py --target ~/Garrick-example`. It is the one a new workspace can start with, through `install.py --example`, and it comes out again in one step.
 
-To start from an empty workspace instead, with only the demo's parties and walls filled in, run `python3 install.py --config examples/acme.json --target ~/Garrick-empty` and follow [Your first project](commands.md#your-first-project).
+To start from an empty workspace instead, with only the demo's parties and walls filled in (this one is a real install, so read *What is written outside the folder* below), run `python3 install.py --config examples/acme.json --target ~/Garrick-empty` and follow [Your first project](commands.md#your-first-project).
 
-## Nothing in your home config is written
+<a id="nothing-in-your-home-config-is-written"></a>
 
-The installer writes only inside the target folder you gave it. It checks every path before writing to it and refuses to write anywhere else. It won't touch `~/.claude`, `~/.codex`, or anything under your home folder outside the target: no global settings changed, no config files edited, nothing installed system-wide. The `.claude/skills` and `.agents/skills` folders it creates are symlinks inside the workspace itself, pointing back at that workspace's own `System/skills`, not at anything in your account-level config.
+## What is written outside the folder
 
-It also refuses certain targets outright: your home folder itself or any folder above it; anywhere under `~/Documents`, `~/Desktop`, `~/Downloads` or `~/Library`, because macOS blocks scheduled jobs from reading those folders regardless of what you intend to run there; and the folder Garrick came in, anywhere inside it, or a folder holding it, so your workspace and the download never mix.
+The demo and example builders above write only inside the folder you name. Your own install, `python3 install.py`, writes your workspace into the folder you give it, and it also turns on a few parts that live outside that folder, for the tools this Mac has. It does this when you install, and again at each update. If Claude Code and cmux are not on this Mac, nothing outside the folder is changed.
 
-## Your existing setup is untouched
+| Part | Turned on where | What it changes | Turn it off |
+|---|---|---|---|
+| The Garrick band, a line above Claude Code's prompt | Claude Code is on this Mac | Keeps a copy of Garrick at `~/Library/Application Support/Garrick/garrick`, and adds one entry to `~/.claude/settings.json` that loads the band from it | `"band": false` |
+| The Garrick sidebar in cmux | cmux is on this Mac | Uses the same copy. Adds the link `~/.config/cmux/sidebars/garrick.js`, adds its settings to `~/.config/cmux/cmux.json`, and selects it in cmux only if no other custom sidebar is selected | `"cmux-sidebar": false` |
 
-If you already have Claude Code or Codex configured, a Garrick install changes none of it. Your existing projects, your existing settings, your existing skills: none of them are read, moved, or referenced. A demo workspace at `~/Garrick-demo` and a real one at `~/Garrick` (or wherever you choose) sit side by side and share nothing but the assistant itself: its version, and the user-level settings, instructions and connectors it loads in every folder.
+Before it changes a file that is already there, it puts a copy beside it, named `settings.json.garrick-backup-<date and time>` or `cmux.json.garrick-backup-<date and time>`. It never replaces a value of yours. A file it cannot read, or one that is a link, is left as it is, and it says so.
 
-## Remove it by deleting the folder
+To turn a part off, ask your assistant ("turn the band off"), or put the setting from the table in `System/garrick-settings.json` in your workspace. If the setting is there already, change its value. That stops every later install and update from turning it on again. It does not remove what is already there: [Remove it](#remove-it) says how.
+
+To install without any of them, set `GARRICK_NO_OUTSIDE=1` for that one command:
+
+```sh
+GARRICK_NO_OUTSIDE=1 python3 install.py
+```
+
+An update turns the parts on again unless you set `GARRICK_NO_OUTSIDE=1` for the update too, or set the line from the table to `false`.
+
+The install does not build the Garrick App. Setup offers to build it, or you can ask your assistant later. Building it puts `Garrick.app` in your Applications folder and switches on its entry in Finder's right-click menu (`"finder": false` keeps that off). Add-ons you turn on later, such as scheduled jobs or the read guard, each say what they change on their own page.
+
+<a id="your-existing-setup-is-untouched"></a>
+
+## Your existing setup
+
+Your projects, your notes, your skills and your assistant's other settings are not moved or changed. The only changes to your own settings are the ones in the table above, and a demo or example build makes none of them. A demo workspace at `~/Garrick-demo` and a real one at `~/Garrick` (or wherever you choose) sit side by side. They share only what your assistant loads in every folder: its version, and your own settings, instructions and connectors.
+
+The installer checks every path before it writes into the folder you gave it. It also refuses some folders outright: your home folder or any folder above it; anywhere under `~/Documents`, `~/Desktop`, `~/Downloads` or `~/Library`, because macOS blocks scheduled jobs from reading those; and the folder Garrick came in, anywhere inside it, or a folder that holds it, so your workspace and the download never mix.
+
+<a id="remove-it-by-deleting-the-folder"></a>
+
+## Remove it
+
+For a demo or an example, delete its folder:
 
 ```sh
 rm -rf ~/Garrick-demo
 ```
 
-That's the whole uninstall. Everything the install created, the workspace, its git repositories, the symlinks, lives inside that one folder, so deleting it leaves no trace anywhere else on the machine.
+That removes everything it made.
+
+For your own install, deleting the workspace folder leaves the parts above behind. To take them back:
+
+1. Open `~/.claude/settings.json` and remove the Garrick band's path from `CLAUDE_CODE_PLUGIN_DIRS`. The backup beside it shows the file as it was before. Do not copy the backup over the file if you have changed your settings since.
+2. Delete `~/.config/cmux/sidebars/garrick.js`, choose another sidebar in cmux, and remove from `~/.config/cmux/cmux.json` the settings Garrick added. The backup beside it shows what was there before.
+3. Delete the folder `~/Library/Application Support/Garrick`. Do this after step 1, so that Claude Code does not look for a band that is gone.
+4. If you built the app, drag `Garrick.app` from your Applications folder to the Trash.
+5. If you turned on add-ons, such as scheduled jobs, turn each one off as its page says.
 
 ## One honest caveat
 

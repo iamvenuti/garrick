@@ -1958,8 +1958,9 @@ class TestTheUpdateAsksBeforeSkippingAShippedFile(ActionCase):
         hook.write_text("#!/bin/sh\n# Garrick wall check (a stand-in)\necho 'the lint says no'\nexit 1\n")
         out = self.run_update("commit")["release"]
         self.assertEqual("stopped", out["state"])
-        self.assertIn("AGENTS.md was not committed: the lint says no", out["line"])
-        self.assertIn("still not committed", out["line"])
+        self.assertIn("AGENTS.md was not committed: the lint says no", out["was"])
+        self.assertIn("still not committed", out["was"])
+        self.assertEqual("Nothing was updated.", out["line"])           # #955: no path outside Details
         self.assertFalse(self.applied())
         self.assertEqual(" M AGENTS.md", git(self.work, "status", "--porcelain", "--", "AGENTS.md").rstrip("\n"))
 
@@ -2750,7 +2751,7 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(len(accepted), len(set(accepted)), accepted)
         # The wall question's two verbs and *Commit them* are the page's own buttons (#548, #550, #595): no row names them, so that no document an
         # assistant reads offers one. The section says so in words.
-        self.assertEqual(("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer", "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "session-url", "band-update", "remote"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
+        self.assertEqual(("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer", "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh", "remote"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
         # The wrap (#645) is a session's verb, documented in commands.md under Opening and wrapping, with its receipt.
         self.assertIn("System/tools/wrap.py", (REPO / "docs" / "commands.md").read_text(encoding="utf-8"))
         self.assertEqual(sorted(v for v in accepted if v not in pa.PAGE_ONLY and v != "wrap"), sorted(documented))

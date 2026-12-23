@@ -8,11 +8,14 @@ rewriting a file and its fingerprint as an older release would have left them;
 one test installs the v0.6.0 tag itself, when this clone has it.
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
+import re
 import shutil
 import subprocess
 import sys
@@ -1248,7 +1251,7 @@ class TestCommandLine(Case):
         self.assertEqual(["System/tools/scaffold.py"], data["actions"]["replace"])
         self.assertEqual([], json.loads(self.run_update("--json").stdout)["uncommitted"])      # the key is always there
         self.assertNotIn("Changes not committed", r.stdout)
-        r = self.run_update("--apply")
+        r = self.run_update("--apply", "--details")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("Updated 1 file.", r.stdout)
         self.assertIn("Committed as", r.stdout)
@@ -1318,6 +1321,908 @@ class TestCommandLine(Case):
         r = subprocess.run([sys.executable, str(self.root / "System/tools/check.py"), "--root", str(self.root),
                             "--version"], capture_output=True, text=True, env=self.env)
         self.assertIn("Updated on 6 October 2026 from", r.stdout)
+
+
+# What a line of the short report may never hold: a path, a file's name, a command or a flag (#955).
+A_PATH = re.compile(r"/|\\|~|\$|`|--|\b[\w-]+\.(?:py|md|new|json|app|sh|swift|txt|local)\b|\bSystem\b(?! Settings)|\bZones\b|\bgit\b|[0-9a-f]{7,}")
+
+
+class TestTheShortReport(Case):
+    """#955: an update says "Garrick is now X.", then only what the user has to do, one line each and with no path, or "All good."; the full
+    report stays whole, under Details, with --details and in the file it is kept in."""
+
+    def run_update(self, *args):
+        return subprocess.run([sys.executable, str(INSTALL), "--update", str(self.root), *args], capture_output=True, text=True, env=self.env,
+                              stdin=subprocess.DEVNULL)
+
+    @property
+    def now(self):
+        return "Garrick is now %s." % update.release_of(REPO)
+
+    def lines(self, said):
+        """What was printed up to the line that says how to read the details."""
+        return [line for line in said.splitlines() if not line.startswith("To read the details")]
+
+    def test_with_nothing_left_to_do_it_says_all_good_and_nothing_more(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        r = self.run_update("--apply")
+        self.assertEqual((0, self.now + "\nAll good.\n"), (r.returncode, r.stdout), r.stderr)
+
+    def test_the_full_report_is_kept_and_read_again_with_details(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        said = self.run_update("--apply", "--details").stdout
+        short, full = said.split("\nDetails:\n")
+        self.assertEqual(self.now + "\nAll good.\n", short)
+        for line in ("Updated 1 file.", "Committed as ", "System/garrick-version.json now records "):
+            self.assertIn(line, full)
+        head = self.head(self.root)
+        self.assertIn(full.strip(), self.run_update("--details").stdout)
+        r = subprocess.run([sys.executable, str(self.root / "System/tools/release.py"), "update", "--details"], capture_output=True, text=True, env=self.env)
+        self.assertIn(full.strip(), r.stdout)
+        self.assertEqual("", self.git(self.root, "status", "--porcelain"))      # kept where no commit takes it
+        self.assertEqual(head, self.head(self.root))                            # and reading it changes nothing
+
+    def test_every_line_of_the_full_report_is_kept(self):
+        """Decision 7 of the build: nothing of the report as it was is lost; only what is said first changes."""
+        path = "System/skills/threads/SKILL.md"
+        self.as_if_older(path, "older wording\n", "my own wording\n")
+        self.as_if_older("System/rules.md", "# older rules\n", "# my rules\n")
+        seen = {}
+        real = update.say_applied
+        with mock.patch.object(update, "say_applied", lambda p, result: seen.setdefault("full", real(p, result))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, update.main([str(self.root), "--apply"]))
+        kept = (self.root / "System/generated/garrick-update.txt").read_text()
+        self.assertIn(path + ".new", seen["full"])
+        for line in seen["full"].splitlines():
+            self.assertIn(line, kept.splitlines())
+
+    def test_a_file_to_choose_about_is_one_line_with_no_path(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n", "# mine\n")
+        said = self.lines(self.run_update("--apply").stdout)
+        self.assertEqual([self.now, "- 1 file needs your choice: say \u201cmerge the update\u201d to your assistant."], said)
+
+    def test_a_file_with_changes_not_committed_is_said_and_counted_once(self):
+        for path in ("System/tools/scaffold.py", "System/tools/correct.py"):
+            self.as_if_older(path, "# older\n", "# committed\n")
+        for path in ("System/tools/scaffold.py", "System/tools/correct.py"):
+            (self.root / path).write_text("# older\n")
+        said = self.lines(self.run_update("--apply").stdout)
+        self.assertEqual([self.now, "- 2 files were not updated: they have changes that are not committed. Commit them, then update again."], said)
+
+    def test_an_update_that_was_refused_never_says_all_good(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\necho no\nexit 1\n")
+        hook.chmod(0o755)
+        r = self.run_update("--apply")
+        first = r.stdout.split("\nDetails:\n")[0]
+        self.assertEqual("The update did not finish.", first.splitlines()[0])
+        self.assertNotIn("All good", r.stdout)
+        self.assertIn("the change was refused", first)
+        self.assertIn("System/tools/scaffold.py", r.stdout.split("\nDetails:\n")[1])      # the details follow at once
+
+    def test_a_refusal_in_one_zone_alone_did_not_finish(self):
+        """The record goes in and a zone's own commit does not: a refusal is enough by itself."""
+        self.as_if_older("Zones/Work/.gitignore", "# older\n")
+        hook = self.root / "Zones/Work/.git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\n# Garrick wall check\nexit 1\n")
+        hook.chmod(0o755)
+        p = self.plan()
+        self.assertEqual(["Zones/Work/.gitignore"], p["actions"]["replace"])
+        result = update.apply(self.root, p)
+        self.assertEqual(("", []), (result["unstamped"], result["problems"]))
+        short = update.short_report(p, result)
+        self.assertEqual((False, False, "The update did not finish."), (short["finished"], short["good"], short["line"]))
+
+    def test_the_words_of_what_is_left(self):
+        """Each by its own words: a line that went missing would leave the update saying "All good."."""
+        p, result, _ = self.everything()
+        says = lambda **more: [n["say"] for n in update.short_report(dict(p, **more), dict(result, skipped=[], problems=[], unstamped="", then=[],
+                               done={k: [] for k in ("replace", "add", "restore", "merge")}, allowlist={}))["needs"]]
+        nothing = {k: [] for k in update.KINDS}
+        self.assertEqual(["1 of Garrick's instruction files has text of yours: say \u201csplit my rules\u201d to your assistant."], says(renames=[]))
+        self.assertEqual(["1 scheduled job runs under an old name, and still works. Ask your assistant to give it the new name."], says(actions=nothing))
+        self.assertEqual("One more step is left for you. The details say which.", update.UNDECLARED)
+        self.assertEqual(update.UNDECLARED, update.to_do("move a file by hand").need)
+
+    def test_an_update_the_app_runs_keeps_its_report_too(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        r = self.run_update("--apply", "--json")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("Updated 1 file.", (self.root / "System/generated/garrick-update.txt").read_text())
+
+    def test_a_report_that_could_not_be_kept_is_printed_whole(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        (self.root / "System/generated/garrick-update.txt").mkdir(parents=True)
+        said = self.run_update("--apply").stdout
+        self.assertIn("\nDetails:\nUpdated 1 file.", said)
+
+    def test_an_update_that_ended_in_an_error_is_the_last_report(self):
+        """R3 of the 0.105.0 review: --details never gives the report of the update before it for this one."""
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        self.run_update("--apply")
+        for error in (OSError(28, "No space left on device"), update.UpdateError("Not in the update: x")):
+            with self.subTest(error), mock.patch.object(update, "apply", side_effect=error), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(1, update.main([str(self.root), "--apply"]))
+                kept = self.run_update("--details").stdout
+                self.assertTrue(kept.startswith("The update did not finish."), kept)
+                self.assertIn(str(error), kept)
+        with mock.patch.object(update, "plan", side_effect=update.UpdateError("a check that changed nothing")), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(1, update.main([str(self.root)]))
+        self.assertNotIn("a check that changed nothing", self.run_update("--details").stdout)       # only an update that ran is the last one
+
+    def everything(self):
+        """A plan and a result that hold one of every kind of line the full report has."""
+        needs = {k: v for k, v in vars(update).items() if k.startswith("NEED_")}
+        skipped = [("System/tools/a.py", "it has changes not committed; commit or discard them, then run again"),
+                   ("System/tools/b.py", "a symbolic link stands on the way to it"),
+                   ("System/tools/c.py", "the commit was refused, so it was put back: git commit failed in /Users/dana/ws: no"),
+                   ("System/tools/d.py", "a file is there now"),
+                   ("System/skills/threads/SKILL.md", update.WRAP_HELD), ("System/status/x.py", update.VIEW_HELD), ("System/status/y.py", update.WORK_HELD),
+                   (update.RULES, "the skills that carry the procedures it points to are not updated yet (System/skills/x/SKILL.md); merge or commit them, then run again"),
+                   ("Zones/Work/.git/hooks", "a hook of yours is there, so it is left as it is; add this line to it: python3 /x/check.py"),
+                   ("Zones/Work/.git/hooks/post-merge", "not Garrick's, so it is left as it is; add python3 /x/check.py"),
+                   ("Wikis/.git/hooks/pre-commit", "the wikis' wall check was not installed: /x/Wikis already has a pre-commit hook; add this line"),
+                   ("a repository's hooks", "the wall check was not installed there: Work: /x/Zones/Work" + update.NO_GIT_FOLDER),
+                   (update.RETIRED_FONTS, "it holds files Garrick did not ship (System/status/fonts/mine.txt), so the folder was left as it is"),
+                   ("System/status/app/Old.swift", "it changed since the report, so it is left as it is")]
+        then = [update.said_with("To do: something with %s in /Users/dana/ws/System/x.py." % k, v) for k, v in sorted(needs.items())]
+        then += [update.to_do("move /Users/dana/ws/System/y.py by hand"), "Rebuilt Garrick.app: /Users/dana/Applications/Garrick.app."]
+        result = {"done": {"replace": ["System/tools/e.py"], "add": ["System/tools/f.py"], "restore": [], "merge": ["System/tools/g.py", "System/tools/h.py"]},
+                  "skipped": skipped, "commits": ["1234abc in the workspace"], "hooks": ["Work"], "hooks_added": [], "tidied": [], "page_gone": [],
+                  "app_gone": [], "problems": ["System/tools/e.py: broken"], "stamped": False, "unstamped": "the stamp in System/garrick-version.json was refused",
+                  "then": then, "allowlist": {"add": [], "remove": [], "record": False, "problem": ".claude/settings.json does not read"}}
+        p = {"actions": dict({k: [] for k in update.KINDS}, split=["System/rules.md"]), "to": {}, "renames": [
+            {"plist": "/Users/dana/Library/LaunchAgents/garrick.backup.plist", "state": "rename", "job": "backup", "new": "gr-backup", "commands": []}]}
+        return p, result, needs
+
+    def test_no_kind_of_line_puts_a_path_outside_the_details(self):
+        p, result, needs = self.everything()
+        short = update.short_report(p, result)
+        self.assertFalse(short["good"])
+        said = [short["line"]] + [n["say"] + " " + n["word"] for n in short["needs"]]
+        for line in said:
+            self.assertIsNone(A_PATH.search(line), line)
+            self.assertNotIn("\n", line)
+        for text in needs.values():
+            self.assertIn(text, " ".join(said))
+        self.assertIn(update.UNDECLARED, " ".join(said))
+        self.assertEqual(len(said), len(set(said)))
+
+    def test_every_kind_of_failure_is_said_first(self):
+        p, result, _ = self.everything()
+        clean = dict(result, skipped=[], problems=[], unstamped="", then=[], done={k: [] for k in ("replace", "add", "restore", "merge")},
+                     allowlist={"add": ["x"], "remove": [], "record": True, "problem": ""})
+        p = dict(p, renames=[], actions={k: [] for k in update.KINDS})
+        self.assertTrue(update.short_report(p, clean)["good"])
+        for more in ([dict(skipped=[s]) for s in result["skipped"] if s[0] != update.RETIRED_FONTS]
+                     + [dict(then=[t]) for t in result["then"] if getattr(t, "need", "")]
+                     + [dict(problems=["x"]), dict(unstamped="x"), dict(allowlist=result["allowlist"]), dict(skipped=[("a/new/kind", "a reason nobody placed")])]):
+            with self.subTest(more):
+                short = update.short_report(p, dict(clean, **more))
+                self.assertFalse(short["good"])
+                self.assertEqual(1, len(short["needs"]))
+        for quiet in (dict(skipped=[s for s in result["skipped"] if s[0] == update.RETIRED_FONTS]), dict(then=[result["then"][-1]])):
+            self.assertTrue(update.short_report(p, dict(clean, **quiet))["good"], quiet)
+
+    def worktree(self, where, name="copy", main=None):
+        """A git worktree at `where`, of a repository outside the workspace, or at `main`."""
+        main = main or self.base / ("main-" + name)
+        main.mkdir(parents=True)
+        self.git(main, "init", "-q")
+        (main / "a.txt").write_text("a\n")
+        self.commit(main, "first")
+        self.git(main, "worktree", "add", "-q", str(where), "-b", name)
+        self.assertTrue((where / ".git").is_file())
+        return main
+
+    def project(self):
+        """A project of Work's, committed, for a repository to stand in."""
+        sys.path.insert(0, str(REPO / "tests"))
+        from fixtures import project_hub, write
+        project = self.root / "Zones" / "Work" / "Cedar Review"
+        write(project / "Cedar Review.md", project_hub("Work", "Cedar Review", "acme"))
+        return project
+
+    def skipped(self):
+        return [line for line in update.say_applied(self.plan(), self.apply()).splitlines() if line.startswith("Skipped")]
+
+    def refused_walled(self, copy):
+        """Whether a commit in `copy` that carries another walled zone's link is refused by the wall check."""
+        other = self.root / "Zones/Personal/House/House.md"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text("---\ntype: project\nzone: Personal\n---\n# House\n")
+        (copy / "note.md").write_text("See [[Zones/Personal/House/House]].\n")
+        self.git(copy, "add", "-A")
+        r = subprocess.run(["git", "-C", str(copy), "commit", "-m", "x"], capture_output=True, text=True, env=self.env)
+        return r.returncode != 0
+
+    def test_a_worktree_whose_main_repository_is_in_the_workspace_gets_no_line(self):
+        """Its main repository gets the hooks, and they run for a commit from the worktree too: shown by a commit they refuse."""
+        project = self.project()
+        self.worktree(project / "code-copy", main=project / "code")
+        self.assertEqual(self.now + "\nAll good.\n", self.run_update("--apply").stdout)
+        self.assertEqual([], self.skipped())
+        self.assertTrue(self.refused_walled(project / "code-copy"))
+
+    def test_a_worktree_whose_main_repository_is_outside_is_said(self):
+        """U3 of the 0.105.0 review: nothing puts the wall check there, so a commit from the worktree is not checked, and the update says so."""
+        copy = self.project() / "code-copy"
+        self.worktree(copy)
+        (said,) = self.skipped()
+        self.assertIn(update.NO_CHECK_COPY + ": Zones/Work/Cedar Review/code-copy.", said)
+        self.assertEqual([self.now, "- A copy of a repository has no wall check. Ask your assistant to look at it."],
+                         self.lines(self.run_update("--apply").stdout))
+        self.assertFalse(self.refused_walled(copy))                      # what the line says is so
+
+    def test_the_worktree_line_is_true_for_a_main_repository_in_the_workspace(self):
+        """N3 of the confirmation: one with a commit hook of the user's own runs no wall check, and nothing in the report says it is elsewhere."""
+        project = self.project()
+        main = self.worktree(project / "code-copy", main=project / "code")
+        hook = main / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\n# my own lint\nexit 0\n")
+        hook.chmod(0o755)
+        (said,) = [x for x in self.skipped() if update.NO_CHECK_COPY in x]
+        self.assertNotIn("outside", said)
+        lines = self.lines(self.run_update("--apply").stdout)
+        self.assertIn("- A copy of a repository has no wall check. Ask your assistant to look at it.", lines)
+        self.assertNotIn("outside", " ".join(lines))
+        self.assertFalse(self.refused_walled(project / "code-copy"))
+
+    def test_a_worktree_is_quiet_only_while_its_hook_really_runs(self):
+        """The hook has to be Garrick's, has to run, has to be the one git uses, and has to find this workspace."""
+        project = self.project()
+        copy, main = project / "code-copy", project / "code"
+        self.worktree(copy, main=main)
+        self.apply()
+        hook = main / ".git/hooks/pre-commit"
+        text = hook.read_text()
+        self.assertTrue(update.wall_check_runs(self.root, copy))
+        hook.chmod(0o644)
+        self.assertFalse(update.wall_check_runs(self.root, copy))
+        hook.chmod(0o755)
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        self.assertFalse(update.wall_check_runs(self.root, copy))
+        hook.write_text(text)
+        self.assertFalse(update.wall_check_runs(self.base / "another", copy))
+        self.git(main, "config", "core.hooksPath", str(self.base / "no-hooks"))
+        self.assertFalse(update.wall_check_runs(self.root, copy))
+        self.git(main, "config", "--unset", "core.hooksPath")
+        self.assertTrue(update.wall_check_runs(self.root, copy))
+
+    def test_what_only_looks_like_a_worktree_keeps_its_line(self):
+        """Its .git file reads, and what it names does not point back, or has no history beside it."""
+        copy = self.project() / "code-copy"
+        main = self.worktree(copy)
+        self.assertTrue(update.linked_worktree(copy))
+        own = main / ".git/worktrees/code-copy"
+        back = (own / "gitdir").read_text()
+        (own / "gitdir").write_text(str(self.base / "elsewhere" / ".git") + "\n")
+        self.assertFalse(update.linked_worktree(copy))
+        (own / "gitdir").write_text(back)
+        shutil.move(str(main / ".git/objects"), str(self.base / "objects"))
+        self.assertFalse(update.linked_worktree(copy))
+        (said,) = self.skipped()
+        self.assertIn("code-copy" + update.NO_GIT_FOLDER, said)
+
+    def test_a_folder_that_is_broken_and_no_worktree_keeps_its_line(self):
+        project = self.project()
+        self.worktree(project / "good-copy", "good", main=project / "good")
+        main = self.worktree(project / "lost-copy", "lost")
+        shutil.rmtree(main)                                              # its main repository is gone: broken, and no longer a worktree in order
+        apart = project / "apart"
+        apart.mkdir()
+        self.git(apart, "init", "-q", "--separate-git-dir", str(self.base / "apart.git"))
+        (said,) = self.skipped()
+        self.assertIn("lost-copy" + update.NO_GIT_FOLDER, said)
+        self.assertIn("apart" + update.NO_GIT_FOLDER, said)
+        self.assertNotIn("good-copy", said)
+        self.assertIn("The wall check could not be installed everywhere.", self.run_update("--apply").stdout)
+
+
+class TestACleanMerge(Case):
+    """#956: where the user's changes and Garrick's do not touch, the update merges them itself, in a second commit whose name does not start
+    with "Garrick:", so the next update still finds which version of Garrick's the file last took in, and still knows the user's lines as
+    theirs. Everything else keeps its `.new`. The files here are made up and shipped by a stand-in, so that no test rests on Garrick's own."""
+
+    DOC = "System/skills/threads/SKILL.md"
+    BASE = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n"
+    MINE = BASE.replace("two\n", "two\nmy own line\n")
+    NEW = BASE.replace("six\n", "six, newer\n")
+    BOTH = MINE.replace("six\n", "six, newer\n")
+
+    def ship(self, path, text, mode=0o644):
+        """This Garrick ships `text` at `path`."""
+        if not hasattr(self, "shipping"):
+            self.shipping, real = {}, update.shipped
+            patch = mock.patch.object(update, "shipped", lambda *a, **kw: dict(real(*a, **kw), **self.shipping))
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.shipping[path] = (text if isinstance(text, bytes) else text.encode("utf-8"), mode)
+
+    def grew(self, path, base, mine, new, mode=0o644, message="Garrick: update to 0ld1234, 1 file"):
+        """`path` as an older Garrick wrote it, then as the user changed it, with a newer version in this Garrick."""
+        data = lambda t: t if isinstance(t, bytes) else t.encode("utf-8")
+        here = self.root / path
+        repo = update.repo_of(self.root, path)
+        here.parent.mkdir(parents=True, exist_ok=True)
+        here.write_bytes(data(base))
+        here.chmod(mode)
+        self.commit(repo, message)
+        here.write_bytes(data(mine))
+        self.commit(repo, "my change")
+        stamp = self.stamp()
+        stamp["commit"] = OLDER
+        stamp["files"][path] = hashlib.sha256(data(base)).hexdigest()
+        self.set_stamp(stamp)
+        self.ship(path, new, mode)
+
+    def text(self, path):
+        return (self.root / path).read_text()
+
+    def new(self, path):
+        return self.root / (path + ".new")
+
+    def clean(self):
+        self.assertEqual("", self.git(self.root, "status", "--porcelain"))
+
+    def waits(self, path, mine, why, **kw):
+        """Applied, the file is the user's own still, its `.new` is there, and the details say why."""
+        result = self.apply(**kw)
+        self.assertEqual([path], result["done"]["merge"], result)
+        self.assertEqual({}, result["merged"])
+        self.assertIn(why, result["waits"][path])
+        self.assertEqual(mine if isinstance(mine, bytes) else mine.encode("utf-8"), (self.root / path).read_bytes())
+        self.assertEqual(self.shipping[path][0], self.new(path).read_bytes())
+        said = update.say_applied(self.plan(), result)
+        self.assertIn("%s waits for you: " % path, said)
+        self.assertEqual(["1 file needs your choice: say \u201cmerge the update\u201d to your assistant."], [n["say"] for n in update.short_report(self.plan(), result)["needs"]])
+        return result
+
+    def test_two_updates_in_a_row_keep_the_users_line(self):
+        """The case #956 has to answer. With the merged file in the update's own commit the second update takes the user's line for Garrick's
+        and removes it, with nothing in conflict and nothing said."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.apply()
+        self.assertEqual(self.BOTH, self.text(self.DOC))
+        later = self.NEW.replace("four\n", "four\nfour and a half\n")
+        self.ship(self.DOC, later)
+        self.apply()
+        self.assertEqual(self.BOTH.replace("four\n", "four\nfour and a half\n"), self.text(self.DOC))
+        self.ship(self.DOC, later.replace("seven\n", "seven, newer\n"))
+        self.apply()
+        self.assertIn("my own line\n", self.text(self.DOC))
+        self.assertIn("seven, newer\n", self.text(self.DOC))
+        self.assertFalse(self.new(self.DOC).exists())
+        self.clean()
+
+    def test_it_is_two_commits_and_a_revert_of_each_gives_back_what_was(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        before = self.git(self.root, "ls-tree", "-r", "HEAD", "--", "System/skills")
+        result = self.apply()
+        self.assertEqual(([], [self.DOC], []), (result["done"]["merge"], result["done"]["merged"], result["problems"]))
+        merge = self.git(self.root, "log", "-1", "--format=%H", "--", self.DOC)
+        self.assertEqual("Merged Garrick's update into " + self.DOC, self.git(self.root, "log", "-1", "--format=%s", merge))
+        skill = " ".join((REPO / "template/System/skills/update/SKILL.md").read_text().split())
+        self.assertIn("`git revert` its commits in each repository, the newest first", skill)                 # U9: one revert is not enough
+        self.assertEqual({self.DOC, self.DOC + ".new"}, set(self.git(self.root, "show", "--no-renames", "--format=", "--name-only", merge).splitlines()))
+        update_commit = self.git(self.root, "rev-parse", merge + "^")
+        self.assertTrue(self.git(self.root, "log", "-1", "--format=%s", update_commit).startswith("Garrick: update to "))
+        self.assertEqual(self.NEW.strip(), self.git(self.root, "show", "%s:%s.new" % (update_commit, self.DOC)))
+        self.assertEqual(self.MINE.strip(), self.git(self.root, "show", "%s:%s" % (update_commit, self.DOC)))
+        self.git(self.root, "revert", "--no-edit", merge)
+        self.assertEqual((self.MINE, self.NEW), (self.text(self.DOC), self.new(self.DOC).read_text()))
+        self.git(self.root, "revert", "--no-edit", update_commit)
+        self.assertEqual(before, self.git(self.root, "ls-tree", "-r", "HEAD", "--", "System/skills"))
+
+    def test_the_report_says_it_under_details_and_the_short_one_is_all_good(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        p = self.plan()
+        result = update.apply(self.root, p)
+        said = update.say_applied(p, result)
+        self.assertIn("Merged your changes in %s with Garrick's: 1 line added and 1 taken out." % self.DOC, said)
+        self.assertIn("run git revert on " + result["merge_commits"][0], said)
+        self.assertTrue(update.short_report(p, result)["good"])
+
+    def test_the_report_before_it_says_which_files_merge_and_changes_nothing(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        head = self.head(self.root)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            update.main([str(self.root)])
+        self.assertIn(self.DOC + "  (nothing overlaps, so the update merges it and leaves no .new)", said.getvalue())
+        self.assertEqual((self.MINE, head), (self.text(self.DOC), self.head(self.root)))
+        self.clean()
+
+    def test_the_stamp_counts_a_merged_file_as_taken_in(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.apply()
+        self.assertEqual(sha(self.NEW), self.stamp()["files"][self.DOC])
+        self.assertEqual([], self.plan()["actions"]["merge"])
+
+    def test_a_merge_the_user_took_back_is_never_made_again(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.apply()
+        self.git(self.root, "revert", "--no-edit", self.git(self.root, "log", "-1", "--format=%H", "--", self.DOC))
+        self.ship(self.DOC, self.NEW.replace("seven\n", "seven, newer\n"))
+        self.waits(self.DOC, self.MINE, "taken back")
+
+    def test_an_update_the_user_reverted_is_no_base(self):
+        """U2 of the 0.105.0 review, its first run. Garrick writes N1 over an untouched file, the user reverts that commit and then changes the
+        file. N2 on the base N1 would give a file that no release shipped: what N2 added, without what N1 did."""
+        n1 = self.BASE.replace("two\n", "two\nTWO-HELPER defined here\n")
+        n2 = n1.replace("six\n", "six\nthis line needs TWO-HELPER\n")
+        for shape in ("then changed", "changed first", "no word of it"):
+            with self.subTest(shape):
+                self.grew(self.DOC, self.BASE, self.BASE, n1)
+                self.assertEqual([self.DOC], self.apply()["done"]["replace"])
+                wrote = self.git(self.root, "log", "-1", "--format=%H", "--", self.DOC)
+                mine = self.BASE.replace("four\n", "four\nmy own line\n")
+                if shape == "changed first":
+                    (self.root / self.DOC).write_text(self.text(self.DOC).replace("four\n", "four\nmy own line\n"))
+                    self.commit(self.root, "my change")
+                if shape == "no word of it":
+                    (self.root / self.DOC).write_text(mine)
+                    self.commit(self.root, "put back by hand, with my line")
+                else:
+                    self.git(self.root, "revert", "--no-edit", wrote)
+                (self.root / self.DOC).write_text(mine)
+                self.commit(self.root, "my change")
+                self.ship(self.DOC, n2)
+                self.waits(self.DOC, mine, "an earlier update of it was taken back")
+                self.tearDown()
+                self.setUp()
+
+    def test_a_merge_and_its_update_reverted_in_one_commit_are_no_base(self):
+        """Its second run: the `.new` never shows in the history again, so the old merge commit still looks like the last word."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.apply()
+        merge = self.git(self.root, "log", "-1", "--format=%H", "--", self.DOC)
+        self.git(self.root, "revert", "--no-commit", merge, merge + "^")
+        self.commit(self.root, "took the update back")
+        self.assertEqual((self.MINE, False), (self.text(self.DOC), self.new(self.DOC).exists()))
+        self.ship(self.DOC, self.NEW.replace("four\n", "four\nthis line needs the newer six\n"))
+        self.waits(self.DOC, self.MINE, "an earlier update of it was taken back")
+
+    def test_a_new_removed_beside_another_change_was_turned_down(self):
+        """Its third run: only a commit with a merge's own name says that the `.new` was taken in."""
+        n1 = self.NEW.replace("two\n", "TWO\n")
+        self.grew(self.DOC, self.BASE, self.MINE, n1)
+        self.waits(self.DOC, self.MINE, "the same lines")
+        mine = self.MINE.replace("seven\n", "seven\nmore of mine\n")
+        (self.root / self.DOC).write_text(mine)
+        self.new(self.DOC).unlink()
+        self.commit(self.root, "my notes, and no thanks to that one")
+        self.ship(self.DOC, n1.replace("four\n", "four\nuses TWO from the last release\n"))
+        self.waits(self.DOC, mine, "turned down")
+
+    def test_a_file_already_merged_is_not_asked_about_again(self):
+        """U5: an update that did not record itself offers the same version once more. The file holds it, so it is merged and nothing is written."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        with mock.patch.object(update, "stamp", side_effect=update.UpdateError("refused")):
+            self.assertEqual("refused", self.apply()["unstamped"])
+        head = self.git(self.root, "log", "-1", "--format=%H", "--", self.DOC, self.DOC + ".new")
+        self.assertEqual([self.DOC], self.plan()["actions"]["merge"])
+        p = self.plan()
+        result = update.apply(self.root, p)
+        self.assertEqual(([self.DOC], []), (result["done"]["merged"], result["done"]["merge"]))
+        self.assertEqual((self.BOTH, False), (self.text(self.DOC), self.new(self.DOC).exists()))
+        self.assertEqual(head, self.git(self.root, "log", "-1", "--format=%H", "--", self.DOC, self.DOC + ".new"))
+        self.assertEqual([head[:8] + " in the workspace"], result["merge_commits"])
+        self.assertTrue(update.short_report(p, result)["good"])
+        self.assertEqual(sha(self.NEW), self.stamp()["files"][self.DOC])
+
+    def test_the_users_own_git_settings_change_nothing(self):
+        """U6: with log.follow on, git takes the user's file for the `.new`'s past, and every file waited."""
+        for name in ("log.follow", "log.showSignature"):
+            self.git(self.root, "config", name, "true")
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.assertEqual([self.DOC], self.apply()["done"]["merged"])
+        self.ship(self.DOC, self.NEW.replace("seven\n", "seven, newer\n"))
+        self.assertEqual([self.DOC], self.apply()["done"]["merged"])
+
+    def test_whether_a_file_runs_is_a_change_like_any_other(self):
+        """U7: Garrick's new mode counts where the user left the old one; a mode the user set stays."""
+        path = "System/tools/made-up.sh"
+        base = "echo 1\necho 2\necho 3\necho 4\n"
+        for was, mine, new, want in ((0o644, 0o644, 0o755, 0o755), (0o755, 0o755, 0o644, 0o644), (0o644, 0o755, 0o644, 0o755), (0o755, 0o644, 0o755, 0o644)):
+            with self.subTest([oct(x) for x in (was, mine, new)]):
+                self.grew(path, base, "echo mine\n" + base, base.replace("echo 4", "echo four"), mode=was)
+                (self.root / path).chmod(mine)
+                self.commit(self.root, "its mode")
+                self.ship(path, self.shipping[path][0], new)
+                self.assertEqual([path], self.apply()["done"]["merged"])
+                self.assertEqual(want, (self.root / path).stat().st_mode & 0o777)
+                self.assertEqual("100755" if want & 0o100 else "100644", self.git(self.root, "ls-files", "-s", path).split()[0])
+                self.tearDown()
+                self.setUp()
+
+    def test_a_line_in_a_message_is_not_garricks_commit(self):
+        """U8: the subject says who wrote a commit. A line further down is anybody's text, and the file is merged on Garrick's own version."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        mine = self.MINE.replace("four\n", "four, mine\n")
+        (self.root / self.DOC).write_text(mine)
+        self.commit(self.root, "my edit\n\nGarrick: update to something broke this")
+        self.assertEqual([self.DOC], self.apply()["done"]["merged"])
+        self.assertEqual(mine.replace("six\n", "six, newer\n"), self.text(self.DOC))
+
+    def test_the_skills_own_recipe_reads_the_subject_too(self):
+        """U8, by hand: the skill's first command, run as it is written, names Garrick's commit and not the user's."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        wrote = self.git(self.root, "log", "-1", "--format=%H", "--grep=0ld1234", "--", self.DOC)
+        (self.root / self.DOC).write_text(self.MINE + "more\n")
+        self.commit(self.root, "my edit\n\nGarrick: update to something broke this")
+        skill = (REPO / "template/System/skills/update/SKILL.md").read_text()
+        (command,) = [line.strip() for line in skill.splitlines() if line.strip().startswith("git log") and "workspace created" in line]
+        r = subprocess.run(["/bin/bash", "-c", command.replace("<file>", self.DOC)], cwd=str(self.root), capture_output=True, text=True, env=self.env)
+        self.assertEqual(wrote, r.stdout.split(" ")[0])
+
+    def test_a_change_only_staged_waits(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        (self.root / self.DOC).write_text(self.MINE + "staged\n")
+        self.git(self.root, "add", self.DOC)
+        (self.root / self.DOC).write_text(self.MINE)
+        self.waits(self.DOC, self.MINE, "changes not committed")
+
+    def test_the_app_from_before_says_that_files_were_merged(self):
+        """U4: the first update from the 0.104.0 app runs that app's own page_action.py, which has no list of merges. Its report has one plain line."""
+        import types
+        old = subprocess.run(["git", "-C", str(REPO), "show", "v0.104.0:extras/status/page_action.py"], capture_output=True, text=True)
+        if old.returncode:
+            self.skipTest("this clone has no v0.104.0 to read")
+        views = subprocess.run(["git", "-C", str(REPO), "show", "v0.104.0:extras/status/app/AppSettingsViews.swift"], capture_output=True, text=True).stdout
+        self.assertIn('list("then", "Left for you:", names("then"))', views)                     # what that app draws of it
+        for count, words in ((1, "1 file: " + self.DOC), (2, "2 files: %s, System/skills/todo/SKILL.md" % self.DOC)):
+            with self.subTest(count):
+                for path in (self.DOC, "System/skills/todo/SKILL.md")[:count]:
+                    self.grew(path, self.BASE, self.MINE, self.NEW)
+                p = self.plan()
+                result = update.apply(self.root, p)
+                result["short"] = short = update.short_report(p, result)
+                page = types.ModuleType("old_page_action")
+                page.__file__ = str(REPO / "extras/status/page_action.py")
+                sys.modules["old_page_action"] = page
+                self.addCleanup(sys.modules.pop, "old_page_action", None)
+                exec(compile(old.stdout, page.__file__, "exec"), page.__dict__)
+                state = {"update": True, "tag": "v0.105.0", "latest": "0.105.0", "running": "0.104.0", "newer": True}
+                answers = {False: json.dumps({"actions": {"split": []}, "uncommitted": []}), True: json.dumps(result)}
+                with mock.patch.object(page, "release_state", lambda ws: state), \
+                        mock.patch.object(page, "release_run", lambda ws, *a, **kw: subprocess.CompletedProcess(a, 0, answers["--apply" in a], "")):
+                    said = page.release_update(self.root)["release"]
+                (line,) = [x for x in said["then"] if x.startswith("Merged your changes")]
+                self.assertEqual("Merged your changes with Garrick's in %s. To take one back, say \u201cwhat did the update merge?\u201d to your assistant."
+                                 % words, line)
+                self.assertTrue(short["good"], short)                       # the new report says it under Details alone
+                self.assertNotIn(line, short["line"] + " ".join(n["say"] for n in short["needs"]))
+                full = update.say_applied(p, result)
+                self.assertNotIn(line, full)                                 # the Details name each file once, with what was merged
+                self.assertIn(self.DOC, full)
+                self.tearDown()
+                self.setUp()
+
+    def test_an_update_that_merged_nothing_says_no_such_line(self):
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        self.assertEqual([], [x for x in self.apply()["then"] if "Merged" in x])
+
+    def test_an_update_taken_back_by_hand_beside_another_change_is_no_base(self):
+        """N1 of the confirmation: a line the file had already, a blank one above all, does not show that the update was kept."""
+        base = "one\n\ntwo\n\nthree\nsame\nfour\nsame\n\nfive\n\nsix\n"
+        own = lambda text: text.replace("three\n", "three\nmy own line\n")
+        cases = {"a paragraph, with its blank line": base.replace("two\n", "two\n\nTWO-HELPER defined here\n"),
+                 "one of two equal lines taken out": base.replace("four\nsame\n", "four\n"),
+                 "blank lines alone": base.replace("two\n", "two\n\n"),
+                 "a line said once more": base.replace("two\n", "two\nsame\n"),
+                 "a line changed": base.replace("two\n", "two, newer\n"),
+                 "a line taken out": base.replace("two\n", ""),
+                 "lines in another order": base.replace("four\nsame\n", "same\nfour\n")}
+        for name, n1 in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(base, n1)
+                self.grew(self.DOC, base, base, n1)
+                self.assertEqual([self.DOC], self.apply()["done"]["replace"])
+                mine = own(base) + "\nand a note, with a blank line\n"
+                (self.root / self.DOC).write_text(mine)
+                self.commit(self.root, "took that update back, and a note of mine")
+                self.ship(self.DOC, n1.replace("one\n", "one\nthis line needs the last update\n"))
+                self.waits(self.DOC, mine, "an earlier update of it was taken back")
+                self.tearDown()
+                self.setUp()
+
+    def test_an_update_put_back_with_its_lines_reworded_waits(self):
+        """The helper is gone and the old line is back in the user's own words: none of the update's lines is there, so it is no base."""
+        base = "one\ntwo\nthree\nfour\nfive\n"
+        n1 = base.replace("two\n", "two calls HELPER\nHELPER is here\n")
+        self.grew(self.DOC, base, base, n1)
+        self.apply()
+        mine = base.replace("two\n", "two, as I say it\n")
+        (self.root / self.DOC).write_text(mine)
+        self.commit(self.root, "mine")
+        self.ship(self.DOC, n1.replace("five\n", "five needs HELPER\n"))
+        self.waits(self.DOC, mine, "taken back")
+
+    def test_an_update_that_was_kept_is_still_a_base(self):
+        """The other side of N1: with the update's lines there, or no change since, the next one merges or goes in."""
+        base = "one\n\ntwo\n\nthree\nfour\nfive\n"
+        for name, n1 in (("a paragraph", base.replace("two\n", "two\n\nTWO\n")), ("a line taken out", base.replace("two\n", ""))):
+            with self.subTest(name):
+                self.grew(self.DOC, base, base, n1)
+                self.apply()
+                (self.root / self.DOC).write_text(n1.replace("four\n", "four\nmine\n"))
+                self.commit(self.root, "mine")
+                self.ship(self.DOC, n1.replace("one\n", "one, newer\n"))
+                self.assertEqual([self.DOC], self.apply()["done"]["merged"])
+                self.assertEqual(n1.replace("four\n", "four\nmine\n").replace("one\n", "one, newer\n"), self.text(self.DOC))
+                self.tearDown()
+                self.setUp()
+
+    def test_a_mode_the_user_chose_stays_through_two_merges(self):
+        """N2 of the confirmation: after a merge the file has the user's mode, so what Garrick's was is read from the `.new` that merge took in.
+        A new mode of Garrick's at the second merge still counts where the user kept the old one."""
+        path = "System/tools/made-up.sh"
+        base = "echo 1\necho 2\necho 3\necho 4\necho 5\n"
+        for garricks, mine, last, want in ((0o644, 0o755, 0o644, 0o755), (0o755, 0o644, 0o755, 0o644), (0o644, 0o644, 0o755, 0o755), (0o755, 0o755, 0o644, 0o644)):
+            with self.subTest([oct(x) for x in (garricks, mine, last)]):
+                n1 = base.replace("echo 5", "echo five")
+                self.grew(path, base, "echo mine\n" + base, n1, mode=garricks)
+                (self.root / path).chmod(mine)
+                self.commit(self.root, "its mode")
+                for text, mode, now in ((n1, garricks, mine), (n1.replace("echo 3", "echo three"), last, want)):
+                    self.ship(path, text, mode)
+                    self.assertEqual([path], self.apply()["done"]["merged"])
+                    self.assertEqual(oct(now), oct((self.root / path).stat().st_mode & 0o777))
+                    self.assertEqual("100755" if now & 0o100 else "100644", self.git(self.root, "ls-files", "-s", path).split()[0])
+                self.tearDown()
+                self.setUp()
+
+    def test_a_version_the_user_turned_down_is_not_slipped_in_later(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW.replace("two\n", "TWO\n"))
+        self.waits(self.DOC, self.MINE, "the same lines")
+        self.git(self.root, "rm", "-q", self.DOC + ".new")
+        self.commit(self.root, "not this one")
+        self.ship(self.DOC, self.NEW)
+        self.waits(self.DOC, self.MINE, "turned down")
+
+    def test_an_older_new_that_waits_is_merged_with_the_newer_one(self):
+        """Both versions' changes come in: the base stays before the `.new` that was never merged."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW.replace("two\n", "TWO\n"))
+        self.waits(self.DOC, self.MINE, "the same lines")
+        self.ship(self.DOC, self.NEW.replace("seven\n", "seven, newer\n"))
+        known = dict(update.known_hashes())
+        with mock.patch.object(update, "known_hashes", lambda *a: dict(known, **{self.DOC: [sha(self.BASE)]})):
+            self.assertEqual([self.DOC], self.apply()["done"]["merged"])
+        self.assertEqual(self.BOTH.replace("seven\n", "seven, newer\n"), self.text(self.DOC))
+
+    def test_two_files_in_two_repositories_are_one_commit_each(self):
+        other, zone = "System/skills/todo/SKILL.md", "Zones/Work/Guide.md"
+        for path in (self.DOC, other, zone):
+            self.grew(path, self.BASE, self.MINE, self.NEW)
+        result = self.apply()
+        self.assertEqual(sorted([self.DOC, other, zone]), result["done"]["merged"])
+        self.assertEqual(2, len(result["merge_commits"]))
+        self.assertIn("Merged Garrick's update into 2 files", self.git(self.root, "log", "-4", "--format=%s"))
+        self.assertEqual("Merged Garrick's update into Guide.md", self.git(self.root / "Zones/Work", "log", "-1", "--format=%s"))
+
+    def test_the_mode_of_the_file_is_kept(self):
+        path = "System/tools/made-up.sh"
+        self.grew(path, "#!/bin/bash\necho 1\necho 2\necho 3\necho 4\n", "#!/bin/bash\necho mine\necho 1\necho 2\necho 3\necho 4\n",
+                  "#!/bin/bash\necho 1\necho 2\necho 3\necho four\n", mode=0o755)
+        self.assertEqual([path], self.apply()["done"]["merged"])
+        self.assertEqual(0o755, (self.root / path).stat().st_mode & 0o777)
+        self.assertEqual("100755", self.git(self.root, "ls-files", "-s", path).split()[0])
+
+    # ---- stopped halfway
+
+    def stopped(self, at):
+        """An update that ends at once where `at` is called, as a power cut would."""
+        class Stop(BaseException):
+            pass
+        real = getattr(update, at)
+
+        def stop(*args, **kw):
+            if at != "git" or args[1:2] == ("commit",) and any(str(a).startswith("Merged") for a in args):
+                raise Stop()
+            return real(*args, **kw)
+        with mock.patch.object(update, at, stop), self.assertRaises(Stop):
+            self.apply()
+
+    def finished(self):
+        result = self.apply()
+        self.assertEqual([self.DOC], result["done"]["merged"], result)
+        self.assertEqual(self.BOTH, self.text(self.DOC))
+        self.assertFalse(self.new(self.DOC).exists())
+        self.assertEqual(sha(self.NEW), self.stamp()["files"][self.DOC])
+        self.clean()
+
+    def test_one_stopped_between_the_two_commits_is_finished_by_the_next_run(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.stopped("merge_the_clean")
+        self.assertEqual((self.MINE, self.NEW), (self.text(self.DOC), self.new(self.DOC).read_text()))
+        self.finished()
+
+    def test_one_stopped_with_the_merge_written_and_not_committed_is_finished_too(self):
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+                self.stopped("git" if staged else "check_errors")
+                self.assertEqual((self.BOTH, False), (self.text(self.DOC), self.new(self.DOC).exists()))
+                self.finished()
+                self.tearDown()
+                self.setUp()
+
+    # ---- what is never merged
+
+    def test_lines_both_changed_wait(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW.replace("two\n", "two of Garrick's\n"))
+        self.waits(self.DOC, self.MINE, "you and Garrick changed the same lines")
+
+    def test_a_file_with_changes_not_committed_waits(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        mine = self.MINE.replace("three\n", "three, being written\n")
+        (self.root / self.DOC).write_text(mine)
+        self.waits(self.DOC, mine, "changes not committed")
+
+    def test_a_file_with_no_base_waits(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW, message="copied in by hand")
+        stamp = self.stamp()
+        stamp["files"][self.DOC] = sha("another version\n")
+        self.set_stamp(stamp)
+        self.waits(self.DOC, self.MINE, "not in the history")
+
+    @staticmethod
+    def programs():
+        """{path in a workspace, or "hooks/<name>" for a guard: its source here} of every Python file Garrick ships."""
+        places = (("System/status", "extras/status"), ("System/jobs", "extras/jobs"), ("System/skills/desk", "extras/cmux/desk"),
+                  ("System/cmux", "extras/cmux"), ("System/remote", "extras/remote"))
+        out = {"hooks/" + p.name: p for p in (REPO / "extras/hooks").glob("*.py")}
+        for path in list(update.shipped([])) + list(update.extras_shipped(["status", "jobs", "cmux", "remote"])):
+            if path.endswith(".py"):
+                here = next((REPO / (src + path[len(dst):]) for dst, src in places if path.startswith(dst + "/")), REPO / "template" / path)
+                out[path] = here
+        return out
+
+    @staticmethod
+    def loads(source):
+        """The names of the Python files a program imports, or names in a call or in a path of its own, as spec_from_file_location is given one."""
+        import ast
+        names, named = set(), []
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names |= {a.name.split(".")[0] + ".py" for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names.add(node.module.split(".")[0] + ".py")
+            elif isinstance(node, ast.Call):
+                named += node.args
+            elif isinstance(node, ast.Assign) and isinstance(node.value, (ast.Tuple, ast.Constant)):
+                named.append(node.value)
+        for value in named:
+            names |= {c.value.rsplit("/", 1)[-1] for c in ast.walk(value) if isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.endswith(".py")}
+        return names
+
+    def test_every_program_the_wall_check_and_the_guards_load_waits(self):
+        """U1 of the 0.105.0 review: the list comes from the guards' and check.py's own imports and loads, and from what those load in turn, so a
+        new one cannot be forgotten. A file here that the update would merge fails this test."""
+        programs = self.programs()
+        for path, source in programs.items():
+            self.assertTrue(source.is_file(), path)
+        by_name = {}
+        for path in programs:
+            by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+        seen = {path: "it is where the walls are read" for path in programs if path.startswith("hooks/") or path == "System/tools/check.py"}
+        self.assertEqual(5, len(seen))
+        left = list(seen)
+        while left:
+            path = left.pop()
+            for name in sorted(self.loads(programs[path])):
+                for more in by_name.get(name, []):
+                    if more not in seen:
+                        seen[more] = "loaded by " + path
+                        left.append(more)
+        for path in ("System/tools/garrick_lib.py", "System/tools/recall.py", "System/tools/work.py", "System/tools/view.py", "System/tools/fade.py",
+                     "System/skills/intake/intake.py", "System/skills/meetings/ingest.py", "System/status/ask_scope.py"):
+            self.assertIn(path, seen)                                   # the walk itself finds what the review found by hand
+        self.assertEqual({}, {path: why for path, why in seen.items() if not update.never_merged(path)})
+
+    def test_what_says_who_may_read_what_waits_too(self):
+        remote = [path for path in update.extras_shipped(["remote"]) if path.startswith("System/remote/")]
+        self.assertGreater(len(remote), 20)
+        for path in remote + ["System/jobs/headless-settings.json", "System/hooks/anything.sh", "System/tools/settings_guard.py", "System/tools/a_hook.py",
+                              "Zones/Work/AGENTS.md"]:
+            self.assertTrue(update.never_merged(path), path)
+        for path in (self.DOC, "System/status/app/make-app.sh", "System/jobs/README.md", "System/garrick-docs/updating.md"):
+            self.assertFalse(update.never_merged(path), path)
+
+    def test_a_program_the_read_guard_loads_waits(self):
+        path = "System/tools/recall.py"
+        base = "a = 1\nb = 2\nc = 3\nd = 4\n"
+        self.grew(path, base, "mine = 1\n" + base, base + "new = 5\n")
+        self.waits(path, "mine = 1\n" + base, "the wall check or a guard can run")
+
+    def test_an_instruction_file_gets_no_new_and_no_merge(self):
+        rules = "System/rules.md"
+        self.grew(rules, self.BASE, self.MINE, self.NEW)
+        result = self.apply()
+        self.assertEqual(([], [], [rules]), (result["done"]["merge"], result["done"]["merged"], self.plan()["actions"]["split"]))
+        self.assertEqual(self.MINE, self.text(rules))
+        self.assertTrue(update.never_merged("Zones/Work/AGENTS.md"))
+
+    def test_a_merge_that_is_clean_and_no_longer_reads_waits(self):
+        """Neither side is wrong and nothing overlaps; the two together are."""
+        lines = ["1", "2", "3", "4", "5", "6"]
+        js = "{\n" + ",\n".join('  "k%s": %s' % (n, n) for n in lines) + "\n}\n"
+        twice = (js.replace('"k1": 1,', '"k1": 1,\n  "extra": "mine",'), js.replace('"k5": 5,', '"k5": 5,\n  "extra": "new",'))
+        cases = {
+            "System/tools/made-up.json": (js,) + twice,
+            "System/tools/made-up.sh": ("if true\nthen\n  echo 1\n  echo 2\n  echo 3\nfi\n", "if true\nthen\n  echo mine\n  echo 1\n  echo 2\n  echo 3\nfi\n",
+                                        "if true\nthen\n  echo 1\n  echo 2\n  echo 3\nfi\nfi\n"),
+        }
+        for path, (base, mine, new) in cases.items():
+            with self.subTest(path):
+                self.grew(path, base, mine, new)
+                self.waits(path, mine, "no longer read")
+                self.tearDown()
+                del self.shipping[path]
+                self.setUp()
+
+    def test_what_still_reads_is_told_from_what_does_not(self):
+        for path, good, bad in (("a.json", b'{"a": 1}', b'{"a": 1,}'), ("a.json", b"[]", b'{"a": 1, "a": 2}'), ("a.py", b"a = 1\n", b"a = (\n"),
+                                ("a.sh", b"echo a\n", b"if true\n"), ("tool", b"#!/usr/bin/env python3\na = 1\n", b"#!/usr/bin/env python3\na = (\n"),
+                                ("tool", b"#!/bin/sh\necho a\n", b"#!/bin/sh\nif true\n"), ("a.plist", b"<plist version='1.0'><dict/></plist>", b"<plist><dict>")):
+            with self.subTest(path + repr(bad)):
+                self.assertEqual((True, False), (update.still_reads(path, good), update.still_reads(path, bad)))
+        self.assertTrue(update.still_reads("a.md", b"("))
+
+    def test_a_file_with_conflict_marks_waits(self):
+        mine = self.MINE.replace("three\n", "<<<<<<< mine\nthree\n>>>>>>> theirs\n")
+        self.grew(self.DOC, self.BASE, mine, self.NEW)
+        self.waits(self.DOC, mine, "conflict marks")
+
+    def test_a_file_that_is_not_text_waits(self):
+        path = "System/tools/made-up.bin"
+        for odd in (b"\xff\xfe", b"\0"):
+            with self.subTest(odd):
+                base = b"one\ntwo\nthree\nfour\n"
+                mine = odd + b"\n" + base
+                self.grew(path, base, mine, base + b"five\n")
+                self.waits(path, mine, "not a text file")
+                self.tearDown()
+                self.setUp()
+
+    def test_nothing_is_merged_through_a_symbolic_link(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        p = self.plan()
+        away = self.base / "away"
+        shutil.move(str(self.root / "System/skills/threads"), str(away))
+        (self.root / "System/skills/threads").symlink_to(away)
+        self.assertIn("a symbolic link", update.clean_merge(self.root, p, self.DOC))
+        result = update.apply(self.root, p)
+        self.assertEqual({}, result["merged"])
+        self.assertEqual(self.MINE, (away / "SKILL.md").read_text())
+        self.assertFalse((away / "SKILL.md.new").exists())
+
+    def test_the_wall_hook_runs_on_the_merge_and_a_refusal_leaves_the_new(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text('#!/bin/sh\n[ -e "%s.new" ] || { echo "the wall check says no"; exit 1; }\n' % (self.root / self.DOC))
+        hook.chmod(0o755)
+        with mock.patch.object(update, "install_missing_hooks", lambda root: []):
+            self.waits(self.DOC, self.MINE, "its merge was refused, so it was put back")
+        self.clean()
+
+    def test_an_error_of_the_workspaces_check_in_the_merged_file_leaves_the_new(self):
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        with mock.patch.object(update, "check_errors", lambda root, paths: ["%s: a line" % self.DOC] if self.DOC in paths else []):
+            self.waits(self.DOC, self.MINE, "finds an error in the merged file")
+        self.clean()
+
+    def test_the_rules_go_with_a_skill_that_is_merged_in_the_same_run(self):
+        """The rules wait for the skills that carry their procedures; one merged by the update itself holds them back no longer."""
+        self.grew(self.DOC, self.BASE, self.MINE, self.NEW)
+        self.as_if_older("System/rules.md", "# older rules\n")
+        result = self.apply()
+        self.assertEqual([], [path for path, _ in result["skipped"] if path == "System/rules.md"])
+        self.assertIn("System/rules.md", result["done"]["replace"])
+        self.assertNotEqual("# older rules\n", self.text("System/rules.md"))
 
 
 class TestZoneWallsStep(Case):
@@ -3245,7 +4150,7 @@ class TestLinkOffer(Case):
 
     def test_with_no_terminal_it_says_how_many_changes_no_note_and_says_nurture_can_do_it_later(self):
         before = [f.read_bytes() for f in self.live()]
-        r = self.run_update()
+        r = self.run_update("--details")                                        # an offer nobody was asked is one of the details (#955)
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("4 lines in your notes write a link that opens Obsidian", r.stdout)
         self.assertIn("3 can become a link to the file itself", r.stdout)
@@ -3255,10 +4160,17 @@ class TestLinkOffer(Case):
         self.assertEqual(self.kept_before, [f.read_bytes() for f in self.kept])
         self.assertEqual({}, self.offers())                                     # nobody was asked, so the offer is not used up (C1)
 
+    def test_with_no_terminal_the_short_report_passes_the_offer_on(self):
+        """R2 of the 0.105.0 review: the assistant that ran the update hears of the offer, in its one line, and can ask."""
+        said = self.run_update().stdout
+        self.assertEqual("4 lines in your notes write a link that opens Obsidian, whatever app you chose; 3 can become a link to the file itself.",
+                         said.splitlines()[-1])
+        self.assertNotIn("Nothing was changed", said)
+
     def test_an_update_with_no_terminal_asks_again_at_the_next_one(self):
         self.run_update()
         self.as_if_older("System/tools/scaffold.py", "# older again\n")
-        r = self.run_update()
+        r = self.run_update("--details")
         self.assertIn("lines in your notes write a link that opens Obsidian", r.stdout)
         self.assertEqual({}, self.offers())
         self.as_if_older("System/tools/scaffold.py", "# older once more\n")
@@ -3339,7 +4251,7 @@ class TestLinkOffer(Case):
         for f in self.live():
             f.write_text(f.read_text().replace(KICKOFF_LINK, GONE_LINK))
         self.commit(self.work, "links to nothing")
-        r = self.run_update()
+        r = self.run_update("--details")
         self.assertIn("None of them leads to one file", r.stdout)
         self.assertEqual({}, self.offers())
         lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, False, True)

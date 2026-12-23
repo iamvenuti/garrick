@@ -77,7 +77,7 @@ class UsingTheApp(unittest.TestCase):
             first = re.search(r'<article class="gd-page" id="([^"]+)"', html).group(1)
             self.assertEqual(guide.page_id("using-the-app.md"), first)
             toc = re.findall(r'<li class="gd-it" data-p="([^"]+)"', html)
-            self.assertEqual([guide.page_id("using-the-app.md"), guide.page_id("try-it-safely.md")], toc[:2])
+            self.assertEqual([guide.page_id("using-the-app.md"), guide.page_id("first-session.md")], toc[:2])
             # the long page is still there, as the reference
             self.assertIn(guide.page_id("extras/status-page.md"), toc)
         finally:

@@ -102,6 +102,9 @@ zone's repository, as the skills would:
     band-update  Settings' Update the band: the update's own band steps, from
                 the release the workspace runs. It takes no field. Only the
                 app's bridge sends it (PAGE_ONLY).
+    hooks-refresh  the button beside "The guard hooks are from an older Garrick" in the update's report (#955): the update's own copy of
+                its hook files over the folder the assistant's settings name, from the release the workspace runs. It takes no
+                field, and it writes nothing where the update would not. Only the app's bridge sends it (PAGE_ONLY).
     release-update  the update to the release the check found, after it:
                 release.py update --tag <that release> --apply (it never says yes
                 to the zone-walls step: while that waits nothing is installed and
@@ -154,6 +157,9 @@ zone's repository, as the skills would:
                 System/garrick-usage.json when the setting `usage-counts` is on. Nothing else is kept; any other value is
                 refused and nothing is written. Only the app's bridge (`via: page`). It commits nothing and keeps no
                 operations record
+    first-steps  what the Start here card records (#959): {"done": "resumed" | "closed" | "back"}, *Resume* pressed once,
+                the card closed, or brought back from Settings, kept in System/generated/first-steps.json. Any other value
+                is refused and nothing is written. Only the app's bridge (`via: page`). It commits nothing and keeps no operations record
     memory-preview  what Settings › Memory's unsaved values would do now:
                 {"memory": {...}}; System/tools/fade.py's counts() for
                 them, per wiki, as "counts", and, from a fade.py with
@@ -367,7 +373,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "answer", "later", "question-answer", "question-later",
          "question-close", "question-decide", "question-open-sections", "question-work", "question-done", "continue", "ask-desktop", "example", "fix",
          "suggestion", "start", "stop-using", "bring-back", "files", "files-stop", "files-progress",
-         "work-file", "memory-preview", "note-read", "note-open", "release-check", "release-update", "band-update",
+         "work-file", "memory-preview", "note-read", "note-open", "release-check", "release-update", "band-update", "hooks-refresh",
          "walls-unallow", "walls-look", "walls-allow", "finding", "note-add",
          "commit-files",
          "todo-edit",
@@ -378,6 +384,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "machine-role", "read-guard",
          "connected-service", "channel-answers",
          "count-card",
+         "first-steps",
          "remote",
          "wrap", "session-url")
 SKIP = {"archive", "_template", ".git", ".obsidian", ".trash"}
@@ -1876,6 +1883,33 @@ def band_update(ws: Path) -> dict:
     return {"say": say, "detail": " ".join(band_detail(str(x)) for x in said)}
 
 
+def hooks_refresh(ws: Path) -> dict:
+    """The update report's *Update the hooks* (#955): the update's own copy of its hook files over the ones the assistant's settings name,
+    run from a download of the release this workspace runs. The request names nothing, and every folder is held to the update's own rules
+    (update.py, hook_refresh()). It says yes only when no guard is left that differs; `detail` keeps the tool's own words."""
+    try:
+        running = str(release_state(ws).get("running") or "")
+    except Refused as e:
+        raise fails("hooks-refresh", str(e))
+    if not re.fullmatch(r"\d+\.\d+\.\d+", running):
+        raise fails("hooks-refresh", "this workspace does not record which Garrick it runs, so the guard hooks were not updated")
+    try:
+        r = release_run(ws, "update", "--tag", "v" + running, "--hooks", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+    except Refused as e:
+        raise fails("hooks-refresh", str(e))
+    try:
+        got = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        got = None
+    if not isinstance(got, dict) or not isinstance(got.get("then"), list) or not isinstance(got.get("needs"), list):
+        why = (r.stderr or r.stdout).strip().splitlines()
+        raise fails("hooks-refresh", "the guard hooks were not updated: %s" % (why[-1].rstrip(".") if why else "release.py gave no report"))
+    detail = " ".join(str(x) for x in got["then"])
+    if got["needs"]:
+        raise fails("hooks-refresh", detail)
+    return {"say": "The guard hooks are up to date.", "detail": detail}
+
+
 def band_detail(step: str) -> str:
     """The command-line updater also gives instructions for doing the job by hand. About already has a button."""
     changed = re.fullmatch(r"The Garrick band at (.+) was left as it is: its files differ from Garrick ([0-9.]+), "
@@ -1903,6 +1937,30 @@ def band_state(ws: Path) -> str:
         return ""
 
 
+# The buttons the app draws beside a line of the update's report, by the name the update gives them (update.py's Said).
+REPORT_ACTS = ("hooks-refresh", "restart")
+
+
+def update_said(state: dict, kind: str, line: str, needs: list, full: str, **more) -> dict:
+    """The reply of release-update (#955). `line` and `needs` are what the user reads first: plain words, no path, and what there is to do,
+    each {"say", "act"}. `was` is the full sentence, for Details, and `say` keeps it for the log."""
+    return {"say": full, "release": dict(more, state=kind, line=line, was=full, running=state["running"], latest=state["latest"],
+                                         needs=[n if isinstance(n, dict) else {"say": n, "act": ""} for n in needs])}
+
+
+def short_of(result: dict, latest: str) -> tuple:
+    """(the first line, what the user has to do) as the update's own short report gives them. An update that gave none, or one that does
+    not read, is never said to need nothing."""
+    short = result.get("short") if isinstance(result.get("short"), dict) else {}
+    needs = short.get("needs")
+    if not isinstance(short.get("line"), str) or not isinstance(needs, list) or \
+            not all(isinstance(n, dict) and isinstance(n.get("say"), str) and n["say"] for n in needs):
+        return "Garrick is now %s." % latest, [{"say": "Look at the details, to see whether something is left for you.", "act": ""}]
+    known = lambda n: n.get("act") in REPORT_ACTS      # a button this app has not got: what to say to the assistant takes its place
+    return short["line"], [{"say": n["say"], "act": n["act"]} if known(n) else
+                           {"say": ("%s %s" % (n["say"], n.get("word") or "")).strip(), "act": ""} for n in needs]
+
+
 def release_update(ws: Path, held: Optional[str] = None) -> dict:
     """The update itself, after a check found a newer release: read what it
     would change, then make the changes, and report in the update's own
@@ -1925,16 +1983,16 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
     if planned is None:
         why = (plan.stderr or plan.stdout).strip().splitlines()
         line = "The update did not start: %s" % (why[-1].rstrip(".") + "." if why else "release.py gave no report.")
-        return {"say": line, "release": {"state": "failed", "line": line + " Nothing was changed.",
-                                         "running": state["running"], "latest": state["latest"]}}
+        return update_said(state, "failed", "The update did not start. Nothing was changed.",
+                           ["Check the internet connection, then try again. If it still does not start, ask your assistant."], line)
     split = [str(x) for x in (planned.get("actions") or {}).get("split") or []]
     try:
         waiting = held_files(ws, planned)
         if waiting and held is None:      # asked, not applied: three answers on the page
             line = "%s not committed. Nothing was updated yet." % (
                 "1 Garrick file has changes" if len(waiting) == 1 else "%d Garrick files have changes" % len(waiting))
-            return {"say": line, "release": {"state": "held", "line": line, "running": state["running"], "latest": state["latest"],
-                                             "uncommitted": [{"path": path, "repo": repo} for repo, _, path in waiting], "split": split}}
+            return update_said(state, "held", line, [], line, split=split,
+                               uncommitted=[{"path": path, "repo": repo} for repo, _, path in waiting])
         if waiting and held == "commit":
             commit_held(ws, waiting, str(state["latest"]), wall=wall_refusal(ws))
             again, _ = plan_of(ws, tag)            # a second plan: the list must now be empty
@@ -1942,9 +2000,10 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
                 raise Refused("some files still have changes not committed after the commit, so nothing was applied")
     except Refused as exc:
         wall = wall_refusal(ws)
-        line = str(exc) if wall and str(exc) == wall else "Nothing was updated: %s." % str(exc).rstrip(".")
-        return {"say": line, "release": {"state": "stopped", "line": line, "running": state["running"],
-                                         "latest": state["latest"], "split": split}}
+        if wall and str(exc) == wall:              # the rules' sentence, as it stands and alone
+            return update_said(state, "stopped", wall, [], wall, split=split)
+        return update_said(state, "stopped", "Nothing was updated.", ["Something stopped it before it began. Ask your assistant to look at it."],
+                           "Nothing was updated: %s." % str(exc).rstrip("."), split=split)
     r = release_run(ws, "update", "--tag", tag, "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
     try:
         result = json.loads(r.stdout)
@@ -1953,34 +2012,33 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
     if not isinstance(result, dict):
         why = (r.stderr or r.stdout).strip().splitlines()
         line = "The update stopped: %s" % (why[-1].rstrip(".") + "." if why else "release.py gave no report.")
-        return {"say": line, "release": {"state": "stopped", "line": line, "running": state["running"],
-                                         "latest": state["latest"], "split": split}}
+        return update_said(state, "stopped", "The update did not finish.", ["Say \u201cfinish the update\u201d to your assistant."], line, split=split)
     if result.get("installed") is False:         # the walls step waits for a yes: nothing installed, nothing written
         walls = result.get("walls") if isinstance(result.get("walls"), dict) else {}
         line = ("The update waits for your yes on the zone walls. Nothing was installed and nothing was written. "
                 "Read what it would change, then answer in a terminal: python3 System/tools/release.py update --apply --yes")
-        return {"say": line, "release": {"state": "waits", "line": line, "running": state["running"], "latest": state["latest"],
-                                         "url": release_notes_url(state), "text": str(result.get("message") or "")[:6000],
-                                         "flags": {str(z): bool(w) for z, w in (walls.get("flags") or {}).items()},
-                                         "released": walls.get("released") if isinstance(walls.get("released"), dict) else {},
-                                         "newly_refused": walls.get("newly_refused"), "split": split}}
+        return update_said(state, "waits", "The update waits for your yes on the zone walls. Nothing was installed.",
+                           ["Say \u201cupdate Garrick\u201d to your assistant, and answer its question."], line,
+                           url=release_notes_url(state), text=str(result.get("message") or "")[:6000],
+                           flags={str(z): bool(w) for z, w in (walls.get("flags") or {}).items()},
+                           released=walls.get("released") if isinstance(walls.get("released"), dict) else {},
+                           newly_refused=walls.get("newly_refused"), split=split)
     done = result.get("done") if isinstance(result.get("done"), dict) else {}
     names = lambda kind: [str(x) for x in done.get(kind) or []]
     skipped = [[str(a), str(b)] for a, b in (x for x in result.get("skipped") or [] if isinstance(x, (list, tuple)) and len(x) == 2)]
     problems = [str(x) for x in result.get("problems") or []]
-    out = {"running": state["running"], "latest": state["latest"], "url": release_notes_url(state),
-           "replaced": len(names("replace")) + len(names("restore")), "added": len(names("add")), "new": names("merge"),
-           "split": split, "skipped": skipped, "then": [str(x) for x in result.get("then") or []],
-           "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
+    told = lambda key: sorted([str(k), str(v)] for k, v in result[key].items()) if isinstance(result.get(key), dict) else []      # (#956)
+    more = {"url": release_notes_url(state), "replaced": len(names("replace")) + len(names("restore")), "added": len(names("add")),
+            "new": names("merge"), "waits": told("waits"), "merged": told("merged"), "undo": [str(x) for x in result.get("merge_commits") or []], "split": split, "skipped": skipped, 
+            "then": [x for x in map(str, result.get("then") or []) if not (told("merged") and x.startswith("Merged your changes with Garrick's in "))],     # for an older app
+            "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
+    line, needs = short_of(result, str(state["latest"]))
     if problems or result.get("unstamped"):
-        out["state"] = "stopped"
-        out["line"] = ("The update stopped: the check found errors in the files it wrote, so the version stamp is not moved. "
-                       "git revert of the update commit in each repository undoes it." if problems else
-                       "The update stopped: %s. Run it again to record the version." % str(result.get("unstamped")).rstrip("."))
-    else:
-        out["state"] = "updated"
-        out["line"] = "Updated to %s from %s." % (state["latest"], state["running"])
-    return {"say": out["line"], "release": out}
+        full = ("The update stopped: the check found errors in the files it wrote, so the version stamp is not moved. "
+                "git revert of its commits in each repository, the newest first, undoes it." if problems else
+                "The update stopped: %s. Run it again to record the version." % str(result.get("unstamped")).rstrip("."))
+        return update_said(state, "stopped", "The update did not finish.", needs, full, **more)
+    return update_said(state, "updated", line, needs, "Updated to %s from %s." % (state["latest"], state["running"]), **more)
 
 
 def save_settings(ws: Path, req: dict) -> str:
@@ -6720,6 +6778,45 @@ def count_card(ws: Path, req) -> dict:
     return {"say": "Counted." if did == "counted" else "Counting is off."}
 
 
+FIRST_STEPS_FILE = ("System", "generated", "first-steps.json")      # view.py's STEPS_FILE
+FIRST_STEPS = ("resumed", "closed", "back")      # back: Settings' "Show it again" takes `closed` away
+
+
+def first_steps(ws: Path, req) -> dict:
+    """`first-steps` (#959): keep that *Resume* was pressed once, or that the card was closed or brought back. It commits nothing and keeps
+    no operations record, and the reply is only read: no toast. A file that cannot be read is replaced, keeping
+    nothing it might have said."""
+    done = req.get("done")
+    if done not in FIRST_STEPS:
+        raise Refused("that is not a first step this can keep")
+    path = ws.joinpath(*FIRST_STEPS_FILE)
+    try:
+        for folder in (ws / "System", path.parent):
+            if folder.is_symlink():
+                raise Refused("that could not be kept")
+        path.parent.mkdir(exist_ok=True)
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+            kept = {k: True for k in ("resumed", "closed") if kept.get(k) is True}
+        except (OSError, ValueError, AttributeError):
+            kept = {}
+        if done == "back":
+            kept.pop("closed", None)
+        else:
+            kept[done] = True
+        tmp = path.with_name(path.name + ".%d.tmp" % os.getpid())
+        try:
+            tmp.write_text(json.dumps(kept, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(str(tmp), str(path))
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            raise
+    except OSError:
+        raise Refused("that could not be kept")
+    return {"say": "Kept."}
+
+
 def act(ws: Path, req, today=None, now=None):
     """Carry out one request, or raise Refused. What to say, or a reply whose
     "say" comes with what the caller reads back."""
@@ -6747,6 +6844,8 @@ def act(ws: Path, req, today=None, now=None):
         return release_update(ws, req.get("held"))
     if req["verb"] == "band-update":
         return band_update(ws)
+    if req["verb"] == "hooks-refresh":
+        return hooks_refresh(ws)
     if req["verb"] == "note-read":
         return note_read(ws, req)
     if req["verb"] == "session-url":
@@ -6777,6 +6876,8 @@ def act(ws: Path, req, today=None, now=None):
         return fix_finding(ws, req)
     if req["verb"] == "count-card":
         return count_card(ws, req)
+    if req["verb"] == "first-steps":
+        return first_steps(ws, req)
     if req["verb"] == "inbox-run":
         return inbox_run_start(ws)
     if req["verb"] == "intake-answer":
@@ -6833,8 +6934,9 @@ PAGE_ONLY = ("walls-look", "walls-allow",
              "machine-role", "read-guard",
          "connected-service", "channel-answers",
              "count-card",
+             "first-steps",
              "session-url",
-             "band-update",
+             "band-update", "hooks-refresh",
              "remote")
 
 
@@ -7012,6 +7114,7 @@ FAILURES = (
     ("band-update", "The Garrick band was not updated.", "Show why", "why", "Press ? for the reason, then try again or ask your assistant."),
     ("band-download", "The Garrick band was not updated: Garrick could not download the release.", "Show why", "why",
      "Check the internet connection, then press Update the band again."),
+    ("hooks-refresh", "The guard hooks were not updated.", "Show why", "why", "Try again, or ask your assistant to refresh the hooks."),
     ("count", "Garrick could not count what these changes would do. They are not saved yet.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("note-read", "This note could not be shown.", "Try again", "retry", "Open the preview and choose Try again."),

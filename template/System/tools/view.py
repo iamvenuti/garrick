@@ -539,6 +539,104 @@ def _zone_work(root: Path, zone: Path) -> dict:
             "open_links": links, "work": rows + parked + finished + hubs}
 
 
+# ---- the first steps (#959): what the workspace holds of each, for the Overview's Start here card.
+STEPS_FILE = ("System", "generated", "first-steps.json")     # what page_action.py's `first-steps` wrote: resumed, closed
+
+
+def first_steps(root) -> dict:
+    """The four first steps as the workspace shows them: `project` (a project exists), `meeting` (Meetings holds a
+    page), `wrapped` (a piece of work has a resume point of its own, not the template's), `resumed` (*Resume* was pressed
+    once) and `closed` (the card was closed), each True, False, or None where it cannot be read; and `example`, the
+    worked example's zone or "". The worked example counts for no step. Reads; never writes."""
+    root = Path(root)
+    try:
+        example = example_zone(root)
+    except OSError:
+        example = None
+
+    def seen(look):
+        try:
+            return look()
+        except OSError:
+            return None
+
+    def listed(folder):
+        with os.scandir(str(folder)) as found:
+            return [Path(e.path) for e in found if e.is_dir() and not e.name.startswith((".", "_"))]
+
+    def unlisted():
+        """The zones that hold a folder which cannot be listed (the zone, a project or its Threads/), "" for Zones/
+        itself. work.py's walk passes over such a folder, so what these zones hold is unknown."""
+        try:
+            zones = listed(root / "Zones")
+        except OSError:
+            return {""}
+        bad = set()
+        for zone in zones:
+            if zone.name == example:
+                continue
+            try:
+                for project in listed(zone):
+                    try:
+                        listed(project / "Threads")
+                    except (FileNotFoundError, NotADirectoryError):
+                        pass
+            except OSError:
+                bad.add(zone.name)
+        return bad
+
+    bad = unlisted()
+
+    def pieces():
+        reader = _work()
+        return [p for z in reader.zones(root) if z.name != example and z.name not in bad
+                for p in reader.pieces(root, zone=z.name)]
+
+    def project():
+        return True if pieces() else None if bad else False
+
+    def wrapped():
+        unread = bool(bad)
+        for p in pieces():
+            try:
+                p.note.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                unread = True
+                continue
+            read = resume_read(p.note)
+            if read["where"] or any(read["rows"].values()):
+                return True
+        return None if unread else False
+
+    def meeting():
+        folder = root / "Wikis" / "Meetings" / "wiki" / "sources"
+        try:
+            pages = list(folder.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        unsure = False
+        for page in pages:
+            if page.suffix != ".md" or page.name.startswith((".", "_")):
+                continue
+            zone = as_text((_lib().parse_frontmatter(page) or {}).get("zone")).strip()
+            if example is None and zone in bad:
+                unsure = True       # the zone that cannot be read may be the worked example's
+            elif example is None or zone != example:
+                return True
+        return None if unsure else False
+
+    out = {"project": seen(project), "meeting": seen(meeting), "wrapped": seen(wrapped),
+           "resumed": False, "closed": False, "example": example or ""}
+    try:
+        kept = json.loads(root.joinpath(*STEPS_FILE).read_text(encoding="utf-8"))
+        out.update({k: kept.get(k) is True for k in ("resumed", "closed")})
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError):
+        out.update({"resumed": None, "closed": None})
+    return out
+
+
 def _visible_dirs(folder: Path) -> List[Path]:
     if not folder.is_dir():
         return []
@@ -791,9 +889,9 @@ def example_zone(root: Path, scope: Optional[set] = None) -> Optional[str]:
         manifest = zone / EXAMPLE_MANIFEST
         if zone.name not in real or (scope is not None and zone.name not in scope):
             continue
-        if not manifest.is_file() or not _allowed(root)(manifest, zone.resolve()):
-            continue
         try:
+            if not manifest.is_file() or not _allowed(root)(manifest, zone.resolve()):
+                continue
             data = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue

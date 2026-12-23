@@ -639,11 +639,14 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
     def test_only_the_buttons_verb_runs_release_py_update(self):
         text = PAGE_ACTION.read_text(encoding="utf-8")
         users = [m.start() for m in re.finditer(r'release_run\(ws, "update"', text)]
-        self.assertEqual(3, len(users))                                     # the plan and the apply, and Update the band (#898), all here
-        band = text[text.index("def band_update("):text.index("def release_update(")]
+        self.assertEqual(4, len(users))                                     # the plan and the apply, Update the band (#898) and Update the hooks (#955), all here
+        band = text[text.index("def band_update("):text.index("def hooks_refresh(")]
         self.assertEqual(1, band.count('release_run(ws, "update"'))         # the band's own run: only ever with --band, and from one caller
         self.assertIn('"--tag", "v" + running, "--band", "--apply"', band)
         self.assertEqual(1, len(re.findall(r"return band_update\(ws\)", text)))
+        hooks = text[text.index("def hooks_refresh("):text.index("def band_detail(")]
+        self.assertIn('release_run(ws, "update", "--tag", "v" + running, "--hooks", "--apply"', hooks)      # and the hooks' own: only ever with --hooks
+        self.assertEqual(1, len(re.findall(r"return hooks_refresh\(ws\)", text)))
         self.assertIn("band-update", load("garrick_page_action_for_release_source", PAGE_ACTION).PAGE_ONLY)
         start, end = text.index("def plan_of("), text.index("def save_settings(")      # the plan's own helper, then release_update
         self.assertTrue(all(start < at < end for at in users))
@@ -768,6 +771,88 @@ class TestTheButtonsVerbs(ReleaseCase):
         self.assertTrue(r["url"].startswith("https://github.com/"))
         self.assertIn("--apply", self.calls[-1])
 
+    def updated(self, result, code=0, plan=None):
+        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--apply"): (code, result if isinstance(result, str) else json.dumps(result), ""),
+                          ("update", "--json"): (0, json.dumps(plan or {"actions": {"split": []}}), "")}):
+            return self.pa.act(self.root, {"verb": "release-update"})["release"]
+
+    DONE = {"done": {"replace": ["System/tools/a.py"], "add": [], "restore": [], "merge": []}, "skipped": [], "commits": ["abc123 in the workspace"],
+            "problems": [], "unstamped": "", "then": ["Rebuilt Garrick.app: /Users/dana/Applications/Garrick.app."]}
+
+    def test_the_first_words_of_an_update_are_its_own_short_ones(self):
+        """#955: the line and what there is to do come from the update; the counts, the steps and the full sentence stay beside them, for Details."""
+        r = self.updated(dict(self.DONE, short={"line": "Garrick is now 0.16.0.", "needs": [], "good": True, "finished": True}))
+        self.assertEqual(("updated", "Garrick is now 0.16.0.", []), (r["state"], r["line"], r["needs"]))
+        self.assertEqual("Updated to 0.16.0 from 0.15.2.", r["was"])
+        self.assertEqual((1, self.DONE["then"], self.DONE["commits"]), (r["replaced"], r["then"], r["commits"]))
+        needs = [{"say": "The guard hooks are from an older Garrick.", "act": "hooks-refresh", "word": "Say so."},
+                 {"say": "Do this.", "act": "a-newer-button", "word": "Say that."}, {"say": "Quit Garrick and open it again.", "act": "restart", "word": ""}]
+        r = self.updated(dict(self.DONE, short={"line": "Garrick is now 0.16.0.", "needs": needs}))
+        self.assertEqual([{"say": "The guard hooks are from an older Garrick.", "act": "hooks-refresh"}, {"say": "Do this. Say that.", "act": ""},
+                          {"say": "Quit Garrick and open it again.", "act": "restart"}], r["needs"])
+
+    def test_what_an_update_merged_and_what_waits_are_in_the_details(self):
+        """#956: each merge with what Garrick changed and the commit that takes it back; each `.new` left, with its reason."""
+        done = dict(self.DONE, done=dict(self.DONE["done"], merge=["b.md"], merged=["a.md"]), merged={"a.md": "1 line added"},
+                    waits={"b.md": "you and Garrick changed the same lines"}, merge_commits=["def456 in the workspace"],
+                    short={"line": "Garrick is now 0.16.0.", "needs": []})
+        r = self.updated(done)
+        self.assertEqual(([["a.md", "1 line added"]], [["b.md", "you and Garrick changed the same lines"]], ["def456 in the workspace"], ["b.md"]),
+                         (r["merged"], r["waits"], r["undo"], r["new"]))
+        self.assertEqual(([], []), (self.updated(self.DONE)["merged"], self.updated(self.DONE)["waits"]))       # an older update has neither
+
+    def test_an_update_with_no_short_report_or_one_that_does_not_read_is_never_all_good(self):
+        for short in (None, {}, {"line": "x"}, {"line": "x", "needs": "none"}, {"line": "x", "needs": [{}]}, {"line": 3, "needs": []}, []):
+            with self.subTest(short):
+                r = self.updated(self.DONE if short is None else dict(self.DONE, short=short))
+                self.assertTrue(r["needs"], r)
+
+    def test_no_path_is_in_the_first_words_of_an_update_that_did_not_go_through(self):
+        short = {"line": "The update did not finish.", "needs": [{"say": "Ask your assistant.", "act": "", "word": ""}]}
+        stopped = [self.updated(dict(self.DONE, short=short, problems=["System/a.md: error"]), 1), self.updated(dict(self.DONE, short=short, unstamped="/x/y refused")),
+                   self.updated("Traceback: /Users/dana/x.py", 1), self.updated({"installed": False, "message": "Zones/Work ...", "walls": {}})]
+        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--json"): (1, "", "No space at /Users/dana/x\n")}):
+            stopped.append(self.pa.act(self.root, {"verb": "release-update"})["release"])
+        self.assertEqual(["stopped", "stopped", "stopped", "waits", "failed"], [r["state"] for r in stopped])
+        for r in stopped:
+            with self.subTest(r["was"]):
+                self.assertTrue(r["needs"])
+                for line in [r["line"]] + [n["say"] for n in r["needs"]]:
+                    self.assertNotRegex(line, r"/|\.py|\.md|--|git ")
+
+    def hooks_answer(self, run, state=None):
+        with self.runner({("latest", "--json"): (0, self.state(**(state or {})), ""), ("update", "--hooks"): run}):
+            return self.pa.perform(self.root, {"verb": "hooks-refresh"}, via="page")[0]
+
+    def test_update_the_hooks_runs_the_updates_own_step_and_the_request_names_nothing(self):
+        done = (0, json.dumps({"applied": True, "then": ["Kept hooks: ~/kept/extras/hooks now holds this Garrick's read_guard.py."], "needs": []}), "")
+        reply = self.hooks_answer(done)
+        self.assertEqual((True, "The guard hooks are up to date."), (reply["ok"], reply["say"]))
+        self.assertIn("~/kept/extras/hooks", reply["detail"])
+        self.assertEqual(("update", "--tag", "v0.15.2", "--hooks", "--apply", "--json"), self.calls[-1])
+        for more in ({"path": "/tmp/x"}, {"folder": "/tmp/x"}, {"tag": "v0.16.0"}):
+            del self.calls[:]
+            with self.subTest(more), self.assertRaises(self.pa.Refused):
+                self.pa.act(self.root, dict(more, verb="hooks-refresh"))
+            self.assertEqual([], self.calls)
+
+    def test_update_the_hooks_says_yes_only_when_no_guard_is_left_that_differs(self):
+        left = {"then": ["The kept hooks at ~/kept were left as they are."], "needs": [{"say": "x", "act": "", "word": ""}]}
+        for run in ((0, json.dumps(left), ""), (0, json.dumps({"then": []}), ""), (0, "not json", ""), (1, "", "The download failed: offline.\n")):
+            with self.subTest(run):
+                out = self.pa.with_plain(self.hooks_answer(run), {"verb": "hooks-refresh"}, None)
+                self.assertFalse(out["ok"])
+                self.assertEqual("hooks-refresh", out["plain"]["code"])
+                self.assertNotIn("/", out["plain"]["band"])
+        self.assertFalse(self.hooks_answer((0, "{}", ""), {"running": ""})["ok"])
+
+    def test_update_the_hooks_is_the_apps_own_button(self):
+        with self.runner({}):
+            for via in ("ask", "session", "remote", "outbox"):
+                with self.subTest(via):
+                    self.assertFalse(self.pa.perform(self.root, {"verb": "hooks-refresh"}, via=via)[0]["ok"])
+        self.assertEqual([], self.calls)
+
     def test_an_update_the_check_stops_keeps_the_stamp_and_says_how_to_undo(self):
         plan = json.dumps({"actions": {"split": []}})
         applied = json.dumps({"done": {"replace": ["a.md"], "add": [], "restore": [], "merge": []}, "skipped": [], "commits": [],
@@ -777,7 +862,7 @@ class TestTheButtonsVerbs(ReleaseCase):
             reply = self.pa.act(self.root, {"verb": "release-update"})
         self.assertEqual("stopped", reply["release"]["state"])
         self.assertIn("version stamp is not moved", reply["say"])
-        self.assertIn("git revert", reply["say"])
+        self.assertIn("git revert of its commits in each repository, the newest first", reply["say"])      # a merge is a second commit (U9)
 
     def test_a_plan_that_fails_starts_nothing(self):
         with self.runner({("latest", "--json"): (0, self.state(), ""),

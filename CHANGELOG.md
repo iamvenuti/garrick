@@ -4,6 +4,24 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- The Overview of a new workspace has a first steps card: ask for something you need, give Garrick one conversation, save where you stand, and come back to it. The first three have the words to say, with *Copy*, the fourth names the button to press, and each links to its place in the Guide. A step ticks itself when the workspace shows it is done, and the worked example does not count. The card goes when all four are done or when you close it, and Settings can bring it back. A workspace that already has saved work never shows it (#959).
+
+### Changed
+
+- After an update, Garrick says "Garrick is now 0.105.0." and then lists only what you have to do, one short line each. If there is nothing to do, it says "All good." The rest is under *Details*. Settings › About keeps the full report of the last update, also after a restart, and `python3 System/tools/release.py update --details` prints it again. When you update from the 0.104.0 app you still see the old report; the new one starts with the update after that (#955).
+- An update merges a file that you and Garrick both changed, such as a skill, a doc or a template, as long as the changes do not overlap. The merge is a commit of its own, so `git revert` on that commit gives you back your file and the `.new` beside it. Overlapping changes still wait for you as a `.new`. So do programs (every Python file), hooks, the remote access files, files with changes you have not committed, and a file whose earlier update you took back. A merge can read correctly and still be wrong: *Details* names each merged file and its commit, and the 0.104.0 app names the files in its own report (#956).
+- The Guide has two parts. *Use Garrick* is open and holds what you do in the app or say to your assistant. *Advanced* is folded and holds the add-ons, setup, the command line and how Garrick works. Search covers both and lists *Use Garrick* first, and the example is now under *Start here* (#957).
+- *When something fails* is a page of its own. The architecture page no longer carries the app's internal documents: they moved to `docs/decisions/` in the repository, and each old heading says where its text went (#957).
+- A release's macOS tests can run on the maintainer's own Mac, so they no longer wait for GitHub's macOS machines. Branch pull requests run on Linux only, and their summary names what is left for the release. The workflow that reruns a job without a runner now covers the acceptance run and the wall comparison too (#954).
+
+### Fixed
+
+- *Try it safely* said that the installer changes nothing outside the workspace. It can: with Claude Code or cmux on your Mac, it adds the Garrick band or the sidebar. The page now says what is changed and when, where the backup is, how to turn each part off, and how to install without them (#958).
+- The update no longer says that the kept hooks were not copied when the same update had just replaced them. When they do differ, Settings › About has a button that copies them (#955).
+- A git worktree inside a zone is no longer reported as a repository the update skipped when its main repository runs this workspace's wall check. When it does not, nothing checks the worktree's commits, and the update says so (#955).
+
 ## [0.104.0] - 2026-12-23
 
 ### Fixed

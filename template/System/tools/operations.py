@@ -301,6 +301,8 @@ DECLARED: Dict[str, Op] = {
     # Settings › About's Update the band (#898): the update's own band steps, from the release this workspace runs. It takes no field, so
     # no path: the places come from the assistant's settings and the copy the update keeps. Only the app's bridge.
     "band-update": _op((), (), "machine", retry="safe"),
+    # The update report's Update the hooks (#955): the update's own copy of its hook files. No field, so no path, for the same reason.
+    "hooks-refresh": _op((), (), "machine", retry="safe"),
     # Settings › Memory's unsaved values, counted by fade.py (#108): it only reads.
     "memory-preview": _op(("memory",), (), "none", retry="safe"),
     # A note from Explore's card (#206): read for its Preview, which only
@@ -422,6 +424,9 @@ DECLARED: Dict[str, Op] = {
     # System/garrick-usage.json. Only the app's bridge. It commits nothing and keeps no record here, as it is no
     # operation on the work; the settings say whether it counts at all.
     "count-card": _op(("card",), ("card",), "workspace", False, "safe"),
+    # What the Start here card records (#959): *Resume* pressed once, or the card closed, in System/generated/first-steps.json.
+    # Only the app's bridge. It commits nothing and keeps no record here.
+    "first-steps": _op(("done",), ("done",), "workspace", False, "safe"),
     # Remote access (preview): Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
     # sends it and nothing else does (page_action.py's PAGE_ONLY); the handler is the extra's own System/remote/
     # settings_actions.py, and without the extra the verb is refused in a sentence. `action` is one of page_action.REMOTE_ACTIONS.

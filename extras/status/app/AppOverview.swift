@@ -84,7 +84,8 @@ struct FirstSteps: Equatable {
 	var all: Bool { done.allSatisfy { $0 == true } }
 }
 
-// A step's one line: its title, the words to say (none where the step is a button of Garrick's own), and its place in the Guide. docs/first-session.md says
+// A step's one line: its title, the words to say (none where the step is a button of Garrick's own), what stands after them or instead of them, and its
+// place in the Guide. docs/first-session.md says
 // the same words in *The four steps*; tests/test_first_steps.py holds them together.
 struct FirstStep {
 	let title: String, say: String?, line: String, guide: String
@@ -93,9 +94,9 @@ struct FirstStep {
 let firstSteps = [
 	FirstStep(title: "Ask for something you need", say: "help me prepare my next supplier call", line: "",
 	          guide: "guide-first-session--1-say-what-you-need-to-prepare"),
-	FirstStep(title: "Give it one conversation", say: "file these as notes of my call", line: "", guide: "guide-first-session--2-give-it-one-conversation"),
+	FirstStep(title: "Give Garrick one conversation", say: "file these as notes of my call", line: "with your notes", guide: "guide-first-session--2-give-it-one-conversation"),
 	FirstStep(title: "Save where you stand", say: "wrap it", line: "", guide: "guide-first-session--4-save-where-you-stand"),
-	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on its row.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
+	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on your work's row.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
 ]
 
 final class OverviewModel: ObservableObject {
@@ -478,27 +479,35 @@ struct ThoughtLeftView: View {
 struct StartHereView: View {
 	@ObservedObject var o: OverviewModel
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			ForEach(firstSteps.indices, id: \.self) { i in row(i) }
+		// The step to do next: the first not done, one that cannot be read included. Its title alone is semibold.
+		let next = o.steps?.done.firstIndex { $0 != true } ?? 0
+		VStack(alignment: .leading, spacing: 8) {
+			Text("Say these to your assistant.").font(.caption).foregroundColor(.secondary)
+			ForEach(firstSteps.indices, id: \.self) { i in row(i, next: i == next) }
 		}
 	}
 
-	func row(_ i: Int) -> some View {
+	func row(_ i: Int, next: Bool) -> some View {
 		let step = firstSteps[i]
 		let done = o.steps?.done[i] == true
 		return HStack(alignment: .firstTextBaseline, spacing: 10) {
 			Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundColor(done ? .green : .secondary)
 				.accessibilityLabel(done ? "Done" : "Not done")
-			VStack(alignment: .leading, spacing: 2) {
-				Text(step.title).fontWeight(.semibold)
-				Text(step.say.map { "Say \u{201C}" + $0 + "\u{201D}" } ?? step.line).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+			VStack(alignment: .leading, spacing: 1) {
+				Text(step.title).fontWeight(next ? .semibold : .regular)
+				if let say = step.say {
+					HStack(alignment: .firstTextBaseline, spacing: 8) {
+						let lead = Text("Say ").foregroundColor(.secondary), tail = Text(step.line.isEmpty ? "" : " " + step.line).foregroundColor(.secondary)
+						Text("\(lead)\(Text("\u{201C}" + say + "\u{201D}"))\(tail)").fixedSize(horizontal: false, vertical: true)
+						Button("Copy") { o.copy(step: i) }.controlSize(.small).accessibilityLabel("Copy the words for " + step.title)
+							.accessibilityIdentifier("start-copy-\(i + 1)").reportFrame("start-copy-\(i + 1)")
+					}
+				} else {
+					Text(step.line).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+				}
 			}
 			Spacer(minLength: 8)
-			if step.say != nil {
-				Button("Copy") { o.copy(step: i) }.controlSize(.small).accessibilityLabel("Copy the words for " + step.title)
-					.accessibilityIdentifier("start-copy-\(i + 1)").reportFrame("start-copy-\(i + 1)")
-			}
-			Button("Guide") { o.guide(step: i) }.controlSize(.small).accessibilityLabel(step.title + " in the Guide")
+			Button("Guide") { o.guide(step: i) }.buttonStyle(.link).accessibilityLabel(step.title + " in the Guide")
 				.accessibilityIdentifier("start-guide-\(i + 1)").reportFrame("start-guide-\(i + 1)")
 		}
 		.accessibilityIdentifier("start-step-\(i + 1)").reportFrame("start-step-\(i + 1)")

@@ -4,12 +4,12 @@ The aim is to leave with a brief you can use and a next action you can find tomo
 
 ## The four steps
 
-In the Mac app, a new workspace opens its Overview on a card, *Start here*, with these four steps. Each step ticks itself when your workspace holds its result, so you never tick one, and the [worked example](example.md) counts for none of them.
+In the Mac app, a new workspace opens its Overview on a card, *Start here*, with these four steps. Say these to your assistant. Each step ticks itself when your workspace holds its result, so you never tick one, and the [worked example](example.md) counts for none of them.
 
 1. **Ask for something you need.** Say “help me prepare my next supplier call”. It is done when a project exists.
-2. **Give it one conversation.** Say “file these as notes of my call”. It is done when Meetings holds a page.
+2. **Give Garrick one conversation.** Say “file these as notes of my call” with your notes. It is done when Meetings holds a page.
 3. **Save where you stand.** Say “wrap it”. It is done when a piece of work has a resume point of its own.
-4. **Come back to it.** Press *Resume* on its row. It is done when you have pressed *Resume* once.
+4. **Come back to it.** Press *Resume* on your work's row. It is done when you have pressed *Resume* once.
 
 The card goes when all four are done, or when you close it. *Show it again*, in Settings under *About*, brings a closed card back. It asks you nothing, sends nothing and starts no assistant. A workspace that already has a piece of work with a resume point never shows it.
 

@@ -853,6 +853,20 @@ def start_here(d):
     return "start" in o["visible"], o["steps"], o["recorded"]
 
 
+def card_is_laid_out(d):
+    """The design gate's F1 and F2: *Copy* stands beside the words and *Guide* at the card's far edge, and the card is no more than 20 points
+    taller than the 245 it was."""
+    frames = lambda: {f["ident"]: f for f in d.ask("overview").get("frames", [])}
+    d.wait(lambda: {"overview-card-start", "start-copy-3", "start-guide-4"} <= set(frames()), 20, "the card's frames")
+    got = frames()
+    card = got["overview-card-start"]
+    for n in (1, 2, 3):
+        copy, guide = got["start-copy-%d" % n], got["start-guide-%d" % n]
+        assert copy["left"] + copy["width"] < card["left"] + 520, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
+        assert guide["left"] + guide["width"] > card["left"] + card["width"] - 30, "Guide %d is not at the far edge: %s in %s" % (n, guide, card)
+    assert card["height"] <= 265, "the card grew: %s" % card
+
+
 def steps_become(d, what, **want):
     d.wait(lambda: all((start_here(d)[1] or {}).get(k) is v for k, v in want.items()), 60, what)
 
@@ -892,6 +906,7 @@ def case_start_here_ticks_each_step_and_goes_when_all_four_are_done(d, fx, base)
     shown, s, recorded = start_here(d)
     assert shown and recorded == [], (shown, recorded)
     assert [s[k] for k in ("project", "meeting", "wrapped", "resumed", "closed")] == [False] * 5, s
+    card_is_laid_out(d)
     d.ask("overviewact", do="copy", step=3)
     assert d.ask("overview")["copied"] == 1
     d.ask("overviewact", do="guide", step=3)

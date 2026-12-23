@@ -287,4 +287,15 @@ PAGE_CASES = [
     "a project's fold in the threaded todo view survives a relaunch",
     "on the page a click opens a row's card and resting the pointer opens none",
     "on the page a one-job project's row has the button",
+         "N1: the Context pane with none says why and offers one button",      # todo-01060 (#969)
+         "N1: the Context pane with partial says why and offers one button",
+         "N1: the Context pane with partial with questions says why and offers one button",
+         "N1: the Context pane with fault says why and offers one button",
+         "N1: the Context pane with empty says why and offers one button",
+         "N1: the Context pane with with questions says why and offers one button",
+         "N1: the Context pane with looking says why and offers one button",
+         "N1: the Context pane with failed says why and offers one button",
+         "N1: a Context pane that has not read the list offers to try again",
+         "N1: Look now sends one request with no field and Try again reads again",
+         "N1: after Look now the list appears without a restart",
 ]

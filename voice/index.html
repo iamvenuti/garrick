@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Garrick: start voice</title>
+<style>
+body { font: 1.1rem/1.5 -apple-system, system-ui, sans-serif; max-width: 26rem; margin: 20vh auto 0; padding: 0 1.5rem; }
+</style>
+</head>
+<body>
+<p>Voice has started in Claude. You can close this page.</p>
+<p><a href="shortcuts://run-shortcut?name=Garrick">Start voice again</a></p>
+<script>
+location.href = "shortcuts://run-shortcut?name=Garrick";
+document.addEventListener("visibilitychange", () => window.close());
+window.addEventListener("focus", () => window.close());
+setTimeout(() => window.close(), 2500);
+</script>
+</body>
+</html>

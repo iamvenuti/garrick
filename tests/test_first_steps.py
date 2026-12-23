@@ -258,7 +258,7 @@ class TheWords(unittest.TestCase):
         self.assertIn('Text("%s")' % said, swift)
         self.assertIn(said, self.page.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0])
         self.assertEqual(["Ask for something you need", "Give Garrick one conversation", "Save where you stand", "Come back to it"], [s[0] for s in self.steps])
-        self.assertEqual(("with your notes", "Press Resume on your work's row."), (self.steps[1][2], self.steps[3][2]))
+        self.assertEqual(("with your notes", "Press Resume on the row of the work you saved."), (self.steps[1][2], self.steps[3][2]))
 
     def test_each_step_links_to_a_heading_the_guide_has(self):
         heads = {guide.page_id("first-session.md", guide.slug(h)) for h in re.findall(r"^## (.+)$", self.page, re.M)}

@@ -96,7 +96,7 @@ let firstSteps = [
 	          guide: "guide-first-session--1-say-what-you-need-to-prepare"),
 	FirstStep(title: "Give Garrick one conversation", say: "file these as notes of my call", line: "with your notes", guide: "guide-first-session--2-give-it-one-conversation"),
 	FirstStep(title: "Save where you stand", say: "wrap it", line: "", guide: "guide-first-session--4-save-where-you-stand"),
-	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on your work's row.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
+	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on the row of the work you saved.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
 ]
 
 final class OverviewModel: ObservableObject {

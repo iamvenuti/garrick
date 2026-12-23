@@ -1703,7 +1703,7 @@ struct AboutSettingsView: View {
 			// The full report as the update kept it, every line: there whenever About opens, after a restart too (R1 of the 0.105.0 review).
 			if let kept = rel["report"] as? String, !kept.isEmpty {
 				Fold(m, "update-kept", "Full report of the last update") {
-					Text(kept).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+					Text(kept).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
 						.textSelection(.enabled).accessibilityIdentifier("set-update-kept")
 				}
 			}

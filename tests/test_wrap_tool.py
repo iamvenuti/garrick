@@ -137,6 +137,21 @@ class Base(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
+class ListRules(Base):
+    """#939: a wrap adds its lines through the todo skill's Distil, so the list's rules hold at a wrap too."""
+
+    def test_a_wrap_that_adds_a_line_to_a_thread_at_its_cap_prints_the_warning_distil_prints(self):
+        write(self.root / "System" / "garrick-checks.json", '{"todo-thread-cap": 1}')
+        got = self.run_wrap(payload(todo={"add": ["[[Pricing]]: send the lane map \U0001F4C5 2026-12-01",
+                                                  "[[Pricing]]: send the tier sheet \U0001F4C5 2026-12-01"]}))
+        self.assertEqual("saved", got["outcome"], got)
+        self.assertTrue([n for n in got["notes"] if "over the cap of 1" in n], got["notes"])
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        self.assertIn("[[Pricing]]: send the lane map \U0001F4C5 2026-12-01\n", text)
+        self.assertIn("[[Pricing]]: send the tier sheet \U0001F4C5 2026-12-01\n", text)
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
 class Saved(Base):
     def test_a_wrap_is_saved_and_committed_in_its_zone_only(self):
         heads = {z: self.head(z) for z in CASES}

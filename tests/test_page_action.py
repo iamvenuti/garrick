@@ -436,6 +436,15 @@ class TestDistilVerbs(ActionCase):
         self.assertIn("- [ ] Acme Corp: Invoice for September and October (also in [Review](../../Wikis/Meetings/wiki/sources/review.md))\n",
                       (self.work / "Todo.md").read_text())
 
+    def test_edit_keeps_the_day_the_line_was_first_seen(self):
+        """#939: a line reworded on day 13 still expires on day 14."""
+        lines = [l for l in (self.work / "Todo.md").read_text().splitlines() if "Book the room" in l]
+        skill = pa.todo_skill(self.root)
+        write(self.work / ".todo-seen.json", json.dumps({skill.key(lines[0]): "2026-09-01"}))
+        self.act(verb="todo-edit", zone="Work", file="Todo.md", key=self.key("Book the room"), text="Book the large room")
+        new = [l for l in (self.work / "Todo.md").read_text().splitlines() if "large room" in l][0]
+        self.assertEqual("2026-09-01", json.loads((self.work / ".todo-seen.json").read_text()).get(skill.key(new)))
+
     def test_edit_refusals_change_nothing(self):
         before = (self.work / "Todo.md").read_bytes()
         head = git(self.work, "rev-parse", "HEAD")

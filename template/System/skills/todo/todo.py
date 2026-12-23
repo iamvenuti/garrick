@@ -230,6 +230,15 @@ def write_seen(zone: Path, seen: Dict[str, str]) -> None:
     os.replace(tmp, zone / LEDGER)
 
 
+def carry_seen(zone: Path, old: str, new: str) -> None:
+    """A line given new words keeps the day it was first seen (the keys are key()'s), so rewording it does not start
+    its expiry again. A ledger that does not hold the old line is left as it is."""
+    seen = read_seen(zone)
+    if old != new and old in seen:
+        seen[new] = seen.pop(old)
+        write_seen(zone, seen)
+
+
 def expire_days(root: Path, zone: str, given: Optional[int]) -> int:
     if given is not None:
         return given
@@ -518,6 +527,13 @@ def words(line: str) -> str:
     return re.sub(r"\s+", " ", text).strip().rstrip(".!").casefold()
 
 
+def same_line(a: str, b: str) -> bool:
+    """Whether two task lines say the same thing for the same thread: the thread link and the words, whatever
+    sources, tags or dates they carry."""
+    strip = lambda l: re.sub(r"\s+", " ", BLOCKS.sub("", TAG.sub("", DATE.sub("", PRIORITY.sub("", ALSO.sub("", SOURCE.sub("", l[6:]))))))).strip().rstrip(".!").casefold()
+    return strip(a) == strip(b)
+
+
 def thread_index(zone: Optional[Path]) -> Dict[str, List[str]]:
     """The zone's thread names: each folder name under `<Project>/Threads/`, case-folded, with the projects
     that have a thread of it. Reads this zone's own folder only; `{}` for none."""
@@ -682,6 +698,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
     proposals: List[dict] = []
     moved_out: List[str] = []
     gone: set = set()
+    rekeyed: List[Tuple[str, str]] = []                     # (the key before, the key after) of each line given new words
 
     def pool() -> List[int]:
         return [i for i, l in enumerate(lines) if l.startswith("- [ ] ") and i not in gone and mine and thread_of(l, names) == mine]
@@ -734,6 +751,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
                  for j, l in enumerate(lines)):
             notes.append("changed: %s: another line says that" % str(item.get("line"))[:40])
         else:
+            rekeyed.append((key(lines[i]), key(new)))
             lines[i] = new
             counts["merged" if item.get("merge") else "reworded"] += 1
     for item in plan.get("retired") or []:                # 4, before 3, so the cap sees the room it makes
@@ -756,13 +774,25 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
             moved_out += [first] + [lines[j] for j in block[1:]]
             gone.update(block)
             counts["retired"] += 1
-    adds = [a for a in (plan.get("new") or []) if isinstance(a, dict) and isinstance(a.get("text"), str) and a["text"].strip()]
-    if adds and not (label or party):
+    adds = [a for a in (plan.get("new") or []) if isinstance(a, dict)
+            and any(isinstance(a.get(k), str) and a[k].strip() for k in ("text", "line"))]
+    if any(not isinstance(a.get("line"), str) for a in adds) and not (label or party):
         notes.append("new: no thread and no party to open the line with")
-        adds = []
+        adds = [a for a in adds if isinstance(a.get("line"), str)]
     cap = thread_cap(root, zone.name)
     pending: List[str] = []
     for a in adds:                                         # 3. what is new
+        if isinstance(a.get("line"), str):                 # a line already written, as the wrap gives it
+            line = a["line"].strip()
+            line = line if line.startswith("- [ ] ") else "- [ ] " + line
+            if any(l.startswith("- [ ] ") and i not in gone and same_line(l, line) for i, l in enumerate(lines)) \
+                    or any(same_line(p, line) for p in pending):
+                counts["merged"] += 1
+                notes.append("A line was already on the list: %s" % line[6:86])
+            else:
+                pending.append(line)
+                counts["added"] += 1
+            continue
         text = re.sub(r"\s+", " ", a["text"]).strip()
         waiting = bool(a.get("waiting"))
         if waiting:
@@ -787,7 +817,9 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
             if not source or source in lines[i]:
                 counts["merged"] += 1
             elif direct(i):
-                lines[i] = fields_last(lines[i].rstrip() + " (also in %s)" % source)
+                new = fields_last(lines[i].rstrip() + " (also in %s)" % source)
+                rekeyed.append((key(lines[i]), key(new)))
+                lines[i] = new
                 counts["merged"] += 1
             else:
                 propose("edit", i, text=re.sub(r"^\[\[[^\]]*\]\]:\s*", "", lines[i][6:].rstrip()) + " (also in %s)" % source,
@@ -812,6 +844,8 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
             keep_out(zone, "Todo-expired-%d.md" % today.year, "%s: actions nobody triaged, %d" % (zone.name, today.year),
                      ["<!-- %s retired -->" % today.isoformat()] + moved_out)
         write(zone, lines)
+        for before, after in rekeyed:
+            carry_seen(zone, before, after)
     if proposals:
         have = {p["id"] for p in read_proposals(zone)}
         write_proposals(zone, read_proposals(zone) + [p for p in proposals if p["id"] not in have])

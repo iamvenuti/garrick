@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -475,6 +476,117 @@ def case_the_helper_is_asked_for_the_context_document(d, fx, base):
         assert '"context"' in d.ask("live")["inputs"], "the app does not name context in what it draws: %s" % d.ask("live")["inputs"]
     finally:
         clean(d)
+
+
+# ---- why there is a list, or none (#969) --------------------------------------------------------------------------
+
+def state_doc(vc, state, missing=(), look="", queue=None):
+    """The helper's document in one state: `queue` holds the questions of a list, else there is none. As the core's reader hands it on."""
+    body = dict(queue) if queue else {"api": 1, "today": TODAY, "readable": state == "whole", "scopes": [], "left": []}
+    body.update(state=state, missing=list(missing), look=look)
+    return vc.normalise(body, TODAY)
+
+
+def states(fq, seeds, vc):
+    """Each state of the pane with no document loaded left out: (name, document, the sentence, the button, whether a list is drawn)."""
+    queue = whole_queue(fq, seeds, vc)
+    return [("none", state_doc(vc, "none"), "Garrick has not looked through your whole workspace yet, so it cannot list what needs you.", "Look now", False),
+            ("partial", state_doc(vc, "partial", ["Personal", "the Knowledge wiki"]),
+             "Garrick has not looked at Personal and the Knowledge wiki yet, so it cannot say whether anything needs you.", "Look now", False),
+            ("partial with questions", state_doc(vc, "partial", ["Personal"], queue=queue), "Garrick has not looked at Personal yet.", "Look now", True),
+            ("fault", vc.unreadable(TODAY), "Garrick could not read the list.", "Try again", False),
+            ("empty", state_doc(vc, "whole"), "Nothing needs you.", "Look now", False),
+            ("with questions", state_doc(vc, "whole", queue=queue), "", "", True),
+            ("looking", state_doc(vc, "none", look="running"),
+             "Garrick is looking through your whole workspace now. The list appears here when it is done.", "Look now", False),
+            ("failed", state_doc(vc, "none", look="failed"), "Garrick could not finish looking through your workspace.", "Look now", False)]
+
+
+def one_state(name):
+    def case(d, fx, base):
+        fq, seeds, vc = modules()
+        _, doc, sentence, button, listed = [x for x in states(fq, seeds, vc) if x[0] == name][0]
+        try:
+            A.native_ready(d)
+            feed(d, doc)
+            d.ask("todoact", do="tab", tab="questions")
+            d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+            shots(d, "context-%s" % name.replace(" ", "-"))      # first, so a --fail-first-on run pictures the older pane too
+            st = state(d)
+            assert st.get("pane") == sentence, "the pane says %r, not %r" % (st.get("pane"), sentence)
+            assert st.get("button") == button, "the button is %r, not %r" % (st.get("button"), button)
+            assert bool(st["scopes"]) == listed, "a list is %s: %s" % ("drawn" if st["scopes"] else "not drawn", st["scopes"])
+            drawn = [i["label"] for i in d.ask("axtree")["items"] if i["role"] == "AXButton" and i["ident"] == "ctx-why-button"]
+            assert drawn == ([button] if button else []), "the pane draws the buttons %s" % drawn
+            if not listed:
+                assert not st.get("countShown"), "a count stands with no list under it"
+        finally:
+            clean(d)
+    case.__doc__ = "#969: the pane with %s says one plain sentence and offers one button." % name
+    return case
+
+
+def case_a_pane_that_has_not_read_the_list_says_so_and_offers_to_try_again(d, fx, base):
+    """#969: with no document yet (the helper gone) the pane says so, with one button."""
+    try:
+        A.native_ready(d)
+        d.ask("contextfeed", frozen=True, forced=False, off=True)
+        d.ask("todoact", do="tab", tab="questions")
+        st = state(d)
+        assert st.get("pane") == "Not read yet. Try again in a moment." and st.get("button") == "Try again", "the pane says %r, %r" % (st.get("pane"), st.get("button"))
+    finally:
+        clean(d)
+
+
+def case_look_now_sends_one_request_with_no_field_and_try_again_reads_again(d, fx, base):
+    """#969: Look now sends the verb `look-now` and nothing else; Try again asks the helper for the document again."""
+    fq, seeds, vc = modules()
+    nurture = fx.ws / "System" / "generated" / "nurture"
+    try:
+        A.native_ready(d)
+        feed(d, state_doc(vc, "none"))
+        d.ask("todoact", do="tab", tab="questions")
+        acts(d)
+        got = d.ask("axtree", press={"role": "AXButton", "label": "Look now"})
+        assert got.get("pressed") == 0, "Look now cannot be pressed: %s" % got
+        d.wait(lambda: acts(d, clear=False), 10, "the request")
+        sent = acts(d)
+        assert sent == [{"verb": "look-now"}], "Look now sent %s" % sent
+        feed(d, vc.unreadable(TODAY))
+        d.ask("bridge", clear=True)
+        assert d.ask("axtree", press={"role": "AXButton", "label": "Try again"}).get("pressed") == 0
+        assert {"reread": "context"} in state(d).get("sent", []), "Try again asks for nothing: %s" % state(d).get("sent")
+    finally:
+        time.sleep(3)                      # the run the press started ends before its records go
+        shutil.rmtree(str(nurture), ignore_errors=True)
+        clean(d)
+
+
+def case_after_look_now_the_list_appears_without_a_restart(d, fx, base):
+    """#969, end to end on the fixture: with no record the pane says so; Look now runs Nurture over the whole workspace; the pane then
+    has no sentence to say that it has not looked."""
+    nurture = fx.ws / "System" / "generated" / "nurture"
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    try:
+        marker = "def page_route(ws: Path) -> bool:\n"       # the scratch app sits in no Applications folder: its bridge counts as the page's
+        assert marker in original, "page_action.py has no page_route to stand in for"
+        script.write_text(original.replace(marker, marker + "    return True\n", 1), encoding="utf-8")
+        shutil.rmtree(str(nurture), ignore_errors=True)
+        A.native_ready(d)
+        d.ask("contextfeed", frozen=False, forced=False)
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d).get("coverage") == "none", 60, "the helper's document with no record")
+        assert d.ask("axtree", press={"role": "AXButton", "label": "Look now"}).get("pressed") == 0
+        d.wait(lambda: state(d).get("coverage") == "whole", 180, "the run to end and the list to be read again")
+        assert "has not looked" not in state(d).get("pane", ""), state(d).get("pane")
+    finally:
+        script.write_text(original, encoding="utf-8")
+        shutil.rmtree(str(nurture), ignore_errors=True)
+        clean(d)
+
+
+case_after_look_now_the_list_appears_without_a_restart.live = True      # the press reaches page_action.py (--worklive)
 
 
 # ---- the fix round after the release review (0.92.0) --------------------------------------------------------------------
@@ -1527,6 +1639,17 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("closing the queue works in the answers it took and only those", case_closing_the_queue_works_in_the_answers_it_took_and_only_those),
          ("a refused answer stays open and the one that stands in for it takes its place", case_a_refused_answer_stays_open_and_the_one_that_stands_in_for_it_takes_its_place),
          ("a bounded edit runs in the background one at a time and can be undone", case_a_bounded_edit_runs_in_the_background_one_at_a_time_and_can_be_undone),
+         ("N1: the Context pane with none says why and offers one button", one_state("none")),
+         ("N1: the Context pane with partial says why and offers one button", one_state("partial")),
+         ("N1: the Context pane with partial with questions says why and offers one button", one_state("partial with questions")),
+         ("N1: the Context pane with fault says why and offers one button", one_state("fault")),
+         ("N1: the Context pane with empty says why and offers one button", one_state("empty")),
+         ("N1: the Context pane with with questions says why and offers one button", one_state("with questions")),
+         ("N1: the Context pane with looking says why and offers one button", one_state("looking")),
+         ("N1: the Context pane with failed says why and offers one button", one_state("failed")),
+         ("N1: a Context pane that has not read the list offers to try again", case_a_pane_that_has_not_read_the_list_says_so_and_offers_to_try_again),
+         ("N1: Look now sends one request with no field and Try again reads again", case_look_now_sends_one_request_with_no_field_and_try_again_reads_again),
+         ("N1: after Look now the list appears without a restart", case_after_look_now_the_list_appears_without_a_restart),
          ("the helper is asked for the context document", case_the_helper_is_asked_for_the_context_document),
          ("answering the last question keeps the queue until it is closed and works in what it took", case_answering_the_last_question_keeps_the_queue_until_it_is_closed_and_works_in_what_it_took),
          ("closing while a wall question checks the file asks again when it opens again", case_closing_while_a_wall_question_checks_the_file_asks_again_when_it_opens_again),

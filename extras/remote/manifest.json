@@ -485,6 +485,13 @@
    "reason": "Records what the App's Start here card did. It has no meaning for a remote assistant."
   },
   {
+   "name": "look-now",
+   "kind": "verb",
+   "disposition": "internal",
+   "release": "none",
+   "reason": "The App's Look now button, which starts a look through the whole workspace. It has no meaning for a remote assistant."
+  },
+  {
    "name": "remote",
    "kind": "verb",
    "disposition": "internal",

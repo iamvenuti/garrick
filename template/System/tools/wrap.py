@@ -306,10 +306,9 @@ def new_note_text(text: str, job: dict, today: datetime.date) -> str:
 # The Todo list
 
 
-def todo_lines_after(text: str, job: dict, today: datetime.date) -> Tuple[str, List[str]]:
-    """Todo.md with this wrap's ticks and new lines, and what was already there."""
+def todo_ticks_after(text: str, job: dict, today: datetime.date) -> str:
+    """Todo.md with this wrap's ticks."""
     lines = text.split("\n")
-    notes: List[str] = []
     for want in job["tick"]:
         norm = gl.same_action(want)
         open_ = [i for i, l in enumerate(lines) if l.startswith("- [ ] ")]
@@ -319,25 +318,30 @@ def todo_lines_after(text: str, job: dict, today: datetime.date) -> Tuple[str, L
         if len(hit) > 1:
             raise failed("%d open lines in Todo.md say that: %s" % (len(hit), want[:80]))
         lines[hit[0]] = "- [x] " + lines[hit[0]][6:].rstrip() + " ✅ " + today.isoformat()
-    fresh = []
+    return "\n".join(lines)
+
+
+THREAD_LINK = re.compile(r"^(?:- \[ \] )?\[\[([^\]]*)\]\]:")
+
+
+def add_todo_lines(root: Path, zone: Path, job: dict, today: datetime.date, todo) -> List[str]:
+    """This wrap's new lines, added by the todo skill's Distil, so one piece of code decides what is new, what merges
+    and when a thread is over its cap (#939). What Distil says of them is returned."""
+    if not job["add"]:
+        return []
+    if not any(l.strip() == "## Inbox" for l in (zone / "Todo.md").read_text(encoding="utf-8").split("\n")):
+        raise failed("Todo.md has no Inbox section to add a line to")
+    groups: Dict[str, List[str]] = {}
     for want in job["add"]:
-        line = want if want.startswith("- [ ] ") else "- [ ] " + want
-        if any(gl.same_action(l) == gl.same_action(line) for l in lines + fresh if l.startswith("- [ ] ")):
-            notes.append("A line was already on the list: %s" % want[:80])
-            continue
-        fresh.append(line)
-    if fresh:
-        lines = [l for l in lines if not l.startswith(EXAMPLE_LINE)]       # the example goes with the first real action
-        inbox = next((i for i, l in enumerate(lines) if l.strip() == "## Inbox"), -1)
-        if inbox < 0:
-            raise failed("Todo.md has no Inbox section to add a line to")
-        stop = next((i for i in range(inbox + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-        last = max((i for i in range(inbox + 1, stop) if lines[i].strip()), default=None)
-        if last is None:
-            lines[inbox + 1:stop] = [""] + fresh + [""]
-        else:
-            lines[last + 1:last + 1] = fresh
-    return "\n".join(lines), notes
+        m = THREAD_LINK.match(want)
+        groups.setdefault(m.group(1) if m else "", []).append(want)
+    notes: List[str] = []
+    for label, lines in groups.items():
+        plan = {"new": [{"line": l} for l in lines]}
+        if label:
+            plan["thread"] = label
+        notes += todo.distil(root, zone, plan, today)["notes"]
+    return notes
 
 
 def todo_module(root: Path):
@@ -649,10 +653,10 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     # 3. the Todo ticks and new lines, then the archive of what was ticked before today
     if todo is not None:
         before = todo_path.read_text(encoding="utf-8")
-        changed, todo_notes = todo_lines_after(before, job, today)
-        notes += todo_notes
+        changed = todo_ticks_after(before, job, today)
         if changed != before:
             todo_path.write_text(changed, encoding="utf-8")
+        notes += add_todo_lines(root, zone, job, today, todo)
         archived = todo.archive(zone, today)
         if archived:
             notes.append("%d done line%s moved to the archive." % (archived, "" if archived == 1 else "s"))

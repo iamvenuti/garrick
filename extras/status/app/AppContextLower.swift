@@ -126,7 +126,7 @@ struct ContextLowerView: View {
 		if !over.isEmpty {
 			Button(over) { m.overPressed() }.buttonStyle(.link).font(.callout).accessibilityIdentifier("ctx-over")
 		}
-		ForEach(Array(l.lines.enumerated()), id: \.offset) { _, line in
+		ForEach(Array((m.scopes.isEmpty ? [] : l.lines).enumerated()), id: \.offset) { _, line in      // counts and ages stand with a list only (#969)
 			Text(verbatim: line).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-line")
 		}
 		if !l.kept.isEmpty {

@@ -183,7 +183,18 @@ ADDED = ["Settings, an update with nothing left to do says All good and nothing 
          "Settings, the dictation key message names the pane of the version and opens it",
          "K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero",
          # guide (#936): tools/app_check_shell.py
-         "every page of the Guide opens from its contents"]
+         "every page of the Guide opens from its contents",
+         "N1: the Context pane with none says why and offers one button",      # todo-01060 (#969)
+         "N1: the Context pane with partial says why and offers one button",
+         "N1: the Context pane with partial with questions says why and offers one button",
+         "N1: the Context pane with fault says why and offers one button",
+         "N1: the Context pane with empty says why and offers one button",
+         "N1: the Context pane with with questions says why and offers one button",
+         "N1: the Context pane with looking says why and offers one button",
+         "N1: the Context pane with failed says why and offers one button",
+         "N1: a Context pane that has not read the list offers to try again",
+         "N1: Look now sends one request with no field and Try again reads again",
+         "N1: after Look now the list appears without a restart"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

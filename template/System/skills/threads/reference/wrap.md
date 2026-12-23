@@ -273,7 +273,8 @@ focus, as under *No name given*). Then:
    the record. The history mover moves old ones whole.
 8. **Decide the actions.** They go to the zone's `Todo.md`, not the note, and
    never an action for work that is already done: `Todo.md` holds what is
-   still to do, and what this session did is the dated entry's.
+   still to do, and what this session did is the dated entry's. What makes a
+   line is in the `todo` skill's *One line, one commitment*.
    - **New lines** go in `todo.add`, each written as
      `- [ ] [[<Thread>]]: <action> 📅 <YYYY-MM-DD>`, in the format the list's
      header gives, the dates last (the leading `- [ ] ` may be left out). Open

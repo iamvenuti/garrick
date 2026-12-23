@@ -480,9 +480,9 @@ body.editing .editable {
       <svg class="cover-mark reveal" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Garrick's mark"><path fill="#F5F0E6" d="M22.75 6V58H8.5C7.12 58 6 56.88 6 55.5V8.5C6 7.12 7.12 6 8.5 6ZM26.75 32H58V55.5C58 56.88 56.88 58 55.5 58H26.75Z"/><path fill="#8EB1F5" d="M26.75 6H55.5C56.88 6 58 7.12 58 8.5V28H26.75Z"/></svg>
       <p class="kicker reveal">Garrick</p>
       <h1 class="deck-title deck-title--headline reveal editable" data-edit-id="cover-title">Leave any piece of work. Come back to the next action.</h1>
-      <p class="subtitle reveal editable" data-edit-id="cover-sub">Garrick keeps track of where each piece of your work stands. It reads what comes in, keeps it up to date, and lets finished work step aside, so Claude picks up where you stopped.</p>
+      <p class="subtitle reveal editable" data-edit-id="cover-sub">Garrick gives each piece of work a written state: where it stands, what comes next and who it's waiting on. You see them all on one list, correct what's wrong, and carry on in Claude or Codex.</p>
       <p class="byline reveal">Marco Venuti</p>
-      <aside class="notes">Two things in one line. The headline is what Garrick does for you: you can leave any piece of work and come back to its next action. The subtitle is what it does with your context to make that return worth trusting. The rest of the deck takes them in that order.</aside>
+      <aside class="notes">Two things in one line. The headline is what Garrick does for you: you can leave any piece of work and come back to its next action. The subtitle is how: each piece of work has a written state, you see them all on one list, and you can correct them. The state is written when you say "wrap it", so don't call it automatic.</aside>
     </section>
 
     <!-- ============================================================
@@ -527,8 +527,8 @@ body.editing .editable {
         <div class="card"><p class="card-eyebrow">Before you open a chat</p><h3 style="font-size:34px;">What comes next</h3></div>
         <div class="card"><p class="card-eyebrow">Before you open a chat</p><h3 style="font-size:34px;">Who you are waiting on</h3></div>
       </div>
-      <p class="slide-body reveal editable" data-edit-id="memory-lead">An assistant is only as useful as what it knows about your work.</p>
-      <p class="slide-body reveal editable" data-edit-id="memory-body" style="color:var(--blue-dark); font-weight:600;">Garrick puts them on one list, from notes you can read and correct.</p>
+      <p class="slide-body reveal editable" data-edit-id="memory-lead">Give each one a written state: where it stands, what comes next and who it's waiting on.</p>
+      <p class="slide-body reveal editable" data-edit-id="memory-body" style="color:var(--blue-dark); font-weight:600;">Garrick shows them all on one list, and you can correct any of them.</p>
       <aside class="notes">Concede what is true: with one line of work, the assistant's own project memory is probably enough, and those memories keep getting better. Don't claim that Garrick remembers more. The trouble starts with several pieces at once, when nothing shows them side by side in a form you can read and correct. Name no product here.</aside>
     </section>
 
@@ -782,24 +782,10 @@ body.editing .editable {
     </section>
 
     <!-- ============================================================
-         9. THE TWO DIMENSIONS
-         ============================================================ -->
-    <section class="slide slide--cream" data-title="Two things Garrick does">
-      <p class="kicker reveal">What the return rests on</p>
-      <h2 class="slide-title reveal editable" data-edit-id="two-title">Two things Garrick does</h2>
-      <div class="grid-2 reveal">
-        <div class="card"><p class="card-eyebrow">For you</p><h3>Convenience</h3><p>Leave any piece of work and come back to its next action. See all of your work on one page, and open any of it with Resume.</p></div>
-        <div class="card"><p class="card-eyebrow">With your context</p><h3>The context life cycle</h3><p>It takes context in, keeps it true, uses it within walls and lets it fade, so you can check the place you come back to.</p></div>
-      </div>
-      <p class="slide-body reveal editable" data-edit-id="two-body" style="color:var(--blue-dark); font-weight:600;">They meet in one place per piece of work: leaving writes it, coming back reads it.</p>
-      <aside class="notes">Everything so far was the first of the two. The second is what keeps it useful: a place to come back to only helps if what it says is still true, and you can open the note and correct it.</aside>
-    </section>
-
-    <!-- ============================================================
-         10. BEAT 6: the four stages
+         9. BEAT 6: the four stages
          ============================================================ -->
     <section class="slide slide--cream" data-title="One memory, walled use">
-      <p class="kicker reveal">The context life cycle</p>
+      <p class="kicker reveal">What the return rests on</p>
       <h2 class="slide-title reveal editable" data-edit-id="stages-title">One memory, walled use</h2>
       <div class="grid-3 reveal" style="gap:20px;">
         <div class="card card--navy" style="padding:18px 28px; gap:4px;"><p class="card-eyebrow">What you're working on</p><p>your files</p></div>
@@ -812,11 +798,11 @@ body.editing .editable {
         <div class="card" style="padding:36px; gap:12px;"><p class="card-eyebrow">3 · Use within walls</p><p>The right part of the record reaches the task. If your work holds other people's confidences, keep each in a walled zone. The assistant gets rules for what may not cross, and a limited check runs before a commit.</p></div>
         <div class="card" style="padding:36px; gap:12px;"><p class="card-eyebrow">4 · Let fade</p><p>Finished work steps aside with nothing in it lost. Old meetings and reading fade out of the way in stages, still findable.</p></div>
       </div>
-      <aside class="notes">Start with the top row: Garrick holds three things, what you're working on in your files, what was said in your meetings, and what you read in your library. A new install starts both wikis empty, and someone who never records a meeting may only ever have the first. One memory: every conversation is kept in one place, so you can find your own record. Walled use: the walls apply where material is used, not where it is stored. Walls matter most to people with a second party, such as two clients. Be straight about their limits: the rule is one the assistant follows, and the check catches links, exact paths and files copied whole. A name typed by hand or a paraphrase can pass. Fading covers old meetings and reading in the two wikis, never a piece of work, and nothing is deleted.</aside>
+      <aside class="notes">A place to come back to only helps if what it says is still true, and this slide is how Garrick keeps it that way. Start with the top row: Garrick holds three things, what you're working on in your files, what was said in your meetings, and what you read in your library. A new install starts both wikis empty, and someone who never records a meeting may only ever have the first. One memory: every conversation is kept in one place, so you can find your own record. Walled use: the walls apply where material is used, not where it is stored. Walls matter most to people with a second party, such as two clients. Be straight about their limits: the rule is one the assistant follows, and the check catches links, exact paths and files copied whole. A name typed by hand or a paraphrase can pass. Fading covers old meetings and reading in the two wikis, never a piece of work, and nothing is deleted.</aside>
     </section>
 
     <!-- ============================================================
-         11. BEAT 7: yours
+         10. BEAT 7: yours
          ============================================================ -->
     <section class="slide slide--cream" data-title="Yours, in plain files">
       <p class="kicker reveal">Where it lives</p>
@@ -836,7 +822,7 @@ body.editing .editable {
     </section>
 
     <!-- ============================================================
-         12. TRY IT ON AN INVENTED WEEK
+         11. TRY IT ON AN INVENTED WEEK
          ============================================================ -->
     <section class="slide slide--cream" data-title="Try it on an invented week first">
       <p class="kicker reveal">Before your own work</p>
@@ -851,7 +837,7 @@ body.editing .editable {
     </section>
 
     <!-- ============================================================
-         13. CLOSE
+         12. CLOSE
          ============================================================ -->
     <section class="slide slide--navy slide--statement" data-title="Two pieces of work, one month">
       <p class="kicker reveal">Yours to try</p>
@@ -867,7 +853,7 @@ body.editing .editable {
 <!-- Deck chrome: counter, dot navigation, keyboard hint, all outside the
      scaled stage so they stay a fixed size regardless of window size. -->
 <div class="deck-controls">
-  <span class="deck-counter"><span id="slideCurrent">1</span> / <span id="slideTotal">13</span></span>
+  <span class="deck-counter"><span id="slideCurrent">1</span> / <span id="slideTotal">12</span></span>
   <span class="deck-dots" id="deckDots"></span>
   <span class="kbd-hint">→ / space next · ← previous · N notes · E edit</span>
 </div>

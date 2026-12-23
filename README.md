@@ -6,31 +6,29 @@
 
 **Leave any piece of work. Come back to the next action.**
 
-Garrick keeps track of where each piece of your work stands. It reads what comes in, keeps it up to date, and lets finished work step aside, so Claude picks up where you stopped.
+Garrick gives each piece of work a written state: where it stands, what comes next and who it's waiting on. You see them all on one list, correct what's wrong, and carry on in Claude or Codex.
 
 Garrick is free and open source, for macOS. It runs on Claude Code or Codex, in their desktop apps or a terminal.
 
 ## Why Garrick
 
-Claude and Codex make it easy to have many pieces of work open at once. Each one moves a little, then waits, on someone else or on you. After a few days it is hard to say which one needs you, or what you were about to do in it.
+Claude and Codex make it easy to have many pieces of work open at once. Each one moves a little, then waits, on someone else or on you. After a few days it's hard to say which one needs you, or what you were about to do in it.
 
 If you work on one thing at a time, your assistant's own project memory is probably enough. Garrick is for people who keep several going:
 
-- **You see all of it on one list.** The [Garrick app](docs/extras/status-page.md) shows each piece of work with its next action and who it is waiting on, before you open a chat.
-- **You can read and correct what it says.** Say “wrap it” when you stop. Your assistant writes where the work stands, what comes next and what to keep in mind into a plain file. Press *Resume* to come back. In Claude's or Codex's desktop app it opens a new session in that work's folder with the request typed in, and you press Enter.
-- **The record is yours.** It is Markdown on your Mac, and both Claude and Codex can read it. What the assistant reads still goes to its provider. Your own folders stay as they are, and updates keep your edits.
+- **Each piece of work has a written state.** Say “wrap it” when you stop. Your assistant writes down where the work stands, what comes next, who it's waiting on and what to keep in mind. It's a briefing, not a replay of the chat.
+- **You see them all before you open a chat.** The [Garrick app](docs/extras/status-page.md) lists every piece of work with its next action. Press *Resume* and a new session opens in Claude's or Codex's desktop app with the request typed in. You press Enter.
+- **You can correct it, and it's yours.** The state is a plain Markdown file on your Mac, and Claude and Codex can both read it. What the assistant reads still goes to its provider. Your own folders stay as they are, and updates keep your edits.
 
 If you hold other people's confidences, you can also keep each client in a [walled zone](#what-garrick-keeps-for-you).
 
-It asks something in return. You install it from Terminal, you wrap when you stop, and your assistant reads more at the start of each session. It is early, and built from one person's working week.
+It asks something in return. You install it from Terminal, you wrap when you stop, and your assistant reads more at the start of each session. It's early, and built from one person's working week.
 
 ![The Overview in the Mac app, light, on the demo workspace. First, Waiting on you now, headed "Two things need you.": 3 late actions in Work, each on a line with the date it was due, and Open the list; then 5 items waiting in the inboxes, with Process the Inbox, Open the Work inbox and Open the Meetings inbox. Below it, Your work: six pieces of work, most recently touched first, each with its next step, when it was touched, its state, Waiting or Late, who it waits on, if anyone, its todo chip, Resume, Open and a wrench that opens its menu.](docs/assets/status-overview.png)
 
 ## Who it's for
 
 People who already use Claude or Codex every day and run several lines of work at once: a few projects, partners and internal asks, put down and picked up all day.
-
-It matters most when that work holds other people's confidences: advisors, account managers, people working with partners under NDA, and members of a team who handle separate internal projects. For two internal projects to have a wall, put each in its own walled zone, even if both belong to one company. A party tag is an index and holds nothing back.
 
 At work, use the assistant and account your employer approves. Files stay on your disk, but content the assistant reads goes to its provider. Garrick does not control the provider's retention or training settings.
 
@@ -58,19 +56,33 @@ Already set up? [Your first useful session](docs/first-session.md) takes one con
 
 ## What Garrick keeps for you
 
-Garrick holds three things in one place: what you're working on, in your files; what was said, in a record of your meetings; and what you read, in a library of what you've studied. When you ask it to process the inbox, it files mail, transcripts and documents into the right one. It asks before it corrects anything written there. Finished work steps aside, and old meetings and reading fade out of the way in stages, still findable.
+### Your project knows your world, not just your files
+
+Add your meetings and what you read, and any piece of work can draw on them. Both start empty, so you can begin with your files alone.
 
 ![Context is all you need. Articles and reports are ingested into Knowledge, a graph of what you read, linked by topic. Recordings and mail are ingested into Meetings, a graph of what was said, linked by who and what. Your files sit in a folder tree, what you're working on by subject: Work and Personal, projects inside, sources and deliverables inside a project. Your assistant draws on all three. Two graphs and a tree: what you read, what was said and what you're working on.](docs/assets/two-graphs-and-a-tree.png)
 
-- **A place to resume.** Each line of work has a note with the current decision, next action and deadline. Say “wrap it” before leaving or when you're interrupted, and “open [thread]” when you return.
-- **Two kinds of memory.** Meetings keeps conversations and correspondence with their sources. Knowledge keeps published material you read. [How Garrick keeps context](docs/context.md) shows its five stages: start small, take in, keep true, use within walls and let fade.
-- **Walled zones.** You mark a zone as walled, and its material stays in it. The assistant checks those rules before using a conversation for a project. In supported text files, a commit check catches links, embeds and paths that point into another walled zone, and files copied whole from one.
-- **Files you own.** Notes and history stay in the workspace. Claude Code and Codex can read the same record; their private chat history and app settings are separate.
-- **Short, speakable requests.** Use your app's voice features or dictation. Garrick supplies the naming and reply conventions; the app supplies the microphone and voice connection.
+Meetings keeps conversations and correspondence with their sources. Knowledge keeps published material you read. Claude Code and Codex can read the same record; their private chat history and app settings are separate.
+
+### The record stays usable
+
+When you ask, Garrick files what came in. It asks before it corrects anything. Finished work steps aside, and you can still find it. [How Garrick keeps context](docs/context.md) shows its five stages: start small, take in, keep true, use within walls and let fade.
+
+### Walls, if you hold confidences
+
+If you hold other people's confidences, put each client in its own walled zone. Your assistant follows the rule, and a check runs before each commit. The check has limits, so review what you share.
+
+This is for advisors, account managers, people working with partners under NDA, and members of a team who handle separate internal projects. For two internal projects to have a wall, put each in its own walled zone, even if both belong to one company. A party tag is an index and holds nothing back.
 
 > Each zone is either **walled** or **open**. What is in a walled zone stays in that zone; what is in an open zone may go anywhere. Knowledge and System reach every zone, and a conversation that touches two walled zones is split before it is filed.
 
-**What the walls mean:** they are rules for the assistant, backed by limited checks before a commit. Separate folders inside one zone do not create a wall; a walled zone does. A clean paraphrase can pass, and so can a name typed by hand across zones. Generated Word, PowerPoint and PDF contents are outside the text scan. The hook does not block chat replies, initial file writes or sending. Review anything you intend to share. [Principles and limits](docs/principles.md#the-threat-model) explain who the check is for and what it reads.
+**What the walls mean:** they are rules for the assistant, backed by limited checks before a commit. Separate folders inside one zone do not create a wall; a walled zone does. In supported text files, the check catches links, embeds and paths that point into another walled zone, and files copied whole from one. A clean paraphrase can pass, and so can a name typed by hand across zones. Generated Word, PowerPoint and PDF contents are outside the text scan. The hook does not block chat replies, initial file writes or sending. Review anything you intend to share. [Principles and limits](docs/principles.md#the-threat-model) explain who the check is for and what it reads.
+
+### Ask from your phone
+
+You don't need to be at your desk to know where your work stands. Set up [phone access](docs/extras/phone-access.md) and ask from your phone, by voice where your assistant's app supports it. Your Mac has to be awake and online. Garrick's own [remote access](docs/extras/remote-access.md) is a preview.
+
+At your desk, use your app's voice features or dictation. Garrick supplies the naming and reply conventions; the app supplies the microphone and voice connection.
 
 ## Try the fictional workspace
 

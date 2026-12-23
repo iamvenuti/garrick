@@ -46,13 +46,13 @@ A session can wait for you for hours while you are out: its notice appears on th
 - It is not quiet hours. A wait that is still open when they end is told then, if you are still away.
 - *A session needs me* is on, in the same list.
 
-One wait sends one message, also after Garrick or the Mac restarts. Several waits share one message, and the next message comes at least fifteen minutes later. If you come back or answer first, none is sent. When the bot refuses the message or there is no network, Garrick tries three times, a minute apart. If Garrick stops in the middle of sending, that one message may be lost. It is never sent twice.
+One wait sends one message, also after Garrick or the Mac restarts. Several waits share one message, and the next message comes at least fifteen minutes later. If you come back or answer first, none is sent. When the bot refuses the message or there is no network, Garrick tries three times, a minute apart. If Garrick stops in the middle of sending, that one message may be lost, and it is not sent a second time. What was sent is kept in `System/generated/notifications/away.json`. If that file is there and cannot be read, no message goes until you delete it.
 
 **What it says.** The same as the Mac's notice: the thread, and whether it waits for a question or an approval. It never holds the question itself or a line of a note. A session outside your workspace is not named. The link is the same for everybody and carries nothing about your work.
 
 **Make the shortcut, once, on the iPhone.** In the Shortcuts app, make a new shortcut named exactly `Garrick`, with one action: **Start Voice Conversation**, from the Claude app. Then tap the link in a message. It takes one tap after the message, measured on an iPhone with iOS 27: voice starts, and the page behind it closes. With the [Garrick connector](remote-access.md) set up in Claude, ask "what needs me?".
 
-**What it cannot know.** Garrick sees only the Mac it runs on. If you work on another computer, or read this screen for five minutes without touching anything, you look away and get a message. A program that moves the pointer or types may make you look present. Garrick.app must be running.
+**What it cannot know.** Garrick sees only the Mac it runs on. If you work on another computer, or read this screen for five minutes without touching anything, you look away and get a message. A program that moves the pointer or types may make you look present. Garrick.app must be running. The choice is one line in the workspace's `System/garrick-settings.json`: the app is the only place that offers it, but a session you let edit files can change that line too. What it could send is thread names, to your own paired chat.
 
 ## Working beside your desk
 

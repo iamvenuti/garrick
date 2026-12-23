@@ -309,7 +309,15 @@ def away(rows, ws: Path, now: Optional[float] = None, seen: Callable[[], Optiona
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return "busy"                       # the minute before is still sending
-        told = {k: v for k, v in lib._read_json(folder / AWAY_FILE, {}).items()
+        try:
+            kept = json.loads((folder / AWAY_FILE).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            kept = {}
+        except (OSError, ValueError):
+            kept = None
+        if not isinstance(kept, dict):          # a record that is there and does not read may hold this very wait: nothing goes
+            return "no record"
+        told = {k: v for k, v in kept.items()
                 if isinstance(v, dict) and isinstance(v.get("at"), (int, float)) and now - v["at"] < AWAY_DAYS * 86400}
         due = {}
         for r in rows if isinstance(rows, list) else []:

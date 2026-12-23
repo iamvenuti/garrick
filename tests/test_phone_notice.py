@@ -141,6 +141,15 @@ class TestTheRule(Case):
         self.assertEqual("nothing new", self.away(self.row(since="soon")))
         self.assertEqual([], self.bot.sent)
 
+    def test_a_record_that_is_there_and_does_not_read_sends_nothing(self):
+        self.assertEqual("sent", self.away(self.row()))
+        path = self.ws / "System" / "generated" / "notifications" / "away.json"
+        for n, broken in enumerate((b"{broken", b"[]", b"null", b"", b"\xff\xfe"), 1):
+            with self.subTest(broken=broken):
+                path.write_bytes(broken)
+                self.assertEqual("no record", self.away(self.row(), now=NOON + n * 1200))
+                self.assertEqual((1, broken), (len(self.bot.sent), path.read_bytes()))
+
     def test_an_answered_wait_sends_nothing_and_one_just_begun_is_left_a_minute(self):
         self.assertEqual("nothing new", self.away(self.row(state="working"), self.row("s2", state="idle")))
         self.assertEqual("nothing new", self.away(self.row(ago=20)))

@@ -32,12 +32,15 @@ LIMIT = 1_000_000
 
 # Why a call failed (#850): the only values an `error` line's reason can take. A reason that is not one of these is written as `internal`.
 REASONS = ("bad_request", "cancelled", "internal", "not_signed_in", "read_only", "needs_confirmation", "not_confirmed", "new_context",
-           "stale_handle", "no_handle", "refused")
+           "stale_handle", "no_handle", "refused",
+           "sessions_off", "not_this_mac", "bad_name", "too_many", "no_claude", "needs_the_mac", "not_started", "no_session")
 # The code a tool's refusal carries (`{"error": code}`), as the reason it is logged under. A code that is not here is a refusal, nothing more.
 REFUSAL_REASON = {"not_signed_in": "not_signed_in", "read_only": "read_only", "needs_confirmation": "needs_confirmation",
                   "not_confirmed": "not_confirmed", "new_context_required": "new_context", "change_zone": "new_context", "other_zone": "new_context",
                   "start_new_chat": "stale_handle",
                   "call_places_first": "no_handle", "failed": "internal"}
+# A Claude Code session that did not start, or was not there to end (#952): each code is its own fixed word.
+REFUSAL_REASON.update((code, code) for code in ("sessions_off", "not_this_mac", "bad_name", "too_many", "no_claude", "needs_the_mac", "not_started", "no_session"))
 
 
 def reason_of_exception(exc: BaseException) -> str:

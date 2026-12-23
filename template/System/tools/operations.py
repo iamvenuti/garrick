@@ -417,8 +417,9 @@ DECLARED: Dict[str, Op] = {
     # Connected services (#683): a service by its plain name, Check it or Leave it; the handler writes the patterns into the
     # read guard's two lists in the workspace's settings file. `add` is Add a service. Only the app's bridge.
     "connected-service": _op(("service", "choice", "add"), (), "workspace", retry="safe"),
-    # Answers (#683): Faster, Balanced or Fuller for Ask or Telegram, kept as the channel's tier and effort. Only the app's bridge.
-    "channel-answers": _op(("channel", "answers"), (), "workspace", retry="safe"),
+    # Answers (#683): Faster, Balanced or Fuller for Ask or Telegram, kept as the channel's tier and effort. `away` (#966): whether
+    # a session that waits sends a Telegram message when nobody is at the Mac. Only the app's bridge.
+    "channel-answers": _op(("channel", "answers", "away"), (), "workspace", retry="safe"),
     # The wrap (#645): the assistant's words in `input`, one JSON object, handed to System/tools/wrap.py, which does the lock,
     # the writes and the commit in the zone and answers with its receipt. A second run writes a second dated entry.
     "wrap": _op(("zone", "project", "thread", "input"), ("project", "thread"), "zone", True),
@@ -432,7 +433,7 @@ DECLARED: Dict[str, Op] = {
     # Remote access (preview): Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
     # sends it and nothing else does (page_action.py's PAGE_ONLY); the handler is the extra's own System/remote/
     # settings_actions.py, and without the extra the verb is refused in a sentence. `action` is one of page_action.REMOTE_ACTIONS.
-    "remote": _op(("action", "grant", "zone", "read", "write", "address", "adapter", "acknowledged", "request", "name"), (), "machine", retry="safe"),
+    "remote": _op(("action", "grant", "zone", "read", "write", "address", "adapter", "acknowledged", "request", "name", "on"), (), "machine", retry="safe"),
 }
 # The verbs that keep a durable record: what the page sends under the zone
 # lock and commits a note. `OPS` is the name page_action.py has used since

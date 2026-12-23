@@ -902,6 +902,15 @@ struct NotifySettingsView: View {
 						}
 					}
 				}
+				// The one notice that leaves this computer (#966): off until it is turned on here, and only with a chat paired.
+				if m.value(["notifications", "settings", "phone"]) != nil {
+					let on = m.bool(["notifications", "settings", "phone"]), paired = m.bool(["notifications", "phone_paired"])
+					SRow("nt-phone", "Tell my phone when I am away", hint: !paired ? "Pair a Telegram chat first. Ask your assistant to set it up."
+					     : !m.notify("needs-you") ? "Turn on \u{201C}a session needs me\u{201D} first." : "",
+					     help: "A session needs you, and this computer is locked or not used for 5 minutes. You get one Telegram message, with a link to talk to Claude. Quiet hours hold it.") {
+						Check(id: "nt-phone", label: "Tell my phone when I am away", on: on, disabled: !on && (!paired || !m.notify("needs-you"))) { m.setPhone($0) }
+					}
+				}
 				if m.value(["notifications", "settings", "morning"]) != nil && own["todo-summary"] == nil {
 					SRow("n-morning", "Morning summary") {
 						Menu1(id: "n-morning", label: "Morning summary", value: m.str(["notifications", "settings", "morning"], "all"),
@@ -1439,6 +1448,7 @@ struct RemoteSettingsView: View {
 							           typing: { m.typing = $0 }) { m.remote("rename", ["grant": id, "name": $0]) }
 						}
 					}
+					sessions(g, id)
 					writes(g)
 					Fold(m, "reach-" + id, "What it may reach") { reach(g, classes) }
 				}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
@@ -1487,6 +1497,35 @@ struct RemoteSettingsView: View {
 		let signed: String = place == "this computer" ? "an app on a computer" : place
 		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Signed in from " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
+
+	// May this connection start a Claude Code session here (#952)? The helper says why it cannot be turned on; one that is on can always be turned off.
+	@ViewBuilder func sessions(_ g: SetJSON, _ id: String) -> some View {
+		if let s = g["sessions"] as? SetJSON {       // an extra from before has no such switch: no row for one
+			let on: Bool = s["on"] as? Bool == true
+			let cannot: String = s["cannot"] as? String ?? ""
+			let shut: Bool = !on && !cannot.isEmpty
+			let open: Int = (s["open"] as? NSNumber)?.intValue ?? 0
+			HStack(alignment: .top, spacing: 8) {
+				Check(id: "remote-sessions-" + id, label: "It may start a Claude Code session on this Mac", on: on, disabled: shut, greyed: shut) {
+					m.remote("sessions", ["grant": id, "on": $0])
+				}
+				VStack(alignment: .leading, spacing: 2) {
+					Text("It may start a Claude Code session on this Mac").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+					Text(verbatim: shut ? cannot : RemoteSettingsView.sessionsHint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+						.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-hint-" + id)
+					if open > 0 {
+						HStack(alignment: .firstTextBaseline, spacing: 8) {
+							Text(verbatim: open == 1 ? "1 session is open." : String(open) + " sessions are open.").font(PageMeasure.font(PageMeasure.meta))
+								.accessibilityIdentifier("set-remote-sessions-open-" + id)
+							Act(id: "remote-sessions-end-" + id, title: open == 1 ? "End it" : "End them", small: true) { m.remote("sessions-end", ["grant": id]) }
+						}
+					}
+				}
+			}
+		}
+	}
+
+	static let sessionsHint = "The assistant can start one without you: Garrick cannot check that you said yes. A session can run commands, also outside its zone, and what your Claude Code settings allow runs without asking. Turning this off ends no session that is open."
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {

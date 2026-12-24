@@ -269,6 +269,25 @@ class TestNurture(Links):
         self.assertEqual(had, walls())
         self.assertTrue({self.rel(two) + ":%d" % n for n in range(1, 6)} <= set(out["left"]), out["left"])
 
+    def test_a_path_written_as_html_writes_it_or_after_the_heading_stays_too(self):
+        secret = self.root / "Zones" / "Personal" / "House" / "House.md"
+        write(secret, "---\ntitle: House\ntype: project\n---\n\n# House\n")
+        there = str(secret).replace(" ", "%20")
+        forms = ("&amp;path=", "&#38;path=", "#path=", "#a&amp;path=", "&amp;amp;path=")          # the last one no key names: the wall check reports it
+        notes = [write(self.acme / ("Form %d.md" % n), "See [it](%s%s%s).\n" % (KICKOFF, form, there)) for n, form in enumerate(forms)]
+        plain = write(self.acme / "Form plain.md", "See [it](%s).\n" % KICKOFF)
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "forms")
+        walls = lambda: sorted((f.path, f.message) for f in check.run_checks(self.root) if f.check == "walls" and "Form " in f.path)
+        had = walls()
+        self.assertEqual(len(forms), len({p for p, _ in had}))
+        self.run_tool("links", "--yes")
+        for form, note in zip(forms, notes):
+            with self.subTest(form=form):
+                self.assertIn("obsidian://", note.read_text())
+        self.assertEqual(had, walls())
+        self.assertNotIn("obsidian://", plain.read_text())
+
     def test_the_bare_forms_and_a_heading_are_written_as_links_and_code_is_left(self):
         self.run_tool("fix", "--yes")
         lines = self.notes.read_text().splitlines()

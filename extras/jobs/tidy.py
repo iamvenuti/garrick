@@ -31,8 +31,9 @@ kept as hashes in System/generated/status-tidy-open.json first, so that the next
 **One commit for one page**, through the repository's own hook, never with --no-verify, and only in a repository with no
 other change. A page a session may have open waits for the next night.
 
-**The limit** is MOST_CALLS assistant calls and MOST_COST dollars a night, failed calls included, inside the caps every job
-shares. They are counted in the jobs' ledger, so a second run on the same night has only what the first one left. What is
+**The limit** is MOST_PAGES pages changed, with or without a call, MOST_CALLS assistant calls and MOST_COST dollars a night,
+failed calls included, inside the caps every job shares. The pages are counted in the rows of *Tidied for you* and the calls
+in the jobs' ledger, so a second run on the same night has only what the first one left. What is
 over the limit waits, and nobody is asked. With the setting `tidy` on `ask` the step does nothing.
 
 System/generated/status-tidy.json keeps what was done and what was tried, by hash (finding_queue.py owns its shape): a page
@@ -74,6 +75,7 @@ import agent  # noqa: E402
 STATUS = HERE.parent / "status"            # System/status beside System/jobs, as extras/status is beside extras/jobs
 JOB = "gr-tidy"                            # the name its calls carry in the ledger: what the night's limit is counted by
 MOST_CALLS = 10                            # assistant calls a night, failed ones too
+MOST_PAGES = 10                            # pages changed a night, with or without a call
 MOST_COST = 3.0                            # dollars a night
 CALL_COST = 0.3                            # the budget of one call, and what must be left for one to start
 NIGHT = 20 * 3600                          # seconds that count as the same night: a second run finds what the first one spent
@@ -195,6 +197,17 @@ def spent(now: Optional[float] = None) -> Tuple[int, float]:
     mine = [e for e in agent.read_ledger(agent.ledger_path(), now, NIGHT / 3600) if e.get("job") == JOB and not e.get("refused")]
     lost = torn(agent.ledger_path(), now - NIGHT)
     return len(mine) + lost, sum(price(e) for e in mine) + CALL_COST * lost
+
+
+def changed(rows: List[dict], now: Optional[float] = None) -> int:
+    """How many pages this step changed on this night, from the rows of *Tidied for you*: a page that needed no call is in no ledger."""
+    now, n = time.time() if now is None else now, 0
+    for r in rows:
+        try:
+            n += r.get("kind") in KINDS and now - datetime.datetime.fromisoformat(r["at"]).timestamp() < NIGHT
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue
+    return n
 
 
 def may_call(now: Optional[float] = None) -> str:
@@ -617,6 +630,7 @@ class Night:
         plain = lambda f: re.sub(r":\d+$", "", f["path"])
         walled = {plain(f) for f in standing if self.table.always_asked(f) or self.table.asked(f)}      # a page with a question is the user's
         hidden, kept, tried = fq.later_hidden(ws, self.today), fq.kept_hashes(ws), fq.tidy_tried(ws)
+        done = {(r.get("path"), r.get("kind"), r.get("after")) for r in fq.tidy_read(ws)["done"]}          # an earlier run of this night: the record is older than it
         found: Dict[str, List[Page]] = {k: [] for k in KINDS}
         seen = set()
         for f in standing:
@@ -628,7 +642,7 @@ class Night:
             now = fq.file_hash(ws, path)
             other = {fq.later_key("other", path, fq.which_other(f)), fq.later_key("other", path, fq.which_other({"check": check, "message": said})),
                      fq.later_key("other", path), fq.later_key("note-long", path)}
-            if not now or now in tried.get(fq.later_key(kind, path), ()) or other & hidden or any(kept.get(k) == now for k in other):
+            if not now or (path, kind, now) in done or now in tried.get(fq.later_key(kind, path), ()) or other & hidden or any(kept.get(k) == now for k in other):
                 continue
             seen.add(path)
             if not self.fresh or self.looked.get("/".join(path.split("/")[:2])) != self.fresh:
@@ -1016,8 +1030,12 @@ def tidy(ws: Path, fq, today: datetime.date, tier: str, deadline: Optional[float
         why_wait = "the night's check did not look at every zone"
     failed: List[Tuple[Page, str]] = []           # a call that failed counts against its page only when another one of the night worked
     worked = False
+    tonight = changed(fq.tidy_read(ws)["done"])
     for i, p in enumerate(pages):
         fq.tidy_touch(ws, token)
+        if tonight + done >= MOST_PAGES:
+            waiting, why_wait = waiting + len(pages) - i, "the limit is %d pages a night" % MOST_PAGES
+            break
         if deadline is not None and deadline - time.time() < MARGIN + CALL_SECONDS:
             waiting, why_wait = waiting + len(pages) - i, "no time is left"
             break

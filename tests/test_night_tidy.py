@@ -818,14 +818,38 @@ class TestTheLimit(Night):
 
     def test_the_eleventh_page_waits_and_a_second_run_that_night_starts_no_new_budget(self):
         self.many(12)
-        self.assertIn("10 tidied, 0 left as they are, 2 for another night: the limit is 10 calls a night (10 of 10 calls", self.night('{"choice": 1}'))
+        self.assertIn("10 tidied, 0 left as they are, 2 for another night: the limit is 10 pages a night (10 of 10 calls", self.night('{"choice": 1}'))
         self.assertEqual(10, len(self.calls()))
         self.assertIn("0 tidied", self.night('{"choice": 1}'))
         self.assertEqual([], self.calls())
         self.assertEqual([fq.NIGHT_NEXT], self.small("links", ACME + "Loose 11.md", NO_PARENT))
         ledger = self.jobs / "ledger.jsonl"
         ledger.write_text("".join(json.dumps(dict(json.loads(l), ts=json.loads(l)["ts"] - 86400)) + "\n" for l in ledger.read_text().splitlines()))
+        self.a_day_later()
         self.assertIn("2 tidied", self.night('{"choice": 1}'))
+
+    def a_day_later(self):
+        data = self.tidy_file()
+        for r in data["done"]:
+            r["at"] = (dt.datetime.fromisoformat(r["at"]) - dt.timedelta(days=1)).isoformat()
+        write(self.ws.joinpath(*fq.TIDY_FILE), json.dumps(data))
+
+    def test_ten_pages_that_need_no_call_end_the_night_too(self):
+        """A project with no thread gives its notes their hub with no call, so no ledger sees them: the pages themselves are counted."""
+        shutil.rmtree(self.ws / ACME / "Threads")
+        self.many(12)
+        commits = lambda: int(git(self.zone, "rev-list", "--count", "HEAD"))
+        before = commits()
+        self.assertIn("10 tidied, 0 left as they are, 2 for another night: the limit is 10 pages a night (0 of 10 calls", self.night('{"choice": 1}'))
+        self.assertEqual(([], 10), (self.calls(), commits() - before))
+        self.assertIn("0 tidied, 0 left as they are, 2 for another night: the limit is 10 pages a night", self.night('{"choice": 1}'))
+        self.a_day_later()
+        self.assertIn("2 tidied, 0 left as they are, 0 for another night (0 of 10 calls", self.night('{"choice": 1}'))
+        self.assertEqual(12, commits() - before)
+
+    def test_ten_calls_that_change_nothing_end_the_calls(self):
+        self.many(12)
+        self.assertIn("0 tidied, 10 left as they are, 2 for another night: the limit is 10 calls a night (10 of 10 calls", self.night('{"choice": 0}'))
 
     def test_three_dollars_end_the_night_before_a_call_could_pass_them(self):
         self.many(8)
@@ -1063,7 +1087,7 @@ class TestTheSwitchInSettings(Night):
 
     def test_the_sentence_in_settings_says_the_limits_the_step_has(self):
         text = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
-        self.assertIn("Each night Garrick may use your assistant for up to %d pages and up to %g dollars; the rest waits for the next night." % (tidy.MOST_CALLS, tidy.MOST_COST), text)
+        self.assertIn("Each night Garrick may use your assistant for up to %d pages and up to %g dollars; the rest waits for the next night." % (tidy.MOST_PAGES, tidy.MOST_COST), text)
 
 
 class TestTheKindsAndTheirWords(unittest.TestCase):

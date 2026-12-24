@@ -354,7 +354,7 @@ MACOS_ONLY = {
 RUNS_ON_LINUX = {
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
-    "test_first_steps", "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
+    "test_first_steps", "test_jobs", "test_machine_checks", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
     "test_phone_notice",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",

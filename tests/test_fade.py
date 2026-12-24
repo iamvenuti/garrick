@@ -885,6 +885,23 @@ class RelativeLinksTest(Base):
         self.commit_all()
         self.assertNotIn(self.PAGE, [m["page"] for m in self.propose()["moves"]])
 
+    def test_a_link_in_code_of_any_form_or_in_a_comment_stays_and_one_in_a_list_follows(self):
+        to, there = self.link(self.hub), self.link(self.hub, self.THERE)
+        kept = ["Words.\n\n    [a](%s)\n    [[260401-acme-review]]\n\n\t[b](%s)\n", "So <code>[a](%s)</code> it is.\n", "<pre>\n[a](%s)\n</pre>\n", "Put aside <!-- [a](%s) --> here.\n",
+                "<!--\nOld:\n\n[a](%s) and [[260401-acme-review]]\n-->\n", "````\n```\n[a](%s)\n```\n[a](%s)\n````\n", "- one\n\n        [a](%s)\n"]
+        follow = ["- one\n\n    [a](%s)\n    - two\n\n        [b](%s)\n", "1. one\n\n   [a](%s)\n", "A line\n    [a](%s) of the same paragraph.\n", "An open <code>tag\n\n[a](%s)\n",
+                  "Code `<!--` then [a](%s).\n", "    code\n\nThen [a](%s).\n"]
+        fill = lambda f, x: f.replace("%s", x)
+        self.add(self.hub, "\n" + "\nNext.\n\n".join(fill(f, to) for f in kept + follow))
+        self.fade_it()
+        text = self.text(self.hub)
+        for f in kept:
+            with self.subTest(kept=f):
+                self.assertIn(fill(f, to), text)
+        for f in follow:
+            with self.subTest(follow=f):
+                self.assertIn(fill(f, there), text)
+
     def test_the_forms_of_a_link(self):
         to, there = self.link(self.hub), self.link(self.hub, self.THERE)
         forms = ['[a](%s "The review")', "[a](%s#Decisions)", "[a](<%s>)", "[a](<%s#What was said> 'x')", "[ref]: %s", '[ref]: <%s> "Title"',

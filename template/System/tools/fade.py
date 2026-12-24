@@ -95,6 +95,7 @@ Standard library only, Python 3.9 or later.
 from __future__ import annotations
 
 import argparse
+import bisect
 import copy
 import datetime
 import hashlib
@@ -181,6 +182,8 @@ NO_PATH = re.compile(r"^(?:[A-Za-z][\w+.-]*:|#|/|$)")
 OPEN_LINE = re.compile(r"^\s*[-*+] \[ \]")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`)")      # closed by as many ticks as it opened with
+LITERAL = re.compile(INLINE_CODE.pattern + r"|<!--(?s:.*?)(?:-->|\Z)|<(?P<tag>code|pre)\b[^>\n]*>(?s:(?:(?!\n[ \t]*\n).)*?)(?:</(?P=tag)>|(?=\n[ \t]*\n)|\Z)", re.I)
+LIST_MARK = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+")
 DONE_WORDS = ("done", "closed", "complete", "completed", "finished")
 PARKED_WORDS = ("parked", "paused", "pause", "on-hold", "on hold", "onhold", "hold", "dormant", "suspended",
                 "deferred")
@@ -579,6 +582,65 @@ def outside_code(line: str, fn: Callable[[str], str]) -> str:
     for m in INLINE_CODE.finditer(line):
         out += [fn(line[at:m.start()]), m.group(0)]
         at = m.end()
+    return "".join(out + [fn(line[at:])])
+
+
+def indented(lines: List[str], code: List[bool]) -> List[bool]:
+    """For each line, whether it is in a code block made by indenting: four spaces or a tab, after a blank line, and no more of
+    a list, whose own lines are indented by what their mark takes. `code` is fenced(lines)."""
+    out, blank, inside, need = [], True, False, 0
+    for line, fence in zip(lines, code):
+        if fence:
+            out.append(False)
+            blank, inside = False, False
+            continue
+        if not line.strip():
+            out.append(False)
+            blank = True
+            continue
+        wide = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        inside = wide >= need + 4 and (inside or blank)
+        out.append(inside)
+        if not inside:
+            m = LIST_MARK.match(line)
+            if m:
+                need = len(m.group(0).expandtabs(4))
+            elif blank and wide < need:
+                need = wide if wide >= 2 else 0          # the list, or its innermost part, has ended
+        blank = False
+    return out
+
+
+def literal(text: str) -> List[Optional[List[Tuple[int, int]]]]:
+    """For each line of `text`, what of it is text and not Markdown, so that a link in it is no link: None for a line of a code
+    block, fenced or made by indenting; else the spans of inline code, `<code>`, `<pre>` and HTML comments, which may run over
+    several lines. A comment never closed runs to the end; a tag never closed ends with its paragraph."""
+    lines = text.split("\n")
+    fences = fenced(lines)
+    code = [a or b for a, b in zip(fences, indented(lines, fences))]
+    out: List[Optional[List[Tuple[int, int]]]] = [None if c else [] for c in code]
+    if not any(c in text for c in ("`", "<")):
+        return out
+    plain = "\n".join(" " * len(line) if c else line for line, c in zip(lines, code))
+    starts, at = [], 0
+    for line in lines:
+        starts.append(at)
+        at += len(line) + 1
+    for m in LITERAL.finditer(plain):
+        n = bisect.bisect_right(starts, m.start()) - 1
+        while n < len(lines) and starts[n] < m.end():
+            if out[n] is not None:
+                out[n].append((max(m.start() - starts[n], 0), min(m.end() - starts[n], len(lines[n]))))
+            n += 1
+    return out
+
+
+def around(line: str, spans: List[Tuple[int, int]], fn: Callable[[str], str]) -> str:
+    """`line` with `fn` applied to each stretch of it outside `spans` (literal's, for this line)."""
+    out, at = [], 0
+    for a, b in spans:
+        out += [fn(line[at:a]), line[a:b]]
+        at = b
     return "".join(out + [fn(line[at:])])
 
 
@@ -1333,14 +1395,14 @@ def relink(text: str, moved: Dict[str, str], links: Links, here: str) -> str:
     else, pointed at where it went. Going dormant or to the archive, every
     such link is written with the grade's folder, so that a link written
     afresh later can be told from it; waking, a link that still lands on the
-    page is left as it is. A link in a code block, fenced or inline, is
-    text and is left as it is too."""
+    page is left as it is. A link in code of any form, or in an HTML
+    comment, is text and is left as it is too (literal)."""
     relative = relative_note(here)
     if not might_link(text, relative):
         return text
     lines = text.split("\n")
-    for n, (line, code) in enumerate(zip(lines, fenced(lines))):
-        if code:
+    for n, (line, spans) in enumerate(zip(lines, literal(text))):
+        if spans is None:
             continue
         table = line.lstrip().startswith("|")
 
@@ -1381,7 +1443,7 @@ def relink(text: str, moved: Dict[str, str], links: Links, here: str) -> str:
                 part = each_relative(part, part == line, relink_relative)
             return part
 
-        lines[n] = outside_code(line, both)
+        lines[n] = around(line, spans, both)
     return "\n".join(lines)
 
 
@@ -1407,9 +1469,9 @@ def rebased(root: Path, text: str, moved: Dict[str, str], links: Links, old: str
         return m.group(1) + rewritten(m.group(2), to, new) + m.group(3)
 
     lines = text.split("\n")
-    for n, (line, code) in enumerate(zip(lines, fenced(lines))):
-        if not code and "]" in line:
-            lines[n] = outside_code(line, lambda part: each_relative(part, part == line, one))
+    for n, (line, spans) in enumerate(zip(lines, literal(text))):
+        if spans is not None and "]" in line:
+            lines[n] = around(line, spans, lambda part: each_relative(part, part == line, one))
     return "\n".join(lines)
 
 

@@ -1650,9 +1650,10 @@ def tidied_card(ws, said=None) -> str:
         return ""
     lis = "".join(
         '<li class="cxa-row" data-tidy="1" data-kind="%s" data-path="%s" data-commit="%s" data-repo="%s"><div>%s</div>'
-        '<div class="muted">Garrick did this on its own. Undo puts the page back as it was.</div>'
+        '<div class="muted">%s</div>'
         '<button type="button" class="act" data-tidy-undo="1">Undo</button></li>'
-        % (E(r["kind"]), E(r["path"]), E(r.get("commit")), E(r.get("repo")), E(tidy_sentence(r, ws))) for r in reversed(rows))
+        % (E(r["kind"]), E(r["path"]), E(r.get("commit")), E(r.get("repo")), E(tidy_sentence(r, ws)),
+           E(TIDIED_WITH if r.get("with") else "Garrick did this on its own. Undo puts the page back as it was.")) for r in reversed(rows))
     return ('<details class="kept" id="tidied-for-you" data-n="%d"><summary><span class="kn">Tidied for you · %d</span></summary><ul>%s</ul></details>'
             '<style>#tidied-for-you{border-top:1px solid var(--line);padding:6px 0;margin:10px 0 0}#tidied-for-you summary{cursor:pointer;font-size:var(--fs-sub)}'
             '#tidied-for-you ul{list-style:none;margin:8px 0 0;padding:0}#tidied-for-you .cxa-row{display:grid;grid-template-columns:1fr auto;gap:2px 13px;'
@@ -2214,12 +2215,15 @@ def kept_document(rows: list, keeps: list, title: Callable[[str], str], qp) -> L
     return out
 
 
+TIDIED_WITH = "Garrick did this on its own. Somebody saved the page at the same moment, and that is in the same change, so Undo takes it back too."
+
+
 def tidied_document(ws) -> List[dict]:
     """Tidied for you (#763), as tidied_card lists it: each tidy-up that still stands, newest first, its plain line and the Undo request."""
     if tidy_mode(ws) != "auto":
         return []
     rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in tuple(TIDY_ANSWER) + NIGHT_KINDS and file_hash(ws, str(r.get("path"))) == r.get("after")]
-    return [{"text": tidy_sentence(r, ws), "note": "Garrick did this on its own. Undo puts the page back as it was%s." % (
+    return [{"text": tidy_sentence(r, ws), "note": TIDIED_WITH if r.get("with") else "Garrick did this on its own. Undo puts the page back as it was%s." % (
                 ", and takes the new %s away" % ("page" if r.get("count") == 1 else "pages") if r["kind"] == "night-split" else ""), "button": "Undo",
              "send": {"verb": "finding", "kind": r["kind"], "path": r["path"], "answer": "undo-bounded", "commit": r.get("commit"), "repo": r.get("repo")}}
             for r in reversed(rows)]

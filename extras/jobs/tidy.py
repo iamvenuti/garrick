@@ -703,14 +703,12 @@ class Night:
                         if not sha:
                             raise Left("write", "the commit took too long") if slow else Left("wall", "the commit was refused")
                         landed = True                     # from here on nothing is put back: it is in the history
-                        if any(self.ctx.git(repo, "show", "%s:%s" % (sha, n)).stdout != text for n, text in zip(names, pages.values())):
-                            self.mixed = True         # saved by another hand as git read it: it is all in the commit, and an Undo would take their words
-                            raise Left("meanwhile", "the page changed as it was committed")
-                        self.keep(dict(row, commit=sha))
+                        if self.keep_commit(repo, sha, plan):
+                            print("tidy: %s: tidied, together with what somebody saved at that moment" % p.zone)
                 except BaseException as e:
                     if landed:
                         if isinstance(e, (Left, SystemExit)):
-                            open_drop(self.ws)            # its row is kept, or it gets none; a row that could not be saved is made by recover()
+                            open_drop(self.ws)            # its row is kept; one that could not be saved is made by recover()
                         raise
                     with unstopped():
                         whole = self.take_back(repo, p.path, plan, p.text, wrote)
@@ -735,11 +733,10 @@ class Night:
             raise Left("write", "the change could not be saved (%s)" % (errno.errorcode.get(getattr(e, "errno", None) or 0) or type(e).__name__))
 
     def on_disk(self, path: str) -> Optional[str]:
-        """What a page holds now; None when it is no plain file, or no text."""
-        file = self.ws / path
+        """What a page holds now; None when it is no plain file, no text, or is reached through a link."""
         try:
-            return None if file.is_symlink() else file.read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+            return self.nurture.read_nofollow(self.ws, self.ws / path)
+        except (self.nurture.Held, OSError):
             return None
 
     def new_page(self, path: str, text: str) -> None:
@@ -773,6 +770,18 @@ class Night:
     def commit_of(self, repo: Path, mark: str) -> str:
         return self.ctx.git(repo, "log", "-1", "--format=%H", "--fixed-strings", "--grep=" + mark).stdout.strip()
 
+    def keep_commit(self, repo: Path, sha: str, plan: dict) -> bool:
+        """The row of a commit that is in. True when somebody saved a page as git read it: their words are in the commit too, and the row says so."""
+        def held(path: str) -> bytes:
+            return subprocess.run(["git", "show", "%s:%s" % (sha, (self.ws / path).relative_to(repo))], cwd=str(repo), env=agent.own_repo_env(),
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=60).stdout
+        row = dict(plan["row"], commit=sha)
+        mixed = any(hashlib.sha256(held(path)).hexdigest() != was for path, was in plan["wrote"].items())
+        if mixed:
+            row.update({"with": True, "after": hashlib.sha1(held(row["path"])).hexdigest()[:12]})
+        self.keep(row)
+        return mixed
+
     def keep(self, row: dict) -> None:
         """The row of *Tidied for you*, and that the page is not tried again in the state an Undo brings back."""
         fq, data = self.fq, self.fq.tidy_read(self.ws)
@@ -787,13 +796,14 @@ class Night:
         """Put back what the step wrote, each file only while it holds exactly that. A page saved by another hand stays, and with it every new
         page whose words the page does not hold any more. Nothing stays staged. True when everything is as it was."""
         names = [str((self.ws / path).relative_to(repo)) for path in plan["wrote"]]
-        same = lambda path: digest(self.on_disk(path) or "") == plan["wrote"][path]
+        same = lambda path, text: text is not None and digest(text) == plan["wrote"][path]
         whole = True
         if page in wrote:
-            whole = same(page)
+            held = self.on_disk(page)                    # read once: what is compared is what the write expects
+            whole = same(page, held)
             if whole:
                 try:
-                    self.nurture.write_nofollow(self.ws, self.ws / page, self.on_disk(page), old)
+                    self.nurture.write_nofollow(self.ws, self.ws / page, held, old)
                 except (self.nurture.Held, OSError):
                     whole = False
         now = (self.on_disk(page) or "").replace("\r\n", "\n")
@@ -801,11 +811,12 @@ class Night:
         for path in wrote:
             if path == page or not os.path.lexists(str(self.ws / path)):
                 continue
-            if same(path) and (whole or moved_to(self.on_disk(path)) in now):
+            text = self.on_disk(path)
+            if same(path, text) and (whole or moved_to(text) in now) and self.not_in_history(repo, path):
                 try:
-                    os.unlink(str(self.ws / path))
+                    unlink_nofollow(self.nurture, self.ws, path)
                     continue
-                except OSError:
+                except (self.nurture.Held, OSError):
                     pass
             kept = True
         for wait in (0, 0.2, 0.4, 0.6):                  # another git may hold the index for a moment
@@ -815,12 +826,21 @@ class Night:
                 break
         return whole and not kept
 
+    def not_in_history(self, repo: Path, path: str) -> bool:
+        """Whether git holds no page of this name: only a page the step made itself is ever taken away. Read from the last commit, since the
+        step stages its own."""
+        r = self.ctx.git(repo, "ls-tree", "--name-only", "HEAD", "--", str((self.ws / path).relative_to(repo)))
+        return r.returncode == 0 and not r.stdout.strip()
+
     def recover(self) -> Optional[str]:
         """Put back what a run that was killed in the middle left, by the hashes it wrote first and by the same rule; a commit it made and
         did not note gets its row. What it did, in words, or ""; None when it cannot be done now, and nothing else may start."""
-        plan = open_read(self.ws)
-        if plan is None:
+        if not os.path.lexists(str(self.ws.joinpath(*OPEN_FILE))):
             return ""
+        plan = open_read(self.nurture, self.ws)
+        if plan is None:
+            open_drop(self.ws)
+            return "the record of a stopped run could not be read, so nothing was put back and the record is dropped"
         row = plan["row"]
         file = self.ws / row["path"]
         repo = self.ctx.repo_of(file)
@@ -832,11 +852,12 @@ class Night:
                 sha = self.commit_of(repo, plan["mark"])
                 if sha:
                     if not any(r.get("commit") == sha for r in self.fq.tidy_read(self.ws)["done"]):
-                        self.keep(dict(row, commit=sha))
+                        self.keep_commit(repo, sha, plan)
                     open_drop(self.ws)
                     return ""
-                old = self.ctx.git(repo, "show", "HEAD:%s" % file.relative_to(repo)).stdout
-                if digest(old) != plan["was"]:            # somebody committed since: it is theirs now
+                held = self.ctx.git(repo, "show", "HEAD:%s" % file.relative_to(repo))
+                old = held.stdout
+                if held.returncode or digest(old) != plan["was"]:            # somebody committed since: it is theirs now
                     open_drop(self.ws)
                     return ""
                 left = [path for path in plan["wrote"] if path != row["path"] or self.on_disk(path) != old]
@@ -884,22 +905,37 @@ def open_write(ws: Path, plan: dict) -> None:
     os.replace(str(new), str(path))
 
 
-def open_drop(ws: Path) -> None:
+def unlink_nofollow(nurture, ws: Path, path: str) -> None:
+    """Delete one file below the workspace, its folder opened without following a link."""
+    fd = nurture.open_nofollow(ws, (ws / path).parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        ws.joinpath(*OPEN_FILE).unlink()
-    except OSError:
+        os.unlink(Path(path).name, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def open_drop(ws: Path) -> None:
+    nurture = tool("nurture")
+    try:
+        unlink_nofollow(nurture, ws, "/".join(OPEN_FILE))
+    except (nurture.Held, OSError):
         pass
 
 
-def open_read(ws: Path) -> Optional[dict]:
-    """What a killed run was about to write, when the file says it in its own form and names pages this step may touch; else None."""
+def open_read(nurture, ws: Path) -> Optional[dict]:
+    """What a killed run was about to write, when the file is one this step writes: the page and, for a long page alone, the new pages beside
+    it, each named after it; else None. It is read through no link."""
+    hexes = lambda n, x: isinstance(x, str) and re.fullmatch(r"[0-9a-f]{%d}" % n, x)
     try:
-        plan = json.loads(ws.joinpath(*OPEN_FILE).read_text(encoding="utf-8"))
+        plan = json.loads(nurture.read_nofollow(ws, ws.joinpath(*OPEN_FILE)))
         row, wrote = plan["row"], plan["wrote"]
         page = row["path"]
-        good = row["kind"] in KINDS and page in wrote and re.fullmatch(r"Garrick-Bounded: [0-9a-f]{8}", plan["mark"]) and isinstance(plan["was"], str) \
-            and isinstance(row["before"], str) and all(may_tidy(x) and x.rsplit("/", 1)[0] == page.rsplit("/", 1)[0] and isinstance(h, str) for x, h in wrote.items())
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        new = [x for x in wrote if x != page]
+        good = row["kind"] in KINDS and page in wrote and re.fullmatch(r"Garrick-Bounded: [0-9a-f]{8}", plan["mark"]) and hexes(64, plan["was"]) \
+            and hexes(12, row["before"]) and hexes(12, row["after"]) and row["repo"] == "/".join(page.split("/")[:2]) and isinstance(row["to"], str) \
+            and all(may_tidy(x) and hexes(64, h) for x, h in wrote.items()) and all(x.startswith(page[:-len(".md")] + " ") and "/" not in x[len(page):] for x in new) \
+            and (row["count"] == len(new) > 0 if row["kind"] == SPLIT else not new)
+    except (nurture.Held, OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return plan if good else None
 
@@ -1068,7 +1104,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("tidy: no System/status/finding_queue.py, or a core older than this step", file=sys.stderr)
         return EXIT_NO_STATUS
     fq = fq_module("finding_queue")
-    if fq.tidy_mode(ws) != "auto" and not ws.joinpath(*OPEN_FILE).exists():
+    if fq.tidy_mode(ws) != "auto" and not os.path.lexists(str(ws.joinpath(*OPEN_FILE))):
         print("tidy: " + ASKS)
         return 0
     before = {sig: signal.signal(sig, stopped) for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}

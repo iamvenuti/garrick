@@ -604,14 +604,62 @@ if __name__ == "__main__":"""
         self.assertNotIn(self.MINE, git(self.zone, "show", "HEAD"))
         self.assertEqual(' M "%s"\n' % PRICING[len(WORK):], git(self.zone, "status", "--porcelain"))
 
-    def test_words_that_slip_into_the_commit_get_no_undo(self):
-        self.long()
-        self.at_git("commit -q", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / PRICING))
-        self.assertIn("1 left", self.night('{"move": [1]}'))
-        self.assertIn(self.MINE, self.text(PRICING))
-        self.assertEqual(1, len(self.new()))
-        self.clean()
-        self.parked()
+    def test_words_that_slip_into_the_commit_are_named_on_its_row(self):
+        for name, how, args in (("a long page", "move", [1]), ("killed before the row", "move", [1]), ("a parent", "choice", 1)):
+            with self.subTest(name=name):
+                page = LOOSE if how == "choice" else PRICING
+                self.record(("links", LOOSE, NO_PARENT)) if how == "choice" else self.long()
+                head = self.head()
+                before = self.text(page)
+                self.at_git("commit -q", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / page))
+                said = self.night(json.dumps({how: args}))
+                (self.bin / "git").unlink()
+                if name.startswith("killed"):                  # the commit is in, and the run died before it noted it
+                    data = self.tidy_file()
+                    row = dict(data["done"][0], before="0" * 12, after="1" * 12)
+                    row.pop("with", None)
+                    mark = git(self.zone, "log", "-1", "--format=%b").strip().splitlines()[-1]
+                    new = page.rsplit("/", 1)[0] + "/" + self.new()[0]
+                    shutil.rmtree(self.ws / "System/generated")
+                    write(self.ws.joinpath(*tidy.OPEN_FILE), json.dumps({"was": "0" * 64, "mark": mark, "wrote": {page: "0" * 64, new: tidy.digest(self.text(new))}, "row": row}))
+                    self.night()
+                else:
+                    self.assertIn("1 tidied, 0 left", said)
+                    self.assertIn("together with what somebody saved", self.out)
+                self.assertIn(self.MINE, self.text(page))
+                self.clean()
+                rows = fq.tidied_document(self.ws)
+                self.assertEqual([fq.TIDIED_WITH], [r["note"] for r in rows])
+                self.assertIn("in the same change", fq.tidied_card(self.ws))
+                self.assertFalse(self.ws.joinpath(*tidy.OPEN_FILE).exists())
+                sys.path.insert(0, str(REPO / "extras/status"))
+                import engine
+                got = engine.undo_bounded(self.ws, rows[0]["send"]["repo"], rows[0]["send"]["commit"], page)
+                self.assertTrue(got["ok"], got)
+                self.assertEqual(before, self.text(page))
+            self.tearAway(head)
+
+    def test_a_save_between_two_reads_of_the_put_back_stays(self):
+        """What is compared is what is written over: a page saved after it was compared is never overwritten."""
+        for at in (1, 2, 3):
+            with self.subTest(read=at):
+                self.long()
+                head, old = self.head(), self.text(PRICING)
+                night = tidy.Night(self.ws, fq, TODAY)
+                wrote = old + "\nThe step wrote this.\n"
+                (self.ws / PRICING).write_text(wrote)
+                plan, real, reads = {"was": tidy.digest(old), "wrote": {PRICING: tidy.digest(wrote)}}, night.on_disk, []
+
+                def on_disk(path):
+                    reads.append(path)
+                    if len(reads) == at:
+                        (self.ws / PRICING).write_text(wrote + self.MINE)
+                    return real(path)
+                night.on_disk = on_disk
+                night.take_back(self.zone, PRICING, plan, old, [PRICING])
+                if len(reads) >= at:
+                    self.assertIn(self.MINE, self.text(PRICING))
+            self.tearAway(head)
 
     def test_a_stop_and_a_time_out(self):
         for name, mine in (("untouched", ""), ("words added", self.APPEND)):
@@ -705,6 +753,40 @@ if __name__ == "__main__":"""
             self.assertEqual(todo, self.text(WORK + "Todo.md"))
             self.clean()
 
+    def test_a_record_the_step_did_not_write_takes_no_file_away_and_is_dropped(self):
+        mine, draft, near = (PRICING.replace("Pricing.md", n) for n in ("Notes of mine.md", "Draft.md", "Pricing Notes of mine.md"))
+        for path in (mine, near):
+            write(self.ws / path, "# Mine\n\nWords nobody else has.\n")
+        commit_all(self.zone)
+        write(self.ws / draft, "# Draft\n\nNot committed.\n")
+        out = self.top / "outside"
+        write(out / "Page Victim.md", "# Victim\n")
+        write(out / "Page.md", "")
+        (self.ws / ACME / "Linked").symlink_to(out)
+        linked = ACME + "Linked/Page.md"
+        files = [self.ws / mine, self.ws / draft, self.ws / near, out / "Page Victim.md"]
+        sha = lambda f: tidy.digest(f.read_text())
+
+        def plan(page, others, **row):
+            return json.dumps({"was": sha(self.ws / page), "mark": "Garrick-Bounded: 0123abcd", "wrote": dict({page: "a" * 64}, **{x: sha(self.ws / x) for x in others}),
+                               "row": dict({"kind": "night-split", "path": page, "repo": "Zones/Work", "before": "0" * 12, "after": "1" * 12, "to": "x", "count": len(others)}, **row)})
+        dropped = "could not be read, so nothing was put back"
+        for name, text, words in (("another note and a draft", plan(PRICING, [mine, draft]), dropped), ("a page git holds, named as the step names one", plan(PRICING, [near]), ""),
+                                  ("a wrong count", plan(PRICING, [near], count=2), dropped), ("a parent with a new page", plan(PRICING, [near], kind="night-parent"), dropped),
+                                  ("through a link", plan(linked, [ACME + "Linked/Page Victim.md"]), ""), ("cut short", plan(PRICING, [near])[:80], dropped), ("no JSON object", "[1]", dropped)):
+            for mode in ("auto", "ask"):
+                with self.subTest(name=name, tidy=mode):
+                    self.settings(tidy=mode)
+                    write(self.ws.joinpath(*tidy.OPEN_FILE), text)
+                    self.night()
+                    self.assertEqual([True] * 4, [f.exists() for f in files])
+                    self.assertFalse(self.ws.joinpath(*tidy.OPEN_FILE).exists())
+                    self.assertEqual(1 if words else 0, self.out.count(dropped))
+        kept = write(self.top / "kept.json", plan(PRICING, [near]))
+        self.ws.joinpath(*tidy.OPEN_FILE).symlink_to(kept)                       # the record itself is a link: not read, and only the link goes
+        self.night()
+        self.assertIn(dropped, self.out)
+        self.assertEqual((True, False), (kept.exists(), os.path.lexists(str(self.ws.joinpath(*tidy.OPEN_FILE)))))
 
 class TestNothingIsLost(unittest.TestCase):
     BEFORE = "---\na: 1\nb:\n  - x\n---\n\n# T\n\nOne.\n\nOne.\n\n| a |\n|---|\n\n```\ncode\n\nmore\n```\n\n- l\n- m\n"

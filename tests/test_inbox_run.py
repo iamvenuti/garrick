@@ -135,11 +135,10 @@ class TestTheRun(RunCase):
         before = self.heads()
 
         def act():
-            for n in names[:3]:
+            for n in names[:4]:
                 shutil.move(str(self.work / "Inbox" / n), str(self.acme / "Sources" / n))
             page = self.root / "Wikis" / "Meetings" / "wiki" / "sources" / "261102-acme-call.md"
             write(page, meeting_page("Work", "[acme]", "Acme call"))
-            (self.work / "Inbox" / "d.eml").unlink()
             intake.ask_question(self.root, self.work / "Inbox" / "e.eml", "Acme Review or Birch Entry?",
                                 [("Acme Review", "File it in Acme Review"), ("Birch Entry", "File it in Birch Entry")], "2026-11-02")
         out = self.run_with(act)
@@ -387,7 +386,8 @@ class TestTheRun(RunCase):
         self.drop("Personal", "b.eml")
 
         def act():
-            (self.work / "Inbox" / "a.eml").unlink()
+            shutil.move(str(self.work / "Inbox" / "a.eml"), str(self.acme / "Sources" / "a.eml"))
+            write(self.home / "Garden" / "Sources" / "b.eml", (self.home / "Inbox" / "b.eml").read_text())
             (self.home / "Inbox" / "b.eml").unlink()
         out = self.run_with(act)
         self.assertEqual("Personal: filed 1; Work: filed 1", out["say"])
@@ -555,6 +555,125 @@ class TestLiteralPaths(RunCase):
         left = git(self.work, "status", "--porcelain").strip().splitlines()
         self.assertEqual(1, len(left))
         self.assertTrue(left[0].startswith("M ") and left[0].endswith('ab.md"'), left)
+
+
+class TestNoItemIsLost(RunCase):
+    """#975: after a refused commit every item that commit would have filed is back in the inbox it came from, byte for byte,
+    whichever repository refused, and the saved copy goes only when nothing needs it."""
+
+    def saved_copies(self):
+        where = self.jobs / "inbox-run"
+        return sorted(p.name for p in where.rglob("*.eml")) if where.is_dir() else []
+
+    def test_a_mail_the_wikis_commit_refuses_is_back_in_its_zones_inbox_and_not_counted_as_filed_975(self):
+        item = self.drop("Work", "a.eml")
+        bytes_before = item.read_bytes()
+        fixtures.stand_in_hook(self.wikis, "exit 1\n")
+
+        def act():
+            shutil.move(str(item), str(self.wikis / "Meetings" / "raw" / "a.eml"))
+        out = self.run_with(act)
+        self.assertEqual("failed", out["state"])
+        self.assertTrue(item.exists(), "the mail is in neither place")
+        self.assertEqual(bytes_before, item.read_bytes())
+        self.assertNotIn("filed", out["say"])
+        self.assertIn("A commit was refused", out["say"])
+        self.assertEqual([], self.saved_copies())
+
+    def test_a_transcript_from_the_meetings_inbox_is_back_too_975(self):
+        item = self.wikis / "Meetings" / "raw" / "inbox" / "call.txt"
+        write(item, "A: hello\nB: hi\n")
+        fixtures.stand_in_hook(self.wikis, "exit 1\n")
+
+        def act():
+            shutil.move(str(item), str(self.wikis / "Meetings" / "raw" / "261102-call.txt"))
+        out = self.run_with(act)
+        self.assertEqual("A: hello\nB: hi\n", item.read_text())
+        self.assertNotIn("filed", out["say"])
+
+    def test_the_one_the_zone_committed_stays_filed_and_the_one_the_wiki_refused_is_back_975(self):
+        a, b = self.drop("Work", "a.eml"), self.drop("Work", "b.eml")
+        fixtures.stand_in_hook(self.wikis, "exit 1\n")
+
+        def act():
+            shutil.move(str(a), str(self.acme / "Sources" / "a.eml"))
+            shutil.move(str(b), str(self.wikis / "Meetings" / "raw" / "b.eml"))
+        out = self.run_with(act)
+        self.assertFalse(a.exists())
+        self.assertTrue((self.acme / "Sources" / "a.eml").exists())
+        self.assertTrue(b.exists(), "the mail the wiki refused is gone")
+        self.assertEqual({"filed": 1, "questions": 0, "needs": 0}, out["places"]["Work"])
+        self.assertEqual([], self.saved_copies())
+
+    def test_both_repositories_refusing_puts_both_back_975(self):
+        a, b = self.drop("Work", "a.eml"), self.drop("Work", "b.eml")
+        was = (a.read_bytes(), b.read_bytes())
+        fixtures.stand_in_hook(self.wikis, "exit 1\n")
+        fixtures.stand_in_hook(self.work, "exit 1\n")
+
+        def act():
+            shutil.move(str(a), str(self.acme / "Sources" / "a.eml"))
+            shutil.move(str(b), str(self.wikis / "Meetings" / "raw" / "b.eml"))
+        out = self.run_with(act)
+        self.assertEqual(was, (a.read_bytes(), b.read_bytes()))
+        self.assertNotIn("filed", out["say"])
+
+    def test_a_new_file_of_the_same_name_is_not_written_over_975(self):
+        a = self.drop("Work", "a.eml")
+        was = a.read_bytes()
+        fixtures.stand_in_hook(self.wikis, "exit 1\n")
+
+        def act():
+            shutil.move(str(a), str(self.wikis / "Meetings" / "raw" / "a.eml"))
+            write(a, "a newer mail\n")
+        self.run_with(act)
+        self.assertEqual("a newer mail\n", a.read_text())
+        self.assertEqual(was, (self.work / "Inbox" / "a (put back).eml").read_bytes())
+
+    def test_a_skipped_item_is_neither_filed_nor_put_back_975(self):
+        a = self.drop("Work", "a.eml")
+
+        def act():
+            intake.skip(self.root, a, "thin", "2026-11-02")
+        out = self.run_with(act)
+        self.assertFalse(a.exists())
+        self.assertEqual("Work: 1 skipped", out["say"])
+        self.assertEqual([], self.saved_copies())
+
+    def test_an_item_the_call_only_deleted_is_put_back_975(self):
+        a = self.drop("Work", "a.eml")
+        out = self.run_with(a.unlink)
+        self.assertTrue(a.exists())
+        self.assertEqual("Nothing was filed.", out["say"])
+
+    def test_an_item_left_in_a_repository_left_as_it_is_keeps_the_copy_and_says_where_975(self):
+        a = self.drop("Work", "a.eml")
+
+        def act():
+            shutil.move(str(a), str(self.acme / "Sources" / "a.eml"))
+            write(self.work / "Acme Review" / "Acme Review.md", "changed\n")
+        out = self.run_with(act)
+        self.assertEqual(["a.eml"], self.saved_copies())
+        self.assertIn("A saved copy", out["say"])
+        self.assertIn("inbox-run", out["say"])
+        self.assertNotIn("a.eml", out["say"])
+
+    def test_a_run_that_stops_midway_puts_the_item_back_975(self):
+        a = self.drop("Work", "a.eml")
+
+        def act():
+            a.unlink()
+        with mock.patch.object(ir, "commit", side_effect=OSError("stopped")):
+            write(self.wikis / "Meetings" / "wiki" / "sources" / "x.md", "x\n")
+            out = self.run_with(lambda: (act(), write(self.acme / "Sources" / "n.md", "n\n")))
+        self.assertEqual("failed", out["state"])
+        self.assertTrue(a.exists())
+
+    def test_a_copy_left_by_a_run_that_was_killed_puts_its_item_back_before_the_next_run_975(self):
+        write(self.jobs / "inbox-run" / "999999" / "Work" / "old.eml", "an old mail\n")
+        out = self.run_with(lambda: None)
+        self.assertEqual("an old mail\n", (self.work / "Inbox" / "old.eml").read_text())
+        self.assertFalse((self.jobs / "inbox-run" / "999999").exists())
 
 
 class TestTheBackupFolder(RunCase):

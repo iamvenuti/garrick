@@ -171,6 +171,37 @@ If macOS asks whether Mail may write to the folder, allow it. One rule and one s
 
 The new Outlook for Mac cannot run a script from a rule, so drag and drop is the simple route. With a work or school account, Power Automate can export each mail as a `.eml` to a OneDrive folder that syncs to your Mac, and a scheduled job can move it into the zone's `Inbox`. Your organisation's policies decide whether that is allowed; ask before you build it.
 
+## One job that fetches everything
+
+The scripts above fetch one thing each. `gr-fetch`, a job of the [scheduled jobs](scheduled-jobs.md) extra, runs all of them every hour, in plain code: it calls no assistant, commits nothing and files nothing. It only brings what is new into the inboxes, and sorting it still waits for "process the inbox".
+
+You say what to fetch in `System/fetch-sources.json`. It is your file: Garrick ships none, and an update never writes it. Each source has a name, a title, a command and a time limit:
+
+```json
+{"sources": [
+  {"name": "mail-work", "title": "Mail, Work", "timeout": 300,
+   "command": ["/usr/bin/python3", "~/garrick/extras/fetch/imap_fetch.py", "--config", "~/.config/garrick/work-mail.json"]},
+  {"name": "notes", "title": "Notes by mail", "timeout": 300,
+   "command": ["/usr/bin/python3", "~/garrick/extras/fetch/notes_mail.py", "--config", "~/.config/garrick/notes-mail.json", "--workspace", "~/Garrick"]}
+]}
+```
+
+- `name`: lower-case letters, digits, `.`, `_` and `-`, and no two the same. `title` is what you read; leave it out and the name is shown.
+- `command`: a list of words, run without a shell, from the workspace. `~` is expanded. The paths above are to a copy of Garrick that you keep outside the workspace; the fetch scripts are run from there, and `install.py` does not copy them in.
+- `timeout`: seconds, from 5 to 1800, 300 when left out.
+
+**What a source does.** It saves what is new into an inbox, exits 0 when it answered, even with nothing, and prints `ITEMS <n>`. Both scripts above do that. Any script of yours that does the same can be a source, so support for a recorder or another service can stay outside Garrick. Nothing else a source prints is read, kept or logged.
+
+**One source cannot stop another.** Each runs on its own, with everything it starts, and ends at its limit. A source that fails, takes too long or prints no `ITEMS` line is tried once more, after the others. If it fails again the run fails, and the job's row names it. The whole run stays within 3000 seconds (the job's own limit is 3300), so each source gets its limit or a fair share of the time left. The last result of each source (last try, last answer, last new item, number of items, error) is kept in `fetch.sources.json` in the jobs folder.
+
+A file that is not there is no failure: the run says how to make one. A file that is not good JSON fails the run and says where. A source with a fault is reported, and the others still run. *Run now* in the Garrick App fetches every source. From a terminal, `--only <name>` fetches one (repeatable); a name that is not declared runs nothing.
+
+**A source that needs an assistant.** Some recordings must be checked against your rules before their transcript is downloaded. When a source has something new, it can start that check as a job of its own, `python3 System/jobs/job.py <name> --agent --detach -- <command>`, under the usual caps. The fetch does not wait for it, the job is listed as *started by fetch*, and when it gives no answer the source decides nothing and tries again next hour.
+
+**Load it** as any job: copy `System/jobs/launchd/garrick.gr-fetch.plist` to `~/Library/LaunchAgents/`, edit the copy, run it once by hand, then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/garrick.gr-fetch.plist`.
+
+**Moving from scripts of your own.** Declare each as a source in `System/fetch-sources.json` (give it an `ITEMS <n>` line if it has none), load `gr-fetch`, confirm one good run in the job's row, then unload your old jobs. Nothing they saved moves.
+
 ## Plus addresses: let the address carry the party
 
 Most providers deliver mail for `you+anything@example.com` to `you@example.com`. Garrick reads the part after the `+`: when it is a party's tag, such as `you+acme@gmail.com`, that is a strong hint the mail is Acme's, even on a webmail address that would never name a party by itself. Copy or forward mail to the plus address that matches the party, and a filter on that address can label it for the zone.

@@ -303,6 +303,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     print("%s: %d new message%s saved to %s" % (stamp, len(saved), "" if len(saved) == 1 else "s", cfg["inbox"]))
+    print("ITEMS %d" % len(saved))       # what the fetch job counts (jobs/fetch_job.py)
     return 0
 
 

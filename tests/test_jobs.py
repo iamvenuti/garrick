@@ -1407,7 +1407,7 @@ class GarrickPrefixTest(FakeAssistants):
 
     def test_every_shipped_job_runs_under_its_label_and_the_prefix(self):
         plists = sorted((JOBS / "launchd").glob("*.plist"))
-        self.assertEqual(["garrick.gr-backup.plist", "garrick.gr-nightly.plist", "garrick.gr-notes.plist",
+        self.assertEqual(["garrick.gr-backup.plist", "garrick.gr-fetch.plist", "garrick.gr-nightly.plist", "garrick.gr-notes.plist",
                           "garrick.gr-reading-sweep.plist", "garrick.gr-sessions.plist", "garrick.gr-telegram.plist", "garrick.gr-todo-sweep.plist",
                           "garrick.gr-whats-open.plist"], [p.name for p in plists])
         # The Telegram receiver is a service, not a timed job (#570): it keeps itself alive and is not run through job.py.

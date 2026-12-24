@@ -37,6 +37,8 @@ Before the first step, the nightly job runs `release.py latest --background` onc
 
 `--only STEP`, repeatable, runs those steps alone, in the same order, without the release check: `--only effort --only recall`. A name that is not a step is a usage error and runs nothing. `launchd/garrick.gr-sessions.plist` runs those two steps as `gr-sessions`, listed as *Session history*, for a second computer you work on ([two computers that both run sessions](../machines.md#two-computers-that-both-run-sessions)). It passes `--also` and `--moved` on as `gr-nightly` does. Do not load it on a computer that loads `gr-nightly`.
 
+`fetch_job.py`, run as `gr-fetch`, brings in what waits at each of your sources every hour ([ways in](ways-in.md#one-job-that-fetches-everything)). To move from fetch scripts and jobs of your own: declare each script in `System/fetch-sources.json`, load `gr-fetch`, confirm one good run, then unload the old jobs. A job that a source starts is listed as *started by fetch*.
+
 ### Nurturing the context each night
 
 `extras/jobs/nurture_sweep.py`, the nightly job's first step, runs the [`nurture` skill](../commands.md#nurturing-the-context)'s mechanical kind with nobody watching, and calls no assistant. It runs the workspace's own `System/tools/nurture.py nightly`, which gathers what `check.py` and `wiki_lint.py` find, and what `drift.py` last saved, since a scheduled job cannot read a cloud folder. It applies the fixes that have exactly one right answer: a link broken by a rename with exactly one candidate in the repository's history, a deliverable without its date prefix, a thread missing from its hub's list, a status synonym, a note path written as code that leads to exactly one live note and not into another walled zone, and a thread's note with no `parent:`. A person page's link to the entity page of where the person works is never among them: it is asked about page by page, and written only on that page's own yes. Wall, attribution and judgment findings never change overnight: they wait in the day's report, `System/generated/nurture/<YYYY-MM-DD>.md`, for you to say "nurture the context".
@@ -168,6 +170,7 @@ Every job Garrick ships runs under a name that starts with `gr-`, and its plist'
 |---|---|---|---|
 | `gr-nightly` | `garrick.gr-nightly` | every night at 05:15 | no |
 | `gr-sessions` | `garrick.gr-sessions` | every night at 05:30 | no |
+| `gr-fetch` | `garrick.gr-fetch` | every hour | no; a source may start a job that does |
 | `gr-todo-sweep` | `garrick.gr-todo-sweep` | every night at 05:45 | yes |
 | `gr-reading-sweep` | `garrick.gr-reading-sweep` | every morning at 06:00 | yes |
 | `gr-notes` | `garrick.gr-notes` | every hour, at ten past | yes, only when a note needs work |

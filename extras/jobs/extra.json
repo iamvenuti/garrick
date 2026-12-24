@@ -43,6 +43,10 @@
     },
     {
      "kind": "launchd",
+     "label": "garrick.gr-fetch"
+    },
+    {
+     "kind": "launchd",
      "label": "garrick.gr-notes"
     },
     {

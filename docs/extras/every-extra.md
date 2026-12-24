@@ -73,7 +73,7 @@ A Claude Code mod: the current thread, its status and how full the context is, a
 
 ## Mail and Telegram
 
-The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: one private chat with your work threads. [Its page](ways-in.md) says how to set it up.
+The scripts that save mail, and notes you mail to yourself, into the inboxes, and the Telegram receiver: one private chat with your work threads. [Its page](ways-in.md) says how to set it up.
 
 - **Needs** the Garrick App first.
 - **Needs** python3: runs the script and the receiver; the receiver runs with /usr/bin/python3, which trusts the macOS Keychain.

@@ -139,6 +139,23 @@ def save_graph_place(ws: Path, value: str) -> str:
     return value
 
 
+TIDY_CHOICES = ("auto", "ask")      # `tidy` (#763): Garrick tidies by itself, or asks. Kept beside the graph's place for the same reason
+
+
+def save_tidy(ws: Path, value: str) -> str:
+    """Keep whether Garrick tidies by itself, leaving the rest of the file as it is. Only a value of TIDY_CHOICES is written."""
+    if value not in TIDY_CHOICES:
+        raise ValueError("Garrick tidies by itself (auto) or asks (ask), not %r" % (value,))
+    found = lib(ws)
+    if found is None:
+        raise NoAccessor("cannot find System/tools/garrick_lib.py, which keeps the settings")
+    found.migrate_shared_settings(ws)
+    saved = found.read_settings(ws)
+    saved["tidy"] = value
+    found._write_settings(Path(ws), saved)
+    return value
+
+
 def migrate(ws: Path) -> List[str]:
     """Copy anything a Garrick before 0.25.0 left in
     System/generated/status-settings.json into the committed settings file,

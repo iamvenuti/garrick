@@ -4,6 +4,26 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- At night Garrick tidies small things with your assistant: a note that does not say where it belongs, a link that could mean two pages, and a page that is too long. The assistant only chooses, and a script makes the change and checks that no paragraph is lost. Each fix is one commit. *Tidied for you* lists the newest 40, each with Undo. **This starts by itself after the update if you have the nightly job.** It changes at most 10 pages a night and spends at most 3 dollars, inside the limits all jobs share, and what is left waits for the next night. To turn it off: Settings › Older pages › *Tidy small things by itself*. That switch is in this release's Mac app; until you have built it, put `"tidy": "ask"` in `System/garrick-settings.json` (#970).
+- One scheduled job, `gr-fetch`, brings in what is new from every source you declare in `System/fetch-sources.json`: a mailbox, notes you mail to yourself, or a script of your own. It runs each hour and calls no assistant. A source that fails is tried once more and does not stop the others, and the job says which one failed. You load the job yourself; an update never touches your sources file (#976).
+- A mail to yourself can be a note. `notes_mail.py` takes it as yours only when the mail server shows that you sent it. Any other mail that carries your address is saved as an ordinary file. Keep that mailbox for mail delivered to it, and never import mail into it (#976).
+- `nightly.py --only` runs only the steps you name. A second job, `gr-sessions`, uses it on another computer you work on, so Time and Cost and Recall on that computer have its sessions too. The check warns if you load it beside the nightly job on one computer (#974).
+
+### Changed
+
+- The Context tab asks only what you alone can decide: what crosses a wall, whose something is, which fact is right. What is only untidy stands in one closed line, such as "38 small things Garrick could not tidy", with the reason for each. An older Mac app does not show that line. It counts nowhere as something that needs you. With `tidy` on `ask`, the tab asks as before (#970).
+- Garrick asks before it files a mail into Knowledge when its sender, one of its recipients or an address in the header lines of a mail forwarded in it belongs to one of your parties. Every zone can read Knowledge. The scheduled reading job leaves such a mail in the inbox with a question. A newsletter with no such address is still filed with no question.
+- The Mac app's helper reads much less when a note changes. On the demo workspace a repeated pass takes about 0.15 seconds of processor time, down from 0.8. The Explore page is written again when you next look at it, and no longer each time a note changes (#938).
+
+### Fixed
+
+- *Process the Inbox* no longer loses a mail when the commit that would file it is refused. The mail goes back to the inbox it came from, and the message counts only what was filed (#975).
+- Old `obsidian://` links to any page of either wiki are rewritten. Before, most were left. A relative link now follows its page when the page fades, and again when it comes back (#944).
+- A project, a thread or a zone can no longer be called *Claude* or *Agents*. Its note would be a file that assistants read as instructions. The check names a folder that already has one (#982).
+- The Office reader refuses a file that declares a document type in any text encoding, UTF-16 included (#983).
+
 ## [0.106.0] - 2026-12-24
 
 ### Added

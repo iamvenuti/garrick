@@ -165,6 +165,57 @@ class LoadedAgent(Machine):
             self.assertEqual([], check.launchd_labels())
 
 
+class TwoNightJobs(Machine):
+    """#974: gr-sessions runs two of gr-nightly's steps, for a second computer. launchctl is a stand-in on PATH."""
+
+    BOTH = ("garrick.gr-nightly", "garrick.gr-sessions")
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        patch = mock.patch.dict(os.environ, {"PATH": "%s:/usr/bin:/bin" % self.bin})
+        patch.start()
+        self.addCleanup(patch.stop)
+        write(self.root / "System" / "jobs" / "nightly.py", "")
+
+    def loaded(self, *labels):
+        rows = "PID\tStatus\tLabel\n-\t0\tcom.apple.Finder\n" + "".join("-\t0\t%s\n" % l for l in labels)
+        self.asked = self.home / "asked"
+        (self.bin / "rows").write_text(rows)
+        stub = self.bin / "launchctl"
+        stub.write_text("#!/bin/sh\necho \"$*\" >> '%s'\ncat '%s'\n" % (self.asked, self.bin / "rows"))
+        stub.chmod(0o755)
+
+    def test_both_loaded_is_one_warning_that_says_what_to_do(self):
+        self.loaded(*self.BOTH)
+        for role in (None, "solo", "server"):
+            if role:
+                self.role(role, name="mini")
+            found = self.findings()
+            self.assertEqual(["warning"], [f.severity for f in found], role)
+            self.assertIn("launchctl bootout gui/$(id -u)/garrick.gr-sessions", found[0].message)
+            self.assertIn("second computer", found[0].message)
+
+    def test_either_alone_is_nothing(self):
+        for label in self.BOTH:
+            self.loaded(label, "garrick.gr-notes")
+            self.assertEqual([], self.findings(), label)
+        self.loaded()
+        self.assertEqual([], self.findings())
+
+    def test_a_roaming_machine_has_one_error_for_each_and_no_warning_too(self):
+        self.role("roaming", name="laptop")
+        self.loaded(*self.BOTH)
+        self.assertEqual(["error", "error"], [f.severity for f in self.findings()])
+
+    def test_launchd_is_not_asked_without_the_jobs_extra(self):
+        (self.root / "System" / "jobs" / "nightly.py").unlink()
+        self.loaded(*self.BOTH)
+        self.assertEqual([], self.findings())
+        self.assertFalse(self.asked.exists())
+
+
 class JobsOnARoamingMachine(Machine):
     def run_job(self):
         env = dict(os.environ, HOME=str(self.home), GARRICK_JOBS_DIR=str(self.home / "jobs"))

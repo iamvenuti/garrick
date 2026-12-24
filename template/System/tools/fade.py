@@ -57,13 +57,16 @@ yet), `propose` does not print the id: it is only in the written proposal,
 so the first fade cannot propose and apply from one command's output. With
 nobody watching (GARRICK_HEADLESS=1) `apply` and `keep` are refused.
 
-**Every grade change is a move**, file by file, never an edit: the page and
-its raw record are renamed, content unchanged, and every link into them,
-from both wikis and every zone's notes, is rewritten to the new path, so
-nothing breaks. A link spelt with a path keeps its spelling around the
+**Every grade change is a move**, file by file: the page and its raw record
+are renamed, and every link into them, from both wikis, every zone's notes
+and the System projects', is rewritten to the new path, so nothing breaks: a
+wikilink, an `obsidian://` link and a relative Markdown link (#944), with its
+heading and title. A link in code, in `raw/` and, for a relative link, in an
+`archive/` folder stays as written. A link spelt with a path keeps its spelling around the
 grade's folder; a bare name gains the path, and keeps what it showed as its
-alias. A page that moves is never edited in the same commit; a link that
-could mean two notes is left as written. A file another session has
+alias. Of a page that moves, only its own relative links are written again,
+since they are read from where it stands; its raw record is never edited. A
+link that could mean two notes is left as written. A file another session has
 changes in holds every move whose links it carries. One commit per
 repository, of the files the fade changed and nothing else; the wikis'
 first, and a refused one puts everything back. Where a vault's `.obsidian/`
@@ -92,6 +95,7 @@ Standard library only, Python 3.9 or later.
 from __future__ import annotations
 
 import argparse
+import bisect
 import copy
 import datetime
 import hashlib
@@ -101,6 +105,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -114,6 +119,7 @@ if str(HERE) not in sys.path:
 from garrick_lib import (  # noqa: E402
     own_repo_env,
     knowledge_schema,
+    live_files,
     parse_frontmatter_text,
     SETTINGS,
     strip_tag,
@@ -164,15 +170,20 @@ REACH = ("working", "dormant")
 
 LINK = re.compile(r"(!?\[\[)([^\[\]|#\n]+)((?:#[^\[\]|\n]*)?)((?:\|[^\[\]\n]*)?)(\]\])")
 OBSIDIAN = re.compile(r"(obsidian://open\?(?:[^\s)&]*&)*?file=)([^&\s)#]+)")
-# A Markdown link to a note by its path relative to the note it is in, as a
-# Todo line's source is written since 0.51.0 (#318): `[title](../../Wikis/...md)`.
-# Not a web or obsidian:// address, not an anchor, not a path from the top.
-# Read in a zone's Todo lists only (todo_file()), where Garrick writes them;
-# anywhere else a Markdown link is left as written, as before.
-RELATIVE = re.compile(r"(\]\()(?![A-Za-z][\w+.-]*:|#|/)([^)\s#]+?\.md)((?:#[^)\s]*)?\))")
+# A Markdown link by a path relative to the note it is in, `[title](../../Wikis/...md)`: how a Todo line's source is
+# written (#318), and what nurture makes of an old obsidian:// link (#944). The target is plain or in angle brackets,
+# with a heading and a title or without; or a definition, `[name]: ../x.md`. A web or obsidian:// address, an anchor
+# alone and a path from the top are none. Read in every live note (relative_note()).
+_TITLE = r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?"""
+_DEST = r"(<[^<>\n]*>|(?:[^()\s<\\]|\\[^\s]|\((?:[^()\s\\]|\\[^\s])*\))+)"
+RELATIVE = re.compile(r"(\]\([ \t]*)" + _DEST + r"(" + _TITLE + r"[ \t]*\))")
+DEFINITION = re.compile(r"^( {0,3}\[[^\^\[\]\n][^\[\]\n]*\]:[ \t]*)" + _DEST + r"(" + _TITLE + r"[ \t]*\r?)$")
+NO_PATH = re.compile(r"^(?:[A-Za-z][\w+.-]*:|#|/|$)")
 OPEN_LINE = re.compile(r"^\s*[-*+] \[ \]")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-INLINE_CODE = re.compile(r"`[^`\n]*`")
+INLINE_CODE = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`)")      # closed by as many ticks as it opened with
+LITERAL = re.compile(INLINE_CODE.pattern + r"|<!--(?s:.*?)(?:-->|\Z)|<(?P<tag>code|pre)\b[^>\n]*>(?s:(?:(?!\n[ \t]*\n).)*?)(?:</(?P=tag)>|(?=\n[ \t]*\n)|\Z)", re.I)
+LIST_MARK = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+")
 DONE_WORDS = ("done", "closed", "complete", "completed", "finished")
 PARKED_WORDS = ("parked", "paused", "pause", "on-hold", "on hold", "onhold", "hold", "dormant", "suspended",
                 "deferred")
@@ -507,6 +518,11 @@ class Links:
                 for f in walk(zone):
                     if f.relative_to(zone).parts[0] != "Inbox":
                         self._add(f)
+        # A project about the workspace itself: its notes hold links that follow, and no link lands on them here.
+        system = root / "System"
+        for project in sorted(system.iterdir()) if system.is_dir() else []:
+            if (project / (project.name + ".md")).is_file() and not project.is_symlink():
+                self.notes += [f.relative_to(root).as_posix() for f in live_files(project) if f.suffix.lower() == ".md"]
 
     def _add(self, f: Path) -> None:
         rel = f.relative_to(self.root).as_posix()
@@ -562,8 +578,76 @@ def fenced(lines: List[str]) -> List[bool]:
 
 def outside_code(line: str, fn: Callable[[str], str]) -> str:
     """`line` with `fn` applied to each stretch of it outside inline code."""
-    parts, codes = INLINE_CODE.split(line), INLINE_CODE.findall(line) + [""]
-    return "".join(fn(part) + code for part, code in zip(parts, codes))
+    out, at = [], 0
+    for m in INLINE_CODE.finditer(line):
+        out += [fn(line[at:m.start()]), m.group(0)]
+        at = m.end()
+    return "".join(out + [fn(line[at:])])
+
+
+def indented(lines: List[str], code: List[bool]) -> List[bool]:
+    """For each line, whether it is in a code block made by indenting: four spaces or a tab, after a blank line, and no more of
+    a list, whose own lines are indented by what their mark takes. `code` is fenced(lines)."""
+    out, blank, inside, need = [], True, False, 0
+    for line, fence in zip(lines, code):
+        if fence:
+            out.append(False)
+            blank, inside = False, False
+            continue
+        if not line.strip():
+            out.append(False)
+            blank = True
+            continue
+        wide = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        inside = wide >= need + 4 and (inside or blank)
+        out.append(inside)
+        if not inside:
+            m = LIST_MARK.match(line)
+            if m:
+                need = len(m.group(0).expandtabs(4))
+            elif blank and wide < need:
+                need = wide if wide >= 2 else 0          # the list, or its innermost part, has ended
+        blank = False
+    return out
+
+
+def literal(text: str) -> List[Optional[List[Tuple[int, int]]]]:
+    """For each line of `text`, what of it is text and not Markdown, so that a link in it is no link: None for a line of a code
+    block, fenced or made by indenting; else the spans of inline code, `<code>`, `<pre>` and HTML comments, which may run over
+    several lines. A comment never closed runs to the end; a tag never closed ends with its paragraph."""
+    lines = text.split("\n")
+    fences = fenced(lines)
+    code = [a or b for a, b in zip(fences, indented(lines, fences))]
+    out: List[Optional[List[Tuple[int, int]]]] = [None if c else [] for c in code]
+    if not any(c in text for c in ("`", "<")):
+        return out
+    plain = "\n".join(" " * len(line) if c else line for line, c in zip(lines, code))
+    starts, at = [], 0
+    for line in lines:
+        starts.append(at)
+        at += len(line) + 1
+    for m in LITERAL.finditer(plain):
+        n = bisect.bisect_right(starts, m.start()) - 1
+        while n < len(lines) and starts[n] < m.end():
+            if out[n] is not None:
+                out[n].append((max(m.start() - starts[n], 0), min(m.end() - starts[n], len(lines[n]))))
+            n += 1
+    return out
+
+
+def around(line: str, spans: List[Tuple[int, int]], fn: Callable[[str], str]) -> str:
+    """`line` with `fn` applied to each stretch of it outside `spans` (literal's, for this line)."""
+    out, at = [], 0
+    for a, b in spans:
+        out += [fn(line[at:a]), line[a:b]]
+        at = b
+    return "".join(out + [fn(line[at:])])
+
+
+def relative_note(rel: str) -> bool:
+    """Whether a relative Markdown link in this note follows the page it leads to: every note but one put away, in an
+    `archive/` folder of a zone or a wiki, which stays as written. A zone's Todo archive is a list, and follows."""
+    return todo_file(rel) or "archive" not in rel.split("/")[:-1]
 
 
 def todo_file(rel: str) -> bool:
@@ -585,32 +669,77 @@ def from_note(target: str, here: str) -> Optional[str]:
     return None if path == ".." or path.startswith("../") or path.startswith("/") else path
 
 
-def links_in(text: str, relative: bool = False, here: str = "") -> Iterable[Tuple[int, str]]:
+def split_dest(written: str) -> Tuple[str, str, bool]:
+    """(the path, `#heading` or "", in angle brackets) of a Markdown link's destination, its backslash escapes read."""
+    angle = written.startswith("<")
+    inner = re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", written[1:-1] if angle else written)
+    path, mark, heading = inner.partition("#")
+    return path, mark + heading, angle
+
+
+def relative_target(written: str, here: str, files) -> Optional[str]:
+    """The file a relative Markdown destination in the note `here` leads to, from the workspace's folder: the one of
+    `files` it names, also when it leaves out `.md`; else the path as it reads; None when it is no relative path."""
+    path, _, _ = split_dest(written)
+    path = path.strip()
+    if NO_PATH.match(path):
+        return None
+    out = from_note(path, here)
+    if out is None or out in files:
+        return out
+    return next((f for f in (out + ".md", unicodedata.normalize("NFC", out), unicodedata.normalize("NFD", out)) if f in files), out)
+
+
+def rewritten(written: str, new: str, here: str) -> str:
+    """The destination `written`, in the note at `here`, made to lead to `new`: with its heading, in angle brackets or
+    percent-encoded as it was, and without `.md` when it had none."""
+    path, heading, angle = split_dest(written)
+    target = posixpath.relpath(new, posixpath.dirname(here) or ".")
+    if target.endswith(".md") and not urllib.parse.unquote(path).strip().endswith(".md"):
+        target = target[:-3]
+    if angle and not re.search(r"[<>\n%#]", target):
+        return "<%s%s>" % (target, heading)
+    target = urllib.parse.quote(target) + heading
+    return "<%s>" % target if angle else target
+
+
+def each_relative(part: str, whole: bool, fn: Callable) -> str:
+    """`part` with `fn(match)` in place of each relative link: a definition when `part` is the `whole` line, else those
+    inside it."""
+    if whole and DEFINITION.match(part):
+        return DEFINITION.sub(fn, part)
+    return RELATIVE.sub(fn, part) if "](" in part else part
+
+
+def links_in(text: str, relative: bool = False, here: str = "", files=frozenset()) -> Iterable[Tuple[int, str]]:
     """(line number, target as written) for every wikilink and obsidian://
-    link, and with `relative`, every relative Markdown link to a note (a
-    Todo list's sources). One in a code block, fenced or inline, is text and
-    not a link."""
+    link, and with `relative`, every relative Markdown link. One in a code
+    block, fenced or inline, is text and not a link."""
     lines = text.split("\n")
     for n, (line, code) in enumerate(zip(lines, fenced(lines))):
         if code:
             continue
-        for part in INLINE_CODE.split(line):
+        parts: List[str] = []
+        outside_code(line, lambda part: parts.append(part) or part)
+        for part in parts:
             if "[[" in part:
                 for m in LINK.finditer(part):
                     yield n, m.group(2)
             if "obsidian://" in part:
                 for m in OBSIDIAN.finditer(part):
                     yield n, urllib.parse.unquote(m.group(2))
-            if relative and "](" in part:
-                for m in RELATIVE.finditer(part):
-                    path = from_note(m.group(2), here)          # the file it leads to, its whole path
+            if relative and "]" in part:
+                found: List[str] = []
+                each_relative(part, part == line, lambda m: found.append(m.group(2)) or m.group(0))
+                for written in found:
+                    path = relative_target(written, here, files)          # the file it leads to, its whole path
                     if path is not None:
                         yield n, EXACT + path
 
 
 def might_link(text: str, relative: bool = False) -> bool:
     """Whether `text` may hold a link links_in() reads: a quick test first."""
-    return "[[" in text or "obsidian://" in text or (relative and "](" in text)
+    return "[[" in text or "obsidian://" in text or (relative and ("](" in text or "]:" in text))
 
 
 def note_status(path: Path) -> str:
@@ -672,12 +801,12 @@ def scan_links(root: Path, links: Links, pages: Dict[str, Page], where: Where,
                 text = (root / src).read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-        relative = todo_file(src)
+        relative = relative_note(src)
         if not might_link(text, relative):
             continue
         kind = where.of(src)
         lines = text.split("\n") if kind == "todo" else None
-        for n, written in links_in(text, relative, src):
+        for n, written in links_in(text, relative, src, links.files):
             hits = [h for h in links.resolve(written) if h in pages or h in raws]
             if not hits:
                 continue
@@ -1266,14 +1395,14 @@ def relink(text: str, moved: Dict[str, str], links: Links, here: str) -> str:
     else, pointed at where it went. Going dormant or to the archive, every
     such link is written with the grade's folder, so that a link written
     afresh later can be told from it; waking, a link that still lands on the
-    page is left as it is. A link in a code block, fenced or inline, is
-    text and is left as it is too."""
-    relative = todo_file(here)
+    page is left as it is. A link in code of any form, or in an HTML
+    comment, is text and is left as it is too (literal)."""
+    relative = relative_note(here)
     if not might_link(text, relative):
         return text
     lines = text.split("\n")
-    for n, (line, code) in enumerate(zip(lines, fenced(lines))):
-        if code:
+    for n, (line, spans) in enumerate(zip(lines, literal(text))):
+        if spans is None:
             continue
         table = line.lstrip().startswith("|")
 
@@ -1299,25 +1428,22 @@ def relink(text: str, moved: Dict[str, str], links: Links, here: str) -> str:
             target, _ = respell(written, hits[0], moved[hits[0]], "")
             return m.group(1) + urllib.parse.quote(target)
 
-        def relink_relative(m):              # read from the Todo list's own place; written again to where the page went
-            path = from_note(m.group(2), here)
+        def relink_relative(m):              # read from the note's own place; written again to where the page went
+            path = relative_target(m.group(2), here, links.files)
             if path is None or path not in moved:
                 return m.group(0)
-            if waking(moved[path]) and still_leads(path, moved[path]):
-                return m.group(0)
-            target = posixpath.relpath(moved[path], posixpath.dirname(here) or ".")
-            return m.group(1) + urllib.parse.quote(target) + m.group(3)
+            return m.group(1) + rewritten(m.group(2), moved[path], here) + m.group(3)
 
         def both(part):
             if "[[" in part:
                 part = LINK.sub(one, part)
             if "obsidian://" in part:
                 part = OBSIDIAN.sub(url, part)
-            if relative and "](" in part:
-                part = RELATIVE.sub(relink_relative, part)
+            if relative and "]" in part:
+                part = each_relative(part, part == line, relink_relative)
             return part
 
-        lines[n] = outside_code(line, both)
+        lines[n] = around(line, spans, both)
     return "\n".join(lines)
 
 
@@ -1326,9 +1452,32 @@ def waking(new: str) -> bool:
     return not any(c in GRADE_FOLDERS for c in new.split("/")[2:3])
 
 
-def drop_lines(text: str, leaving: Set[str], links: Links) -> str:
-    """`text` without the lines that link a page in `leaving`: a list's rows."""
-    gone = {n for n, w in links_in(text) if set(links.resolve(w)) & leaving}
+def rebased(root: Path, text: str, moved: Dict[str, str], links: Links, old: str, new: str) -> str:
+    """The text of a page that itself moves from `old` to `new`, with each relative link that leads to something there
+    made to lead to it from the new place, and to where it went when it moves too. A link that leads nowhere, one that
+    still leads there as written, and one in code stay."""
+    if "](" not in text and "]:" not in text:
+        return text
+
+    def one(m):
+        path = relative_target(m.group(2), old, links.files)
+        if path is None or not (path in moved or path in links.files or (root / path).exists()):
+            return m.group(0)
+        to = moved.get(path, path)
+        if from_note(split_dest(m.group(2))[0].strip(), new) in (to, to[:-3] if to.endswith(".md") else to):
+            return m.group(0)
+        return m.group(1) + rewritten(m.group(2), to, new) + m.group(3)
+
+    lines = text.split("\n")
+    for n, (line, spans) in enumerate(zip(lines, literal(text))):
+        if spans is not None and "]" in line:
+            lines[n] = around(line, spans, lambda part: each_relative(part, part == line, one))
+    return "\n".join(lines)
+
+
+def drop_lines(text: str, leaving: Set[str], links: Links, here: str) -> str:
+    """`text`, the list at `here`, without the lines that link a page in `leaving`: a list's rows."""
+    gone = {n for n, w in links_in(text, True, here, links.files) if set(links.resolve(w)) & leaving}
     return "\n".join(line for n, line in enumerate(text.split("\n")) if n not in gone)
 
 
@@ -1630,7 +1779,8 @@ def changes_for(root: Path, wiki: str, moves: List[Move], every: Dict[str, Page]
     """({file: its new text}, {file: the pages whose moves change it}) for
     every note a set of moves changes: links pointed at the new paths, the
     index and the dormant index, the Earlier sections, and Obsidian's
-    excluded files. Pages that move are never edited."""
+    excluded files. A page that moves is edited in its own relative links
+    alone, which are read from where it stands."""
     moved: Dict[str, str] = {}
     for m in moves:
         moved[m.page.path] = m.new
@@ -1659,15 +1809,17 @@ def changes_for(root: Path, wiki: str, moves: List[Move], every: Dict[str, Page]
         path = root / src
         try:
             old = path.read_text(encoding="utf-8") if path.exists() else ""
+            if "\n" in old and src not in (index, dindex) and src not in hosts:
+                old = path.read_bytes().decode("utf-8")          # a note keeps the line ends it has
         except (OSError, UnicodeDecodeError):
             continue
         text = old
         if src in hosts or (every.get(src) and every[src].fixed):
             text = drop_earlier(text, {m.page.path for m in waking}, links)
         if src == index:
-            text = drop_lines(text, leaving_working, links)
+            text = drop_lines(text, leaving_working, links, src)
         if src == dindex:
-            text = drop_lines(text, leaving_dormant, links)
+            text = drop_lines(text, leaving_dormant, links, src)
         text = relink(text, moved, links, src)
         if src == index and waking:
             text = add_rows(text, [m.page for m in waking])
@@ -1677,6 +1829,16 @@ def changes_for(root: Path, wiki: str, moves: List[Move], every: Dict[str, Page]
             text = add_earlier(text, hosts[src])
         if text != old or (src == dindex and not path.exists()):
             out[path] = text
+    for m in moves:
+        try:
+            old = (root / m.page.path).read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        text = rebased(root, old, moved, links, m.page.path, m.new)
+        if text != old:
+            out[root / m.new] = text
+            owners[m.new] = {m.page.path}
+            srcs.add(m.new)
     for app, text in ignore_filters(root, wiki).items():
         out[app] = text
     every_move = {m.page.path for m in moves}

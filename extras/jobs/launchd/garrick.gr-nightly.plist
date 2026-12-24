@@ -13,7 +13,9 @@
   3. Your own nightly checks, System/jobs/nightly.local, when that file is
      there and executable. Garrick never ships or changes it.
   4. The status page, rebuilt with the flags the Mac app last gave it.
-  No assistant is called.
+  The steps in full are in docs/extras/scheduled-jobs.md. Two call the
+  assistant: the answers you gave and nobody worked in yet, and tidy, which
+  tidies at most ten pages a night, for at most 3 dollars, each with Undo.
   Copy it to ~/Library/LaunchAgents/ and edit the copy.
   If your workspace is not ~/Garrick, replace each /Users/&lt;you&gt;/Garrick
   with its full path. Then replace every other &lt;you&gt; (written that way

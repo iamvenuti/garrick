@@ -15,6 +15,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -1406,8 +1407,8 @@ class GarrickPrefixTest(FakeAssistants):
 
     def test_every_shipped_job_runs_under_its_label_and_the_prefix(self):
         plists = sorted((JOBS / "launchd").glob("*.plist"))
-        self.assertEqual(["garrick.gr-backup.plist", "garrick.gr-nightly.plist", "garrick.gr-notes.plist",
-                          "garrick.gr-reading-sweep.plist", "garrick.gr-telegram.plist", "garrick.gr-todo-sweep.plist",
+        self.assertEqual(["garrick.gr-backup.plist", "garrick.gr-fetch.plist", "garrick.gr-nightly.plist", "garrick.gr-notes.plist",
+                          "garrick.gr-reading-sweep.plist", "garrick.gr-sessions.plist", "garrick.gr-telegram.plist", "garrick.gr-todo-sweep.plist",
                           "garrick.gr-whats-open.plist"], [p.name for p in plists])
         # The Telegram receiver is a service, not a timed job (#570): it keeps itself alive and is not run through job.py.
         service = plistlib.loads((JOBS / "launchd" / "garrick.gr-telegram.plist").read_bytes())
@@ -1517,6 +1518,74 @@ class NightlyRecallStep(unittest.TestCase):
         self.assertNotIn("partial", steps[0])
 
 
+class NightlyOnly(unittest.TestCase):
+    """#974: --only STEP runs those steps alone, without the release check, for a second computer's `gr-sessions` job."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.ws = build_workspace(self.tmp / "ws")
+        shutil.rmtree(self.ws / "System" / "tools", ignore_errors=True)
+        shutil.copytree(REPO / "template" / "System" / "tools", self.ws / "System" / "tools")
+
+    def only(self, *names, run=None):
+        args = []
+        for n in names:
+            args += ["--only", n]
+        ran, checked = [], []
+        with mock.patch.object(nightly, "release_check", side_effect=lambda ws: checked.append(ws)), \
+                mock.patch.object(nightly, "run_step", side_effect=run or (lambda cmd, cwd, limit: (ran.append(cmd), (0, [], 1.0))[1])), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            code = nightly.main(["--workspace", str(self.ws)] + args)
+        return code, ran, checked, err.getvalue()
+
+    def test_two_steps_run_in_the_usual_order_with_no_release_check(self):
+        steps_file = self.tmp / "steps.json"
+        with mock.patch.dict(os.environ, {"GARRICK_STEPS_FILE": str(steps_file)}):
+            code, ran, checked, _ = self.only("recall", "effort")
+        self.assertEqual(0, code)
+        self.assertEqual(["effort.py", "recall.py"], [Path(c[1]).name for c in ran])
+        self.assertEqual([], checked)
+        self.assertEqual(["effort", "recall"], [d["step"] for d in json.loads(steps_file.read_text())])
+
+    def test_an_unknown_step_is_a_usage_error_and_runs_nothing(self):
+        code, ran, checked, err = self.only("effort", "efort")
+        self.assertEqual(agent.EXIT_USAGE, code)
+        self.assertEqual(([], []), (ran, checked))
+        self.assertIn("efort", err)
+
+    def test_the_step_names_are_the_steps_in_order(self):
+        args = nightly.argparse.Namespace(scope=[], digest=False, also=[], moved=[])
+        self.assertEqual(list(nightly.STEPS), [step for step, _, _ in nightly.steps(self.ws, args)])
+
+    def test_the_sessions_job_keeps_every_earlier_day_and_session(self):
+        record = self.ws / "System" / "generated" / "effort.jsonl"
+        old = self.ws / "Zones" / "Work" / ".sessions" / "260101-old.md"
+        home = self.tmp / "home"
+        home.mkdir()
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text('{"d": "2026-01-01", "p": "Zones/Work", "s": "claude", "m": 5}\n')
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("an earlier session\n")
+        env = dict(os.environ, HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"), CODEX_HOME=str(home / ".codex"),
+                   GARRICK_JOBS_DIR=str(self.tmp / "jobs"))
+        before = record.read_text()
+        for _ in range(2):
+            r = subprocess.run([sys.executable, str(JOBS / "nightly.py"), "--workspace", str(self.ws), "--only", "effort", "--only", "recall"],
+                               env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertIn(before.strip(), record.read_text())
+        self.assertEqual("an earlier session\n", old.read_text())
+
+    def test_the_shipped_plist_runs_the_two_steps_under_garricks_name(self):
+        plist = plistlib.loads((JOBS / "launchd" / "garrick.gr-sessions.plist").read_bytes())
+        args = plist["ProgramArguments"]
+        self.assertEqual(["--only", "effort", "--only", "recall"], args[-4:])
+        self.assertEqual("Session history", plist["EnvironmentVariables"]["GARRICK_JOB_TITLE"])
+        self.assertTrue(plist["EnvironmentVariables"]["GARRICK_ABOUT"].strip())
+        self.assertLess(nightly.LIMITS["effort"] + nightly.LIMITS["recall"], int(args[args.index("--timeout") + 1]))
+
+
 class NightlyHooksStep(unittest.TestCase):
     """#550: the nightly run installs a wall check a repository lacks, and a hook of the user's own is left alone."""
 
@@ -1539,7 +1608,7 @@ class NightlyHooksStep(unittest.TestCase):
     def test_the_hooks_step_is_the_first_step_and_is_skipped_without_check_py(self):
         args = nightly.argparse.Namespace(scope=[], digest=False, also=[], moved=[])
         names = [step for step, cmd, why in nightly.steps(self.ws, args)]
-        self.assertEqual(["hooks", "nurture", "answers", "effort", "recall", "nightly.local", "status"], names)
+        self.assertEqual(["hooks", "nurture", "answers", "tidy", "effort", "recall", "nightly.local", "status"], names)
         (self.ws / "System" / "tools" / "check.py").unlink()
         self.assertEqual("no System/tools/check.py", nightly.steps(self.ws, args)[0][2])
 
@@ -1615,6 +1684,23 @@ class NightlyTest(FakeAssistants):
         steps = self.steps()
         self.assertEqual(["my check found 2"], steps["nightly.local"]["tail"])
         self.assertEqual({0}, {s["exit"] for s in steps.values()})
+
+    def test_the_tidy_step_gets_what_the_steps_before_it_left_and_is_skipped_when_that_is_too_little(self):
+        """#970: `tidy` runs after `answers` with a limit of its own only for this night, also with --only; with no time left it is skipped,
+        which is no fault, and the steps after it run."""
+        (self.status_dir / "finding_queue.py").write_text("")
+        for extra, ran in ((), ["nurture", "tidy", "effort", "status"]), (("--only", "tidy"), ["tidy"]):
+            with self.subTest(extra), mock.patch.object(nightly, "TIDY", self.fake(self.tmp / "tidy.py", "tidy")):
+                self.record.unlink(missing_ok=True)
+                self.assertEqual(0, self.run_nightly(*extra))
+                self.assertEqual(ran, self.ran())
+                line = next(x for x in self.record.read_text().splitlines() if x.startswith("tidy"))
+                self.assertEqual("tidy --workspace %s --limit %d" % (self.ws.resolve(), nightly.TIDY_MOST - nightly.TIDY_STOP), line)
+        with mock.patch.object(nightly, "TIDY", self.fake(self.tmp / "tidy.py", "tidy")), mock.patch.object(nightly, "tidy_seconds", return_value=100):
+            self.record.unlink()
+            self.assertEqual(0, self.run_nightly())
+            self.assertEqual(["nurture", "effort", "status"], self.ran())
+            self.assertEqual("the steps before it left no time", self.steps()["tidy"]["skipped"])
 
     def test_each_step_failing_alone_leaves_the_others_to_run(self):
         for failing, code in (("nurture", 1), ("effort", 2), ("nightly.local", 3), ("status", 4)):
@@ -1854,7 +1940,7 @@ class NightlyTest(FakeAssistants):
         with mock.patch.object(nightly, "STATUS", self.tmp / "none"):
             self.assertEqual(0, self.run_nightly())
         self.assertEqual(["nurture"], self.ran())
-        self.assertEqual({"hooks", "answers", "effort", "recall", "nightly.local", "status"},
+        self.assertEqual({"hooks", "answers", "tidy", "effort", "recall", "nightly.local", "status"},
                          {k for k, s in self.steps().items() if s.get("skipped")})
 
     def test_the_heartbeat_says_which_step_failed(self):
@@ -1880,6 +1966,19 @@ class NightlyTest(FakeAssistants):
         timeout = int(args[args.index("--timeout") + 1])
         self.assertGreaterEqual(timeout - nightly.MARGIN, sum(nightly.LIMITS.values()))       # a margin, so a step's limit ends a slow night
         self.assertGreaterEqual(nightly.MARGIN, 120)
+        # The tidy step (#970) has no limit in that sum. The whole night, with it, is never more: what has run, its own time and the full
+        # limits of the steps after it are at most 3480, whatever the steps before it used.
+        self.assertEqual(3480, sum(nightly.LIMITS.values()))
+        self.assertNotIn("tidy", nightly.LIMITS)
+        after = list(nightly.STEPS[nightly.STEPS.index("tidy") + 1:])
+        self.assertEqual(1560, sum(nightly.LIMITS[s] for s in after))
+        for used in (0, 60, 719, 721, 1500, 1740, 1920, 2500):
+            left = nightly.tidy_seconds(used, after)
+            self.assertLessEqual(left, nightly.TIDY_MOST)
+            self.assertLessEqual(used + max(0, left) + 1560, max(3480, used + 1560))
+        self.assertEqual(nightly.TIDY_MOST, nightly.tidy_seconds(60, after))
+        self.assertEqual(420, nightly.tidy_seconds(1500, after))
+        self.assertLess(nightly.tidy_seconds(1920, after), nightly.TIDY_FLOOR)        # hooks, nurture and answers used all of theirs: skipped
         self.assertEqual("/Users/<you>/Garrick/System/jobs/nightly.py", args[args.index("--") + 2])
         self.assertIn("--digest", args)
         self.assertEqual({"Hour": 5, "Minute": 15}, plist["StartCalendarInterval"])

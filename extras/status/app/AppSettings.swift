@@ -150,7 +150,7 @@ final class SettingsModel: ObservableObject {
 			if !keys.isDisjoint(with: ["launchers", "default", "open-with", "desk-agent"]) { return "launchers" }
 			if !keys.isDisjoint(with: ["ask", "channels"]) { return "ask" }
 			if keys.contains("notifications") { return "notify" }
-			if keys.contains("memory") { return "memory" }
+			if keys.contains("memory") || keys.contains("tidy") { return "memory" }
 			if !keys.isDisjoint(with: ["release-notice", "release-notice-every", "usage-counts"]) { return "about" }
 			return "look"
 		case "channel-answers": return r["away"] == nil ? "ask" : "notify"
@@ -400,6 +400,7 @@ final class SettingsModel: ObservableObject {
 		}
 	}
 	func setPin(_ p: String, _ on: Bool) { saveMemory { put(["memory", "settings", "pins", p], on) } }
+	func setTidy(_ on: Bool) { save(["verb": "settings", "tidy": on ? "auto" : "ask"]) { put(["tidy"], on ? "auto" : "ask") } }
 	func setWake(_ on: Bool) { saveMemory { put(["memory", "settings", "wake"], on) } }
 	func setRelated(_ on: Bool) { guard relatedKnown else { return }; saveMemory { put(["memory", "settings", "related"], on) } }
 	func setReach(_ on: Bool) { saveMemory { put(["memory", "settings", "reach"], on ? "dormant" : "working") } }

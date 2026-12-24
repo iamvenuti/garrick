@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""A scheduled job: Garrick's one nightly run, seven steps in order (#276, #550).
+"""A scheduled job: Garrick's one nightly run, eight steps in order (#276, #550).
 
     python3 nightly.py --workspace /Users/<you>/Garrick [--scope Zones/Work]... [--digest]
-                       [--also FOLDER]... [--moved OLD=NEW]...
+                       [--also FOLDER]... [--moved OLD=NEW]... [--only STEP]...
 
 1. **hooks**: the wall check in every zone, in `Wikis/` and in each repository inside a project that lacks it, through the
    workspace's own `check.py --install-hooks` (#550). It writes the four hooks a repository is missing and never replaces a
@@ -15,23 +15,31 @@
    assistant call for each answer, the oldest first, under the jobs' own caps and deny profile, and commits each when
    its call ends (#629); none for a place with nothing waiting. What it cannot work in is kept for the Context card to ask about.
    Skipped when the status page extra is not there.
-4. **effort**: `System/status/effort.py --record`, with `--also` and
+4. **tidy**: `tidy.py`, which tidies pages nobody needs to be asked about, one commit each, with Undo in the Context tab
+   (#970). At most ten assistant calls and three dollars a night. It has no limit of its own in LIMITS: it runs in the time
+   the steps before it left unused, never more than TIDY_MOST, and is skipped when less than TIDY_FLOOR is left. Skipped
+   when the status page extra is not there.
+5. **effort**: `System/status/effort.py --record`, with `--also` and
    `--moved` passed on, so the Effort view keeps the days Claude Code's
    transcripts lose after 30. Skipped when the status page extra is not
    there.
-5. **recall**: `System/tools/recall.py nightly`: write the sessions Claude
+6. **recall**: `System/tools/recall.py nightly`: write the sessions Claude
    Code and Codex kept since the last run to the gitignored `.sessions/`
    folders (Claude Code deletes its transcripts after 30 days by default),
    then bring Recall's search indexes up to date (#341). Skipped when the
    tool is not there.
-6. **nightly.local**: the workspace's own nightly checks,
+7. **nightly.local**: the workspace's own nightly checks,
    `System/jobs/nightly.local`, run in the workspace when the file exists
    and is executable. Garrick never ships or changes it. Without it the
    step is skipped, and that is no fault.
-7. **status**: `System/status/status.py --same-flags`, the status extra's duties: the outbox, the check's kept result, so
+8. **status**: `System/status/status.py --same-flags`, the status extra's duties: the outbox, the check's kept result, so
    the app shows the state after the fixes, and the release check; then Explore's page, with the `--no-graph` and
    `--no-cmux` a person chose. It builds no page (0.98.0), and its one line in the log says what ran. Skipped when the
    status extra is not there.
+
+`--only STEP`, repeatable, runs those steps alone, in the order above, and leaves out the release check; a name that is
+not a step is a usage error and runs nothing. A second computer that you work on runs `--only effort --only recall`
+(the `gr-sessions` job), so that its sessions are kept while the other computer does the rest.
 
 Each step runs whatever happened in the steps before it, in a process group
 of its own, with a time limit of its own: one that hangs is stopped with
@@ -44,7 +52,8 @@ through GARRICK_STEPS_FILE (agent.report_steps), and the heartbeat and the
 reason say which step failed and how. A stop asked of this script (SIGTERM
 from job.py's watchdog or launchctl bootout) stops the step running first.
 
-Only the answers step calls an assistant, and only when an answer waits; its calls count against the jobs' caps.
+Only the answers step and the tidy step call an assistant, and only when an answer or an untidy page waits; their calls
+count against the jobs' caps.
 nightly.local should call none: a check that needs the assistant is a
 job of its own, with `--agent`. Run it through job.py, so it has a log, a
 lock and a watchdog:
@@ -78,6 +87,7 @@ import agent  # noqa: E402
 
 NURTURE = HERE / "nurture_sweep.py"
 WORK_IN = HERE / "work_in.py"
+TIDY = HERE / "tidy.py"
 STATUS = HERE.parent / "status"            # System/status beside System/jobs, as extras/status is beside extras/jobs
 LOCAL = ("System", "jobs", "nightly.local")
 # Seconds each step may take. Their sum stays MARGIN under the plist's --timeout 3600, so that a slow night is ended by a step's own
@@ -86,7 +96,14 @@ LOCAL = ("System", "jobs", "nightly.local")
 # seconds, the one call of the first night of 0.68.0 was stopped at 360 (#566), and two calls of ordinary size must fit (#926); nurture
 # gave up the time, and its partial runs go on next night.
 LIMITS = {"hooks": 30, "nurture": 1290, "answers": 600, "effort": 300, "recall": 180, "nightly.local": 600, "status": 480}
+# The step names, in the order they run: what --only takes. A step is added here (its limit) and in steps().
+STEPS = ("hooks", "nurture", "answers", "tidy", "effort", "recall", "nightly.local", "status")
 MARGIN = 120
+# The tidy step's seconds (#970). The LIMITS above fill the hour to MARGIN (3480 of 3600), so it has none of its own: it gets what the
+# steps before it did not use, between these two, and the steps after it keep their whole limits (tidy_seconds).
+TIDY_MOST = 1200
+TIDY_FLOOR = 180
+TIDY_STOP = 20              # the step stops itself this long before it would be stopped
 # Seconds of the recall step kept for bringing the search indexes up to date: its extract stops that long before the step's limit.
 RECALL_BUILD = 60
 PARTIAL = re.compile(r"partial, (\d+) written")
@@ -104,7 +121,7 @@ _deferred: List[int] = []
 
 
 def steps(ws: Path, args: argparse.Namespace) -> List[Tuple[str, Optional[List[str]], str]]:
-    """(step, command, why it is skipped) for the seven steps, in order. A
+    """(step, command, why it is skipped) for the eight steps, in order. A
     step with no command is skipped."""
     nurture = [sys.executable, str(NURTURE), "--workspace", str(ws)]
     for scope in args.scope:
@@ -123,6 +140,8 @@ def steps(ws: Path, args: argparse.Namespace) -> List[Tuple[str, Optional[List[s
            ("nurture", nurture, ""),
            ("answers", [sys.executable, str(WORK_IN), "--workspace", str(ws), "--limit", str(LIMITS["answers"])], "") if (STATUS / "questions_panel.py").is_file() and WORK_IN.is_file()
            else ("answers", None, "no System/status/questions_panel.py"),
+           ("tidy", [sys.executable, str(TIDY), "--workspace", str(ws)], "") if (STATUS / "finding_queue.py").is_file() and TIDY.is_file()
+           else ("tidy", None, "no System/status/finding_queue.py"),
            ("effort", effort, "") if (STATUS / "effort.py").is_file() else ("effort", None, "no System/status/effort.py"),
            ("recall", [sys.executable, str(ws / "System" / "tools" / "recall.py"), "--root", str(ws), "nightly",
                        "--limit", str(LIMITS["recall"] - RECALL_BUILD)], "")
@@ -132,6 +151,11 @@ def steps(ws: Path, args: argparse.Namespace) -> List[Tuple[str, Optional[List[s
            ("status", [sys.executable, str(STATUS / "status.py"), "--workspace", str(ws), "--same-flags"], "")
            if (STATUS / "status.py").is_file() else ("status", None, "no System/status/status.py")]
     return out
+
+
+def tidy_seconds(used: float, later: List[str]) -> float:
+    """The tidy step's time: the night's whole time, less what has run (`used` seconds) and the full limit of each step still to come."""
+    return min(TIDY_MOST, sum(LIMITS.values()) - used - sum(LIMITS[s] for s in later))
 
 
 RELEASE_TOOL = ("System", "tools", "release.py")
@@ -278,7 +302,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="for effort: a folder the workspace used to live in (repeatable)")
     ap.add_argument("--moved", action="append", default=[], metavar="OLD=NEW",
                     help="for effort: a folder renamed or moved, its old path and its path now (repeatable)")
+    ap.add_argument("--only", action="append", default=[], metavar="STEP",
+                    help="run this step alone (repeatable; %s), with no release check" % ", ".join(STEPS))
     args = ap.parse_args(argv)
+    unknown = sorted(set(args.only) - set(STEPS))
+    if unknown:
+        print("nightly: no step is called %s; the steps are %s. Nothing was run." % (", ".join(unknown), ", ".join(STEPS)),
+              file=sys.stderr)
+        return agent.EXIT_USAGE
     ws = Path(args.workspace).expanduser().resolve()
     if not (ws / "System").is_dir():
         print("nightly: %s is not a workspace: it has no System/ folder" % ws, file=sys.stderr)
@@ -295,14 +326,25 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 def run_steps(ws: Path, args: argparse.Namespace) -> int:
     done: List[dict] = []
-    release_check(ws)
-    for step, cmd, why in steps(ws, args):
+    only = getattr(args, "only", None)
+    began = time.time()
+    if not only:
+        release_check(ws)
+    plan = [s for s in steps(ws, args) if not only or s[0] in only]
+    for n, (step, cmd, why) in enumerate(plan):
+        limit = LIMITS.get(step, 0)
+        if step == "tidy" and cmd is not None:
+            limit = int(tidy_seconds(time.time() - began, [s for s, c, _ in plan[n + 1:] if c is not None]))
+            if limit < TIDY_FLOOR:
+                cmd, why = None, "the steps before it left no time"
+            else:
+                cmd = cmd + ["--limit", str(limit - TIDY_STOP)]
         if cmd is None:
             print("nightly: %s skipped: %s" % (step, why))
             done.append({"step": step, "exit": 0, "skipped": why})
         else:
             print("nightly: %s" % step)
-            code, tail, seconds = run_step(cmd, ws, LIMITS[step])
+            code, tail, seconds = run_step(cmd, ws, limit)
             partial = next((m.group(0) for line in reversed(tail) for m in [PARTIAL.search(line)] if m), "") if not code else ""
             print("nightly: %s exit %d (%ds)%s" % (step, code, seconds, ", " + partial + ", the rest next night" if partial else ""))
             done.append({"step": step, "exit": code, "seconds": round(seconds), "tail": tail})

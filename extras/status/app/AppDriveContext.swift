@@ -75,7 +75,12 @@ extension StatusApp {
 			case "chosen": m.chosen()                       // what a click on the queue does
 			case "nokeyboard": window.makeFirstResponder(nil)                // nothing in the window has the keyboard
 			case "windowkey": NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)      // as when it becomes the key window; it is not brought to the front
-			case "loweropen": m.lowerOpen.insert(text); m.redraw()      // a list of the lower part opened, as a click on its line (P7c): `text` is "kept:<scope>" or "tidied"
+			case "loweropen": m.lowerOpen.insert(text); m.redraw()      // a list of the lower part opened, as a click on its line (P7c): `text` is "kept:<scope>", "small" or "tidied"
+			case "small":                                   // a button of a row of the closed line (#970): `key` is the row, `answer` the button
+				guard let row = m.smallShown.first(where: { $0.id == command["key"] as? String }), let choice = row.choices.first(where: { $0.id == command["answer"] as? String }) else {
+					driveSay(["id": id, "error": "no such row"]); return true
+				}
+				m.smallPress(row, choice)
 			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
 			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words
 			case "dismissheld": m.dismissHeld(text)

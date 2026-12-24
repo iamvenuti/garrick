@@ -235,7 +235,8 @@ class TestPlainWording(unittest.TestCase):
                           "answers-held": ("later",), "wall": ("take-out", "undo-bounded"),
                           "verdict": ("later",), "decision-review": ("later", "decision-holds"), "other": ("later", "keep", "unkeep", "fix-now", "undo-bounded"),
                           "attribution": ("later",), "correction": ("later", "finish", "undo-bounded"),
-                          "history-foreign": ("later",), "history-heading": ("later",), "history-rule": ("later",), "wall-template": (), "parked-pointer": ("later",)}, fq.VERB_ANSWERS)      # the wiki's kinds are put off and nothing else (#542)
+                          "history-foreign": ("later",), "history-heading": ("later",), "history-rule": ("later",), "wall-template": (), "parked-pointer": ("later",),
+                          "night-parent": ("undo-bounded",), "night-name": ("undo-bounded",), "night-split": ("undo-bounded",)}, fq.VERB_ANSWERS)      # the wiki's kinds are put off and nothing else (#542)
         for kind, answers in fq.ANSWERS.items():
             if kind != "wall":                                                               # a wall recommends nothing
                 self.assertIn(answers[0]["action"], ("handoff", "run"))                      # the recommended one does something
@@ -244,7 +245,8 @@ class TestPlainWording(unittest.TestCase):
         q = fq.question({"kind": "judgment", "check": "links", "path": "Zones/Work/Acme Review/Stray.md", "scope": "Zones/Work",
                          "line": "Zones/Work/Acme Review/Stray.md: something odd about a link", "title": "Links"}, "Zones/Work")
         self.assertEqual("other", q["id"])
-        self.assertEqual("A check found something in “Stray” in Work.", q["sentence"])
+        self.assertEqual("“Stray” in Work has a link that may lead into another zone.", q["sentence"])      # the core's table, never "no plain wording" (#970)
+        self.assertNotIn("plain wording", q["why"])
         self.assertEqual("Links", q["tag"])
         self.assertEqual("something odd about a link", q["details"].split(": ", 1)[1])      # the check's own text waits under Details
         self.assertEqual([("fix-now", "handoff"), ("keep", "keep"), ("later", "later")], [(a["id"], a["action"]) for a in q["answers"]])
@@ -275,12 +277,12 @@ class TestPlainWording(unittest.TestCase):
         self.assertIn("“Stray” in Work", phrase)
 
     def test_an_other_finding_with_no_file_says_where_it_was_found(self):
-        for path, said in (("Zones/Work", "A check found something in Work."), ("Wikis/Meetings", "A check found something in the Meetings wiki."),
-                           ("", "A check found something in System.")):
-            q = fq.question({"kind": "judgment", "check": "x", "path": path, "scope": "Zones/Work", "line": "%s: odd" % path}, "Zones/Work")
+        for path, said in (("Zones/Work", "Work holds something a check found."), ("Wikis/Meetings", "The Meetings wiki holds something a check found."),
+                           ("", "The workspace holds something a check found.")):
+            q = fq.question({"kind": "judgment", "check": "x", "path": path, "scope": "Zones/Work", "line": "odd"}, "Zones/Work")
             self.assertEqual(said, q["sentence"], path)
         q = fq.question({"kind": "judgment", "check": "x", "path": "Wikis/Meetings/wiki/Call.md", "scope": "Wikis/Meetings", "line": "odd"}, "Wikis/Meetings")
-        self.assertEqual("A check found something in “Call” in the Meetings wiki.", q["sentence"])
+        self.assertEqual("“Call” in the Meetings wiki is a page of the Meetings wiki, and a check found something in it.", q["sentence"])
 
     def test_not_now_hides_an_other_finding_and_it_is_the_same_key_the_verb_uses(self):
         it = dict(item("judgment", "orphans", "Zones/Work/A.md", "%(p)s: an orphan page"), scope="Zones/Work")
@@ -1908,6 +1910,12 @@ class TestTidyUpsAreNotAsked(TestFindingVerb):
     def asked(self, *items):
         return [q for qs in fq.forecast_questions(list(items), set(), self.root).values() for q in qs]
 
+    def closed(self, *items):
+        """What stands in the closed line (#970), and that none of it is a question."""
+        out = fq.Keeps()
+        self.assertEqual({}, fq.forecast_questions(list(items), set(), self.root, None, None, out))
+        return [r["kind"] for r in out.small]
+
     def others(self):
         """A resume point, a to-do list and a meeting page that are really there, long as the check says."""
         write(self.root / "Wikis" / "Meetings" / "wiki" / "261012 - Call.md", "---\ntitle: Call\n---\nlong\n")
@@ -1938,9 +1946,10 @@ class TestTidyUpsAreNotAsked(TestFindingVerb):
     def test_with_default_settings_the_queue_holds_no_length_question_it_tidies_itself(self):
         resume, todo, meeting = self.others()
         self.assertEqual([], self.asked(self.note, resume))
-        self.assertEqual({"todo-long", "meeting-long"}, {q["id"] for q in self.asked(todo, meeting)})       # text from outside is never run on its own (X5)
+        self.assertEqual([], self.asked(todo, meeting))                                                 # nor any question of form (#970)
+        self.assertEqual(["todo-long", "meeting-long"], self.closed(todo, meeting))                     # text from outside is never run on its own (X5)
 
-    def test_without_a_build_the_user_asked_for_the_questions_are_asked_as_before(self):
+    def test_without_a_build_the_user_asked_for_the_pages_stand_in_the_closed_line(self):
         """L2: a rebuild nobody asked for tidies nothing, so it hides nothing."""
         resume = self.others()[0]
         for env in ({}, {"GARRICK_HEADLESS": "1"}, {"GARRICK_BACKGROUND": "1"}):
@@ -1950,11 +1959,13 @@ class TestTidyUpsAreNotAsked(TestFindingVerb):
             if env:
                 os.environ[fq.TIDY_BUILD] = "1"
                 os.environ.update(env)
-            self.assertEqual({"note-long", "resume-long"}, {q["id"] for q in self.asked(self.note, resume)}, env)
+            self.assertEqual({"note-long", "resume-long"}, set(self.closed(self.note, resume)), env)
 
-    def test_the_memory_index_is_asked_because_no_bounded_edit_reaches_it(self):
-        got = self.asked(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE))
-        self.assertEqual(["memory-long"], [q["id"] for q in got])
+    def test_the_memory_index_is_in_the_closed_line_and_a_question_with_ask(self):
+        index = item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE)
+        self.assertEqual(["memory-long"], self.closed(index))
+        self.settings(tidy="ask")
+        self.assertEqual(["memory-long"], [q["id"] for q in self.asked(index)])
 
     def test_tidy_ask_brings_the_questions_back(self):
         self.settings(tidy="ask")
@@ -1979,13 +1990,13 @@ class TestTidyUpsAreNotAsked(TestFindingVerb):
         self.assertEqual(before, self.hub.read_bytes())
         self.assertEqual("", fq.tidied_card(self.root))                                                 # undone: no longer listed
 
-    def test_a_page_tidied_once_and_still_over_is_asked_not_tried_again(self):
+    def test_a_page_tidied_once_and_still_over_is_in_the_closed_line_not_tried_again(self):
         self.assertEqual(1, len(self.tidy(self.note)))
         again = int(git(self.work, "rev-list", "--count", "HEAD").strip())
         self.assertEqual([], self.tidy(self.note))
         self.assertEqual(again, int(git(self.work, "rev-list", "--count", "HEAD").strip()))
         fresh = item("judgment", "projects", self.rel, NOTE_LINE.replace("13731", "9000"))        # the check ran again and says it is still over
-        self.assertEqual(["note-long"], [q["id"] for q in self.asked(fresh)])
+        self.assertEqual(["note-long"], self.closed(fresh))
 
     def test_a_page_left_as_it_is_is_never_touched(self):
         fq.kept_put(self.root, fq.later_key("note-long", self.rel), fq.file_hash(self.root, self.rel))
@@ -2024,14 +2035,14 @@ class TestTidyUpsAreNotAsked(TestFindingVerb):
         self.assertEqual(["tidy", "--workspace", str(self.root)], cmd[-3:])
         self.assertTrue(spawn.call_args[1]["start_new_session"])
 
-    def test_a_try_the_wall_check_refuses_is_not_a_row_and_becomes_a_question(self):
+    def test_a_try_the_wall_check_refuses_is_not_a_row_and_goes_to_the_closed_line(self):
         hook = self.work / ".git" / "hooks" / "pre-commit"
         hook.write_text("#!/bin/sh\n# Garrick wall check (a stand-in)\necho refused >&2\nexit 1\n")
         before = self.hub.read_bytes()
         self.assertEqual([], self.tidy(self.note))
         self.assertEqual(before, self.hub.read_bytes())
         self.assertEqual("", fq.tidied_card(self.root))
-        self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)])
+        self.assertEqual(["note-long"], self.closed(self.note))
 
 
 class TestWhatATidyUpMayTouch(TestTidyUpsAreNotAsked):
@@ -2054,7 +2065,7 @@ class TestWhatATidyUpMayTouch(TestTidyUpsAreNotAsked):
         self.assertEqual({self.rel, "Zones/Work/Acme Review/Threads/Pricing/Pricing.md"}, {j["path"] for j in jobs})
 
 
-    def test_another_sessions_unsaved_change_in_the_zone_stops_the_tidy_up_and_it_becomes_a_question(self):
+    def test_another_sessions_unsaved_change_in_the_zone_stops_the_tidy_up_and_it_goes_to_the_closed_line(self):
         """0.91.0 (#763): a tidy-up that meets another session's write writes nothing."""
         for what in ("a new file", "a change to another note"):
             if what == "a new file":
@@ -2070,18 +2081,18 @@ class TestWhatATidyUpMayTouch(TestTidyUpsAreNotAsked):
             before, head = self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()
             self.assertEqual([], self.tidy(self.note), what)
             self.assertEqual((before, head), (self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()), what)
-            self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)], what)
+            self.assertEqual(["note-long"], self.closed(self.note), what)
             self.assertEqual("", fq.tidied_card(self.root), what)
         self.assertEqual("One, and an edit.\n", (self.work / "Other.md").read_text(encoding="utf-8"))      # their edit is as they left it
 
-    def test_a_change_to_the_page_after_it_was_read_stops_the_tidy_up_and_it_becomes_a_question(self):
+    def test_a_change_to_the_page_after_it_was_read_stops_the_tidy_up_and_it_goes_to_the_closed_line(self):
         job = fq.tidy_jobs(self.root, [self.note])[0]
         self.hub.write_text(self.hub.read_text() + "\nAnother session added this.\n")
         before, head = self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()
         with mock.patch.object(fq, "tidy_jobs", return_value=[job]):
             self.assertEqual([], self.tidy(self.note))
         self.assertEqual((before, head), (self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()))
-        self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)])
+        self.assertEqual(["note-long"], self.closed(self.note))
 
     def test_a_repository_git_cannot_read_stops_the_tidy_up(self):
         job = fq.tidy_jobs(self.root, [self.note])[0]
@@ -2214,7 +2225,7 @@ class TestTheTidyProcess(TestTidyUpsAreNotAsked):
         os.environ.pop(fq.TIDY_BUILD)
         self.assertEqual([], self.asked(self.note))                                     # the card's rebuild: the check's last result, the same finding
         fresh = item("judgment", "projects", self.rel, NOTE_LINE.replace("13731", "9000"))
-        self.assertEqual(["note-long"], [q["id"] for q in self.asked(fresh)])
+        self.assertEqual(["note-long"], self.closed(fresh))
 
     def test_the_main_block_is_the_last_thing_in_the_file(self):
         """C4: a name defined below it would not exist when the file runs as the tidy process."""
@@ -2231,7 +2242,7 @@ class TestTheTidyProcess(TestTidyUpsAreNotAsked):
         self.assertEqual(1, len(rows))
         self.assertEqual([], self.asked(self.note))                                         # the same finding, and the page is as the tidy left it
         fresh = item("judgment", "projects", self.rel, NOTE_LINE.replace("13731", "9000"))
-        self.assertEqual(["note-long"], [q["id"] for q in self.asked(fresh)])                 # a fresh finding: still over, so asked
+        self.assertEqual(["note-long"], self.closed(fresh))                 # a fresh finding: still over
 
 
 class TestABoundedTidyUp(TestEveryBoundedAnswer):
@@ -2264,18 +2275,22 @@ class TestABoundedTidyUp(TestEveryBoundedAnswer):
         self.assertTrue(undone["ok"], undone)
         self.assertEqual(before, self.hub.read_bytes())
 
-    def test_a_run_that_changes_nothing_is_asked_afterwards(self):
+    def closed(self):
+        out = fq.Keeps()
+        self.assertEqual({}, fq.forecast_questions([self.item], set(), self.root, None, None, out))
+        return [(r["kind"], r["note"]) for r in out.small]
+
+    def test_a_run_that_changes_nothing_is_in_the_closed_line_afterwards(self):
         self.with_assistant(lambda cmd, env: None)
         self.assertEqual([], self.tidy())
-        got = [q["id"] for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]
-        self.assertEqual(["resume-long"], got)
+        self.assertEqual([("resume-long", fq.TRIED["resume-long"])], self.closed())
 
-    def test_a_run_that_writes_outside_its_page_keeps_nothing_and_is_asked_afterwards(self):
+    def test_a_run_that_writes_outside_its_page_keeps_nothing_and_is_in_the_closed_line_afterwards(self):
         self.with_assistant(lambda cmd, env: (self.shorten(cmd, env), write(self.work / "Elsewhere.md", "x\n")))
         before = self.hub.read_bytes()
         self.assertEqual([], self.tidy())
         self.assertEqual(before, self.hub.read_bytes())
-        self.assertEqual(1, len([q for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]))
+        self.assertEqual(1, len(self.closed()))
 
 
 class TestThePageStartsTheTidyUp(StatusCase):

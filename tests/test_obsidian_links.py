@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 
 from pathlib import Path
 from unittest import mock
@@ -247,6 +248,45 @@ class TestNurture(Links):
         self.assertEqual(2, again["found"])
         self.assertEqual(sorted(left), sorted(again["left"]))
         self.assertEqual(0, again["rewritable"])
+
+    def test_an_address_that_also_holds_a_path_stays_and_its_wall_finding_too(self):
+        """Obsidian opens `path`, whatever `file` says: a rewrite by `file` alone would hide where the link leads."""
+        secret = self.root / "Zones" / "Personal" / "House" / "House.md"
+        write(secret, "---\ntitle: House\ntype: project\n---\n\n# House\n")
+        there = str(secret).replace(" ", "%20")
+        both = ["%s&path=%s" % (KICKOFF, there), KICKOFF.replace("?", "?path=%s&" % there), "%s&Path=%s" % (KICKOFF, there), "%s&%%70ath=%s" % (KICKOFF, there),
+                "%s&path=%s" % (KICKOFF, str(self.page))]
+        two = self.acme / "Two.md"
+        write(two, "".join("See [it](%s).\n" % u for u in both))
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "two")
+        before = two.read_bytes()
+        walls = lambda: sorted((f.path, f.message) for f in check.run_checks(self.root) if f.check == "walls" and "Two.md" in f.path)
+        had = walls()
+        self.assertTrue(had)
+        _, out = self.run_tool("links", "--yes")
+        self.assertEqual(before, two.read_bytes())
+        self.assertEqual(had, walls())
+        self.assertTrue({self.rel(two) + ":%d" % n for n in range(1, 6)} <= set(out["left"]), out["left"])
+
+    def test_a_path_written_as_html_writes_it_or_after_the_heading_stays_too(self):
+        secret = self.root / "Zones" / "Personal" / "House" / "House.md"
+        write(secret, "---\ntitle: House\ntype: project\n---\n\n# House\n")
+        there = str(secret).replace(" ", "%20")
+        forms = ("&amp;path=", "&#38;path=", "#path=", "#a&amp;path=", "&amp;amp;path=")          # the last one no key names: the wall check reports it
+        notes = [write(self.acme / ("Form %d.md" % n), "See [it](%s%s%s).\n" % (KICKOFF, form, there)) for n, form in enumerate(forms)]
+        plain = write(self.acme / "Form plain.md", "See [it](%s).\n" % KICKOFF)
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "forms")
+        walls = lambda: sorted((f.path, f.message) for f in check.run_checks(self.root) if f.check == "walls" and "Form " in f.path)
+        had = walls()
+        self.assertEqual(len(forms), len({p for p, _ in had}))
+        self.run_tool("links", "--yes")
+        for form, note in zip(forms, notes):
+            with self.subTest(form=form):
+                self.assertIn("obsidian://", note.read_text())
+        self.assertEqual(had, walls())
+        self.assertNotIn("obsidian://", plain.read_text())
 
     def test_the_bare_forms_and_a_heading_are_written_as_links_and_code_is_left(self):
         self.run_tool("fix", "--yes")
@@ -506,6 +546,114 @@ class TestNoRewriteAcrossAZone(Links):
         left = " ".join(out["left"])
         for page in (self.concept, self.pages["none"], self.open_note):
             self.assertIn(self.rel(page) + ":", left)
+
+
+class TestEveryPageOfBothWikis(Links):
+    """#944: an old link is read against the files on disk, for every page of both wikis, in the grade the page is in."""
+
+    def setUp(self):
+        super().setUp()
+        (self.work / ".obsidian").mkdir(exist_ok=True)              # the zone and the wikis are vaults of their own, as #944 saw them
+        (self.wikis / ".obsidian").mkdir(exist_ok=True)
+        k, m = self.wikis / "Knowledge" / "wiki", self.wikis / "Meetings" / "wiki"
+        fm = "---\ntitle: %s\ntype: %s\n---\n\n# %s\n\nText.\n"
+        write(k / "concepts" / "wallets.md", fm % ("Wallets", "concept", "Wallets"))
+        write(k / "sources" / "260101 - Freight report, 2nd.md", fm % ("Freight report", "report", "Freight report"))
+        write(m / "entities" / "acme-corp.md", fm % ("Acme Corp", "entity", "Acme Corp"))
+        write(m / "domains" / "customer.md", fm % ("Customers", "domain", "Customers"))
+        write(m / "people" / "dana-whitlock.md", "---\ntitle: Dana Whitlock\ntype: person\nparty: acme\n---\n\n# Dana Whitlock\n")
+        self.six = {
+            "Meetings/wiki/sources/260310-acme-kickoff": m / "sources" / "260310-acme-kickoff.md",
+            "Knowledge/wiki/concepts/wallets": k / "concepts" / "wallets.md",
+            "Knowledge/wiki/sources/260101 - Freight report, 2nd.md": k / "sources" / "260101 - Freight report, 2nd.md",
+            "Meetings/wiki/entities/acme-corp": m / "entities" / "acme-corp.md",
+            "Meetings/wiki/domains/customer.md": m / "domains" / "customer.md",
+            "Meetings/wiki/people/dana-whitlock": m / "people" / "dana-whitlock.md",
+        }
+        self.old = self.acme / "Old links.md"
+
+    def put(self, *addresses):
+        write(self.old, "".join("- [link %d](%s)\n" % (n, a) for n, a in enumerate(addresses)))
+        for repo in (self.work, self.wikis):
+            git(repo, "add", "-A")
+            git(repo, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "--allow-empty", "-m", "links")
+
+    def uri(self, file, vault="Wikis", quote=True):
+        return "obsidian://open?vault=%s&file=%s" % (vault, urllib.parse.quote(file, safe="") if quote else file)
+
+    def leads_to(self):
+        """{line number: the file its link opens, or the old address}"""
+        out = {}
+        for n, line in enumerate(self.old.read_text(encoding="utf-8").splitlines()):
+            dest = line.split("](", 1)[1][:-1]
+            out[n] = dest if dest.startswith("obsidian:") else (self.old.parent / urllib.parse.unquote(dest.split("#")[0])).resolve()
+        return out
+
+    def test_six_kinds_of_page_get_a_link_that_opens_after_one_yes(self):
+        self.put(*[self.uri(f) for f in self.six])
+        code, out = self.run_tool("links", "--yes")
+        self.assertEqual(0, code)
+        self.assertEqual({n: f.resolve() for n, f in enumerate(self.six.values())}, self.leads_to())
+        self.assertFalse([x for x in out["left"] if x.startswith(self.rel(self.old))])
+        self.assertFalse([f for f in check.run_checks(self.root) if f.severity == "error" and self.rel(self.old) in f.path])
+
+    def test_with_or_without_the_ending_encoded_or_not_and_from_a_wikis_own_vault(self):
+        page = self.six["Knowledge/wiki/concepts/wallets"].resolve()
+        forms = [self.uri("Knowledge/wiki/concepts/wallets", quote=False), self.uri("Knowledge/wiki/concepts/wallets.md", quote=False),
+                 self.uri("Knowledge/wiki/concepts/wallets.md"), self.uri("wiki/concepts/wallets", vault="Knowledge"),
+                 self.uri("Wikis/Knowledge/wiki/concepts/wallets", vault=self.root.name), self.uri("wallets"),
+                 self.uri("Knowledge/wiki/concepts/wallets#Why"), "<%s>" % self.uri("Knowledge/wiki/concepts/wallets"), self.uri("knowledge/wiki/Concepts/Wallets")]
+        self.put(*forms)
+        self.run_tool("links", "--yes")
+        self.assertEqual({n: page for n in range(len(forms))}, self.leads_to())
+        self.assertIn("wallets.md#Why)", self.old.read_text())
+
+    def test_a_name_with_spaces_in_angle_brackets(self):
+        write(self.wikis / "Knowledge" / "wiki" / "concepts" / "data wallets.md", "# Data wallets\n")
+        self.put("<%s>" % self.uri("Knowledge/wiki/concepts/data wallets", quote=False))
+        self.run_tool("links", "--yes")
+        self.assertIn("(../../../Wikis/Knowledge/wiki/concepts/data%20wallets.md)", self.old.read_text())
+
+    def test_the_link_leads_to_the_grade_the_page_stands_in_now(self):
+        for file in ("Knowledge/wiki/concepts/wallets", "Meetings/wiki/sources/260310-acme-kickoff"):
+            here = self.six[file]
+            wiki = here.parents[2]
+            there = wiki / "dormant" / here.relative_to(wiki)
+            there.parent.mkdir(parents=True, exist_ok=True)
+            here.rename(there)
+            self.six[file] = there
+        self.put(self.uri("Knowledge/wiki/concepts/wallets"), self.uri("Meetings/wiki/sources/260310-acme-kickoff"),
+                 self.uri("Knowledge/archive/wiki/concepts/wallets"))
+        self.run_tool("links", "--yes")
+        wallets, call = self.six["Knowledge/wiki/concepts/wallets"], self.six["Meetings/wiki/sources/260310-acme-kickoff"]
+        self.assertEqual({0: wallets.resolve(), 1: call.resolve(), 2: wallets.resolve()}, self.leads_to())
+
+    def test_what_stays_no_file_two_files_another_zone_no_zone_and_a_folder(self):
+        m = self.wikis / "Meetings" / "wiki"
+        write(m / "sources" / "260401-no-zone.md", meeting_page(None, None))
+        write(m / "entities" / "birch.md", "---\ntitle: Birch\ntype: entity\nzone: Personal\n---\n\n# Birch\n")
+        write(m / "entities" / "nowhere.md", "---\ntitle: N\ntype: entity\nzone: Nowhere\n---\n\n# N\n")
+        write(m / "entities" / "a-call.md", meeting_page(None, None))
+        write(self.wikis / "Knowledge" / "wiki" / "entities" / "acme-corp.md", "---\ntitle: A\ntype: entity\n---\n\n# A\n")
+        write(self.wikis / "Knowledge" / "archive" / "wiki" / "concepts" / "wallets.md", "# An older one\n")
+        stay = [self.uri(f) for f in ("Knowledge/wiki/concepts/gone", "acme-corp", "Knowledge/wiki/concepts/wallets",
+                                      "Meetings/wiki/sources/260312-birch-kickoff", "Meetings/wiki/entities/birch",
+                                      "Meetings/wiki/entities/nowhere", "Meetings/wiki/sources/260401-no-zone",
+                                      "Meetings/wiki/entities/a-call", "Knowledge/wiki/concepts", "Knowledge/../Knowledge/wiki/concepts/gone")]
+        self.put(*stay)
+        before = self.old.read_bytes()
+        _, out = self.run_tool("links", "--yes")
+        self.assertEqual(before, self.old.read_bytes())
+        left = [x for x in out["left"] if x.startswith(self.rel(self.old))]
+        self.assertEqual(["%s:%d" % (self.rel(self.old), n + 1) for n in range(len(stay))], sorted(left, key=lambda x: int(x.rsplit(":", 1)[1])))
+        self.assertNotIn("birch", json.dumps(out).lower())                 # the report names the note and the line, never the far page
+
+    def test_a_knowledge_page_still_writes_no_path_into_a_meetings_page(self):
+        k = self.six["Knowledge/wiki/concepts/wallets"]
+        k.write_text(k.read_text() + "\n[who](%s)\n" % self.uri("Meetings/wiki/people/dana-whitlock"))
+        self.put()
+        self.run_tool("links", "--yes")
+        self.assertIn("obsidian://open", k.read_text())
 
 
 class TestTheFormsOfALink(unittest.TestCase):

@@ -2,7 +2,7 @@
  "schema": 1,
  "name": "fetch",
  "title": "Mail and Telegram",
- "summary": "The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: one private chat with your work threads.",
+ "summary": "The scripts that save mail, and notes you mail to yourself, into the inboxes, and the Telegram receiver: one private chat with your work threads.",
  "page": "docs/extras/ways-in.md",
  "requires": {
   "extras": [
@@ -53,7 +53,7 @@
   "routes": [
    {
     "to": "your mail server",
-    "what": "The sign-in that fetches your mail. Nothing is sent from the mailbox."
+    "what": "The sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox."
    },
    {
     "to": "Telegram",

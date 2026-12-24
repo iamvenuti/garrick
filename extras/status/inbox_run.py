@@ -8,8 +8,12 @@ extra's deny profile (no send, share or delete), with the assistant found as the
 where intake files things. That is checked, not only asked for: before the call every repository (each zone, the Meetings
 wiki and the Knowledge wiki) is recorded; after it every changed path is compared with the allowed set, and a change outside it
 puts every repository back as it was and every inbox item back where it was, so nothing is kept. Each repository the call
-changed is then committed once, through its own hooks, by path; a commit a hook refuses is put back, and the items in that
-repository's inbox stay in it.
+changed is then committed once, through its own hooks, by path; a commit a hook refuses is put back.
+
+No item is lost (#975). Every waiting item is copied before the call. After it, an item that is gone from its inbox is filed only
+when a commit holds it: whichever repository refused, every other item goes back to the inbox the copy says it came from, byte for
+byte, under a second name when a new file has taken its own. The copy is deleted only when every item is committed, skipped or
+back; otherwise it stays, and the result says where.
 
 One run at a time: the page's verb takes an exclusive lock in the jobs folder and hands it to this process, which holds it until
 it ends. The result is kept for the page in `System/generated/status-inbox.json`: one place at a time (a zone, Meetings, the
@@ -71,6 +75,10 @@ SAY_KEPT = "Something changed that the run may not change, so nothing was commit
 SAY_COPIES = "The versions it replaced are kept, in a hidden folder of each repository's own history."
 DETAILS_COPIES = ".git/garrick-put-back/, in each repository where a version was replaced"
 SAY_SYSTEM = "The assistant changed a file of the workspace's rules or tools, so nothing was kept. That file was left as it is."
+SAY_SAVED = "A saved copy of what is neither filed nor back in its inbox is kept in %s."
+SKIP_LOG = ".skipped.log"                    # what `intake.py skip` writes in an inbox
+SKIPS_BEFORE = ".skips-before.json"          # in a run's backup folder: how long each inbox's skip log was when the run began
+MATERIAL_LINE = b"X-Garrick-Parties:"        # the line `intake.py file-to-project --as-material` adds at the top of a mail
 MEETINGS_INBOX = ("Wikis", "Meetings", "raw", "inbox")
 
 
@@ -299,10 +307,11 @@ def commit(snap: Snapshot, repo: Path, paths: List[str], filed: int, asked: int)
 # ---- the inboxes' own copies ----------------------------------------------------------------------------------------
 
 class Backup:
-    """A copy of every waiting item, in the jobs folder, so that a run put back leaves each item in its inbox as it was."""
+    """A copy of every waiting item, in the jobs folder, so that each item that is not committed goes back to its inbox."""
 
     def __init__(self, ws: Path, folders: Dict[str, Path], where: Path):
-        self.root, self.copies, self.ok = where, {}, True
+        self.ws, self.root, self.ok = ws, where, True
+        self.copies, self.places, self.parents = {}, {}, {}
         total = n = 0
         for d in (where.parent, where):
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -316,24 +325,205 @@ class Backup:
                     return
         for place, folder in folders.items():
             for f in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
-                dst = where / place / f.relative_to(folder)
+                rel = f.relative_to(folder)
+                dst = where / place / rel
                 dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 shutil.copy2(str(f), str(dst))
                 self.copies[f] = dst
-
-    def restore(self, folders: Optional[List[Path]] = None) -> None:
-        for orig, copy in self.copies.items():
-            if folders is not None and not any(f in orig.parents for f in folders):
-                continue
-            try:
-                if not orig.exists() and not orig.is_symlink():          # only what is gone: a file there now is not the call's to replace
-                    orig.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(str(copy), str(orig))
-            except OSError:
-                pass
+                self.places[f] = (place, any(part.startswith(".") for part in rel.parts))
+                self.parents[f] = f.parent.resolve()
 
     def drop(self) -> None:
         shutil.rmtree(str(self.root), ignore_errors=True)
+
+
+def put_item(ws: Path, copy: Path, orig: Path, parent: Optional[Path] = None) -> bool:
+    """Put a saved copy back where its item was, and say whether it is there now, byte for byte. Nothing is overwritten: when
+    another file has taken the name, the item goes beside it as `name (put back).ext`. The file appears whole or not at all.
+    A folder that is now a link, or leads elsewhere than it did, is not written into."""
+    try:
+        data = copy.read_bytes()
+        orig.parent.mkdir(parents=True, exist_ok=True)
+        if parent is not None and orig.parent.resolve() != parent:
+            return False
+        if linked(ws, ws, str(orig.parent.relative_to(ws))):
+            return False
+        target, n = orig, 1
+        while target.exists() or target.is_symlink():
+            if not target.is_symlink() and target.is_file() and target.read_bytes() == data:
+                return True
+            n += 1
+            target = orig.with_name("%s (put back%s)%s" % (orig.stem, "" if n == 2 else " %d" % (n - 1), orig.suffix))
+        fd, tmp = tempfile.mkstemp(dir=str(orig.parent), prefix=".put-back-")
+        os.close(fd)
+        try:
+            shutil.copy2(str(copy), tmp)
+            os.link(tmp, str(target))                 # fails when the name is taken, so it never replaces a file
+        finally:
+            os.unlink(tmp)
+        return target.read_bytes() == data
+    except (OSError, ValueError):
+        return False
+
+
+def same_item(data: bytes, suffix: str, other: bytes, own: list, mod) -> bool:
+    """Whether a file holds the item: the same bytes, or what intake makes of a mail when it files it (the recipients taken out
+    for Knowledge, one line of parties added for a project's material)."""
+    if other == data:
+        return True
+    if other.startswith(MATERIAL_LINE) and other.partition(b"\n")[2] == data:
+        return True
+    if suffix.lower() in (".eml", ".md", ".txt") and mod is not None:
+        try:
+            return mod.strip_recipients(data, suffix.lower(), own) == other
+        except Exception:
+            return False
+    return False
+
+
+def in_head(repos: List[Path], data: bytes, seen: dict) -> bool:
+    """Whether a repository's last commit holds a file with exactly these bytes."""
+    env = engine.agent_lib().own_repo_env()
+    for repo in repos:
+        if repo not in seen:
+            r = git(repo, "ls-tree", "-r", "HEAD")
+            seen[repo] = {line.split()[2] for line in r.stdout.splitlines() if len(line.split()) > 2}
+        r = subprocess.run(["git", "hash-object", "--no-filters", "--stdin"], cwd=str(repo), input=data, capture_output=True,
+                           timeout=300, env=env)
+        if r.returncode == 0 and r.stdout.decode("ascii", "replace").strip() in seen[repo]:
+            return True
+    return False
+
+
+def held_by(files: List[Path], data: bytes, suffix: str, own: list, mod) -> bool:
+    for f in files:
+        try:
+            if f.is_file() and not f.is_symlink() and same_item(data, suffix, f.read_bytes(), own, mod):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def note_skips(backup_root: Path, before: Dict[str, List[str]]) -> None:
+    (backup_root / SKIPS_BEFORE).write_text(json.dumps({place: len(lines) for place, lines in before.items()}), encoding="utf-8")
+
+
+def skips_of(backup_root: Path, logged: Dict[str, List[str]]) -> Dict[str, set]:
+    """The names `intake.py skip` logged in the run that made this folder, or after it: never an older line, which names another
+    file that had the same name. None for a folder that does not say how long the logs were."""
+    try:
+        before = json.loads((backup_root / SKIPS_BEFORE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {place: {line.split("\t")[1] for line in lines[before[place]:] if "\t" in line}
+            for place, lines in logged.items() if isinstance(before, dict) and isinstance(before.get(place), int)}
+
+
+def skipped_lines(folders: Dict[str, Path]) -> Dict[str, List[str]]:
+    out = {}
+    for place, folder in folders.items():
+        try:
+            out[place] = (folder / SKIP_LOG).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            out[place] = []
+    return out
+
+
+def new_skips(before: Dict[str, List[str]], folders: Dict[str, Path]) -> set:
+    """The items `intake.py skip` took out during the run, from the lines it added to each inbox's log."""
+    out = set()
+    for place, lines in skipped_lines(folders).items():
+        for line in lines[len(before.get(place, [])):]:
+            cells = line.split("\t")
+            if len(cells) > 1:
+                out.add(folders[place] / cells[1])
+    return out
+
+
+def settle(ws: Path, snap: Snapshot, backup: Backup, committed: List[Path], keep: Dict[Path, str],
+           moved: Dict[Path, List[str]], skipped: set, failed: bool) -> Dict[Path, str]:
+    """What became of each waiting item, after the commits: `waiting` (still there), `filed` (a commit holds it), `skipped`,
+    `back` (put back into its inbox) or `left` (neither: only the saved copy, or a file in a repository that was left as it is,
+    holds it). A failed run committed nothing, so nothing is filed or skipped."""
+    mod = intake_module(ws)
+    try:
+        own = list(mod.load_context(ws).get("me", []))
+    except Exception:
+        own = []
+    loose = {r: [r / p for p in moved.get(r, [])] for r in keep}
+    out = {}
+    for orig, copy in backup.copies.items():
+        try:
+            data = copy.read_bytes()
+            if not orig.is_symlink() and orig.is_file() and orig.read_bytes() == data:
+                out[orig] = "waiting"
+                continue
+            hidden = backup.places[orig][1]
+            if hidden:
+                if not orig.exists():
+                    put_item(ws, copy, orig, backup.parents[orig])
+                continue
+            if not failed and held_by(committed, data, orig.suffix, own, mod):       # only what this run committed
+                out[orig] = "filed"
+            elif not failed and orig in skipped:
+                out[orig] = "skipped"
+            else:
+                holders = [r for r, files in loose.items() if held_by(files, data, orig.suffix, own, mod)]
+                if holders and not (failed and repo_of(snap, orig.parent) not in keep):
+                    out[orig] = "left"
+                else:
+                    out[orig] = "back" if put_item(ws, copy, orig, backup.parents[orig]) else "left"
+        except (OSError, subprocess.SubprocessError):
+            out[orig] = "left"
+    return out
+
+
+def take_away_copies(ws: Path, snap: Snapshot, backup: Backup, fate: Dict[Path, str], folders: Dict[str, Path]) -> None:
+    """After a run that stopped midway: remove what the call moved into a repository and nothing committed, when it is byte for
+    byte an item that is now back in its inbox, so that the item is not filed a second time. Any other file stays."""
+    data = []
+    for orig, copy in backup.copies.items():
+        if fate.get(orig) == "back":
+            try:
+                data.append(copy.read_bytes())
+            except OSError:
+                pass
+    if not data:
+        return
+    for repo, paths in snap.moved().items():
+        for p in paths:
+            full = repo / p
+            try:
+                rel = str(full.relative_to(ws)).replace(os.sep, "/")
+                if ((repo, p) in snap.sig or not allowed(rel) or linked(ws, repo, p) or not full.is_file()
+                        or any(f in full.parents for f in folders.values()) or full.read_bytes() not in data
+                        or git(repo, "cat-file", "-e", "HEAD:" + p).returncode == 0):
+                    continue
+                git(repo, "reset", "-q", "--", p)
+                full.unlink()
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+
+
+def saved_note(backup: Backup) -> str:
+    where, home = str(backup.root), str(Path.home())
+    return SAY_SAVED % ("~" + where[len(home):] if where.startswith(home + os.sep) else where)
+
+
+def close_backup(backup: Backup, fate: Dict[Path, str]) -> str:
+    """Delete the saved copy when no item needs it; otherwise keep the copies of the items that are only there or in a
+    repository left as it is, and no other, and return the sentence that says where."""
+    if "left" in fate.values():
+        for orig, copy in backup.copies.items():
+            if fate.get(orig) != "left":
+                try:
+                    copy.unlink()
+                except OSError:
+                    pass
+        return saved_note(backup)
+    backup.drop()
+    return ""
 
 
 # ---- state ----------------------------------------------------------------------------------------------------------
@@ -364,6 +554,8 @@ def place_bits(v: dict) -> str:
     bits = []
     if v.get("filed"):
         bits.append("filed %d" % v["filed"])
+    if v.get("skipped"):
+        bits.append("%d skipped" % v["skipped"])
     if v.get("questions"):
         bits.append("%d question%s" % (v["questions"], "" if v["questions"] == 1 else "s"))
     if v.get("needs"):
@@ -393,6 +585,8 @@ def sentence(state: dict, only=None) -> str:
         out = (out + " " if out else "") + SAY_KEPT % ", ".join(kept)
     if not out and state.get("state") == "done" and only is None:
         out = "Nothing was filed."
+    if state.get("saved"):
+        out = ((out.rstrip(".") + ". ") if out else "") + str(state["saved"])
     return out
 
 
@@ -479,9 +673,8 @@ def linked(ws: Path, repo: Path, rel: str) -> bool:
 _INTAKE: Dict[str, object] = {}
 
 
-def question_names_another_zone(ws: Path, zone: str, text: str) -> bool:
-    """Whether a question file's words name a party, a person or a domain of a walled zone other than its own, by the Parties and
-    People tables, as `intake.py ask` refuses them. True too when that cannot be told: a question that cannot be read is not kept."""
+def intake_module(ws: Path):
+    """The workspace's own intake helper, loaded once; None when it cannot be read."""
     path = ws / "System" / "skills" / "intake" / "intake.py"
     try:
         mod = _INTAKE.get(str(path))
@@ -491,6 +684,16 @@ def question_names_another_zone(ws: Path, zone: str, text: str) -> bool:
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _INTAKE[str(path)] = mod
+    except Exception:
+        return None
+    return mod
+
+
+def question_names_another_zone(ws: Path, zone: str, text: str) -> bool:
+    """Whether a question file's words name a party, a person or a domain of a walled zone other than its own, by the Parties and
+    People tables, as `intake.py ask` refuses them. True too when that cannot be told: a question that cannot be read is not kept."""
+    try:
+        mod = intake_module(ws)
         names = mod._foreign_names(mod.load_context(ws), zone)
     except Exception:
         return True
@@ -599,14 +802,52 @@ def kept_repos(ws: Path, snap: Snapshot, moved: Dict[Path, List[str]], active: s
     return keep
 
 
-def clear_stale(folder: Path, mine: str) -> None:
-    """Take away the backup folders an earlier run left (a crash, a kill): the run holds the lock, so no other is going (S5)."""
+def clear_stale(ws: Path, folder: Path, folders: Dict[str, Path]) -> None:
+    """Close the backup folders an earlier run left (a crash, a kill): the run holds the lock, so no other is going (S5). Each
+    saved item is at its inbox, committed, or skipped; else a file somewhere in a repository's changes holds it and the folder
+    stays; else it goes back to its inbox. A folder whose items are all accounted for is deleted."""
     try:
-        for e in folder.iterdir():
-            if e.name.isdigit() and e.name != mine and e.is_dir() and not e.is_symlink():
-                shutil.rmtree(str(e), ignore_errors=True)
+        old = [e for e in folder.iterdir() if e.name.isdigit() and e.is_dir() and not e.is_symlink()]
     except OSError:
-        pass
+        return
+    if not old:
+        return
+    snap = Snapshot(ws)
+    if not snap.ok:
+        return
+    mod = intake_module(ws)
+    try:
+        own = list(mod.load_context(ws).get("me", []))
+    except Exception:
+        own = []
+    dirt = [r / p for r, p in snap.sig]
+    logged = skipped_lines(folders)
+    seen: dict = {}
+    for e in old:
+        done = True
+        skipped = skips_of(e, logged)
+        for copy in sorted(p for p in e.rglob("*") if p.is_file() and not p.is_symlink()):
+            parts = copy.relative_to(e).parts
+            if any(p.startswith(".") for p in parts):
+                continue
+            if parts[0] not in folders or len(parts) < 2:
+                done = False
+                continue
+            orig = folders[parts[0]].joinpath(*parts[1:])
+            try:
+                data = copy.read_bytes()
+                if orig.is_file() and not orig.is_symlink() and orig.read_bytes() == data:
+                    copy.unlink()
+                elif in_head(snap.repos, data, seen) or orig.name in skipped.get(parts[0], ()):
+                    copy.unlink()
+                elif held_by(dirt, data, orig.suffix, own, mod) or not put_item(ws, copy, orig):
+                    done = False
+                else:
+                    copy.unlink()
+            except (OSError, subprocess.SubprocessError):
+                done = False
+        if done:
+            shutil.rmtree(str(e), ignore_errors=True)
 
 
 def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = None, cap: Optional[dict] = None,
@@ -617,8 +858,7 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
     del _COPIED[:]
     started = dt.datetime.now().isoformat(timespec="seconds")
     folders = inboxes(ws)
-    keep = (jobs or engine.agent_lib().jobs_dir()) / "inbox-run" / str(os.getpid())
-    clear_stale(keep.parent, keep.name)
+    kept_in = (jobs or engine.agent_lib().jobs_dir()) / "inbox-run"
     state = {"state": "running", "at": started, "places": {}, "say": "Processing the inbox.", "answer": bool(answer)}
     write_state(ws, state)
 
@@ -629,6 +869,10 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
 
     if not available(ws, cap):
         return finish(state="failed", say=SAY_UNAVAILABLE, unavailable=True)
+    clear_stale(ws, kept_in, folders)
+    keep_at = kept_in / str(os.getpid())
+    while keep_at.exists():                            # an earlier run's copy that could not be closed is never written over
+        keep_at = kept_in / (keep_at.name + "0")
     before_items = {p: waiting(f) for p, f in folders.items()}
     before_questions = question_files(ws)
     item = zone = ""
@@ -642,13 +886,36 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
             return finish(state="failed", say="The item that question was about is not in the inbox any more.")
     snap = Snapshot(ws)
     system_before = system_hash(ws)
-    backup = Backup(ws, folders, keep)
+    logged = skipped_lines(folders)
+    backup = Backup(ws, folders, keep_at)
+    if backup.ok:
+        note_skips(backup.root, logged)
     if not snap.ok or not backup.ok:
         backup.drop()
         return finish(state="failed", say="There is too much waiting to process in the background, so this goes to a visible assistant.",
                       unavailable=True)
     if answer:
         set_question(ws, zone, answer["file"], label=answer["label"])
+    committed: List[Path] = []
+    try:
+        return _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_items, before_questions,
+                             system_before, logged, state, finish, committed)
+    except Exception:
+        # a run that stopped midway: every item not in a commit goes back, and the copy stays unless all are accounted for
+        fate = settle(ws, snap, backup, committed, {}, {}, set(), failed=False)
+        try:
+            take_away_copies(ws, snap, backup, fate, folders)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        note = close_backup(backup, fate)
+        if answer:
+            set_question(ws, zone, answer["file"], reopen=True)
+        return finish(state="failed", lines={}, tail=SAY_FAILED, saved=note,
+                      say=sentence({"lines": {}, "tail": SAY_FAILED, "saved": note}))
+
+
+def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_items, before_questions, system_before, logged,
+                  state, finish, committed) -> dict:
     cmd, env = build(ws, prompt_for(answer, item, zone), zone)
     try:
         code, got = (runner or default_runner)(cmd, TIER, ws, env)
@@ -662,50 +929,64 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
         True for _ in question_problems(ws, {r: moved[r]}))}
     failed = bool(got.get("refused") or code != 0)
 
-    def undo(repos, root_inbox: bool = False) -> None:
+    def undo(repos) -> None:
         for repo, paths in moved.items():
             if repo in repos:
                 put_back(snap, repo, paths)
-        backup.restore([f for f in folders.values() if repo_of(snap, f) in repos or (root_inbox and repo_of(snap, f) is None)])
 
     if failed or changed_system:
-        undo({r for r in snap.repos if r not in keep}, root_inbox=True)
-        backup.drop()
+        undo({r for r in snap.repos if r not in keep})
+        fate = settle(ws, snap, backup, [], keep, moved, set(), failed=True)
+        note = close_backup(backup, fate)
         if answer:
             set_question(ws, zone, answer["file"], reopen=True)
         base = SAY_SYSTEM if changed_system else SAY_FAILED
         if _COPIED:
             base += " " + SAY_COPIES
         kept_places = sorted({place_of(ws, r) for r in keep})
-        out = {"state": "failed", "lines": {}, "tail": base, "kept": kept_places}
+        out = {"state": "failed", "lines": {}, "tail": base, "kept": kept_places, "saved": note}
         more = {"details": DETAILS_COPIES} if _COPIED else {}
         return finish(state="failed", say=sentence(out), refused=bool(changed_system or keep), system=changed_system,
-                      lines={}, tail=base, kept=kept_places, **more)
+                      lines={}, tail=base, kept=kept_places, saved=note, **more)
     undo(bad)
     refused = []
+    before_commit = {orig: copy.read_bytes() for orig, copy in backup.copies.items()
+                     if not backup.places[orig][1] and not orig.exists()}
+    mod = intake_module(ws)
+    try:
+        own = list(mod.load_context(ws).get("me", []))
+    except Exception:
+        own = []
     for repo, paths in moved.items():
         if not paths or repo in keep or repo in bad:
             continue
         rel = lambda p: str((repo / p).relative_to(ws)).replace(os.sep, "/")  # noqa: E731
         zones = {rel(p).split("/")[1] for p in paths if rel(p).startswith("Zones/")}
-        wiki = any(rel(p).startswith("Wikis/") for p in paths)
-        gone = [place for place, f in folders.items() if place in zones or (wiki and place == "Meetings")]
-        filed = sum(len(set(before_items[g]) - set(waiting(folders[g]))) for g in gone)
+        files = [repo / p for p in paths if (repo, p) not in snap.sig]
+        filed = sum(1 for orig, data in before_commit.items() if held_by(files, data, orig.suffix, own, mod))
         asked = sum(len(set(question_files(ws).get(z, [])) - set(before_questions.get(z, []))) for z in zones)
-        if not commit(snap, repo, paths, filed, asked):
+        if commit(snap, repo, paths, filed, asked):
+            committed += files
+        else:
             refused.append(repo)
-            backup.restore([folders[g] for g in gone])
+    fate = settle(ws, snap, backup, committed, keep, moved, new_skips(logged, folders), failed=False)
     after_items = {p: waiting(f) for p, f in folders.items()}
     now_q = question_files(ws)
+
+    def count(place: str, what: str) -> int:
+        return sum(1 for orig, f in fate.items() if f == what and orig.parent == folders[place])
+
     places = {}
     for place in folders:
-        places[place] = {"filed": len(set(before_items[place]) - set(after_items[place])),
+        places[place] = {"filed": count(place, "filed"),
                          "questions": len(set(now_q.get(place, [])) - set(before_questions.get(place, []))),
                          "needs": len(after_items[place]) if place in ("Meetings", "Inbox") else 0}
-    if answer and item in after_items.get(zone, []):
+        if count(place, "skipped"):
+            places[place]["skipped"] = count(place, "skipped")
+    if answer and fate.get(folders[zone] / item) in ("waiting", "back"):
         set_question(ws, zone, answer["file"], reopen=True)
-    backup.drop()
-    places = {p: v for p, v in places.items() if v["filed"] or v["questions"] or v["needs"]}
+    note = close_backup(backup, fate)
+    places = {p: v for p, v in places.items() if v["filed"] or v["questions"] or v["needs"] or v.get("skipped")}
     lines = {p: place_bits(v) for p, v in places.items() if place_bits(v)}
     tails = []
     if refused:
@@ -713,9 +994,9 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
     if bad:
         tails.append(SAY_REFUSED if not (lines or refused or keep) else "A question named another zone, so that part was not kept")
     kept_places = sorted({place_of(ws, r) for r in keep})
-    out = {"state": "done", "lines": lines, "tail": ". ".join(tails), "kept": kept_places}
+    out = {"state": "done", "lines": lines, "tail": ". ".join(tails), "kept": kept_places, "saved": note}
     return finish(state="done" if not (refused or keep or bad) else "failed", say=sentence(out), places=places, lines=lines,
-                  tail=out["tail"], kept=kept_places, refused=bool(keep or bad) or None)
+                  tail=out["tail"], kept=kept_places, saved=note, refused=bool(keep or bad) or None)
 
 
 # ---- starting a run from the page -----------------------------------------------------------------------------------

@@ -58,6 +58,11 @@ def intake(workspace: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
 
 
+# The intake commands the call may run, each by name, as the inbox run does: never one that writes `System/` (`learn`, `person`)
+# or files a mail in Meetings or a project, whatever a text it reads asks for.
+INTAKE_SUBS = ("list", "parse", "file-reading", "extract-attachment", "skip", "ask")
+
+
 def party_domain(workspace: Path, senders: List[str]) -> bool:
     """Whether any sender's domain names a party, as the workspace's own
     library reads the Parties table."""
@@ -101,8 +106,10 @@ def prompt_for(zone: str, files: List[str]) -> str:
         "and finish what it drafted as the skill says from step 4: the source page, the concept and entity pages "
         "it touches, the index and the log;\n"
         "- if it is too thin to keep (a one-line promotion, an empty notice, a receipt), take it out with "
-        "`python3 System/skills/intake/intake.py skip --file <it> --reason \"<a few words>\"`.\n"
-        "Write only in Wikis/Knowledge/. Never file anything in Meetings or a project, never commit, never send.\n\n"
+        "`python3 System/skills/intake/intake.py skip --file <it> --reason \"<a few words>\"`;\n"
+        "- if `file-reading` stops with \"Needs your answer first\", leave the file in its inbox, write its question with "
+        "`python3 System/skills/intake/intake.py ask` as the intake skill's *Running unattended* says, and go on.\n"
+        "Write only in Wikis/Knowledge/, and the question `ask` writes. Never file anything in Meetings or a project, never commit, never send.\n\n"
         "Then write one line for each file you wrote, changed or filed in Wikis/Knowledge/, exactly: WROTE <its path from "
         "the workspace root>. Only the files you list are committed; nothing else is.\n"
         "Then write one line exactly: FILED <n> SKIPPED <n>, and after it one line that says exactly %s"
@@ -221,7 +228,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         seen = digest(top, before)
         code, text = agent.run(args.tier, prompt_for(zone.name, mine), cwd=workspace,
                                allow=["Read", "Grep", "Glob", "Edit", "Write",
-                                      "Bash(python3 System/skills/intake/intake.py:*)"])
+                                      *["Bash(python3 System/skills/intake/intake.py %s:*)" % sub for sub in INTAKE_SUBS]])
         found = counts(text) if code == 0 else None
         if found is None:
             code = code or EXIT_INCOMPLETE

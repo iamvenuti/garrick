@@ -97,6 +97,16 @@ On the home server, the jobs run as they do on one computer, and `check.py` warn
 - **A laptop off the network for weeks.** It keeps working from its last copy, and every Todo action waits in the outbox. When the sync reaches the server again, the server applies the requests in order. A line that changed meanwhile is held, and the Todo tab asks.
 - **Changing a role later.** Use *Change…* again, on that computer only. The other computer keeps its own role. Changing a laptop copy to one computer lets its jobs run again as soon as their launchd agent is loaded. Garrick does not load one for you.
 
+## Two computers that both run sessions
+
+The setup above is for a laptop that only reads. If you work and commit on two computers, such as a desktop and a laptop that both hold their own clone, each one keeps its own record of your sessions: the assistant deletes its transcripts after 30 days by default, and only the computer where a session ran can read them.
+
+- On one computer, load `gr-nightly` ([the nightly job](extras/scheduled-jobs.md#the-nightly-job)). It does the whole night's work, commits included.
+- On the other, load `gr-sessions` instead. It records effort and saves your sessions, and does nothing else: no commit, no assistant, no release check.
+- Never load both on one computer: `gr-nightly` already does this work, and `check.py` warns.
+
+The two records are not joined. Each computer shows its own in Time and Cost, and Recall searches its own. To replace a script of your own that did the same work, load `gr-sessions`, confirm one good run, then unload the old job. The effort record and the saved sessions stay where they are, so no history is lost.
+
 ## What this does not cover
 
 - Two computers that both write. That needs a merge rule for every shared file, and git does that better than a sync tool.

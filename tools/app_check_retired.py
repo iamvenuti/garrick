@@ -125,7 +125,12 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = ["Settings, Tell my phone is off until a chat is paired and sends its own verb",      # away-01060 (#966)
+ADDED = ["a stale Explore waits until Explore is next seen",      # check-01070 (#938)
+         "X2: what Garrick could not tidy is one closed line that counts nowhere",      # context-01070 (#970)
+         "X2: a row of the closed line sends its answer and keeps what a refusal said",
+         "X2: what the night tidied is listed with Undo and a long page says its new page goes",
+         "X2: Older pages has the tidy switch with the night's limit under it",
+         "Settings, Tell my phone is off until a chat is paired and sends its own verb",      # away-01060 (#966)
          "Settings, Remote access lets a connection start a session only when it is turned on",      # away-01060 (#952)
          "Settings, an update with nothing left to do says All good and nothing more",      # update-01050 (#955)
          "Settings, an update with one thing to do shows one line and its button",

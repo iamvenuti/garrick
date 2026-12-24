@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import io
 import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -245,6 +246,73 @@ class TestNaming(ManageCase):
         self.assertEqual(0, r.returncode, r.stderr)
         note = (self.work / "Acme" / "Threads" / "Renewal" / "Renewal.md").read_text()
         self.assertNotIn("spoken:", note)
+
+
+class TestInstructionNames(ManageCase):
+    """#982: a note called Claude or Agents is a file an assistant reads as its instructions, so no name makes one."""
+
+    NAMES = ("Claude", "claude", "CLAUDE", "Claude.local", "Agents", "AGENTS", "agents.Local", "\uff23\uff4c\uff41\uff55\uff44\uff45",
+             "Cla\u200bude", "Agents\ufe0f", "\u2060Agents", "Claude. ", "Agents.")
+
+    def notes(self):
+        return sorted(p.relative_to(self.root).as_posix() for p in (self.root / "Zones").rglob("*") if ".git" not in p.parts)
+
+    def refused(self, *args):
+        before = self.notes()
+        r = self.scaffold(*args)
+        self.assertEqual(1, r.returncode, (args, r.stdout))
+        self.assertIn("an assistant would read a note of that name as its instructions", r.stderr, args)
+        self.assertEqual(before, self.notes())
+
+    def test_every_command_that_takes_a_name_refuses_it(self):
+        acme = ("--zone", "Work", "--project", "Acme")
+        for name in self.NAMES:
+            with self.subTest(name=ascii(name)):
+                self.refused("thread", *acme, "--name", name)
+                self.refused("project", "--zone", "Work", "--name", name)
+                self.refused("project", "--zone", "Work", "--name", "Birch", "--thread", name)
+                self.refused("rename", *acme, "--thread", "Pricing", "--to", name)
+                self.refused("rename", *acme, "--to", name)
+                self.refused("zone", "--name", name, "--holds", "travel")
+                self.refused("thread", *acme, "--name", name, "--check")
+
+    def test_a_name_that_only_holds_the_word_is_made(self):
+        for name in ("Claude Rollout", "Agents and Brokers", "Travel Agents", "Claudette"):
+            r = self.scaffold("thread", "--zone", "Work", "--project", "Acme", "--name", name, "--check")
+            self.assertEqual(0, r.returncode, r.stderr)
+
+    def old_thread(self):
+        """A thread an earlier release let through."""
+        threads = self.work / "Acme" / "Threads"
+        shutil.copytree(str(threads / "Freight"), str(threads / "Claude"))
+        (threads / "Claude" / "Freight.md").rename(threads / "Claude" / "Claude.md")
+        note = threads / "Claude" / "Claude.md"
+        note.write_text(note.read_text().replace("Freight", "Claude"))
+        self.commit("an old thread")
+        return threads
+
+    def test_a_thread_that_has_the_name_moves_nowhere_with_it_and_can_be_renamed(self):
+        threads = self.old_thread()
+        r = self.scaffold("project", "--zone", "Work", "--name", "Apex", "--party", "acme", "--thread", "Kickoff")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.commit("Apex")
+        self.refused("move", "--zone", "Work", "--project", "Acme", "--thread", "Claude", "--to", "Apex")
+        r = self.scaffold("rename", "--zone", "Work", "--project", "Acme", "--thread", "Claude", "--to", "Assistants")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue((threads / "Assistants" / "Assistants.md").is_file())
+
+    def test_the_page_refuses_it_too(self):
+        os.environ["GARRICK_JOBS_DIR"] = str(self.base / "jobs")
+        before = self.notes()
+        for req in (dict(verb="new-project", zone="Work", name="Claude"), dict(verb="new-project", zone="Work", name="Birch", thread="Agents"),
+                    dict(verb="new-thread", zone="Work", project="Acme", name="Claude"),
+                    dict(verb="rename", zone="Work", project="Acme", thread="Pricing", to="agents"),
+                    dict(verb="check-name", kind="thread", zone="Work", project="Acme", name="Claude"),
+                    dict(verb="check-name", kind="rename", zone="Work", project="Acme", thread="Pricing", to="Claude")):
+            with self.assertRaises(pa.Refused) as caught:
+                pa.act(self.root, req)
+            self.assertIn("as its instructions", str(caught.exception), req)
+        self.assertEqual(before, self.notes())
 
 
 class TestRename(ManageCase):

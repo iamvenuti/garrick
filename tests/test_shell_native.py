@@ -115,7 +115,8 @@ class NoPageCodeIsLeft(unittest.TestCase):
         fn = lower[lower.index("func ctxCheckCount("):lower.index("// The overrides' line")]
         self.assertIn('guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }', fn)   # none kept: nothing said
         self.assertIn('for (key, one) in [("errors", "error"), ("warnings", "warning")] {', fn)
-        self.assertIn("if let n = result[key] as? Int, n > 0", fn)
+        self.assertIn('let counts = doc["yours"] as? [String: Any] ?? result', fn)                    # without the closed line (#970)
+        self.assertIn("if let n = counts[key] as? Int, n > 0", fn)
         self.assertIn('parts.joined(separator: " \\u{00B7} ")', fn)                                     # status.py's `found`
         live = read(APP / "AppLive.swift")
         self.assertIn('m.checkCount = ctxCheckCount(doc); m.redraw()', live)
@@ -298,6 +299,19 @@ class ExploreFollowsTheHelper(unittest.TestCase):
         body = body[:body.index("\n\t}\n")]
         for line in ("helper.explores = true", "exploreView?.refresh()", "exploreCard?.refresh()", "syncGraphCard()"):
             self.assertIn(line, body)
+
+    def test_a_stale_page_is_written_only_while_explore_can_be_seen(self):
+        # #938: the helper's word is kept, and explore.py runs from one place, which asks first whether Explore is on screen
+        explore = read(APP / "AppExplore.swift")
+        self.assertEqual(1, explore.count("if let notes = exploreStale, exploreOnScreen() { writeExplore(for: notes) }"))
+        body = explore[explore.index("func exploreFromHelper()"):]
+        self.assertNotIn("writeExplore(", body[:body.index("\n\t}\n")])
+        opening = explore[explore.index("@objc func openExplore("):]
+        self.assertIn("exploreShown()", opening)
+        for name in ("didChangeOcclusionStateNotification", "didDeminiaturizeNotification", "didBecomeKeyNotification"):
+            self.assertIn("NSWindow." + name, explore)
+        self.assertIn("override func viewDidUnhide() { super.viewDidUnhide(); onShown() }", explore)
+        self.assertIn("watchExplore()", read(APP / "StatusApp.swift"))
 
     def test_the_pages_load_refreshes_explore_only_with_no_helper_saying_it(self):
         # 0.97.0 (P7b): no page loads, so only the helper's explore document refreshes Explore

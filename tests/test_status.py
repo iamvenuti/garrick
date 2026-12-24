@@ -464,7 +464,7 @@ class TestJobs(StatusCase):
         agent = REPO / "extras" / "remote" / "agent" / "garrick.remote.plist"
         self.assertIn(agent, every)
         shipped = [p for p in every if p != agent]
-        self.assertEqual(7, len(shipped))                       # the evening status build is the nightly's last step (#276)
+        self.assertEqual(9, len(shipped))                       # the evening status build is the nightly's last step (#276)
         for plist in shipped:
             with self.subTest(plist.name):
                 p = plistlib.loads(plist.read_bytes())
@@ -1082,6 +1082,7 @@ class TestLinksOpenAsChosen(StatusCase):
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
         "template/System/tools/recall.py": "takes the address out of a note before it reads the note's links",
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
+        "template/System/tools/finding_kinds.py": "knows the warning about such a link by its words",
         "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
         "docs/enforced.md": "frozen: what the wall check reads",
         "docs/principles.md": "says what the wall check reads, as enforced.md does",

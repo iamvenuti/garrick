@@ -149,6 +149,13 @@ class TestCheckName(LifeCase):
         self.assertIn(True, free)
         self.assertIn(False, free)
 
+    def test_a_name_an_assistant_reads_as_instructions_is_not_free(self):
+        for kind, fields in (("project", dict(name="Claude")), ("thread", dict(project="Cedar", name="agents")),
+                             ("rename", dict(project="Acme Review", thread="Pricing", to="Claude"))):
+            out = self.w.prepare("check-name", "Work", kind=kind, **fields)
+            self.assertFalse(out["free"], out)
+            self.assertIn("as its instructions", out["say"])
+
     def test_it_writes_nothing_and_prepares_nothing_that_can_be_executed(self):
         before, kept = self.state(), list(self.w.store.all())
         os_before = sorted(p.name for p in (self.root / "Zones" / "Work").rglob("*") if ".git" not in p.parts)

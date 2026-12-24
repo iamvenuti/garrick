@@ -9,6 +9,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +22,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 from fixtures import HAVE_GIT, build_workspace, git, write  # noqa: E402
+from test_inbox_run import RunCase  # noqa: E402
 from test_intake import NEWSLETTER, eml  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -49,6 +52,99 @@ class ReadingCase(unittest.TestCase):
         path = self.inbox / name
         path.write_bytes(data)
         return path
+
+
+class TestAPartysMailInABackgroundRun(RunCase):
+    """Process the Inbox over a party's mail that the assistant takes for reading: the question reaches the user."""
+
+    def setUp(self):
+        super().setUp()
+        self.seen = []
+        text = (TEMPLATE / "skills" / "intake" / "reference" / "unattended.md").read_text(encoding="utf-8")
+        part = text.split("- **Something to read that names a party**", 1)[1].split("\n- **", 1)[0]
+        self.calls = [shlex.split(c.replace("\\\n", " "))[2:] for c in re.findall(r"```sh\n(.*?)```", part, re.S)]
+
+    def helper(self, *args):
+        """The skill's command as the run gives it, with the run's own environment."""
+        r = subprocess.run([sys.executable, str(self.root / "System" / "skills" / "intake" / "intake.py"), "--root", str(self.root),
+                            *map(str, args)], capture_output=True, text=True, env=dict(os.environ, **self.last[1]))
+        self.seen.append((r.returncode, r.stderr))
+        return r
+
+    def ask(self, item, call):
+        """The question exactly as the skill writes it, for this item."""
+        args = list(call)
+        args[args.index("--file") + 1] = str(item)
+        return self.helper(*args)
+
+    def questions(self):
+        return sorted((self.work / "Needs you").glob("*.md"))
+
+    def test_the_mail_stays_and_its_question_is_in_needs_you(self):
+        item = self.drop("Work", "prices.eml")
+        kept = item.read_bytes()
+        knowledge = self.root / "Wikis" / "Knowledge"
+        before = sorted(p.name for p in knowledge.rglob("*"))
+
+        def act():                                       # a stand-in that follows the skill's unattended section
+            if self.helper("file-reading", "--file", item).returncode:
+                self.helper("file-reading", "--file", item, "--confirmed")
+                self.ask(item, self.calls[0])
+        out = self.run_with(act)
+        self.assertEqual([1, 2, 0], [code for code, _ in self.seen], self.seen)
+        self.assertTrue(self.seen[0][1].startswith("Needs your answer first: "))
+        self.assertEqual("done", out["state"], out)
+        self.assertEqual({"Work": {"filed": 0, "questions": 1, "needs": 0}}, out["places"])
+        self.assertEqual("Work: 1 question", out["say"])
+        self.assertEqual(kept, item.read_bytes())
+        self.assertEqual(before, sorted(p.name for p in knowledge.rglob("*")))
+        [question] = self.questions()
+        self.assertIn("say 'file this mail' in a session", question.read_text())
+
+    def test_every_answer_the_question_offers_is_one_the_run_carries_out(self):
+        item = self.drop("Work", "prices.eml")
+        self.run_with(lambda: self.ask(item, self.calls[0]))
+        [question] = self.questions()
+        labels = re.findall(r"(?m)^- \[([^\]]+)\]", question.read_text())
+        self.assertEqual(["Written to me"], labels)
+
+        def answered():
+            self.assertIn("The user answered the question about it: Written to me.", self.last[0][2])
+            self.helper("file-conversation", "--file", item, "--parties", "acme")
+        out = self.run_with(answered, answer={"zone": "Work", "file": question.name, "label": labels[0]})
+        self.assertEqual("done", out["state"], out)
+        self.assertEqual(1, out["places"]["Work"]["filed"], out)
+        self.assertFalse(item.exists())
+        self.assertEqual(1, len([p for p in (self.wikis / "Meetings" / "raw").rglob("*.eml") if b"prices.eml" in p.read_bytes()]))
+        self.assertIn("status: answered", question.read_text())
+        self.assertEqual([], [p.name for p in (self.root / "Wikis" / "Knowledge").rglob("*.eml")])
+        for repo in (self.work, self.wikis):
+            self.assertEqual("", git(repo, "status", "--porcelain").strip())
+
+    def test_a_question_the_reading_job_wrote_and_nobody_committed_is_answered_the_same_way(self):
+        item = self.drop("Work", "prices.eml")
+        self.last = (None, {"GARRICK_HEADLESS": "1"})
+        self.assertEqual(0, self.ask(item, self.calls[0]).returncode)
+        [question] = self.questions()
+        out = self.run_with(lambda: self.helper("file-conversation", "--file", item, "--parties", "acme"),
+                            answer={"zone": "Work", "file": question.name, "label": "Written to me"})
+        self.assertEqual(("done", 1), (out["state"], out["places"]["Work"]["filed"]), out)
+        self.assertFalse(item.exists())
+        self.assertIn("status: answered", question.read_text())
+
+    def test_a_mail_that_names_another_walled_zone_is_asked_about_with_no_button(self):
+        item = self.drop("Work", "theirs.eml", eml(sender="Pat <pat@maple.example>", plain="x\n").decode())
+
+        def act():
+            self.assertIn("walled zone Personal", self.helper("file-reading", "--file", item).stderr)
+            self.assertEqual(1, self.helper("file-conversation", "--file", item, "--parties", "acme").returncode)
+            self.assertEqual(0, self.ask(item, self.calls[1]).returncode, self.seen)
+        out = self.run_with(act)
+        self.assertEqual("done", out["state"], out)
+        [question] = self.questions()
+        self.assertNotIn("- [", question.read_text())
+        self.assertIn("say 'file this mail' in a session", question.read_text())
+        self.assertTrue(item.exists())
 
 
 class TestSkip(ReadingCase):
@@ -132,7 +228,14 @@ class TestReadingSweep(ReadingCase):
         self.assertIn("reading-260928-freight-ledger-weekly-1.eml", prompt)
         self.assertNotIn("pallet-forecast", prompt)                                  # a party's domain: never unattended
         self.assertNotIn("other-3", prompt)                                          # not marked for reading
-        self.assertIn("Bash(python3 System/skills/intake/intake.py:*)", allow)
+        self.assertNotIn("Bash(python3 System/skills/intake/intake.py:*)", allow)
+        for sub in ("file-reading", "skip", "ask"):
+            self.assertIn("Bash(python3 System/skills/intake/intake.py %s:*)" % sub, allow)
+        for sub in ("learn", "person", "file-conversation", "file-to-project"):
+            self.assertNotIn("intake.py %s" % sub, " ".join(allow))
+        [line] = [l for l in prompt.splitlines() if "Needs your answer first" in l]
+        self.assertIn("leave the file in its inbox", line)
+        self.assertIn("intake.py ask", line)
         self.assertTrue(any("left for you" in line and "pallet-forecast" in line for line in out), out)
         self.assertTrue((self.inbox / "reading-260928-pallet-forecast-2.eml").exists())
         self.assertIn("Knowledge: reading swept; 1 filed, 0 skipped", git(self.wikis, "log", "-1", "--format=%s"))

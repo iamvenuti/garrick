@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Brings in what waits at each of your sources, every hour. The sources are
+  yours, in System/fetch-sources.json (docs/extras/ways-in.md). The job is
+  plain code: it calls no assistant, commits nothing and files nothing.
+  Copy it to ~/Library/LaunchAgents/ and edit the copy.
+  If your workspace is not ~/Garrick, replace each /Users/&lt;you&gt;/Garrick
+  with its full path. Then replace every other &lt;you&gt; (written that way
+  because this is XML) with your macOS user name; launchd does not expand ~.
+  Load it:
+
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/garrick.gr-fetch.plist
+
+  Unload with `launchctl bootout gui/$(id -u)/garrick.gr-fetch`.
+  Whatever job.py cannot write to its own log goes to gr-fetch.launchd.log in
+  the jobs' log folder. launchd does not create that folder: run the job once
+  by hand first.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>garrick.gr-fetch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/job.py</string>
+    <string>gr-fetch</string>
+    <string>--cwd</string>
+    <string>/Users/&lt;you&gt;/Garrick</string>
+    <string>--timeout</string>
+    <string>3300</string>
+    <string>--</string>
+    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/fetch_job.py</string>
+    <string>--workspace</string>
+    <string>/Users/&lt;you&gt;/Garrick</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>GARRICK_JOB_TITLE</key>
+    <string>Fetch</string>
+    <key>GARRICK_ABOUT</key>
+    <string>Every hour: brings in what waits at each of your sources. It calls no assistant and files nothing.</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/&lt;you&gt;/Library/Logs/garrick-jobs/gr-fetch.launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/&lt;you&gt;/Library/Logs/garrick-jobs/gr-fetch.launchd.log</string>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+</dict>
+</plist>

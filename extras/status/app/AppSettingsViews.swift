@@ -961,6 +961,15 @@ struct MemorySettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Older pages", lede: "Old pages leave everyday answers when you approve it. Nothing is deleted.",
 			        help: "A working page is used in every answer. A dormant page is used only when a search reaches back. An archived page is used only when you ask for it.")
+			if m.str(["tidy"]) != "" {          // an older helper sends no such choice and refuses it: no row (#970)
+				SRow("m-tidy", "Tidy small things by itself", help: "Garrick fixes what is only untidy and lists each fix in Context under Tidied for you, with Undo. Off, it asks you instead.", strong: true) {
+					Check(id: "m-tidy", label: "Tidy small things by itself", on: m.str(["tidy"]) == "auto") { m.setTidy($0) }
+				}
+				Text(m.str(["tidy"]) == "auto" ? "Each night Garrick may use your assistant for up to 10 pages and up to 3 dollars; the rest waits for the next night."
+				     : "With this off, Garrick does not use your assistant for these at night; Context asks you instead.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-m-tidy-limit")
+				Divider().padding(.top, 10).padding(.bottom, 8)
+			}
 			if m.value(["memory"]) == nil || m.value(["memory"]) is NSNull {
 				Note(id: "memory-none", text: "")
 			} else if m.str(["memory", "error"]) != "" {

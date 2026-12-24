@@ -114,6 +114,33 @@ class TestTheVerdictEqualsThePage(Fixture):
         self.keep({"errors": 3, "warnings": 0})
         self.both(True, ["check-errors"])
 
+    def test_what_stands_in_contexts_closed_line_is_no_error_that_needs_the_user(self):
+        """#970: a page of another form is an error of the check and no question; a wall error, and one nobody has words for, still count."""
+        def err(check, message, path="Zones/Work/Acme/Threads/P/P.md", severity="error"):
+            return {"check": check, "path": path, "message": message, "severity": severity}
+        form = [err("threads", "no `### Resume here` block"), err("projects", "frontmatter `type` is 'x', should be project")]
+        small = err("orphan", "links to nothing", severity="warning")
+        rule = view.status_reader()
+        self.keep({"errors": 2, "warnings": 1, "findings": form + [small]})
+        self.both(False, [])
+        for more in (err("walls", "links [[Garden]], in the Personal zone; zones never reference each other"), err("brand-new", "odd"), err("hooks", "no wall check")):
+            with self.subTest(more=more):
+                self.keep({"errors": 3, "warnings": 1, "findings": form + [small, more]})
+                self.both(True, ["check-errors"])
+                got = rule.yours(self.ws, rule.check_facts(self.ws, NOW))
+                self.assertEqual((1, 0), (got["errors"], got["warnings"]))
+        halt = err("threads", "the check stopped: KeyError")          # nobody knows what it would have found (#970)
+        self.keep({"errors": 3, "warnings": 1, "findings": form + [small, halt]})
+        self.both(True, ["check-errors"])
+        self.assertEqual((1, 0), tuple(rule.yours(self.ws, rule.check_facts(self.ws, NOW))[k] for k in ("errors", "warnings")))
+        self.keep({"errors": 2, "warnings": 1, "findings": form + [small]})
+        now = dt.datetime.fromtimestamp(NOW.timestamp())
+        said = lambda: [t for _, t, _ in status.attention(self.ws, now, rule.check_facts(self.ws, NOW), [], None, [], [], status.Links(self.ws))[0]]
+        self.assertEqual([], [t for t in said() if t.startswith("The check found")])
+        write(self.ws / "System" / "garrick-settings.json", json.dumps({"tidy": "ask"}))         # today's questions, and today's counts
+        self.both(True, ["check-errors"])
+        self.assertEqual(2, len([t for t in said() if t.startswith("The check found")]))
+
     def test_a_kept_check_that_failed_is_a_dot(self):
         self.keep({"failed": True, "errors": 0})
         # a kept result that records a check that did not run is no result at all: pending, which is no dot

@@ -482,6 +482,11 @@ for _key in ("template/System/tools/finding_kinds.py", "template/System/tools/nu
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finding_kinds", "test_context_closed_line"]
 TOUCH_MAP["template/System/tools/finding_kinds.py"] += ["test_finding_queue", "test_nurture", "test_contract_context"]
 TOUCH_MAP["extras/status/app/AppContextClosed.swift"] = ["test_context_native", "test_app_check"]
+# context-01070 (#970): the nightly tidy step, with what it is listed and undone by, and its setting.
+for _key in ("extras/jobs/tidy.py", "extras/jobs/agent.py", "extras/status/finding_queue.py", "template/System/tools/finding_kinds.py", "template/System/tools/check.py",
+             "extras/status/page_action.py", "extras/status/prefs.py", "template/System/tools/view_settings.py", "tests/test_night_tidy.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_night_tidy"]
+TOUCH_MAP["extras/jobs/tidy.py"] += ["test_jobs", "test_public_surface"]
 # context-0990 (C1, C3, #900): the groups the queue draws, and a wall finding checked again.
 TOUCH_MAP["extras/status/app/AppContextGroups.swift"] = TOUCH_MAP.get("extras/status/app/AppContextGroups.swift", []) + ["test_context_native", "test_app_check"]
 TOUCH_MAP["extras/status/finding_queue.py"] = TOUCH_MAP.get("extras/status/finding_queue.py", []) + ["test_walls_page"]

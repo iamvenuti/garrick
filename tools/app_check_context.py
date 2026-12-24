@@ -1747,6 +1747,49 @@ def case_a_row_of_the_closed_line_sends_its_answer_and_keeps_what_a_refusal_said
         clean(d)
 
 
+def case_what_the_night_tidied_is_listed_with_undo_and_a_long_page_says_its_new_page_goes(d, fx, base):
+    """#970: the three kinds the nightly step tidies are rows of Tidied for you, each with its plain line; the one for a long page says that Undo takes the
+    new page away; Undo sends the finding verb once, with the commit. The rows are made by the module's own functions over a folder of their own."""
+    import tempfile
+    fq, seeds, vc = modules()
+    folder = Path(tempfile.mkdtemp(prefix="night-", dir=str(fx.base)))
+    try:
+        done = []
+        for i, (kind, path, more) in enumerate((("night-parent", "Zones/Work/Acme Review/Price list.md", {"count": 1, "to": "Pricing"}),
+                                                ("night-name", "Zones/Work/Birch Entry/Birch Entry.md", {"count": 1, "to": "Knowledge"}),
+                                                ("night-split", "Zones/Work/Acme Review/Acme Review.md", {"count": 1, "to": "Old offers"}))):
+            page = folder / path
+            page.parent.mkdir(parents=True, exist_ok=True)
+            page.write_text("# A page\n\nWords.\n", encoding="utf-8")
+            done.append(dict(more, kind=kind, path=path, commit="%040x" % (i + 1), repo="Zones/Work", after=fq.file_hash(folder, path), at="2026-12-03T05:20:00"))
+        fq.tidy_write(folder, dict(fq.tidy_read(folder), done=done))
+        rows = fq.tidied_document(folder)
+        assert len(rows) == 3, "the module lists %d of the three" % len(rows)
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        doc = small_doc(fq, vc, SMALL_ROWS)
+        doc["tidied"] = [vc._tidied(r) for r in rows]
+        feed(d, doc)
+        d.wait(lambda: state(d)["paneShown"], 15, "the Context tab")
+        assert len(state(d)["lower"]["tidied"]) == 3, "the app keeps %s" % state(d)["lower"]["tidied"]
+        d.ask("contextact", do="loweropen", text="tidied")
+        d.wait(lambda: any(i["role"] == "AXButton" and i["label"] == "Undo" for i in d.ask("axtree")["items"]), 10, "Undo in the accessibility tree")
+        said = " | ".join(str(i["value"] or i["label"]) for i in d.ask("axtree")["items"])
+        for r in rows:
+            assert r["text"] in said and r["note"] in said, "a row is not drawn whole: %s" % r
+        assert "takes the new page away" in said, "the long page's row does not say what Undo does with the new page"
+        shots(d, "context-tidied-at-night")
+        acts(d)
+        assert d.ask("axtree", press={"role": "AXButton", "label": "Undo"}).get("pressed") == 0
+        sent = acts(d)
+        assert len(sent) == 1 and (sent[0]["verb"], sent[0]["answer"], sent[0]["kind"], sent[0]["commit"]) == (
+            "finding", "undo-bounded", "night-split", "%040x" % 3), "Undo sent %s" % sent
+        d.ask("contextact", do="loweropen", text="tidied")
+    finally:
+        shutil.rmtree(str(folder), ignore_errors=True)
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1791,4 +1834,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("C3: a group's hand-over names files only and says how many it takes", case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes),
          ("C3: Not now on a group puts off the findings that are there and no later one", case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one),
          ("X2: what Garrick could not tidy is one closed line that counts nowhere", case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere),
-         ("X2: a row of the closed line sends its answer and keeps what a refusal said", case_a_row_of_the_closed_line_sends_its_answer_and_keeps_what_a_refusal_said)]
+         ("X2: a row of the closed line sends its answer and keeps what a refusal said", case_a_row_of_the_closed_line_sends_its_answer_and_keeps_what_a_refusal_said),
+         ("X2: what the night tidied is listed with Undo and a long page says its new page goes", case_what_the_night_tidied_is_listed_with_undo_and_a_long_page_says_its_new_page_goes)]

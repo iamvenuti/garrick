@@ -31,6 +31,8 @@ import finding_kinds as FK  # noqa: E402
 import finding_queue as fq  # noqa: E402
 import tidy  # noqa: E402
 import fake_cmux  # noqa: E402
+import page_action as pa  # noqa: E402
+import view_settings  # noqa: E402
 
 TODAY = dt.date.today()
 WORK = "Zones/Work/"
@@ -555,6 +557,46 @@ class TestWhatIsLeftAlone(Night):
         self.record(("links", LOOSE, NO_PARENT))
         self.night("no")
         self.assertNotIn("Price list", self.out)
+
+
+class TestTheSwitchInSettings(Night):
+    """*Tidy small things by itself* (Settings, Older pages) keeps `tidy`, which the tidy-ups of the day and the nightly step both read."""
+
+    def test_the_switch_is_kept_read_back_and_obeyed(self):
+        file = self.ws / "System/garrick-settings.json"
+        self.assertEqual("auto", view_settings.choices(self.ws)["tidy"])
+        for value in ("ask", "auto"):
+            self.assertEqual("Settings saved", pa.save_settings(self.ws, {"verb": "settings", "tidy": value}))
+            self.assertEqual(value, json.loads(file.read_text())["tidy"])
+            self.assertEqual(value, view_settings.choices(self.ws)["tidy"])
+            self.assertEqual(value, fq.tidy_mode(self.ws))
+        pa.save_settings(self.ws, {"verb": "settings", "tidy": "ask"})
+        pa.save_settings(self.ws, {"verb": "settings", "usage-counts": False})
+        self.assertEqual("ask", json.loads(file.read_text())["tidy"])                  # another choice saved leaves it
+
+    def test_another_value_is_refused_and_an_unreadable_file_is_never_written_over(self):
+        file = self.ws / "System/garrick-settings.json"
+        before = file.read_bytes() if file.exists() else None
+        for bad in ("Auto", "", None, True, ["ask"], {}):
+            with self.assertRaises(pa.Refused, msg=repr(bad)):
+                pa.save_settings(self.ws, {"verb": "settings", "tidy": bad})
+        self.assertEqual(before, file.read_bytes() if file.exists() else None)
+        file.write_text("{ not json")
+        self.assertEqual(("ask", "ask"), (view_settings.choices(self.ws)["tidy"], fq.tidy_mode(self.ws)))
+        with self.assertRaises(pa.Refused):
+            pa.save_settings(self.ws, {"verb": "settings", "tidy": "auto"})
+        self.assertEqual("{ not json", file.read_text())
+
+    def test_settings_shows_what_the_step_reads_for_every_value(self):
+        file = self.ws / "System/garrick-settings.json"
+        for text in ("{}", '{"tidy": "auto"}', '{"tidy": "ask"}', '{"tidy": "off"}', '{"tidy": null}', "[]", "nope"):
+            with self.subTest(text):
+                file.write_text(text)
+                self.assertEqual(fq.tidy_mode(self.ws), view_settings.choices(self.ws)["tidy"])
+
+    def test_the_sentence_in_settings_says_the_limits_the_step_has(self):
+        text = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
+        self.assertIn("Each night Garrick may use your assistant for up to %d pages, and up to %g dollars." % (tidy.MOST_CALLS, tidy.MOST_COST), text)
 
 
 class TestTheKindsAndTheirWords(unittest.TestCase):

@@ -835,6 +835,37 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
         clean(d)
 
 
+def case_settings_tidy_switch_reads_the_document_and_sends_one_choice(d, fx, base):
+    """Older pages: *Tidy small things by itself* shows `tidy` of the document, a press sends that one choice through the settings verb, the night's limit stands
+    under it in one sentence, and a document with no such choice (an older helper, which refuses it) draws no row. context-01070 (#970)."""
+    need_screen()
+    try:
+        for value, then in (("auto", "ask"), ("ask", "auto")):
+            feed(d, seed(fx, tidy=value))
+            view(d, "memory")
+            items = ax_wait(d, "set-m-tidy")
+            assert on(items, "set-m-tidy") is (value == "auto"), "%s shows %s" % (value, not (value == "auto"))
+            assert txt(items["set-m-tidy-limit"]) == "Each night Garrick may use your assistant for up to 10 pages, and up to 3 dollars."
+            sent(d)
+            press(d, "set-m-tidy")
+            got = sent(d)
+            assert got == [{"verb": "settings", "tidy": then}], "pressed from %s, sent %s" % (value, got)
+        if SHOTS["dir"]:
+            feed(d, seed(fx, tidy="auto"))
+            for width in SIZES:
+                for dark in (False, True):
+                    view(d, "memory", width, 900, dark)
+                    shoot(d, "X2 tidy switch", dark, width)
+        older = seed(fx)
+        older.pop("tidy", None)
+        feed(d, older)
+        view(d, "memory")
+        items = ax_wait(d, "set-heading")
+        assert "set-m-tidy" not in items and "set-m-tidy-limit" not in items, "an older helper's document has the row"
+    finally:
+        clean(d)
+
+
 # ---- Walls --------------------------------------------------------------------------------------------------------------
 
 def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, base):
@@ -1762,6 +1793,7 @@ CASES = [
     ("Settings, Notifications, are read from the document and send the page's request", case_settings_notifications_read_the_document_and_send_the_pages_request),
     ("Settings, Older pages, are read from the document and send the page's request", case_settings_older_pages_read_the_document_and_send_the_pages_request),
     ("L2: Older pages has a switch for related notes that sends `related` through the settings verb", case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request),
+    ("X2: Older pages has the tidy switch with the night's limit under it", case_settings_tidy_switch_reads_the_document_and_sends_one_choice),
     ("Settings, Walls, is read from the document and sends the page's request", case_settings_walls_reads_the_document_and_sends_the_pages_request),
     ("Settings, Remote access, draws the extra's state and sends the seven requests", case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests),
     ("Settings, Look, is read from the document and sends the page's request", case_settings_look_reads_the_document_and_sends_the_pages_request),

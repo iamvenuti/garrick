@@ -4,6 +4,10 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- The architecture page ends with a detailed picture of the whole system: what is Garrick, what is a third-party tool, what is yours, what runs outside your Mac, and where the wall check sits.
+
 ## [0.107.0] - 2026-12-24
 
 ### Added

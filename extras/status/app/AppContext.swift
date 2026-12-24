@@ -195,6 +195,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	var lower = CtxLower()
 	var lowerSent: Set<String> = []
 	var lowerOpen: Set<String> = []
+	// The closed line (#970, AppContextClosed.swift): its rows, the ones pressed, the requests in flight and what a refusal said.
+	var small: [CtxSmall] = [], smallGone: Set<String> = [], smallBusy: [String: CtxJob] = [:], smallSaid: [String: String] = [:], smallMost = ctxSmallPage
 	var overSeen: Date?
 	var overSeenChanged: ((Date) -> Void)?
 
@@ -210,6 +212,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		listOpen = []; picked = nil; batch = [:]; batches = 0; quiet = 0; quietKeys = [:]
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
+		small = []; smallGone = []; smallBusy = [:]; smallSaid = [:]; smallMost = ctxSmallPage
 		resetTally()
 		redraw()
 	}
@@ -266,6 +269,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		// The lower part is the card's whether or not the queue can be read: every document replaces it, and a row pressed is shown again only if
 		// the next document still holds it (the request did not take).
 		lower = ctxLowerParse(doc)
+		smallApply(doc)
 		lowerSent = []
 		if overSeen == nil { overSeen = Date(); overSeenChanged?(overSeen!) }          // the first read sees every override: none is new, as on the page
 		// One unreadable document does not end an open queue, with its tally and its place: a second one in a row does.
@@ -859,6 +863,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func replied(_ q: CtxJSON, _ res: CtxJSON) {
 		let verb = q["verb"] as? String ?? ""
 		let answer = q["answer"] as? String ?? ""
+		if smallReplied(q, res) { return }
 		if verb == "walls-look" { looked(q, res); return }
 		if verb == "walls-allow" { allowed(q, res); return }
 		if verb == "finding" && (answer == "undo-bounded" || answer.hasPrefix("unkeep")) {

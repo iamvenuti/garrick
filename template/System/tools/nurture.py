@@ -152,6 +152,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import correct  # noqa: E402
+import finding_kinds  # noqa: E402
 import garrick_lib as LIB  # noqa: E402
 from operations import WALL_REFUSAL  # noqa: E402
 from garrick_lib import (  # noqa: E402
@@ -2647,9 +2648,12 @@ def plural(n: int, word: str) -> str:
     return "%d %s%s" % (n, word, "" if n == 1 else "es" if word.endswith(("x", "s")) else "s")
 
 
-def waiting(done: dict, items: List[Item]) -> Dict[str, int]:
+def waiting(done: dict, items: List[Item], ctx: Optional[Ctx] = None) -> Dict[str, int]:
     """{kind: how many} of what a run left for a person, but the quiet kinds:
-    a pass lists them, the morning line does not."""
+    a pass lists them, the morning line does not. With the workspace (`ctx`) and `tidy` on `auto`, only what is a question counts
+    (finding_kinds.py, #970): what Garrick could not tidy is a closed list in Context, and nobody is waited on for it."""
+    if ctx is not None and LIB.read_settings(ctx.root).get("tidy", "auto") == "auto":
+        items = [i for i in items if finding_kinds.asked({"kind": i.kind, "check": i.check, "path": i.path, "message": i.message})]
     fixed_ids = {id(i) for i in done["fixed"]}
     waits: Dict[str, int] = {}
     for i in items:
@@ -2732,7 +2736,7 @@ def digest(ctx: Ctx, done: dict, items: List[Item]) -> str:
 def digest_head(ctx: Ctx, done: dict, items: List[Item]) -> str:
     fixed = done["fixed"]
     when = " overnight" if ctx.headless else ""
-    waits = waiting(done, items)
+    waits = waiting(done, items, ctx)
     if fixed:
         repos = {}
         for i in fixed:
@@ -2872,7 +2876,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if done is not None:
             out.update({"fixed": [item_json(i) for i in done["fixed"]], "held": [item_json(i) for i in done["held"]],
                         "commits": done["commits"], "refused": done["refused"], "digest": digest(ctx, done, items),
-                        "waiting": sum(waiting(done, items).values()), "fade": fade_line(ctx, items),
+                        "waiting": sum(waiting(done, items, ctx).values()), "fade": fade_line(ctx, items),
                         "debt_line": owed, "hold_line": hold_line(ctx, scopes)})
         print(json.dumps(out, indent=1, ensure_ascii=False))
     elif a.ear:

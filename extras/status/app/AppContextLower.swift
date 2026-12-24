@@ -114,7 +114,7 @@ extension ContextModel {
 	func lowerState() -> [String: Any] {
 		let l = lowerShown
 		return ["checkCount": checkCount, "lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
-		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count]
+		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count, "small": smallState(), "smallTitle": smallShown.isEmpty ? "" : ctxSmallTitle(smallShown.count)]
 	}
 }
 
@@ -129,6 +129,7 @@ struct ContextLowerView: View {
 		ForEach(Array((m.scopes.isEmpty ? [] : l.lines).enumerated()), id: \.offset) { _, line in      // counts and ages stand with a list only (#969)
 			Text(verbatim: line).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-line")
 		}
+		ContextClosedView(m: m)
 		if !l.kept.isEmpty {
 			VStack(alignment: .leading, spacing: 4) {
 				ForEach(l.kept) { k in

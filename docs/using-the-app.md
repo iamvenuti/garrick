@@ -20,6 +20,8 @@ Anything that needs you shows in *Waiting on you now*. A row names the thing and
 
 The Context tab is for questions your notes raise. Each place that holds a question has one line with a count and a rough time, such as "6 questions, about 10 minutes". Press *Go through them* and answer one at a time. Each question has buttons, and nothing is changed until you press one. Five or more findings of one kind in one zone are one card: hand them to your assistant together, open them one by one, or put them off. When there is nothing to answer, the card says so.
 
+The questions are the ones only you can answer: whether something crosses a wall, whose material a page is, and which of two facts is right. What is only untidy, such as a page that is too long or that does not say where it belongs, is not asked. It stands under the questions in one closed line, such as "38 small things Garrick could not tidy". Open the line to read what each one is and why Garrick left it. You can ask your assistant to fix it, open the page, or leave it as it is. You can also leave the whole line alone: nothing in it waits for you, and no count includes it.
+
 ## Todo
 
 The Todo tab lists every open action, one zone at a time. Pick the zone above the list. Tick the box to finish an action. Press *Add* above a zone's list to write a new one, with a date if you want. Late actions also appear on the Overview, so you see them without opening this tab.

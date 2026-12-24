@@ -1668,6 +1668,85 @@ def case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_on
         clean(d)
 
 
+def small_doc(fq, vc, rows, by=None):
+    """The document with a closed line of `rows` (path, check, what it said), made by the module's own functions, and the questions of `by`."""
+    items = [(p, {"kind": "judgment", "check": check, "path": p, "line": "%s: %s" % (p, said)}) for p, check, said in rows]
+    keeps = fq.Keeps()
+    for p, it in items:
+        fq.small_add(keeps.small, fq.OTHER, dict(it, scope="Zones/Work"), None, None)
+    body = fq.document(by or {}, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY)
+    body.update(small=fq.small_document(keeps.small), state="whole", lines=["Last nurture Thu 03 Dec"])
+    return vc.normalise(body, TODAY)
+
+
+SMALL_ROWS = [("Zones/Work/Acme Review/One.md", "links", "no `parent:`, a link to its thread note or hub"),
+              ("Zones/Work/Acme Review/Two.md", "links", "links [[acme]], a name both wikis hold, so Obsidian picks one; name the wiki"),
+              ("Zones/Work/Acme Review/Plan.md", "names", "sounds like another one")]
+
+
+def case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere(d, fx, base):
+    """#970: with no question, the tab says Nothing needs you, with one closed line below; its rows are drawn when it is opened, each with its reason, and
+    no count takes them. With questions, the count is theirs alone."""
+    fq, seeds, vc = modules()
+    try:
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, small_doc(fq, vc, SMALL_ROWS))
+        d.wait(lambda: state(d)["paneShown"], 15, "the Context tab")
+        st = state(d)
+        assert st["lower"].get("smallTitle") == "3 small things Garrick could not tidy", "the closed line is %r" % st["lower"].get("smallTitle")
+        assert st["pane"].startswith("Nothing needs you."), st["pane"]
+        assert not st["scopes"] and not st.get("countShown"), "a small thing is in the list or in a count: %s" % st["scopes"]
+        items = d.ask("axtree")["items"]
+        assert any("3 small things Garrick could not tidy" in (i["value"], i["label"]) for i in items), "the closed line is not drawn"
+        assert not [i for i in items if i["ident"] == "ctx-small-note"], "the line is open before anyone opened it"
+        shots(d, "context-small-closed")
+        d.ask("contextact", do="loweropen", text="small")
+        d.wait(lambda: len([i for i in d.ask("axtree")["items"] if i["ident"] == "ctx-small-note"]) == 3, 10, "the three reasons")
+        shots(d, "context-small-open")
+        said = {i["value"] or i["label"] for i in d.ask("axtree")["items"]}
+        for r in st["lower"]["small"]:
+            assert r["text"] in said and r["note"] in said, "a row is not drawn whole: %s" % r
+        by = seeds.queues(fq)["Zones/Work"][:2]
+        feed(d, small_doc(fq, vc, SMALL_ROWS, {"Zones/Work": by}))
+        st = state(d)
+        assert [s["n"] for s in st["scopes"]] == [2], "the place counts %s" % st["scopes"]
+        shots(d, "context-small-with-questions")
+        feed(d, state_doc(vc, "whole"))
+        assert not state(d)["lower"].get("smallTitle"), "a document with nothing left over still has the line"
+    finally:
+        clean(d)
+
+
+def case_a_row_of_the_closed_line_sends_its_answer_and_keeps_what_a_refusal_said(d, fx, base):
+    """#970: Leave it as it is sends the finding verb once; a refusal stays on the row in words, and an answer that was taken removes the row."""
+    fq, seeds, vc = modules()
+    try:
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, small_doc(fq, vc, SMALL_ROWS))
+        d.wait(lambda: state(d)["paneShown"], 15, "the Context tab")
+        d.ask("contextact", do="loweropen", text="small")
+        row = [r for r in state(d)["lower"]["small"] if "keep" in r["choices"]][0]
+        acts(d)
+        for _ in range(2):
+            d.ask("contextact", do="small", key=row["key"], answer="keep")
+        sent = acts(d)
+        assert len(sent) == 1 and sent[0]["verb"] == "finding" and sent[0]["answer"].startswith("keep"), "two presses sent %s" % sent
+        reply(d, sent[0], ok=False, say="raw", plain={"code": "unknown", "band": "Garrick could not write that down."})
+        now = [r for r in state(d)["lower"]["small"] if r["key"] == row["key"]]
+        assert now and now[0]["said"] == "Garrick could not write that down." and not now[0]["busy"], "after a refusal the row is %s" % now
+        d.ask("contextact", do="small", key=row["key"], answer="keep")
+        reply(d, acts(d)[0], ok=True, say="Left as it is.")
+        st = state(d)["lower"]
+        assert row["key"] not in [r["key"] for r in st["small"]] and st["smallTitle"].startswith("2 small things"), "the row stays: %s" % st["small"]
+        d.ask("contextact", do="small", key=st["small"][0]["key"], answer="open")
+        assert [a["verb"] for a in acts(d)] == ["note-open"], "Open sends something else"
+        assert len(state(d)["lower"]["small"]) == 2, "opening a page took its row away"
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1710,4 +1789,6 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("C2: the numbers shown run from one and the key picks the answer with that number", case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number),
          ("C3: many findings of one kind are one card after the walls and open one by one", case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one),
          ("C3: a group's hand-over names files only and says how many it takes", case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes),
-         ("C3: Not now on a group puts off the findings that are there and no later one", case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one)]
+         ("C3: Not now on a group puts off the findings that are there and no later one", case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one),
+         ("X2: what Garrick could not tidy is one closed line that counts nowhere", case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere),
+         ("X2: a row of the closed line sends its answer and keeps what a refusal said", case_a_row_of_the_closed_line_sends_its_answer_and_keeps_what_a_refusal_said)]

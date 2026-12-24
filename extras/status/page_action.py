@@ -2058,14 +2058,19 @@ def save_settings(ws: Path, req: dict) -> str:
     of Telegram; Full is refused for Telegram.
     {"graph-place": "overview"} or "window", where the Mac app draws Explore's graph: a card on the Overview, or the Explore window only
     (Settings › Look › The graph); any other value is refused, and prefs.py keeps it beside the other choices.
+    {"tidy": "auto"} or "ask": whether Garrick tidies what is only untidy by itself, by day and in the nightly run (Settings › Older pages).
     {"desk-agent": "claude"} or "codex", which assistant a cmux tab starts,
     is the cmux extra's own setting: the desk writes it in System/desk.json
     (#279), and it is refused without the extra and cmux."""
     if "home" in req:                   # Settings has no Home choice any more (#503): the app opens on the full page, and a stored value is ignored
         raise Refused("there is no home to choose: Garrick opens on the full page")
     if not {"launchers", "zones", "graph", "notifications", "memory", "desk-agent",
-            "release-notice", "release-notice-every", "ask", "channels", "usage-counts", "graph-place"} & set(req):
+            "release-notice", "release-notice-every", "ask", "channels", "usage-counts", "graph-place", "tidy"} & set(req):
         raise Refused("nothing to save")
+    if "tidy" in req and req["tidy"] not in prefs().TIDY_CHOICES:
+        raise Refused("Garrick tidies by itself (auto) or asks (ask), not %r" % (req["tidy"],))
+    if "tidy" in req and not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     if "graph-place" in req and req["graph-place"] not in prefs().GRAPH_PLACES:
         raise Refused("the graph is on the Overview (overview) or in its own window (window), not %r" % (req["graph-place"],))
     if "desk-agent" in req and req["desk-agent"] not in DESK_AGENTS:
@@ -2148,6 +2153,11 @@ def save_settings(ws: Path, req: dict) -> str:
             new["memory"]["related"] = memory["related"] is True
     if "memory" in new and not settings_file_reads(ws):
         new["memory"].pop("related", None)      # an unreadable file reads off; that is no choice to keep
+    if "tidy" in req:                   # Settings › Older pages › Tidy small things by itself (#970)
+        try:
+            keep.save_tidy(ws, req["tidy"])
+        except (ValueError, keep.NoAccessor) as e:
+            raise Refused(str(e))
     was = saved.get("zones")
     before = was if isinstance(was, dict) else {}
     if "desk-agent" in req:             # first: a desk that refuses leaves every other choice unsaved

@@ -175,7 +175,7 @@ class TestEachSectionIsInTheDocument(Seeded):
 
     def test_each_part_is_asked_for_by_name_and_only_that_part_is_read(self):
         self.seed()
-        self.assertEqual({"api", "launchers", "default", "resume_in", "open_with", "zones", "graph", "graph_place"}, set(self.doc(only=("choices",))))
+        self.assertEqual({"api", "launchers", "default", "resume_in", "open_with", "zones", "graph", "graph_place", "tidy"}, set(self.doc(only=("choices",))))
         self.assertEqual({"api", "desk_agent"}, set(self.doc(only=("desk",))))
         self.assertEqual(set(view_settings.PARTS), {"desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard",
                                                     "machine", "remote", "choices"})
@@ -262,7 +262,7 @@ class TestTheHelperSendsIt(unittest.TestCase):
         h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
         got = h.doc("settings")
         self.assertEqual((1, 1), (got["generation"], got["body"]["api"]))
-        self.assertEqual({"api", "desk_agent", "launchers", "default", "resume_in", "open_with", "zones", "graph", "graph_place", "flags", "release", "usage_counts",
+        self.assertEqual({"api", "desk_agent", "launchers", "default", "resume_in", "open_with", "zones", "graph", "graph_place", "tidy", "flags", "release", "usage_counts",
                           "walls", "notifications", "channels", "memory", "machine", "read_guard", "remote", "extras"}, set(got["body"]))      # G3: the extras rows
         h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")

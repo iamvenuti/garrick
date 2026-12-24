@@ -472,9 +472,12 @@ class TestDocuments(Case):
         self.assertEqual("gr-nightly.heartbeat.json", docs["jobs"]["body"]["files"][0][0])
 
     def test_the_check_document_holds_the_kept_result_as_written(self):
-        kept = {"workspace": str(self.ws), "at": 1763000000.0, "result": {"errors": 2, "failed": False}}
+        kept = {"workspace": str(self.ws), "at": 1763000000.0, "result": {"errors": 2, "failed": False, "findings": [
+            {"check": "threads", "severity": "error", "path": "Zones/Work/Acme/Threads/P/P.md", "message": "no `### Resume here` block"}]}}
         write(self.ws / "System" / "generated" / "status.check.json", json.dumps(kept))
-        self.assertEqual(kept, self.start().first_docs()["check"]["body"]["kept"])
+        body = self.start().first_docs()["check"]["body"]
+        self.assertEqual(kept, body["kept"])
+        self.assertEqual({"errors": 1, "warnings": 0}, body["yours"], "what stands in Context's closed line is counted (#970)")
 
 
 class Reread:

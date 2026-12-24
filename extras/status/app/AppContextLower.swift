@@ -59,11 +59,11 @@ func ctxLowerParse(_ doc: CtxJSON) -> CtxLower {
 // The page's Context card header said the kept check's counts beside its title (status.py's `found`): "1 error · 2 warnings", each only when it
 // is not 0. Read from the helper's `check` document; a result with no count, or none kept, says nothing, never a pass.
 func ctxCheckCount(_ doc: [String: Any]) -> String {
-	guard let kept = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }
-	let result = doc["yours"] as? [String: Any] ?? kept          // what stands in the closed line is in no count (#970); an older helper says none
+	guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }
+	let counts = doc["yours"] as? [String: Any] ?? result          // what stands in the closed line is in no count (#970); an older helper says none
 	var parts: [String] = []
 	for (key, one) in [("errors", "error"), ("warnings", "warning")] {
-		if let n = result[key] as? Int, n > 0 { parts.append("\(n) \(one)\(n == 1 ? "" : "s")") }
+		if let n = counts[key] as? Int, n > 0 { parts.append("\(n) \(one)\(n == 1 ? "" : "s")") }
 	}
 	return parts.joined(separator: " \u{00B7} ")
 }

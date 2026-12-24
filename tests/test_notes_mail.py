@@ -163,6 +163,7 @@ ATTACKS = [
     ("a DKIM identity that adds a domain and hides its end", mail(trace(PASS.replace("header.i=@birch.example header.s=s1", "header.i=x@birch.example header.s=y@acme.example"))), ""),
     ("a DKIM identity and a DKIM domain that differ", mail(trace(PASS.replace("header.i=@birch.example", "header.i=@birch.example header.d=acme.example"))), ""),
     # The label.
+    ("a label the user named \\Sent, sent in quotes", mail(BARE), '"\\\\Sent"'),
     ("a label named Sent", mail(BARE), '"Sent" Sent "Sent Mail" "[Gmail]/Sent Mail"'),
     ("a label with the text \\Sent inside", mail(BARE), '"x \\\\Sent" "\\\\Sent x" "\\\\Sentinel" "\\\\\\\\Sent"'),
     ("a label sent as a literal that reads \\Sent", mail(BARE), "{5}\r\n\\Sent"),
@@ -343,7 +344,6 @@ class TestProof(NotesMailCase):
                 ("Gmail's result, no SPF line", mail([x for x in trace() if x != SPF]), ""),
                 ("Gmail's result, with the sending server's own results below", mail(trace(below=[ar("dkim=none (not signed) header.d=none")])), ""),
                 ("Gmail's result, after an ARC set of the sending server", mail([x.replace("i=1;", "i=2;") for x in trace()] + [arc("mx.birch.example; dmarc=pass header.from=birch.example")]), ""),
-                ("Gmail's label, quoted", mail(), '"\\\\Inbox" "\\\\Sent"'),
                 ("Gmail's label, as an atom", mail(), "\\Inbox \\Sent Important"),
                 ("Gmail's label beside one in a literal", mail(), '\\Sent {7}\r\nPallets'),
                 ("Gmail's label, From in capitals and folded", mail(From='"Rivera, Sam"\r\n <Owner@Birch.example>'), "\\Sent")]

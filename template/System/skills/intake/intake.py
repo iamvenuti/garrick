@@ -536,12 +536,57 @@ def _ask_about_other_walled_zone(ctx: dict, zone: str, tags: List[str], where: s
 
 # Mail in a form this script cannot read the addresses of. As reading it is a question; it is never taken for a plain file.
 UNREAD_MAIL_EXTS = (".msg", ".oft", ".emlx", ".mbox", ".mbx", ".pst")
-MAIL_HEADERS = ("From", "Sender", "Reply-To", "To", "Cc", "Bcc", "Delivered-To", "X-Original-To", "Envelope-To")
+MAIL_HEADERS = ("From", "Sender", "Reply-To", "To", "Cc", "Bcc", "Delivered-To", "X-Original-To", "Envelope-To",
+                "Return-Path", "Resent-From", "X-Original-From", "X-Google-Original-From", "X-Original-Sender", "X-Envelope-From",
+                "Mail-Reply-To")
 PLAIN_EXTS, WEB_EXTS = (".md", ".txt"), (".html", ".htm")
 MOST_NESTED = 5                 # mails inside mails; deeper than this and the user is asked
 # "On Monday, Dana <dana@acme.example> wrote:", in any language and over two lines
 QUOTED_BY_RE = re.compile(r"<(?:mailto:)?([^<>\s@]+@[^<>\s@]+)>[^\n:<>]{0,40}(?:\n[^\n:<>]{0,40})?:[ \t]*$", re.M)
 ADDRESS_RE = re.compile(r"[^\s<>\",;:()\[\]@]{1,128}@[^\s<>\"',;:()\[\]@]{1,255}")
+
+# "Da: Dana <dana@acme.example>": one line of the header block over a forwarded mail, in any language, quoted or starred.
+# The label is up to three words, so a sentence is none. What follows it is an address in angle or square brackets.
+LABEL_RE = re.compile(r"^[\s>|]*[*_]{0,2}([^\W\d_][^\n:\uff1a<>@/\d]{0,24}?)[*_]{0,2}\s*[:\uff1a][*_]{0,2}\s*(.*?)\s*$")
+NAMED_RE = re.compile(r"[<\[]\s*(?:mailto:)?([^<>\[\]\s@]+@[^<>\[\]\s@]+?)\s*[>\]]", re.I)
+DAY_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)|(?<!\d)\d{1,2}[./-]\d{1,2}[./-]\d\d(?!\d)")
+# The headers that make a file with no name, or another name, a mail.
+MAIL_SIGNS = {"from", "to", "subject", "date", "received", "message-id", "mime-version", "return-path", "delivered-to", "sender"}
+
+
+def _header_people(text: str) -> List[str]:
+    """The addresses in the header lines of the mails forwarded in a mail's text, whatever language they are in and with no
+    blank line needed above them. A label and a bracketed address is such a line. An address with no brackets counts after an
+    English label, or in a block of three labels or more that gives a day: `Contact: press@acme.example` under a newsletter
+    is neither, and nor is an address in a sentence. For a mail filed as reading alone: a conversation reads its forwards with
+    `parse_mail`."""
+    lines = [l for l in text.split("\n") if l.strip(" \t\r>|")]
+    out: List[str] = []
+    block: List[Tuple[str, str]] = []
+
+    def close() -> None:
+        whole = len(block) >= 3 and any(DAY_RE.search(v) for _, v in block)
+        for label, value in block:
+            known = label.casefold() in {h.casefold() for h in MAIL_HEADERS}
+            out.extend(ADDRESS_RE.findall(value) if whole or known else NAMED_RE.findall(value))
+        del block[:]
+    for line in lines:
+        m = LABEL_RE.match(line)
+        if m and len(m.group(1).split()) <= 3 and not m.group(2).startswith("//"):
+            block.append((m.group(1).strip(), m.group(2)))
+        elif block and (not block[-1][1] or block[-1][1][-1] in ",;"):         # the rest of a long list, on the next line
+            block[-1] = (block[-1][0], (block[-1][1] + " " + line.lstrip(" \t>|")).strip())
+        else:
+            close()
+    close()
+    return out
+
+
+def _is_mail(data: bytes) -> bool:
+    """Whether a file's first lines are a mail's own headers, whatever the file is called."""
+    import email.parser
+    head = email.parser.BytesHeaderParser().parsebytes(data[:65536].lstrip())
+    return len({k.lower() for k in head.keys()} & MAIL_SIGNS) >= 2
 
 
 def _decoded(data: bytes, charset: str = "utf-8") -> str:
@@ -568,6 +613,7 @@ def _eml_people(data: bytes, depth: int = 0) -> List[str]:
     out: List[str] = []
     for part in email.message_from_bytes(data).walk():                  # walk() goes into an attached mail too
         out += [a for h in MAIL_HEADERS for v in part.get_all(h) or [] for a in ADDRESS_RE.findall(str(v))]
+        out += ADDRESS_RE.findall(part.get_unixfrom() or "")            # the line a mailbox puts above a mail
         if part.is_multipart():
             continue
         payload = part.get_payload(decode=True) or b""
@@ -578,7 +624,10 @@ def _eml_people(data: bytes, depth: int = 0) -> List[str]:
             raise ValueError("a mail inside it cannot be read")
         elif part.get_content_maintype() == "text" or name.endswith(PLAIN_EXTS + WEB_EXTS):
             text = _decoded(payload, part.get_content_charset() or "utf-8")
-            out += _text_people(html_to_text(text) if part.get_content_subtype() == "html" or name.endswith(WEB_EXTS) else text)
+            text = html_to_text(text) if part.get_content_subtype() == "html" or name.endswith(WEB_EXTS) else text
+            out += _text_people(text) + _header_people(text)
+        elif _is_mail(payload):                         # a mail with no name, or a name that does not say so
+            out += _eml_people(payload, depth + 1)
     return out
 
 

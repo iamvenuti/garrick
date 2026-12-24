@@ -795,6 +795,62 @@ class TestReadingAsksFirst(MailCase):
                 self.asks(self.drop(name, data), "cannot be read")
         self.files(self.drop("deep.eml", wrapped(deep, subject="Nobody inside", sender="news@bulk.example")))
 
+    def test_a_mail_forwarded_in_any_language_asks(self):
+        block = "%s: Dana Whitlock <dana@acmecorp.example>\n%s: 1 %s 2026 09:12\n%s: Lee <lee@bulk.example>\n%s: Rates\n\nx\n"
+        bare = block.replace("Dana Whitlock <dana@acmecorp.example>", "dana@acmecorp.example")
+        languages = {"italian": ("Da", "Inviato", "settembre", "A", "Oggetto"), "german": ("Von", "Gesendet", "September", "An", "Betreff"),
+                     "french": ("De ", "Envoy\u00e9 ", "septembre", "\u00c0 ", "Objet "), "english": ("From", "Sent", "September", "To", "Subject")}
+        for name, words in languages.items():
+            marked = "\n".join("> " + l for l in (block % words).split("\n"))
+            html = "<p>FYI</p>" + "".join("<div><b>%s:</b> %s</div>" % tuple(l.split(":", 1)) for l in
+                                          (block % words).replace("<", "&lt;").split("\n") if ":" in l)
+            rows = {"block": "FYI\n\n" + block % words, "no blank line": "FYI\n" + block % words, "quoted": "FYI\n" + marked,
+                    "bare address": "FYI\n" + bare % words, "starred": "FYI\n" + re.sub(r"(?m)^([^:\n]+):", r"*\1:*", block % words)}
+            for form, text in rows.items():
+                with self.subTest(language=name, form=form):
+                    self.asks(self.drop("%s %s.eml" % (name, form), eml(sender="news@bulk.example", subject="%s %s" % (name, form), plain=text)), "walled zone Work")
+            with self.subTest(language=name, form="web page"):
+                m = EmailMessage()
+                m["From"], m["To"], m["Subject"] = "news@bulk.example", "jo@joexample.example", "%s page" % name
+                m.set_content("FYI\n")
+                m.add_alternative(html, subtype="html")
+                self.asks(self.drop("%s page.eml" % name, m.as_bytes()), "walled zone Work")
+        copied = "FYI\nVon: Pat <pat@bulk.example>\nAn: Lee <lee@bulk.example>,\n Dana <dana@acmecorp.example>\nBetreff: x\n"
+        self.asks(self.drop("second line.eml", eml(sender="news@bulk.example", subject="Second line", plain=copied)), "walled zone Work")
+
+    def test_a_newsletter_that_prints_a_partys_contact_address_is_filed_with_no_question(self):
+        for n, foot in enumerate(("Contact: press@acmecorp.example", "Write to Acme <press@acmecorp.example> for the full report.",
+                                  "Contact: press@acmecorp.example\nPhone: +39 051 555 0100\nWeb: https://acmecorp.example/lanes",
+                                  "Contact us:\npress@acmecorp.example", "https://bulk.example/?who=press@acmecorp.example")):
+            with self.subTest(foot=foot):
+                self.files(self.drop("foot%d.eml" % n, eml(**dict(NEWSLETTER, subject="Lanes %d" % n, plain="The week in lanes.\n\n%s\n" % foot))))
+
+    def test_every_header_that_names_a_sender_is_read(self):
+        for name in ("Return-Path", "Resent-From", "X-Original-From", "X-Google-Original-From", "X-Original-Sender", "X-Envelope-From",
+                     "Mail-Reply-To"):
+            with self.subTest(header=name):
+                self.asks(self.drop(name + ".eml", eml(sender="news@bulk.example", subject=name, plain="x\n", headers={name: "<dana@acmecorp.example>"})),
+                          "walled zone Work")
+        self.asks(self.drop("box.eml", b"From dana@acmecorp.example Mon Sep  7 09:12:00 2026\n" + eml(sender="news@bulk.example", subject="Box", plain="x\n")),
+                  "walled zone Work")
+        self.files(self.drop("bounce.eml", eml(**dict(NEWSLETTER, subject="Bounce", headers={
+            "Return-Path": "<bounce+jo=acmecorp.example@freightledger.example>"}))))
+
+    def test_an_attached_mail_with_no_name_or_another_name_asks(self):
+        inner = eml(plain="The figures.\n", subject="Inner")
+
+        def carrying(data, name):
+            m = EmailMessage()
+            m["From"], m["To"], m["Subject"] = "news@bulk.example", "jo@joexample.example", "Outer %s" % name
+            m.set_content("See this.\n")
+            m.add_attachment(data, maintype="application", subtype="octet-stream", **({"filename": name} if name else {}))
+            return m.as_bytes(policy=policy.default)
+        for name in (None, "mail.dat", "mail.gz", "mail.zip"):
+            with self.subTest(name=name):
+                self.asks(self.drop("carried %s.eml" % name, carrying(inner, name)), "walled zone Work")
+        self.files(self.drop("figures.eml", carrying(b"\x1f\x8b\x08 press@acmecorp.example", "figures.gz")))
+        self.files(self.drop("notes.eml", carrying(b"Subject: lanes\nwrite to press@acmecorp.example\n", "notes.dat")))
+
     def test_the_workspaces_own_inbox_asks_too(self):
         path = self.root / "Inbox" / "prices.eml"
         path.parent.mkdir(exist_ok=True)

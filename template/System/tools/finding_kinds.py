@@ -5,7 +5,7 @@ The Context tab asks only for judgment: a wall, whose material something is, whi
 lose something. Everything else is form. This is the one table that says which is which, for every finding of `check.py`,
 `nurture.py`, `wiki_lint.py` and `drift.py`:
 
-    QUESTION    asked in Context, in plain words
+    QUESTION    asked in Context, in plain words: also what switches a protection off, or waits for the user to decide
     SCRIPT      a tool fixes it, with no assistant: the nightly run's mechanical fixes, older entries that move to history
     ASSISTANT   the assistant fixes it with nobody asked, one page at a time, with Undo
     CLOSED      nobody is asked and nothing is fixed: it stands in the closed line, with the reason
@@ -46,6 +46,7 @@ MACHINE = "It is about this computer's setup, not about your notes. Your assista
 SHAPE = "The page was written another way than Garrick's pages, and Garrick does not rewrite it."
 WHOSE = "This decides which side of a wall it is on, so Garrick does not guess."
 UNGUARDED = "Until it is settled, private material can cross a wall and nothing warns you."
+UNREAD = "Until it is settled, your assistant may work without the rules that keep your zones apart."
 ANSWERED = "Only your own answer settles a decision, so Garrick does not choose."
 
 # Nurture's own kinds (`register(Kind(...))` in nurture.py). `judgment` is what no other kind claims: its rows are the checks' below.
@@ -64,7 +65,7 @@ TABLE: Dict[str, Row] = {
     "walls": KINDS["wall"],
     "anonymous": Row(QUESTION, "names a party or a person, in a project that is meant to name nobody", "Only you can say whether the name may stay."),
     "band": Row(CLOSED, "does not load the band Garrick draws in Claude Code", MACHINE),
-    "claude-md": Row(CLOSED, "is an instruction file that stops Claude Code reading Garrick's own", "Garrick does not remove a file it did not write."),
+    "claude-md": Row(QUESTION, "is an instruction file that stops Claude Code reading Garrick's own", UNREAD + " Garrick does not remove a file it did not write."),
     "cmux": Row(CLOSED, "has a cmux setting that Garrick expects to be different", MACHINE),
     "connectors": Row(QUESTION, "has a connected service whose results are not checked against the walls", UNGUARDED),
     "context": Row(QUESTION, "has a row about a zone or a party that cannot be read as it stands", WHOSE),
@@ -72,7 +73,7 @@ TABLE: Dict[str, Row] = {
     "deliverables": Row(CLOSED, "has a name or a row that Garrick cannot read", "Garrick did not find a date for it, or could not rename it safely."),
     "extras": Row(CLOSED, "is an extra that is installed and not fully set up", MACHINE),
     "finder": Row(CLOSED, "has its Finder menu switched off", MACHINE),
-    "generated": Row(CLOSED, "holds pages a tool rebuilds, and they are kept in the history", "Garrick does not take a file out of your history."),
+    "generated": Row(QUESTION, "holds pages that a tool builds out of every zone, and they are kept in the history, or can be", UNGUARDED),
     "guard-hooks": Row(QUESTION, "names a read guard that does not run as it should", UNGUARDED),
     "home": Row(CLOSED, "holds a setting that nothing reads any more", "The next update takes it out."),
     "hooks": Row(QUESTION, "does not run the wall check before a commit", UNGUARDED),
@@ -80,7 +81,7 @@ TABLE: Dict[str, Row] = {
     "instructions": Row(CLOSED, "is an instruction file that says too much, or differs from what Garrick shipped", "The words in it are yours, and Garrick does not rewrite them."),
     "knowledge": Row(QUESTION, "is in the Knowledge wiki and may hold what somebody told you in confidence", WHOSE),
     "links": Row(QUESTION, "has a link that may lead into another zone", WHOSE),
-    "machines": Row(CLOSED, "says that the workspace is on another computer or in another folder", MACHINE),
+    "machines": Row(QUESTION, "says that the workspace is on another computer or in another folder", "The wall check and the nightly jobs run from a full path, and only you can say which computer and folder are right."),
     "meetings": Row(QUESTION, "is a meeting page whose zone or record is not clear", WHOSE),
     "memory": Row(CLOSED, "was learned, and does not say where it came from", YOURS),
     "names": Row(CLOSED, "has a name that is hard to say or to tell apart by ear", "Garrick does not rename your work."),
@@ -93,12 +94,12 @@ TABLE: Dict[str, Row] = {
     "recall": Row(QUESTION, "holds text of past sessions or a search index, and it was about to be kept in the history", "It can hold text from any zone, so Garrick does not choose."),
     "resume": Row(CLOSED, "has a resume point that does not match the thread's files", "Only a wrap by you or your assistant can say where the thread stands."),
     "review": Row(CLOSED, "has a row in the review record that Garrick cannot read", NO_FIX),
-    "settings": Row(CLOSED, "holds a check setting that cannot be used", YOURS),
+    "settings": Row(QUESTION, "holds check settings that cannot be read, so a check you switched on may be off", "Only you can say what was meant. Until then the checks run without it."),
     "skills": Row(CLOSED, "is a skill, or a link to one, that is out of step with the rest", MACHINE),
     "threads": Row(CLOSED, "is a thread note that lacks something Garrick reads", SHAPE),
     "sources": Row(QUESTION, "came by a mail that is not filed yet, so nothing says whose it is", WHOSE),
     "todo": Row(CLOSED, "is a to-do list with lines Garrick cannot read well", "Garrick does not rewrite your actions."),
-    "updates": Row(CLOSED, "differs from what Garrick shipped, or waits to be merged", "An update settles it. Say \"update Garrick\"."),
+    "updates": Row(QUESTION, "differs from what Garrick shipped: something is missing, was changed here, or waits to be merged", "It can be a file that guards your walls, and only you can say whether the change here was meant. To settle it, say \"update Garrick\"."),
     "zones": Row(CLOSED, "lacks a part every zone has", NO_FIX),
     # wiki_lint.py, drift.py, history parents and memory pointers, as nurture.py names them
     "orphan": Row(CLOSED, "links to no other page, and no page links to it", "Garrick cannot tell which page it belongs with."),
@@ -113,8 +114,6 @@ TABLE: Dict[str, Row] = {
 }
 
 STOPPED = "the check stopped"
-# checks that are CLOSED by their row and hold a shape about a wall, or are named after another thing: stopped, they are asked
-STOPPED_ALSO = ("projects", "questions", "decisions", "zones", "machines")
 STOPPED_ASKED = Row(QUESTION, "made a check stop before its end, so nothing says whether a wall is crossed there", UNGUARDED)
 STOPPED_CLOSED = Row(CLOSED, "made a check stop before its end", "Garrick cannot say what the check would have found. The next run tries again.")
 
@@ -124,31 +123,40 @@ SHAPES: List[Tuple[str, "re.Pattern", Row]] = [(check, re.compile(text), Row(*ro
     ("context", r"no `## Aliases` table", (CLOSED, "has no table for names that arrive misheard", NO_FIX)),
     ("context", r"a Walls table is still there", (CLOSED, "still holds an old table that nothing reads", "Garrick does not remove what you wrote.")),
     ("decisions", r"carries (?:a zone or parties|both `party` and `parties`)", (QUESTION, "is a decision whose zone or party is not clear", WHOSE)),
-    ("decisions", r"only (?:your own answer|you move it)", (QUESTION, "is a decision that no answer of yours stands behind", ANSWERED)),
+    ("decisions", r"only (?:your own answer|you move it)|rests on no raw answer", (QUESTION, "is a decision that no answer of yours stands behind", ANSWERED)),
+    ("deliverables", r"is not watched for drift", (QUESTION, "has a row Garrick cannot read, so the shared file it names is not watched for changes", "Only you can say which file and which place were meant.")),
     ("inbox", r"^audio or video is never read", (CLOSED, "is a recording, and Garrick reads only its transcript", "Put the transcript in the inbox, and it is filed.")),
     ("inbox", r"^already filed as", (CLOSED, "is filed already, and a copy was left in the inbox", "Garrick does not delete a file.")),
+    ("instructions", r"^missing; an assistant|so an assistant may never read it", (QUESTION, "is an instruction file that is missing, or that no assistant is sent to", UNREAD)),
+    ("instructions", r"differs from what Garrick shipped", (QUESTION, "is an instruction file of Garrick's that was changed here", "It holds the rules for your walls, and only you can say whether the change was meant. To settle it, say \"update Garrick\".")),
+    ("instructions", r"from the split to settle", (QUESTION, "holds parts of your old instructions that wait for you", "Only you can say which of them still stand. To go through them, say \"finish the update\".")),
     ("knowledge", r"^a source page has |^`type: [^`]*` is not a kind of page|^`[\w-]+` is .+, should be a date written YYYY-MM-DD$|^schema\.json (?:does not read|is not an object)|^its (?:raw|kinds|source|index|log) ", (CLOSED, "is a Knowledge page that is not written the way the others are", SHAPE)),
     ("links", r"^wiki/.+ is in both wikis with no Registry note", (CLOSED, "is about something both wikis have a page on, and neither says which holds what", "Garrick cannot tell which page holds what.")),
-    ("links", r"^links \[\[.+\]\], a name both wikis hold, so Obsidian picks one", (ASSISTANT, "links a name that is in both wikis, so it is not clear which page is meant", "Garrick could not tell which of the two pages is meant.")),
-    ("links", r"^no `parent:`, a link to", (ASSISTANT, "does not say which thread or project it belongs to", "Garrick could not tell which one it is.")),
+    ("links", r"^links \[\[.+\]\], a name both wikis hold, so Obsidian picks one", (ASSISTANT, "links a name that is in both wikis, so it is not clear which page is meant", "Garrick cannot tell which of the two pages is meant.")),
+    ("links", r"^no `parent:`, a link to", (ASSISTANT, "does not say which thread or project it belongs to", "Garrick cannot tell which one it is.")),
     ("links", r"^`parent: .+` leads to no live note", (CLOSED, "says it belongs to a note that is not there any more", "Garrick cannot tell which note took its place.")),
     ("links", r"^writes the absolute path of a cloud-synced folder", (CLOSED, "names a shared folder by its full path on this computer", NO_FIX)),
-    ("links", r"^line \d+ writes an `obsidian://` link", (SCRIPT, "holds a link that opens Obsidian whatever app you chose", "Garrick could not tell which file it leads to.")),
-    ("links", r"^names `.+` as code; write it as a wikilink", (SCRIPT, "names another note as code, not as a link", "Garrick could not tell which note is meant.")),
+    ("links", r"^line \d+ writes an `obsidian://` link", (SCRIPT, "holds a link that opens Obsidian whatever app you chose", "Garrick cannot tell which file it leads to.")),
+    ("links", r"^names `.+` as code; write it as a wikilink", (SCRIPT, "names another note as code, not as a link", "Garrick cannot tell which note is meant.")),
     ("machines", r"sync conflict cop", (QUESTION, "holds a file that two computers changed at once", "Only you can say which copy is right.")),
     ("meetings", r"^its body is \d+ words, over the \d+ of `meeting-max-words`", (CLOSED, "is a meeting page that is longer than usual", "Shortening it is a judgment about what was said, so Garrick leaves it to you.")),
     ("meetings", r"^file name should be", (CLOSED, "is a meeting page with a name Garrick does not expect", "Other pages may link to it by this name.")),
     ("meetings", r"^`[\w-]+` is .+, should be a date written YYYY-MM-DD$", (CLOSED, "is a meeting page with a date Garrick cannot read", YOURS)),
+    ("memory", r"only source is inbound", (QUESTION, "holds something learned from what came in, and nobody confirmed it", WHOSE)),
+    ("memory", r"has a Learned cell that does not read", (QUESTION, "holds a learned row that does not say who or what it was learned from", WHOSE)),
     ("memory", r"^the memory index ", (CLOSED, "is a memory index that is longer than it should be", "It lies outside your zones, where Garrick keeps no history, so a cut could not be undone.")),
     ("projects", r"`note-max-words`", (ASSISTANT, "is a project page that is getting long", "Garrick could not make it shorter without losing something.")),
     ("projects", r"the work's page would list that folder's file names", (QUESTION, "names a folder of another zone as its own", WHOSE)),
     ("questions", r"which a reader could take two ways", (QUESTION, "is a question whose zone or party is not clear", WHOSE)),
-    ("raw", r"which git does not know", (CLOSED, "accepts a change to a record in a commit that is not there", NO_FIX)),
+    ("placeholders", r"the install did not finish", (QUESTION, "still holds a blank the installer should have filled", "Until the install is finished, a protection may be missing.")),
+    ("raw", r"which git does not know", (QUESTION, "is a record whose accepted change cannot be found in the history", "Only you can say whether the change to the record was meant.")),
     ("resume", r"`resume-max-words`", (ASSISTANT, "has a resume point that is getting long", "Garrick could not make it shorter without losing something.")),
     ("resume", r"still the template's", (CLOSED, "has a resume point nobody filled in yet", "A wrap fills it in.")),
     ("resume", r"names `|links \[\[", (CLOSED, "has a resume point that names something that is not there", "Garrick cannot tell what took its place.")),
     ("threads", r"`note-max-words`", (ASSISTANT, "is a thread note that is getting long", "Garrick could not make it shorter without losing something.")),
+    ("settings", r"which has no folder under Zones|^`word-budgets` takes|^`[\w-]+` gives .+ (?:no value$|which is not a commit)", (CLOSED, "names something in the check settings that is not there", "Every other check setting is read, and this one guards no wall.")),
     ("todo", r"longer than \d+ characters", (CLOSED, "is a to-do list with lines that are longer than an action should be", "Garrick does not rewrite your actions.")),
+    ("zones", r"^has no AGENTS\.md$", (QUESTION, "has no instructions for an assistant", UNREAD)),
     ("zones", r"no pre-commit wall check|has the pre-commit wall check but not|commits here are refused|not its own git repository",
      (QUESTION, "does not check the walls before a commit", UNGUARDED)),
 )]
@@ -216,8 +224,8 @@ def row(item: dict) -> Row:
         return KINDS[kind]
     if kind == "judgment" and said_of(item).startswith(STOPPED):       # named after its function: `obsidian_links`, `claude_md`
         name = check.replace("_", "-")
-        asks = any(r.cls == QUESTION and (name == c or name.startswith(c.rstrip("s") + "-") or name.endswith("-" + c)) for c, r in TABLE.items()) \
-            or name in STOPPED_ALSO
+        asking = {c for c, r in TABLE.items() if r.cls == QUESTION} | {c for c, _, r in SHAPES if r.cls == QUESTION}      # what it could have asked
+        asks = any(name == c or name.startswith(c.rstrip("s") + "-") or name.endswith("-" + c) for c in asking)
         return STOPPED_ASKED if asks else STOPPED_CLOSED
     if kind == "judgment" and check in TABLE:
         text = said_of(item)

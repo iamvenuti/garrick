@@ -131,6 +131,9 @@ class TestEveryKindHasARow(unittest.TestCase):
             texts[check].append(history.note_over(4900, 4000))
         texts["resume"] += [history.resume_over(900, 350), history.resume_over(900, 350, "auto")]
         texts["knowledge"] += ["schema.json is not an object; Garrick's layout applies"]
+        import check
+        texts["memory"].append("a learned entry whose %s" % check.INBOUND_FIX)
+        texts["zones"].append("has no AGENTS.md")
         for c in ("meetings", "knowledge"):
             texts[c].append("`date` is 'x', should be a date written YYYY-MM-DD")
         for check, shape, _ in FK.SHAPES:
@@ -192,6 +195,35 @@ class TestWhatEachIs(unittest.TestCase):
                                  ("resume", "Resume here names `draft.md`, which is not there", FK.CLOSED), ("orphan", "links to no other page, and no page links to it", FK.CLOSED)):
             with self.subTest(text=text):
                 self.assertEqual(cls, FK.row(judged(check, text)).cls)
+
+    def test_what_came_only_from_inbound_is_a_question_of_whose_it_is(self):
+        import check
+        for text, path in (("a learned entry whose %s" % check.INBOUND_FIX, "System/memory/acme.md"),
+                           ("the Parties row Acme is learned, and %s" % check.INBOUND_FIX, "System/context.md"),
+                           ("the People row Acme has a Learned cell that does not read as `YYYY-MM-DD, source`: `mail`", "System/names.md")):
+            with self.subTest(text=text):
+                item = judged("memory", text, path)
+                self.assertEqual((FK.QUESTION, FK.WHOSE), (FK.row(item).cls, FK.row(item).why))
+                self.assertTrue(FK.always_asked(item))
+        self.assertNotIn("does not say", FK.row(judged("memory", "a learned entry whose %s" % check.INBOUND_FIX)).what)
+
+    def test_a_protection_that_is_off_or_a_choice_of_the_users_is_a_question(self):
+        """By the check's own words, taken from its source: (check, words that stand in the message)."""
+        found, _ = sites()
+        for check, needle in (("decisions", "rests on no raw answer"), ("claude-md", "stops reading AGENTS.md"), ("claude-md", "above the workspace"), ("updates", "does not read as JSON"),
+                              ("updates", "is missing"), ("updates", "differs from what Garrick shipped"), ("updates", "waits to be merged"), ("updates", "between Garrick's markers"),
+                              ("settings", "no memory entry is checked there"), ("instructions", "gets no instructions"), ("instructions", "may never read it"),
+                              ("instructions", "differs from what Garrick shipped"), ("instructions", "from the split to settle"), ("raw", "which git does not know"),
+                              ("generated", "generated output is committed"), ("generated", "does not ignore"), ("machines", "is at"), ("placeholders", "did not finish"),
+                              ("deliverables", "not watched for drift")):
+            texts = [t for _, c, t in found if c == check and needle in t]
+            with self.subTest(check=check, needle=needle):
+                self.assertTrue(texts)
+                self.assertEqual({FK.QUESTION}, {FK.row(judged(check, t)).cls for t in texts})
+        for text in ("does not read as JSON (Expecting value); every check runs as shipped until it does", "should hold one JSON object; every check runs as shipped until it does",
+                     "`wals` is not a setting; the ones there are: parent-links", "`parent-links` should be a list of names"):
+            self.assertEqual(FK.QUESTION, FK.row(judged("settings", text, "System/garrick-checks.json")).cls, text)
+        self.assertEqual(FK.QUESTION, FK.row(judged("zones", "has no AGENTS.md", "Zones/Work")).cls)
 
     def test_the_record_s_line_is_read_as_the_message_is(self):
         path = "Zones/Work/Acme/One.md"

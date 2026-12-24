@@ -101,17 +101,21 @@ class TestClaudeMd(CheckCase):
 
 
 class TestNoteNamedAsInstructions(CheckCase):
-    """#982: a project or a thread called Claude or Agents is a warning. The names are refused when one is made."""
+    """#982: the note of a project or a thread called Claude is an error, and of one called Agents a warning. The names are
+    refused when one is made."""
 
-    def test_a_folder_that_has_the_name_is_a_warning_and_no_error(self):
+    def test_a_folder_that_has_the_name_is_reported(self):
         threads = self.acme / "Threads"
-        for folder, note in ((threads / "Claude", "Claude.md"), (threads / "agents", "agents.md"), (self.work / "CLAUDE", "CLAUDE.md")):
+        for folder, note in ((threads / "Claude", "Claude.md"), (threads / "agents", "agents.md"), (self.work / "CLAUDE", "CLAUDE.md"),
+                             (threads / "Claude.local", "Claude.local.md"), (threads / "Agents.local", "Agents.local.md")):
             write(folder / note, "---\ntype: thread\n---\n")
         found = self.findings("claude-md")
-        self.assertEqual({"warning"}, {f.severity for f in found})
-        self.assertEqual({"Zones/Work/Acme Review/Threads/Claude/Claude.md", "Zones/Work/Acme Review/Threads/agents/agents.md",
-                          "Zones/Work/CLAUDE/CLAUDE.md"}, {f.path for f in found})
-        self.assertIn("rename the folder and its note", found[0].message)
+        self.assertEqual({"Zones/Work/Acme Review/Threads/Claude/Claude.md": "error", "Zones/Work/CLAUDE/CLAUDE.md": "error",
+                          "Zones/Work/Acme Review/Threads/Claude.local/Claude.local.md": "error",
+                          "Zones/Work/Acme Review/Threads/agents/agents.md": "warning",
+                          "Zones/Work/Acme Review/Threads/Agents.local/Agents.local.md": "warning"}, {f.path: f.severity for f in found})
+        for f in found:
+            self.assertIn("rename the folder and its note", f.message)
 
     def test_an_instruction_file_where_it_belongs_is_no_finding(self):
         write(self.root / "AGENTS.md", "# Workspace\n")

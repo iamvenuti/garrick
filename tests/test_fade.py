@@ -583,8 +583,8 @@ class ApplyTest(Base):
     def test_a_todo_lines_relative_source_pins_its_page_and_follows_it(self):
         """#318: a Todo line's source is a relative link to the page's file. An
         open line's pins the page, as a wikilink does; a ticked line's is
-        pointed at where the page went. Elsewhere a Markdown link stays as
-        written (the test below)."""
+        pointed at where the page went. A link in any other live note does the
+        same (RelativeLinksTest)."""
         write(self.work / "Todo.md", "# Work: open actions\n\n## Inbox\n\n"
               "- [x] [[Freight]]: send the terms · [Acme review](../../Wikis/Meetings/wiki/sources/260401-acme-review.md)\n"
               "- [ ] [[Pricing]]: book the call · [Acme old](../../Wikis/Meetings/wiki/sources/250101-acme-old.md)\n"
@@ -620,8 +620,10 @@ class ApplyTest(Base):
         self.assertIsNone(fade.from_note("../../../Elsewhere/x.md", "Zones/Work/Todo.md"))
 
     def test_a_full_path_in_code_to_a_walled_page_is_reported_before_and_after_it_fades(self):
-        """Fade leaves a link in code as written (#256), and a Markdown link
-        too; the walls still find the page behind it once it has faded (#297)."""
+        """Fade leaves a link in code as written (#256) and points a Markdown
+        link at the page's new place (#944); the walls find the page behind
+        both once it has faded (#297)."""
+        write(self.root / "System" / "garrick-settings.json", json.dumps({"memory": {"pins": {"thread": False}}}))
         far = self.page("wiki/sources/260312-birch-kickoff.md")             # the far side is another walled zone
         far.write_text(self.text(far).replace("zone: Work", "zone: Personal"), encoding="utf-8")
         pricing = self.work / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
@@ -644,7 +646,8 @@ class ApplyTest(Base):
         self.propose()
         self.apply()
         self.assertTrue(self.page("dormant/wiki/sources/260312-birch-kickoff.md").is_file())
-        self.assertTrue(self.text(pricing).endswith(said))                    # left as written
+        there = said.replace("(../../../../../Wikis/Meetings/wiki/", "(../../../../../Wikis/Meetings/dormant/wiki/")
+        self.assertTrue(self.text(pricing).endswith(there))                   # the code is left as written
         self.assertEqual(before, walled())
 
     def test_the_lists_follow(self):
@@ -826,6 +829,141 @@ class WakeTest(Base):
         code, out, _ = self.run_tool("list", "--wiki", "Meetings", "--grade", "archived", "--json")
         self.assertEqual([{"page": "Wikis/Meetings/archive/wiki/sources/250101-acme-old.md", "title": "Acme old",
                            "date": "2025-01-01", "superseded": ""}], json.loads(out))
+
+
+class RelativeLinksTest(Base):
+    """#944: a relative Markdown link follows its page in every live note, at a fade and at a wake, as a Todo line's does."""
+
+    PAGE = "Wikis/Meetings/wiki/sources/260401-acme-review.md"
+    THERE = "Wikis/Meetings/dormant/wiki/sources/260401-acme-review.md"
+
+    def setUp(self):
+        super().setUp()
+        write(self.root / "System" / "garrick-settings.json", json.dumps({"memory": {"pins": {"thread": False, "project": False, "todo": False}}}))
+        self.acme = self.work / "Acme Review"
+        self.hub = self.acme / "Acme Review.md"
+        self.thread = self.acme / "Threads" / "Pricing" / "Pricing.md"
+        self.todo = self.work / "Todo.md"
+
+    def link(self, note: Path, to: str = PAGE) -> str:
+        return os.path.relpath(str(self.root / to), str(note.parent))
+
+    def add(self, note: Path, text: str) -> None:
+        note.parent.mkdir(parents=True, exist_ok=True)
+        with open(str(note), "a", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def fade_it(self):
+        self.commit_all()
+        self.propose()
+        return self.apply()
+
+    def wake_it(self):
+        there = self.root / self.THERE
+        there.write_text(self.text(there).replace("type: meeting\n", "type: meeting\npinned: true\n"))
+        self.commit_all()
+        out = self.propose(today=TODAY + datetime.timedelta(days=1))
+        self.assertIn(self.THERE, [m["page"] for m in out["moves"]])
+        return self.apply(pid=out["id"], today=TODAY + datetime.timedelta(days=1))
+
+    def test_a_hub_a_thread_note_and_the_todo_list_follow_the_page_and_follow_it_back(self):
+        notes = (self.hub, self.thread, self.todo)
+        for note in notes:
+            self.add(note, "\nSee [the review](%s).\n" % self.link(note))
+        before = [self.text(n) for n in notes]
+        self.fade_it()
+        for note in notes:
+            self.assertIn("[the review](%s)." % self.link(note, self.THERE), self.text(note), note.name)
+        self.wake_it()
+        for note, was in zip(notes, before):
+            self.assertIn("[the review](%s)." % self.link(note), self.text(note), note.name)
+            self.assertNotIn("dormant/wiki/sources/260401-acme-review.md", self.text(note))
+
+    def test_a_link_from_a_live_thread_pins_the_page_as_a_wikilink_does(self):
+        (self.root / "System" / "garrick-settings.json").unlink()
+        self.add(self.thread, "\n[review](%s)\n" % self.link(self.thread))
+        self.commit_all()
+        self.assertNotIn(self.PAGE, [m["page"] for m in self.propose()["moves"]])
+
+    def test_the_forms_of_a_link(self):
+        to, there = self.link(self.hub), self.link(self.hub, self.THERE)
+        forms = ['[a](%s "The review")', "[a](%s#Decisions)", "[a](<%s>)", "[a](<%s#What was said> 'x')", "[ref]: %s", '[ref]: <%s> "Title"',
+                 "![[x]] and [`code`](%s) and [b](%s)", "- [a]( %s )", "| [a](%s) | [b](%s) |"]
+        kept = ["`[a](%s)`", "``[a](%s) ` ``", "[a](/%s)", "[^1]: %s", "[a](https://acme.example/%s)", "[a](%s.txt)"]
+        fill = lambda f, x: f.replace("%s", x)
+        self.add(self.hub, "\n" + "\n".join(fill(f, to) for f in forms + kept) + "\n\n```\n[a](%s)\n```\n" % to
+                 + "[bare](%s)\r\n" % to[:-3])
+        self.fade_it()
+        text = self.hub.read_bytes().decode("utf-8")
+        for f in forms:
+            self.assertIn(fill(f, there) + "\n", text)
+        for f in kept:
+            self.assertIn(fill(f, to) + "\n", text)
+        self.assertIn("```\n[a](%s)\n```\n" % to, text)
+        self.assertIn("[bare](%s)\r\n" % there[:-3], text)
+
+    def test_a_name_with_spaces_and_brackets_keeps_the_way_it_was_written(self):
+        name = "260403 - Acme (late) call.md"
+        write(self.meetings / "wiki" / "sources" / name, meeting("Late call", "2026-04-03"))
+        base = "../../../Wikis/Meetings/%swiki/sources/"
+        enc = "260403%20-%20Acme%20%28late%29%20call.md"
+        self.add(self.hub, "\n[a](%s%s)\n[b](<%s%s>)\n[c](%s260403%%20-%%20Acme%%20(late)%%20call.md)\n" % (base % "", enc, base % "", name, base % ""))
+        self.fade_it()
+        text = self.text(self.hub)
+        self.assertIn("[a](%s%s)\n[b](<%s%s>)\n[c](%s%s)\n" % (base % "dormant/", enc, base % "dormant/", name, base % "dormant/", enc), text)
+
+    def test_the_record_and_what_was_put_away_stay_byte_for_byte(self):
+        kept = [self.acme / "archive" / "Old.md", self.meetings / "raw" / "260101-note.md", self.meetings / "archive" / "wiki" / "sources" / "240101-older.md"]
+        for f in kept:
+            self.add(f, "# Old\n\n[review](%s)\n" % self.link(f))
+        before = [f.read_bytes() for f in kept]
+        self.fade_it()
+        self.assertFalse((self.root / self.PAGE).exists())
+        self.assertEqual(before, [f.read_bytes() for f in kept])
+
+    def test_a_page_that_moves_keeps_its_own_links_open(self):
+        page = self.root / self.PAGE
+        write(self.meetings / "wiki" / "entities" / "acme-corp.md", "---\ntype: entity\n---\n\n# Acme Corp\n")
+        self.add(page, "\n[Acme](../entities/acme-corp.md#Who) [old](250101-acme-old.md) [gone](../entities/gone.md) [Hub](%s) `[x](../entities/acme-corp.md)`\n[later](270501-acme-later.md)\n" % self.link(page, "Zones/Work/Acme Review/Acme Review.md").replace(" ", "%20"))
+        self.fade_it()
+        there = self.root / self.THERE
+        text = self.text(there)
+        self.assertIn("[Acme](../../../wiki/entities/acme-corp.md#Who)", text)
+        self.assertIn("[gone](../entities/gone.md)", text)
+        self.assertIn("`[x](../entities/acme-corp.md)`", text)
+        for label in ("Acme", "old", "Hub", "later"):
+            dest = text.split("[%s](" % label, 1)[1].split(")", 1)[0].split("#")[0].replace("%20", " ")
+            self.assertTrue((there.parent / dest).is_file(), dest)
+        self.wake_it()
+        text = self.text(page)
+        self.assertIn("[Acme](../entities/acme-corp.md#Who)", text)
+        for label in ("Acme", "old", "Hub", "later"):
+            dest = text.split("[%s](" % label, 1)[1].split(")", 1)[0].split("#")[0].replace("%20", " ")
+            self.assertTrue((page.parent / dest).is_file(), dest)
+
+    def test_a_note_with_changes_not_committed_holds_the_page_and_each_repository_gets_one_commit(self):
+        self.add(self.hub, "\n[review](%s)\n" % self.link(self.hub))
+        self.add(self.thread, "\n[review](%s)\n" % self.link(self.thread))
+        self.commit_all()
+        self.add(self.thread, "\nA line another session wrote.\n")
+        self.propose()
+        out = self.apply()
+        self.assertTrue((self.root / self.PAGE).exists())
+        self.assertIn(self.PAGE, [h["page"] for h in out["held"]])
+        self.assertIn(self.link(self.hub), self.text(self.hub))
+        git(self.work, "commit", "-qam", "theirs")
+        self.propose()
+        out = self.apply()
+        self.assertEqual(["Wikis", "Zones/Work"], sorted(c["repo"] for c in out["commits"]))
+
+    def test_a_note_of_a_project_in_system_follows_too(self):
+        note = self.root / "System" / "Setup" / "Setup.md"
+        write(note, "---\ntype: project\nstatus: active\n---\n\n# Setup\n\n[review](%s)\n" % self.link(note))
+        git(self.root, "init", "-q")
+        git(self.root, "add", "System")
+        git(self.root, "-c", "core.hooksPath=" + os.devnull, "commit", "-qm", "start")
+        self.fade_it()
+        self.assertIn("[review](%s)" % self.link(note, self.THERE), self.text(note))
 
 
 class NamesTest(Base):

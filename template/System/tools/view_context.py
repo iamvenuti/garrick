@@ -36,8 +36,8 @@ The document (every field name is stable)
     ROW       {"where": "Work · Acme", "name": "One.md", "text": "...", "note": "...", "button": "Undo" | "Remove",
                "send": {...}}                 # the request the row's button sends, as the page's did
     SMALL     {"key": "...", "scope": "Zones/Work", "text": "“One” in Work does not say which thread or project it belongs to.",
-               "note": "Garrick could not tell which one it is.",      # why it was not tidied
-               "answers": [{"id": "open", "label": "Let me open it", "does": "...", "send": {...}}, ...]}   # `send` as an ANSWER's
+               "note": "Garrick cannot tell which one it is.",      # why it was not tidied
+               "answers": [{"id": "open", "label": "Open", "does": "...", "send": {...}}, ...]}   # `send` as an ANSWER's
 
 The lower part (`lines`, `kept`, `kepthelp`, `tidied`, `small`, `overrides`, `wallgo`) is carried by an unreadable document too: the card drew it whether or not the queue could be
 read. A document from an extra of before 0.97.0 has none of the four: each is then empty.

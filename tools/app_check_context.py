@@ -1684,6 +1684,9 @@ SMALL_ROWS = [("Zones/Work/Acme Review/One.md", "links", "no `parent:`, a link t
               ("Zones/Work/Acme Review/Plan.md", "names", "sounds like another one")]
 
 
+SMALL_NOTE = "Garrick cannot tell which one it is."          # the reason of the first row
+
+
 def case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere(d, fx, base):
     """#970: with no question, the tab says Nothing needs you, with one closed line below; its rows are drawn when it is opened, each with its reason, and
     no count takes them. With questions, the count is theirs alone."""
@@ -1708,8 +1711,9 @@ def case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere(d, f
         for r in st["lower"]["small"]:
             assert r["text"] in said and r["note"] in said, "a row is not drawn whole: %s" % r
         feed(d, small_doc(fq, vc, SMALL_ROWS + [("Zones/Work/Acme Review/Four.md",) + SMALL_ROWS[0][1:]]))       # two that say the same: the reason once, above them
-        notes = lambda: [i["value"] or i["label"] for i in d.ask("axtree")["items"] if i["ident"] == "ctx-small-note"]
-        d.wait(lambda: len(notes()) == 3 and any(n.startswith("These 2: ") for n in notes()), 10, "one reason for two rows")
+        drawn = lambda: [i["value"] or i["label"] for i in d.ask("axtree")["items"]]
+        d.wait(lambda: any(t.startswith("These 2: ") for t in drawn()), 10, "one reason for two rows")
+        assert drawn().count(SMALL_NOTE) == 0, "the reason is said again beside its rows"
         by = seeds.queues(fq)["Zones/Work"][:2]
         feed(d, small_doc(fq, vc, SMALL_ROWS, {"Zones/Work": by}))
         st = state(d)

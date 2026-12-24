@@ -1769,7 +1769,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     a = sub.add_parser("ask", help="an unattended run's question about one item in a zone's Inbox, as a Needs you file")
     a.add_argument("--file", required=True, help="the item, in Zones/<Zone>/Inbox/")
     a.add_argument("--question", required=True, help="one short line, such as: Acme Review or Acme Renewal?")
-    a.add_argument("--option", action="append", default=[], metavar="LABEL=WHAT_IT_DOES", 
+    a.add_argument("--option", action="append", default=[], metavar="LABEL=WHAT_IT_DOES",
                    help="one answer a background run can carry out; repeat for each, or leave out when there is none")
     l = sub.add_parser("learn", help="record that mail from a domain belongs to a party")
     l.add_argument("--domain", required=True)

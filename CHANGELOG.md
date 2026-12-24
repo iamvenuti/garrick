@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-24
+
 ### Added
 
 - At night Garrick tidies small things with your assistant: a note that does not say where it belongs, a link that could mean two pages, and a page that is too long. The assistant only chooses, and a script makes the change and checks that no paragraph is lost. Each fix is one commit. *Tidied for you* lists the newest 40, each with Undo. **This starts by itself after the update if you have the nightly job.** It changes at most 10 pages a night and spends at most 3 dollars, inside the limits all jobs share, and what is left waits for the next night. To turn it off: Settings › Older pages › *Tidy small things by itself*. That switch is in this release's Mac app; until you have built it, put `"tidy": "ask"` in `System/garrick-settings.json` (#970).

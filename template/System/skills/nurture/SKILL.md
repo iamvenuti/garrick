@@ -318,7 +318,7 @@ page at a time, and nothing else:
 
 The assistant sees the page and the list, has no tools, and answers with
 numbers; the script writes. Every paragraph is still there afterwards, or the
-page is put back. Each fix is one commit through the wall check, listed under
+page is put back. Text that somebody saved meanwhile stays as saved. Each fix is one commit through the wall check, listed under
 *Tidied for you* with *Undo*; a page undone is not tried again until it
 changes. The step stops at ten calls or three dollars a night. A page another
 session has open, or with changes not committed, waits for the next night.

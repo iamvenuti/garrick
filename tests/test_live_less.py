@@ -124,7 +124,7 @@ class SameDocuments(Fresh):
             for at, day in ((rows[1], "a"), (rows[0], "b")):
                 write(ws / "Zones" / "Work" / (day + ".md"), "# %s\n" % day)
                 when = (at + dt.timedelta(minutes=2)).isoformat()
-                with mock.patch.dict("fixtures.GIT_ENV", {"GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when}):
+                with mock.patch.dict(commit_all.__globals__["GIT_ENV"], {"GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when}):
                     commit_all(ws / "Zones" / "Work", day)
             record = ws.joinpath(*garrick_lib.REFUSALS)
             write(record, "".join(json.dumps({"at": at.isoformat(timespec="seconds"), "zone": "Work", "repo": "zone", "kind": "link",

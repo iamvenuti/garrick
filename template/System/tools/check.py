@@ -2598,56 +2598,6 @@ def _bare_path(token: str, line: str, spans: List[Tuple[int, int]]) -> bool:
     return not any(folded in text[a:b] for a, b in spans)
 
 
-# A folder of a shared drive whose name ends in a zone's name (#945): `Shared Projects/...`, with or without the name a sync tool gives the
-# drive before it (`team-share:Shared Projects/...`). The words are a short list on purpose. Any other word before a zone's name may be a
-# command or a sentence with a real path after it (`cat Personal/...`, `TODO:see Personal/...`), and the path is reported.
-SHARE_WORDS = ("Shared", "Team", "Company")
-_SHARE_RE = re.compile(r"(?:(?P<drive>[A-Za-z][\w.-]+):)?(?P<folder>(?:%s) [^/:]+)/(?P<inside>[\w.\-/]*)(?=\s|$)" % "|".join(SHARE_WORDS))
-SOURCE_WORDS = ("file", "inbound", "user")         # what a `source:` line begins with: a path of this workspace follows
-
-
-def _read_plain(line: str) -> str:
-    """`line` as a path on it is read: `%xx` undone, a backslash as a slash, invisible marks dropped, one Unicode form."""
-    plain = "".join(ch for ch in unquote(line).replace("\\", "/") if unicodedata.category(ch) != "Cf")
-    return unicodedata.normalize("NFC", plain)
-
-
-def _zone_named_re(name: str) -> "re.Pattern":
-    """A zone's name followed by `/`, or as a whole path part after a `/`, whatever its case and spaces."""
-    spelled = re.escape(unicodedata.normalize("NFC", name)).replace("\\ ", r"\s+").replace("'", "['’]")
-    return re.compile(r"(?:(?<=/)%s(?![\w])|%s/)" % (spelled, spelled), re.I)
-
-
-def _share_folders_blanked(line: str, zones: List[str], bases: List[Path]) -> str:
-    """`line` with each such folder written over by spaces, up to the next space, so that a path after it is still read. Only where a
-    `backticked` span begins with it, written as the zone is, with no `..`. It stays, and is reported, when a zone or a folder here has
-    that name, when a further part is a zone's name, or when what follows is a path that is there in the zone. A line that names a zone in
-    a path anywhere else is left whole: it is read as if there were no such folder on it."""
-    known = {_folded([z])[0] for z in zones}
-    out = line
-    for tick in TICK_RE.finditer(line):
-        span = tick.group(1)
-        m = _SHARE_RE.match(span)
-        if not m or ".." in span or (m.group("drive") or "").casefold() in SOURCE_WORDS:
-            continue
-        folder = m.group("folder")
-        zone = folder.split(" ", 1)[1]
-        if zone not in zones or _folded([folder])[0] in known or known & set(_folded(m.group("inside").split("/"))):
-            continue
-        path = zone + span[m.end("folder"):]
-        starts = [path] + [path[:i] for i, ch in enumerate(path) if ch == " " and "/" in path[:i]]
-        try:
-            here = any((b / folder).exists() or (b / folder).is_symlink() or any((b / s.rstrip(" .,:!?")).exists() for s in starts) for b in bases)
-        except (OSError, ValueError):
-            here = True
-        if not here:
-            a = tick.start(1)
-            out = out[:a] + " " * m.end() + out[a + m.end():]
-    if out != line and any(_zone_named_re(z).search(_read_plain(out)) for z in zones):
-        return line
-    return out
-
-
 def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[str],
                      local: int = 0) -> List[str]:
     """The paths in `lines`, backticked or not, that land in a zone other than
@@ -2659,8 +2609,7 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     `..` or with every link resolved, it lands in another zone or not. Zones
     never reference each other unless asked (#340). A bare word in prose, not
     marked as a path and with no extension, counts only when the path it names
-    is there in the other zone ("work/life balance" is not a path). A shared
-    drive's folder whose name ends in a zone's is not the zone (#945)."""
+    is there in the other zone ("work/life balance" is not a path)."""
     try:
         mine = next((z.resolve() for z in ws.zones if z.resolve() in note.resolve().parents), None)
         others = [_folded(z.resolve().parts) for z in ws.zones if z.resolve() != mine]
@@ -2689,7 +2638,6 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
     for line in lines:
-        line = _share_folders_blanked(line, [z.name for z in ws.zones], bases)
         spans = _marked_spans(line)
         for path in path_tokens(line):
             if path not in out and crosses([path], _bare_path(path, line, spans)) \
@@ -2700,9 +2648,12 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
         # other zone's name followed by `/`, written as it is, with the path
         # before it and the words after it; it is a crossing unless the path
         # that starts there is in the note's own project (#340).
-        plain = _read_plain(line)
+        plain = "".join(ch for ch in unquote(line).replace("\\", "/") if unicodedata.category(ch) != "Cf")
+        plain = unicodedata.normalize("NFC", plain)
         for name in names:
-            for m in _zone_named_re(name).finditer(plain):
+            spelled = re.escape(unicodedata.normalize("NFC", name)).replace("\\ ", r"\s+").replace("'", "['’]")
+            # The name followed by `/`, or a whole path part after a `/`.
+            for m in re.finditer(r"(?:(?<=/)%s(?![\w])|%s/)" % (spelled, spelled), plain, re.I):
                 before = re.search(r"[\w.~%/-]*$", plain[:m.start()]).group(0)
                 rest = re.split(r"[`()\[\]<>\"|\n]", plain[m.end():], 1)[0]
                 full = _PATH_TAIL_RE.sub("", before + name + ("/" if m.group(0).endswith("/") else "") + rest)

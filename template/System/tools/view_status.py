@@ -250,7 +250,7 @@ def judged(folder: Path, now: dt.datetime, sched: Dict[str, dict], running: Opti
         olds = tuple(earlier.get(name, ()))
         entry = sched.get(name)
         state, status, code, quiet = _beat_state(hb, when, now, entry)
-        words = entry["schedule"] if entry else "started by a session"
+        words = entry["schedule"] if entry else "started by fetch" if hb.get("started_by") == "fetch" else "started by a session"
         held = running(folder / (name + ".lock"), now)
         steps = hb["steps"] if isinstance(hb.get("steps"), list) else None
         unrun = [x for x in steps or [] if isinstance(x, dict) and str(x.get("skipped") or "").startswith("not executable")]

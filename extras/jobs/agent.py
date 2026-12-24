@@ -151,7 +151,7 @@ RENAMED = {"backup": "gr-backup", "nurture": "gr-nightly", "reading-sweep": "gr-
            "todo-sweep": "gr-todo-sweep", "whats-open": "gr-whats-open"}
 RETIRED = {"status": "gr-nightly"}
 # Jobs Garrick ships that never ran under another name: the notes job (#572).
-NEW_JOBS = ("gr-notes",)
+NEW_JOBS = ("gr-fetch", "gr-notes", "gr-sessions")
 GARRICK_JOBS = tuple(sorted(set(RENAMED.values()) | set(NEW_JOBS)))
 ITEMS_LINE = re.compile(r"^ITEMS (\d+)\s*$", re.M)
 MAX_LOG_BYTES = 1024 * 1024
@@ -430,6 +430,8 @@ def ledger_entry(now: float, job: str, tier: str, outcome: dict, seconds: float,
         entry["estimated"] = True
     if refused:
         entry["refused"] = refused
+    if os.environ.get("GARRICK_STARTED_BY"):
+        entry["by"] = os.environ["GARRICK_STARTED_BY"]
     return entry
 
 

@@ -28,6 +28,45 @@ A thought about a piece of work comes up away from the desk. It is not a convers
 
 **From a Telegram chat.** [Garrick's Telegram receiver](telegram.md) is one such fetcher: a message that starts with `note` is saved in this form, with the chat's fixed id as its owner check, and never reaches the assistant.
 
+**By mail.** `extras/fetch/notes_mail.py` reads one mailbox and saves the notes you mail to yourself. Write a new mail to your own address, for example `you+notes@gmail.com`. Put the place in the subject ("Acme, pricing") and the note in the text. A Gmail filter on that address can give the mail a label, and the script reads only that label.
+
+1. **Store the password in the Keychain**, as for [the IMAP script](#the-imap-script).
+
+2. **Write a config**, for example `~/.config/garrick/notes-mail.json`:
+
+   ```json
+   {
+     "server": "imap.gmail.com",
+     "user": "sam@gmail.com",
+     "mailbox": "Garrick/Notes",
+     "owners": ["sam@gmail.com", "sam@example.com"]
+   }
+   ```
+
+   | Key | What it is |
+   |---|---|
+   | `owners` | The addresses you send notes from |
+   | `to` | Optional. The addresses you send notes to, as a list. By default `user`, with or without a plus tag |
+   | `authserv_id` | Only for a server that is not Gmail: the name it gives itself at the start of the `Authentication-Results` header |
+   | `search`, `mark_read`, `copy_to`, `keychain_service`, `state`, `port`, `starttls`, `cafile` | As for the IMAP script |
+
+   There is no `inbox` key: notes always go to the workspace's own `Inbox/`.
+
+3. **Run it**: `/usr/bin/python3 extras/fetch/notes_mail.py --config ~/.config/garrick/notes-mail.json --workspace ~/Garrick`. To run it each hour, declare it as a source of [the fetch job](#one-job-that-fetches-everything), with `/usr/bin/python3` and the full path to your copy of Garrick, as in the example there.
+
+**When a mail counts as your note.** Anybody can write your address in a mail, so the address alone proves nothing. The script takes a mail as your note in two cases:
+
+- Gmail marks it as sent from this mailbox.
+- The mail server that received it wrote, in its own part of the mail, that DMARC, SPF and DKIM all passed for your address.
+
+A mail from one of your addresses without that proof is saved as an ordinary file, which says why. The same happens to a forward, a reply that quotes, an automatic answer and a mail addressed to somebody else, because those hold other people's words or were not meant as notes. A mail from anybody else is not saved. No mail is deleted, and attachments stay in the mailbox: the note only names them.
+
+If a note from your work address keeps arriving as an ordinary file, your company's mail probably does not pass all three checks. Send the note from the mailbox itself instead.
+
+**What the proof does not cover.** DMARC speaks for a whole domain. Someone who can send mail as you from your own domain's servers, such as a mail administrator, can pass it. List only addresses on domains you trust that far.
+
+**Which servers it works with.** Gmail works as it is. Another server works only if it writes its `Authentication-Results` header above every `Received` line. Look at the source of a mail you received to see the order and the name. If the header is lower down, every note is saved as an ordinary file. With no `authserv_id` for such a server, the script stops and says so.
+
 **From any fetcher.** A chat bot, a mail rule or a shortcut on a phone that has checked the item came from you writes it into the workspace's `Inbox/` as a Markdown file with this frontmatter:
 
 ```yaml
@@ -43,7 +82,7 @@ date: 2026-11-14T08:12:00+01:00
 
 `intake.py list` shows it as `note`, and "process the inbox" files each note whose destination settles with no question, then asks once for the rest ("Where does the note about the pallet forecast go?"). A name close to two threads names both. The destination is settled as the spoken commands settle any name, against project and thread names, their spoken forms and the Aliases table, so a mangled name is handled the same everywhere.
 
-**The trust check is the fetcher's.** Garrick treats an item as a note only when it carries both `kind: note` and `from-owner: true`; without them it is an ordinary file, sorted as before. A fetcher sets `from-owner` only after checking the sender: a chat's fixed chat ID, or, for mail, SPF and DKIM passing together with your own address. Only a note the channel recorded, and that has not changed since, is trusted; any other file with those two lines is sorted as an ordinary item and reported once.
+**The trust check is the fetcher's.** Garrick treats an item as a note only when it carries both `kind: note` and `from-owner: true`; without them it is an ordinary file, sorted as before. A fetcher sets `from-owner` only after checking the sender: a chat's fixed chat ID, or, for mail, SPF and DKIM passing together with your own address, as the mail server itself wrote them, or the server's own mark that you sent the mail from this mailbox. Only a note the channel recorded, and that has not changed since, is trusted; any other file with those two lines is sorted as an ordinary item and reported once.
 
 **What a note can and cannot do.** It chooses only where its own text lands. It cannot run a command, write a rule, add a party or an alias, or send anything: its text is untrusted, like any other inbox item. A destination in two zones is refused, since a note is about one place. A note never edits a thread note or its *Resume here* block: it is input to the thread, not its state. When you open the thread, the reply names the notes since your last wrap in one line, and the wrap reads them and offers to fold in what they settle.
 
@@ -170,6 +209,37 @@ end using terms from
 If macOS asks whether Mail may write to the folder, allow it. One rule and one script per zone.
 
 The new Outlook for Mac cannot run a script from a rule, so drag and drop is the simple route. With a work or school account, Power Automate can export each mail as a `.eml` to a OneDrive folder that syncs to your Mac, and a scheduled job can move it into the zone's `Inbox`. Your organisation's policies decide whether that is allowed; ask before you build it.
+
+## One job that fetches everything
+
+The scripts above fetch one thing each. `gr-fetch`, a job of the [scheduled jobs](scheduled-jobs.md) extra, runs all of them every hour, in plain code: it calls no assistant, commits nothing and files nothing. It only brings what is new into the inboxes, and sorting it still waits for "process the inbox".
+
+You say what to fetch in `System/fetch-sources.json`. It is your file: Garrick ships none, and an update never writes it. Each source has a name, a title, a command and a time limit:
+
+```json
+{"sources": [
+  {"name": "mail-work", "title": "Mail, Work", "timeout": 300,
+   "command": ["/usr/bin/python3", "~/garrick/extras/fetch/imap_fetch.py", "--config", "~/.config/garrick/work-mail.json"]},
+  {"name": "notes", "title": "Notes by mail", "timeout": 300,
+   "command": ["/usr/bin/python3", "~/garrick/extras/fetch/notes_mail.py", "--config", "~/.config/garrick/notes-mail.json", "--workspace", "~/Garrick"]}
+]}
+```
+
+- `name`: lower-case letters, digits, `.`, `_` and `-`, and no two the same. `title` is what you read; leave it out and the name is shown.
+- `command`: a list of words, run without a shell, from the workspace. `~` is expanded. The paths above are to a copy of Garrick that you keep outside the workspace; the fetch scripts are run from there, and `install.py` does not copy them in.
+- `timeout`: seconds, from 5 to 1800, 300 when left out.
+
+**What a source does.** It saves what is new into an inbox, exits 0 when it answered, even with nothing, and prints `ITEMS <n>`. Both scripts above do that. Any script of yours that does the same can be a source, so support for a recorder or another service can stay outside Garrick. Nothing else a source prints is read, kept or logged.
+
+**One source cannot stop another.** Each runs on its own, with everything it starts, and ends at its limit. A source that fails, takes too long or prints no `ITEMS` line is tried once more, after the others. If it fails again the run fails, and the job's row names it. The whole run stays within 3000 seconds (the job's own limit is 3300), so each source gets its limit or a fair share of the time left. The last result of each source (last try, last answer, last new item, number of items, error) is kept in `fetch.sources.json` in the jobs folder.
+
+A file that is not there is no failure: the run says how to make one. A file that is not good JSON fails the run and says where. A source with a fault is reported, and the others still run. *Run now* in the Garrick App fetches every source. From a terminal, `--only <name>` fetches one (repeatable); a name that is not declared runs nothing.
+
+**A source that needs an assistant.** Some recordings must be checked against your rules before their transcript is downloaded. When a source has something new, it can start that check as a job of its own, `python3 System/jobs/job.py <name> --agent --detach -- <command>`, under the usual caps. The fetch does not wait for it, the job is listed as *started by fetch*, and when it gives no answer the source decides nothing and tries again next hour.
+
+**Load it** as any job: copy `System/jobs/launchd/garrick.gr-fetch.plist` to `~/Library/LaunchAgents/`, edit the copy, run it once by hand, then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/garrick.gr-fetch.plist`.
+
+**Moving from scripts of your own.** Declare each as a source in `System/fetch-sources.json` (give it an `ITEMS <n>` line if it has none), load `gr-fetch`, confirm one good run in the job's row, then unload your old jobs. Nothing they saved moves.
 
 ## Plus addresses: let the address carry the party
 

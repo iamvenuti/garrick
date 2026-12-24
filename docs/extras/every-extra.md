@@ -11,7 +11,7 @@ Each extra says in its own manifest, `extras/<name>/extra.json`, what it needs, 
 | [desk, for cmux](cmux.md) | cmux, python3 | About ten minutes, with cmux installed | Nothing from Garrick; cmux is a separate app | Nothing |
 | [The zone guard and the other hooks](../../extras/hooks/README.md) | python3, Claude Code or Codex | About five minutes: add the hooks to your assistant's settings | Nothing | Nothing |
 | [The Garrick band](../../extras/mods/README.md) | Claude Code | None: the install and the update turn it on | Nothing | Nothing |
-| [Mail and Telegram](ways-in.md) | the Garrick App, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To the company behind your assistant: a request from the chat, and what the assistant reads to answer it |
+| [Mail and Telegram](ways-in.md) | the Garrick App, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To the company behind your assistant: a request from the chat, and what the assistant reads to answer it |
 | [Remote access](remote-access.md) | the Garrick App, an address | About twenty minutes, in Settings › Remote access | Nothing from Garrick. A relay or a server of your own may charge | To a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json` |
 
 ## The Garrick App
@@ -73,7 +73,7 @@ A Claude Code mod: the current thread, its status and how full the context is, a
 
 ## Mail and Telegram
 
-The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: one private chat with your work threads. [Its page](ways-in.md) says how to set it up.
+The scripts that save mail, and notes you mail to yourself, into the inboxes, and the Telegram receiver: one private chat with your work threads. [Its page](ways-in.md) says how to set it up.
 
 - **Needs** the Garrick App first.
 - **Needs** python3: runs the script and the receiver; the receiver runs with /usr/bin/python3, which trusts the macOS Keychain.
@@ -81,7 +81,7 @@ The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: 
 - **Cost:** Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan.
 - **Secret:** The IMAP password, kept in the macOS Keychain, service garrick-imap, under your mail address.
 - **Secret:** The Telegram bot's token, kept in the macOS Keychain, service garrick-telegram, account bot.
-- **Leaves this Mac:** to your mail server: the sign-in that fetches your mail. Nothing is sent from the mailbox.
+- **Leaves this Mac:** to your mail server: the sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox.
 - **Leaves this Mac:** to Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`.
 - **Leaves this Mac:** to the company behind your assistant: a request from the chat, and what the assistant reads to answer it.
 - **The check looks for:** the Telegram receiver is loaded.

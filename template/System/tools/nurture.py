@@ -134,6 +134,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import html
 import json
 import os
 import re
@@ -1021,8 +1022,21 @@ def ungraded(parts: List[str]) -> List[str]:
 
 
 def address_keys(uri: str) -> set:
-    """The names in an address's query, as Obsidian reads them: decoded, in any case."""
-    return {urllib.parse.unquote(x.partition("=")[0]).strip().lower() for x in urllib.parse.urlsplit(uri).query.split("&")}
+    """The names in an address's query, as Obsidian reads them: decoded, in any case. A note can hold the address as HTML writes it
+    (`&amp;`), and what follows a `#` may hold a name too: both are read, so none is missed."""
+    parts = [x for text in (uri, html.unescape(uri)) for x in re.split(r"[?#&]", text)[1:]]
+    return {urllib.parse.unquote(x.partition("=")[0]).strip().lower() for x in parts}
+
+
+def address_crosses(ctx: Ctx, path: Path, uri: str) -> bool:
+    """Whether the wall check itself reports this address in the note at `path`: such a link is never rewritten, whatever file it seems to
+    lead to. Only the address is read, not the page, and never its wording."""
+    check, ws = link_world(ctx)
+    quick, ws.quick = ws.quick, True
+    try:
+        return bool(check.zone_findings_for_file(ws, path, "[a](%s)" % uri))
+    finally:
+        ws.quick = quick
 
 
 def wiki_hits(ctx: Ctx, uri: str) -> Optional[List[Path]]:
@@ -1081,6 +1095,8 @@ def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
             return None            # an address that holds a bracket or a quote is no address the check reads whole
         if {"path", "file"} <= address_keys(uri):
             return None            # it names two files, and Obsidian opens the one of `path`: it stays, and the check reports it
+        if address_crosses(ctx, path, uri):
+            return None
         hits = wiki_hits(ctx, uri)
         if hits is None:
             refs = [r for r in check.link_references(ws, path, uri, ws.meeting_links) if r[0].startswith("obsidian://")]

@@ -200,12 +200,18 @@ class TestWhatEachIs(unittest.TestCase):
         import check
         for text, path in (("a learned entry whose %s" % check.INBOUND_FIX, "System/memory/acme.md"),
                            ("the Parties row Acme is learned, and %s" % check.INBOUND_FIX, "System/context.md"),
+                           ("a learned entry with no origin: no `source:`; %s" % check.ORIGIN_FIX, "System/memory/acme.md"),
                            ("the People row Acme has a Learned cell that does not read as `YYYY-MM-DD, source`: `mail`", "System/names.md")):
             with self.subTest(text=text):
                 item = judged("memory", text, path)
                 self.assertEqual((FK.QUESTION, FK.WHOSE), (FK.row(item).cls, FK.row(item).why))
                 self.assertTrue(FK.always_asked(item))
         self.assertNotIn("does not say", FK.row(judged("memory", "a learned entry whose %s" % check.INBOUND_FIX)).what)
+
+    def test_a_reason_said_once_for_several_rows_fits_them(self):
+        """The app says it above the rows: "These 3: ..."."""
+        rows = list(FK.TABLE.values()) + list(FK.KINDS.values()) + [r for _, _, r in FK.SHAPES]
+        self.assertEqual([], [r.why for r in rows if r.cls != FK.QUESTION and re.search(r"\bthis (?:name|page|note|file)\b", r.why)])
 
     def test_a_protection_that_is_off_or_a_choice_of_the_users_is_a_question(self):
         """By the check's own words, taken from its source: (check, words that stand in the message)."""
@@ -215,7 +221,8 @@ class TestWhatEachIs(unittest.TestCase):
                               ("settings", "no memory entry is checked there"), ("instructions", "gets no instructions"), ("instructions", "may never read it"),
                               ("instructions", "differs from what Garrick shipped"), ("instructions", "from the split to settle"), ("raw", "which git does not know"),
                               ("generated", "generated output is committed"), ("generated", "does not ignore"), ("machines", "is at"), ("placeholders", "did not finish"),
-                              ("deliverables", "not watched for drift")):
+                              ("deliverables", "not watched for drift"), ("memory", "a learned entry with no origin"),
+                              ("questions", "never comes back"), ("questions", "no bold line to ask"), ("questions", "`status` is"), ("questions", "points at no raw answer")):
             texts = [t for _, c, t in found if c == check and needle in t]
             with self.subTest(check=check, needle=needle):
                 self.assertTrue(texts)

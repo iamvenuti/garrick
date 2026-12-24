@@ -604,14 +604,62 @@ if __name__ == "__main__":"""
         self.assertNotIn(self.MINE, git(self.zone, "show", "HEAD"))
         self.assertEqual(' M "%s"\n' % PRICING[len(WORK):], git(self.zone, "status", "--porcelain"))
 
-    def test_words_that_slip_into_the_commit_get_no_undo(self):
-        self.long()
-        self.at_git("commit -q", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / PRICING))
-        self.assertIn("1 left", self.night('{"move": [1]}'))
-        self.assertIn(self.MINE, self.text(PRICING))
-        self.assertEqual(1, len(self.new()))
-        self.clean()
-        self.parked()
+    def test_words_that_slip_into_the_commit_are_named_on_its_row(self):
+        for name, how, args in (("a long page", "move", [1]), ("killed before the row", "move", [1]), ("a parent", "choice", 1)):
+            with self.subTest(name=name):
+                page = LOOSE if how == "choice" else PRICING
+                self.record(("links", LOOSE, NO_PARENT)) if how == "choice" else self.long()
+                head = self.head()
+                before = self.text(page)
+                self.at_git("commit -q", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / page))
+                said = self.night(json.dumps({how: args}))
+                (self.bin / "git").unlink()
+                if name.startswith("killed"):                  # the commit is in, and the run died before it noted it
+                    data = self.tidy_file()
+                    row = dict(data["done"][0], before="0" * 12, after="1" * 12)
+                    row.pop("with", None)
+                    mark = git(self.zone, "log", "-1", "--format=%b").strip().splitlines()[-1]
+                    new = page.rsplit("/", 1)[0] + "/" + self.new()[0]
+                    shutil.rmtree(self.ws / "System/generated")
+                    write(self.ws.joinpath(*tidy.OPEN_FILE), json.dumps({"was": "0" * 64, "mark": mark, "wrote": {page: "0" * 64, new: tidy.digest(self.text(new))}, "row": row}))
+                    self.night()
+                else:
+                    self.assertIn("1 tidied, 0 left", said)
+                    self.assertIn("together with what somebody saved", self.out)
+                self.assertIn(self.MINE, self.text(page))
+                self.clean()
+                rows = fq.tidied_document(self.ws)
+                self.assertEqual([fq.TIDIED_WITH], [r["note"] for r in rows])
+                self.assertIn("in the same change", fq.tidied_card(self.ws))
+                self.assertFalse(self.ws.joinpath(*tidy.OPEN_FILE).exists())
+                sys.path.insert(0, str(REPO / "extras/status"))
+                import engine
+                got = engine.undo_bounded(self.ws, rows[0]["send"]["repo"], rows[0]["send"]["commit"], page)
+                self.assertTrue(got["ok"], got)
+                self.assertEqual(before, self.text(page))
+            self.tearAway(head)
+
+    def test_a_save_between_two_reads_of_the_put_back_stays(self):
+        """What is compared is what is written over: a page saved after it was compared is never overwritten."""
+        for at in (1, 2, 3):
+            with self.subTest(read=at):
+                self.long()
+                head, old = self.head(), self.text(PRICING)
+                night = tidy.Night(self.ws, fq, TODAY)
+                wrote = old + "\nThe step wrote this.\n"
+                (self.ws / PRICING).write_text(wrote)
+                plan, real, reads = {"was": tidy.digest(old), "wrote": {PRICING: tidy.digest(wrote)}}, night.on_disk, []
+
+                def on_disk(path):
+                    reads.append(path)
+                    if len(reads) == at:
+                        (self.ws / PRICING).write_text(wrote + self.MINE)
+                    return real(path)
+                night.on_disk = on_disk
+                night.take_back(self.zone, PRICING, plan, old, [PRICING])
+                if len(reads) >= at:
+                    self.assertIn(self.MINE, self.text(PRICING))
+            self.tearAway(head)
 
     def test_a_stop_and_a_time_out(self):
         for name, mine in (("untouched", ""), ("words added", self.APPEND)):
@@ -705,6 +753,40 @@ if __name__ == "__main__":"""
             self.assertEqual(todo, self.text(WORK + "Todo.md"))
             self.clean()
 
+    def test_a_record_the_step_did_not_write_takes_no_file_away_and_is_dropped(self):
+        mine, draft, near = (PRICING.replace("Pricing.md", n) for n in ("Notes of mine.md", "Draft.md", "Pricing Notes of mine.md"))
+        for path in (mine, near):
+            write(self.ws / path, "# Mine\n\nWords nobody else has.\n")
+        commit_all(self.zone)
+        write(self.ws / draft, "# Draft\n\nNot committed.\n")
+        out = self.top / "outside"
+        write(out / "Page Victim.md", "# Victim\n")
+        write(out / "Page.md", "")
+        (self.ws / ACME / "Linked").symlink_to(out)
+        linked = ACME + "Linked/Page.md"
+        files = [self.ws / mine, self.ws / draft, self.ws / near, out / "Page Victim.md"]
+        sha = lambda f: tidy.digest(f.read_text())
+
+        def plan(page, others, **row):
+            return json.dumps({"was": sha(self.ws / page), "mark": "Garrick-Bounded: 0123abcd", "wrote": dict({page: "a" * 64}, **{x: sha(self.ws / x) for x in others}),
+                               "row": dict({"kind": "night-split", "path": page, "repo": "Zones/Work", "before": "0" * 12, "after": "1" * 12, "to": "x", "count": len(others)}, **row)})
+        dropped = "could not be read, so nothing was put back"
+        for name, text, words in (("another note and a draft", plan(PRICING, [mine, draft]), dropped), ("a page git holds, named as the step names one", plan(PRICING, [near]), ""),
+                                  ("a wrong count", plan(PRICING, [near], count=2), dropped), ("a parent with a new page", plan(PRICING, [near], kind="night-parent"), dropped),
+                                  ("through a link", plan(linked, [ACME + "Linked/Page Victim.md"]), ""), ("cut short", plan(PRICING, [near])[:80], dropped), ("no JSON object", "[1]", dropped)):
+            for mode in ("auto", "ask"):
+                with self.subTest(name=name, tidy=mode):
+                    self.settings(tidy=mode)
+                    write(self.ws.joinpath(*tidy.OPEN_FILE), text)
+                    self.night()
+                    self.assertEqual([True] * 4, [f.exists() for f in files])
+                    self.assertFalse(self.ws.joinpath(*tidy.OPEN_FILE).exists())
+                    self.assertEqual(1 if words else 0, self.out.count(dropped))
+        kept = write(self.top / "kept.json", plan(PRICING, [near]))
+        self.ws.joinpath(*tidy.OPEN_FILE).symlink_to(kept)                       # the record itself is a link: not read, and only the link goes
+        self.night()
+        self.assertIn(dropped, self.out)
+        self.assertEqual((True, False), (kept.exists(), os.path.lexists(str(self.ws.joinpath(*tidy.OPEN_FILE)))))
 
 class TestNothingIsLost(unittest.TestCase):
     BEFORE = "---\na: 1\nb:\n  - x\n---\n\n# T\n\nOne.\n\nOne.\n\n| a |\n|---|\n\n```\ncode\n\nmore\n```\n\n- l\n- m\n"
@@ -736,14 +818,38 @@ class TestTheLimit(Night):
 
     def test_the_eleventh_page_waits_and_a_second_run_that_night_starts_no_new_budget(self):
         self.many(12)
-        self.assertIn("10 tidied, 0 left as they are, 2 for another night: the limit is 10 calls a night (10 of 10 calls", self.night('{"choice": 1}'))
+        self.assertIn("10 tidied, 0 left as they are, 2 for another night: the limit is 10 pages a night (10 of 10 calls", self.night('{"choice": 1}'))
         self.assertEqual(10, len(self.calls()))
         self.assertIn("0 tidied", self.night('{"choice": 1}'))
         self.assertEqual([], self.calls())
         self.assertEqual([fq.NIGHT_NEXT], self.small("links", ACME + "Loose 11.md", NO_PARENT))
         ledger = self.jobs / "ledger.jsonl"
         ledger.write_text("".join(json.dumps(dict(json.loads(l), ts=json.loads(l)["ts"] - 86400)) + "\n" for l in ledger.read_text().splitlines()))
+        self.a_day_later()
         self.assertIn("2 tidied", self.night('{"choice": 1}'))
+
+    def a_day_later(self):
+        data = self.tidy_file()
+        for r in data["done"]:
+            r["at"] = (dt.datetime.fromisoformat(r["at"]) - dt.timedelta(days=1)).isoformat()
+        write(self.ws.joinpath(*fq.TIDY_FILE), json.dumps(data))
+
+    def test_ten_pages_that_need_no_call_end_the_night_too(self):
+        """A project with no thread gives its notes their hub with no call, so no ledger sees them: the pages themselves are counted."""
+        shutil.rmtree(self.ws / ACME / "Threads")
+        self.many(12)
+        commits = lambda: int(git(self.zone, "rev-list", "--count", "HEAD"))
+        before = commits()
+        self.assertIn("10 tidied, 0 left as they are, 2 for another night: the limit is 10 pages a night (0 of 10 calls", self.night('{"choice": 1}'))
+        self.assertEqual(([], 10), (self.calls(), commits() - before))
+        self.assertIn("0 tidied, 0 left as they are, 2 for another night: the limit is 10 pages a night", self.night('{"choice": 1}'))
+        self.a_day_later()
+        self.assertIn("2 tidied, 0 left as they are, 0 for another night (0 of 10 calls", self.night('{"choice": 1}'))
+        self.assertEqual(12, commits() - before)
+
+    def test_ten_calls_that_change_nothing_end_the_calls(self):
+        self.many(12)
+        self.assertIn("0 tidied, 10 left as they are, 2 for another night: the limit is 10 calls a night (10 of 10 calls", self.night('{"choice": 0}'))
 
     def test_three_dollars_end_the_night_before_a_call_could_pass_them(self):
         self.many(8)
@@ -981,7 +1087,7 @@ class TestTheSwitchInSettings(Night):
 
     def test_the_sentence_in_settings_says_the_limits_the_step_has(self):
         text = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
-        self.assertIn("Each night Garrick may use your assistant for up to %d pages and up to %g dollars; the rest waits for the next night." % (tidy.MOST_CALLS, tidy.MOST_COST), text)
+        self.assertIn("Each night Garrick may use your assistant for up to %d pages and up to %g dollars; the rest waits for the next night." % (tidy.MOST_PAGES, tidy.MOST_COST), text)
 
 
 class TestTheKindsAndTheirWords(unittest.TestCase):

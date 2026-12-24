@@ -129,6 +129,10 @@ class TestTheVerdictEqualsThePage(Fixture):
                 self.both(True, ["check-errors"])
                 got = rule.yours(self.ws, rule.check_facts(self.ws, NOW))
                 self.assertEqual((1, 0), (got["errors"], got["warnings"]))
+        halt = err("threads", "the check stopped: KeyError")          # nobody knows what it would have found (#970)
+        self.keep({"errors": 3, "warnings": 1, "findings": form + [small, halt]})
+        self.both(True, ["check-errors"])
+        self.assertEqual((1, 0), tuple(rule.yours(self.ws, rule.check_facts(self.ws, NOW))[k] for k in ("errors", "warnings")))
         self.keep({"errors": 2, "warnings": 1, "findings": form + [small]})
         now = dt.datetime.fromtimestamp(NOW.timestamp())
         said = lambda: [t for _, t, _ in status.attention(self.ws, now, rule.check_facts(self.ws, NOW), [], None, [], [], status.Links(self.ws))[0]]

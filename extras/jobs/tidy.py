@@ -20,8 +20,13 @@ change itself. So the worst that a wrong answer, or a page that gives instructio
 list or an odd cut, and *Undo* puts either back. The list holds only what the page's own zone may see.
 
 **Nothing is lost.** Before a commit every block of the page (a paragraph, a table, a code block, a list, a frontmatter
-key) is counted before and after, over the page and the new pages. A difference, a refusal of the wall check, a page
-that changed meanwhile or a new page the check reports puts everything back, the new pages too.
+key) is counted before and after, over the page and the new pages. A difference, a refusal of the wall check or a new page
+the check reports puts everything back, the new pages too.
+
+**Another hand's words stay.** Whatever is put back is written only over exactly what this step wrote (Night.take_back). A
+page that anybody saved after the step's own write stays as they saved it, nothing is committed or left staged, and a new
+page goes only while it is untouched and the page still holds the words that had moved to it. What is about to be written is
+kept as hashes in System/generated/status-tidy-open.json first, so that the next run puts back what a killed one left.
 
 **One commit for one page**, through the repository's own hook, never with --no-verify, and only in a repository with no
 other change. A page a session may have open waits for the next night.
@@ -33,16 +38,21 @@ over the limit waits, and nobody is asked. With the setting `tidy` on `ask` the 
 System/generated/status-tidy.json keeps what was done and what was tried, by hash (finding_queue.py owns its shape): a page
 is tried once in the state it is in, and after an Undo it is left alone until it changes.
 
-Exit codes: 0, also when the assistant could not be used (the last line says so); 64 for a workspace without the status page.
+Exit codes: 0, also when the assistant could not be used (the last line says so); 1 for a fault, told without a page's name; 64 for a workspace without the status page.
 """
 
 from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import datetime
+import errno
+import hashlib
+import importlib
 import importlib.util
 import json
+import math
 import os
 import re
 import secrets
@@ -51,6 +61,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -67,11 +78,14 @@ MOST_COST = 3.0                            # dollars a night
 CALL_COST = 0.3                            # the budget of one call, and what must be left for one to start
 NIGHT = 20 * 3600                          # seconds that count as the same night: a second run finds what the first one spent
 CALL_SECONDS = 120                         # one call's time
+ASKS = "nothing done, since `tidy` is `ask`"
 CHECK_SECONDS = 150                        # the quick check of a split's new pages
+COMMIT_SECONDS = 300                       # the commit, whose hook checks the walls
 MARGIN = 15                                # seconds kept for the commit, or for putting everything back
 FAILS_STOP = 2                             # failed calls in a row that end the step
 FAILS_PAGE = 2                             # nights on which one page's call failed, after which the page is left until it changes
 RECORD_DAYS = 2                            # how old Nurture's record may be
+SAME_RUN = 6 * 3600                        # seconds in which a record of the day before is still this night's: the run began before midnight
 MOST_SECTIONS = 6                          # sections one night may move out of one page
 SECTION_WORDS = 80                         # a shorter section is not worth a page
 EXIT_NO_STATUS = 64
@@ -82,8 +96,8 @@ BOTH = re.compile(r"^links \[\[(.+?)\]\], a name both wikis hold")
 NO_PARENT = "no `parent:`, a link to"
 OVER = "`note-max-words`"
 WIKILINK = re.compile(r"(!?\[\[)([^\[\]|#\n]+)((?:#[^\[\]|\n]*)?)((?:\|[^\[\]\n]*)?)(\]\])")
-CODE_SPAN = re.compile(r"(`[^`\n]*`)")
-FRONT = re.compile(r"\A(---[ \t]*\n)(.*?)(\n(?:---|\.\.\.)[ \t]*(?:\n|\Z))", re.S)
+SIGNED = "The nightly run did this."                     # in the message of every commit of this step: an undone one is told by it
+OPEN_FILE = ("System", "generated", "status-tidy-open.json")
 UNSAFE_LINK = re.compile(r"[\[\]|#\"\\\n]")            # what a note's path may not hold for a link to it to be written
 # What ties a section to the rest of its page, so that it cannot stand alone: a footnote, a reference link or its definition, a link
 # to a heading of this page, a block's own name.
@@ -96,6 +110,41 @@ class Left(Exception):
     def __init__(self, code: str, said: str):
         super().__init__(said)
         self.code = code
+
+
+_held, _asked = 0, 0          # inside unstopped(): how deep, and the stop asked for meanwhile
+
+
+def stopped(signum, frame):
+    """Through every `finally`: what is half done is put back, and the lock goes."""
+    global _asked
+    if _held:
+        _asked = signum
+        return
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def unstopped():
+    """A stop asked for in here waits until the end of it: a write and the note of it, a commit and its row, are one thing."""
+    global _held, _asked
+    _held += 1
+    try:
+        yield
+    finally:
+        _held -= 1
+        if not _held and _asked:
+            asked, _asked = _asked, 0
+            raise SystemExit(128 + asked)
+
+
+def tool(name: str):
+    """One of the workspace's own tools; Night puts their folder on the path."""
+    return importlib.import_module(name)
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def load(name: str, path: Path):
@@ -112,12 +161,40 @@ def load(name: str, path: Path):
 # --------------------------------------------------------------------------- the night's limit
 
 
+def price(entry: dict) -> float:
+    """What one call of the ledger cost. A call that never said it, or said what no price can be, counts as a whole call's budget."""
+    cost = entry.get("cost_usd")
+    return float(cost) if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 else CALL_COST
+
+
+def torn(path: Path, since: float) -> int:
+    """The lines of the ledger nobody can read that may be of this night: the next line that reads, or the file itself, is no older
+    than `since`. Each may have been a call, so each is counted as one."""
+    try:
+        lines, end = path.read_text(encoding="utf-8", errors="replace").splitlines(), path.stat().st_mtime
+    except FileNotFoundError:
+        return 0
+    n = 0
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+            ts = row.get("ts") if isinstance(row, dict) else None
+        except (ValueError, RecursionError):
+            ts = None
+        if type(ts) in (int, float) and math.isfinite(ts):
+            end = ts
+        elif line.strip() and end >= since:
+            n += 1
+    return n
+
+
 def spent(now: Optional[float] = None) -> Tuple[int, float]:
-    """(calls, dollars) of this step on this night, from the jobs' ledger. A call that never said what it cost counts as a whole
-    call's budget; one a cap refused was not made."""
+    """(calls, dollars) of this step on this night, from the jobs' ledger. One a cap refused was not made; a line that does not read
+    counts as a call at its full price."""
     now = time.time() if now is None else now
     mine = [e for e in agent.read_ledger(agent.ledger_path(), now, NIGHT / 3600) if e.get("job") == JOB and not e.get("refused")]
-    return len(mine), sum(float(e["cost_usd"]) if isinstance(e.get("cost_usd"), (int, float)) else CALL_COST for e in mine)
+    lost = torn(agent.ledger_path(), now - NIGHT)
+    return len(mine) + lost, sum(price(e) for e in mine) + CALL_COST * lost
 
 
 def may_call(now: Optional[float] = None) -> str:
@@ -128,7 +205,8 @@ def may_call(now: Optional[float] = None) -> str:
         return "%d calls a night" % MOST_CALLS
     if cost + CALL_COST > MOST_COST + 1e-9:
         return "$%g a night" % MOST_COST
-    limits, entries = agent.caps("jobs"), agent.read_ledger(agent.ledger_path(), now)
+    limits = agent.caps("jobs")
+    entries = [dict(e, cost_usd=price(e)) if e.get("cost_usd") is not None else e for e in agent.read_ledger(agent.ledger_path(), now)]
     if agent.cap_reached(entries, now, limits, "jobs"):
         return "the caps all jobs share"
     day = limits.get("cost_day", 0)
@@ -186,20 +264,31 @@ def words(text: str) -> int:
     return len(text.split())
 
 
+def front(text: str) -> Optional[Tuple[int, int]]:
+    """Where a page's frontmatter closes, as Garrick itself reads it (nurture.frontmatter_end): (the start of the closing line, the
+    first character after it); None when it has none."""
+    end = tool("nurture").frontmatter_end(text)
+    return (text.rfind("\n", 0, end - 1) + 1, end) if end else None
+
+
+def keys(text: str) -> dict:
+    return tool("garrick_lib").parse_frontmatter_text(text)
+
+
 def start_of(text: str, most: int) -> str:
     """The first words of a page's body, on one line."""
-    m = FRONT.match(text)
-    return " ".join(text[m.end() if m else 0:].split()[:most])
+    at = front(text)
+    return " ".join(text[at[1] if at else 0:].split()[:most])
 
 
 def blocks(text: str) -> collections.Counter:
     """Every block of a page, counted: each frontmatter key with its lines, each heading, each fenced code block whole, and each run
     of lines between blank ones (a paragraph, a table, a list). Two equal blocks count twice."""
     out: collections.Counter = collections.Counter()
-    m = FRONT.match(text)
-    if m:
+    at = front(text)
+    if at:
         chunk: List[str] = []
-        for line in m.group(2).split("\n") + [None]:
+        for line in text[:at[0]].split("\n")[1:-1] + [None]:
             if line is None or (line[:1] not in (" ", "\t", "-", "#", "") and chunk):
                 if any(x.strip() for x in chunk):
                     out["key\0" + "\n".join(chunk).rstrip()] += 1
@@ -213,7 +302,7 @@ def blocks(text: str) -> collections.Counter:
         if run:
             out["\n".join(x.rstrip() for x in run)] += 1
             run.clear()
-    for line in text[m.end() if m else 0:].split("\n"):
+    for line in text[at[1] if at else 0:].split("\n"):
         mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
         if fence:
             run.append(line)
@@ -279,8 +368,8 @@ def link_to(night: "Night", path: str) -> str:
 
 def ready_parent(p: Page) -> None:
     """The hub and the thread notes of the page's own project: the only parents there are."""
-    front = FRONT.match(p.text)
-    if p.text.startswith("---") and not front or front and re.search(r"(?m)^parent:", front.group(2)):
+    at = front(p.text)
+    if not at and p.text.startswith(("---", "\ufeff")) or at and re.search(r"(?m)^\s*[\"']?parent[\"']?\s*:", p.text[:at[0]]):
         raise Left("nothing", "its frontmatter does not take a parent")
     parts = p.path.split("/")
     top = "/".join(parts[:3])
@@ -308,12 +397,11 @@ def ask_parent(p: Page) -> str:
 def make_parent(p: Page, chosen: List[int]) -> Tuple[Dict[str, str], List[str], str, str]:
     to = p.options[chosen[0] - 1]
     line = 'parent: "%s"' % link_to(p.night, to)
-    front = FRONT.match(p.text)
-    if front:
-        after, added = p.text[:front.end(2)] + "\n" + line + p.text[front.end(2):], ["---\n%s\n---\n" % line]
-    else:
-        after = "---\n%s\n---\n%s" % (line, p.text)
-        added = ["---\n%s\n---\n" % line]
+    at = front(p.text)
+    after = p.text[:at[0]] + line + "\n" + p.text[at[0]:] if at else "---\n%s\n---\n%s" % (line, p.text)
+    added = ["---\n%s\n---\n" % line]
+    if keys(after) != dict(keys(p.text), parent=keys(added[0])["parent"]):
+        raise Left("nothing", "its frontmatter does not take a parent")
     return {p.path: after}, added, "%s says it belongs to %s" % (p.name, Path(to).stem), Path(to).stem
 
 
@@ -328,15 +416,15 @@ def ready_name(p: Page) -> None:
     if any(p.night.nurture.across_wall(p.night.ctx, p.path, n) for n in p.options):
         raise Left("nothing", "Garrick cannot choose between the two")
     if relink(p, "x") == p.text:
-        raise Left("", "the link is not there any more")
+        raise Left("nothing", "the link is only in code, or not there any more")
 
 
 def each_link(p: Page, text: str, change) -> str:
-    """`text` with change(match, the line is a table's row) in place of every wikilink; text in code is not a link."""
-    lines = text.split("\n")
-    fenced = p.night.history._fenced(lines)
-    return "\n".join(line if fenced[i] else "".join(part if part.startswith("`") else WIKILINK.sub(lambda m: change(m, line.lstrip().startswith("|")), part)
-                                                    for part in CODE_SPAN.split(line)) for i, line in enumerate(lines))
+    """`text` with change(match, the line is a table's row) in place of every wikilink. What is in code of any form, or in a comment, is no
+    link (fade.literal, the reader a fade uses)."""
+    fade = tool("fade")
+    return "\n".join(line if spans is None else fade.around(line, spans, lambda part: WIKILINK.sub(lambda m: change(m, line.lstrip().startswith("|")), part))
+                     for line, spans in zip(text.split("\n"), fade.literal(text)))
 
 
 def relink(p: Page, to: str) -> str:
@@ -384,15 +472,17 @@ def heading_name(line: str) -> str:
 
 def sections(p: Page) -> List[dict]:
     """The page's `##` sections that can stand on a page of their own: not the state of play, long enough, and tied to nothing."""
+    fade = tool("fade")
     lines = p.text.split("\n")
-    fenced = p.night.history._fenced(lines)
+    fenced, literal = fade.fenced(lines), fade.literal(p.text)
+    head = lambda i, most: literal[i] is not None and not any(a == 0 for a, _ in literal[i]) and re.match(r" {0,3}#{1,%d}[ \t]" % most, lines[i])     # one in code or a comment is none
     top = p.night.history.body_start(lines)
     defined = [m.group(1).lower() for m in re.finditer(r"^ {0,3}(\[[^\]\n]+\]):", p.text, re.M)]          # `[name]: address`, written once for the page
-    heads = [i for i in range(top, len(lines)) if not fenced[i] and re.match(r" {0,3}#{1,2}[ \t]", lines[i])]
+    heads = [i for i in range(top, len(lines)) if head(i, 2)]
     out = []
     for at, end in zip(heads, heads[1:] + [len(lines)]):
         body = lines[at + 1:end]
-        inside = [lines[i] for i in range(at, end) if not fenced[i] and re.match(r" {0,3}#{1,6}[ \t]", lines[i])]
+        inside = [lines[i] for i in range(at, end) if head(i, 6)]
         text = "\n".join(body)
         name = heading_name(lines[at])
         if not lines[at].startswith("## ") or not name or any(re.search(r"state of play|resume here", h, re.I) for h in inside) \
@@ -443,12 +533,15 @@ def make_split(p: Page, chosen: List[int]) -> Tuple[Dict[str, str], List[str], s
     moved = [p.options[n - 1] for n in chosen]
     for s in reversed(moved):
         title = re.sub(r"^#+[ \t]+", "", s["head"]).strip()
-        front = ["---", "title: %s" % json.dumps(s["file"], ensure_ascii=False), "type: note", 'parent: "%s"' % history.note_link(note)] + kept \
+        top = ["---", "title: %s" % json.dumps(s["file"], ensure_ascii=False), "type: note", 'parent: "%s"' % history.note_link(note)] + kept \
             + ["created: %s" % today, "updated: %s" % today, "---"]
         see = "It is on a page of its own: [[%s/%s]]." % (folder, s["file"])
-        out[p.path.rsplit("/", 1)[0] + "/" + s["file"] + ".md"] = "\n".join(front + ["", "# " + title, ""]) + "\n" + s["text"].strip("\n") + "\n"
+        out[p.path.rsplit("/", 1)[0] + "/" + s["file"] + ".md"] = "\n".join(top + ["", "# " + title, ""]) + "\n" + s["text"].strip("\n") + "\n"
         lines[s["at"] + 1:s["end"]] = ["", see, ""]
-        added += ["\n".join(front) + "\n", "# " + title, see]
+        added += ["\n".join(top) + "\n", "# " + title, see]
+        old, new = keys(p.text), keys("\n".join(top) + "\n")
+        if any(new.get(k) != old.get(k) for k in ("project", "party", "zone")):
+            raise Left("nothing", "its project, party or zone cannot be written on a new page")
     out[p.path] = "\n".join(lines)
     if history.note_words(out[p.path]) > history.limits(p.night.ws)["note-max-words"]:
         raise Left("answer", "the sections chosen are too short")
@@ -469,15 +562,18 @@ class Night:
         tools = ws / "System" / "tools"
         if str(tools) not in sys.path:
             sys.path.insert(0, str(tools))
-        import finding_kinds
-        import history
-        import nurture
+        finding_kinds, history, nurture = tool("finding_kinds"), tool("history"), tool("nurture")
         self.ws, self.fq, self.today = ws, fq, today
         self.table, self.history, self.nurture = finding_kinds, history, nurture
         self.pa = fq_module("page_action")
         self.ctx = nurture.Ctx(ws, headless=True, today=today)
         self._anchors: Dict[str, set] = {}
         self.rows = sessions()
+        self.looked: Dict[str, str] = {}          # {place: the day Nurture last looked at it}, from the record in use
+        self.fresh = ""                           # the day that counts as tonight
+        self.stale = 0                            # pages of places nobody looked at tonight
+        self.mixed = False                        # another hand wrote over what the step was writing
+        self.full = False                         # the disk is
 
     def text(self, path: str) -> str:
         try:
@@ -506,6 +602,12 @@ class Night:
             except (OSError, ValueError):
                 continue
             if isinstance(rec, dict) and isinstance(rec.get("standing"), list):
+                day = self.today - datetime.timedelta(days=back)
+                try:
+                    new = not back or time.time() - path.stat().st_mtime < SAME_RUN
+                except OSError:
+                    new = False
+                self.fresh, self.looked = day.isoformat() if new else "", self.nurture.looked_at(self.ws, rec, day)
                 return [f for f in rec["standing"] if isinstance(f, dict) and isinstance(f.get("path"), str)]
         return None
 
@@ -529,6 +631,9 @@ class Night:
             if not now or now in tried.get(fq.later_key(kind, path), ()) or other & hidden or any(kept.get(k) == now for k in other):
                 continue
             seen.add(path)
+            if not self.fresh or self.looked.get("/".join(path.split("/")[:2])) != self.fresh:
+                self.stale += 1            # carried over from an earlier night: what else is wrong with it today, nobody looked
+                continue
             found[kind].append(Page(self, kind, path, said))
         out = []
         while any(found.values()):
@@ -550,54 +655,200 @@ class Night:
             return "a session may have it open"
         return ""
 
-    def put(self, p: Page, made: Tuple[Dict[str, str], List[str], str, str], deadline: Optional[float]) -> Tuple[str, str]:
-        """Write the change, check it and commit it: (the commit, the repository from the top). Anything wrong puts everything back."""
+    def undone(self, p: Page) -> bool:
+        """Whether the last thing that happened to the page is that somebody undid what this step did, as git tells it: the record of what
+        was tried is in no history, and a restored or moved workspace has none."""
+        repo = self.ctx.repo_of(p.file)
+        said = self.ctx.git(repo, "log", "-1", "--format=%B", "--", str(p.file.relative_to(repo))).stdout
+        m = re.search(r"(?m)^Garrick-Undo: ([0-9a-f]{12})$", said)
+        return bool(m) and SIGNED in self.ctx.git(repo, "log", "-1", "--format=%B", m.group(1)).stdout
+
+    def put(self, p: Page, made: Tuple[Dict[str, str], List[str], str, str], deadline: Optional[float], row: dict) -> None:
+        """Write the change, check it, commit it and keep its row. Anything wrong puts back what the step wrote, and only that."""
         pages, added, line, _ = made
         if p.kind != NAME and not nothing_lost(p.text, list(pages.values()), added) or p.kind == NAME and not only_links(p, pages[p.path]):
             raise Left("lost", "the page would have lost something")
         nurture, repo = self.nurture, self.ctx.repo_of(p.file)
+        names = [str((self.ws / path).relative_to(repo)) for path in pages]
+        mark = "Garrick-Bounded: %s" % secrets.token_hex(4)
+        plan = {"was": digest(p.text), "wrote": {path: digest(text) for path, text in pages.items()}, "mark": mark, "row": row}
+        wrote: List[str] = []
+        landed = False
         try:
             with self.pa.zone_lock(repo):
                 self.rows = sessions()
                 why = self.waits(p)
                 if why:
                     raise Left("", why)
-                journal = nurture.Journal()
-                names = [str((self.ws / path).relative_to(repo)) for path in pages]
-                done = False
                 try:
-                    for path, text in pages.items():
-                        if path == p.path:
-                            continue
-                        with open(str(self.ws / path), "x", encoding="utf-8") as f:       # never over a file that is there
-                            journal.steps.append(("write", self.ws / path, None))
-                            f.write(text)
-                    journal.write_note(self.ws, p.file, p.text, pages[p.path])
+                    open_write(self.ws, plan)
+                    for path in [x for x in pages if x != p.path] + [p.path]:          # the page last: until then nothing has left it
+                        with unstopped():
+                            if path == p.path:
+                                nurture.write_nofollow(self.ws, p.file, p.text, pages[path])
+                            else:
+                                self.new_page(path, pages[path])
+                            wrote.append(path)
                     if len(pages) > 1:
                         self.check_new(p, pages, deadline)
-                    r = self.ctx.git(repo, "add", "--", *names)
-                    if r.returncode:
+                    if self.ctx.git(repo, "add", "--", *names).returncode:
                         raise Left("", "git did not take the change")
-                    said = nurture.walls_refusal(self.ctx, repo, names)
-                    if said:
+                    if nurture.walls_refusal(self.ctx, repo, names):
                         raise Left("wall", "the wall check refused the change")
-                    if self.ctx.git(repo, "diff", "--quiet", "--", *names).returncode:
+                    if self.ctx.git(repo, "diff", "--quiet", "--", *names).returncode or any(self.on_disk(x) != text for x, text in pages.items()):
                         raise Left("", "the page changed meanwhile")
-                    message = "%s\n\nThe nightly run did this. Undo is under Tidied for you.\n\nGarrick-Bounded: %s" % (line[:1].upper() + line[1:], secrets.token_hex(4))
-                    c = self.ctx.git(repo, "commit", "-q", "-m", message, "--", *names)
-                    if c.returncode:
-                        raise Left("wall", "the commit was refused")
-                    done = True
-                finally:
-                    if not done:
-                        self.ctx.git(repo, "reset", "-q", "--", *names)
-                        journal.rollback()
-                sha = self.ctx.git(repo, "rev-parse", "HEAD").stdout.strip()
-                return sha, "/".join(p.path.split("/")[:2])
+                    with unstopped():
+                        message = "%s\n\n%s Undo is under Tidied for you.\n\n%s" % (line[:1].upper() + line[1:], SIGNED, mark)
+                        sha, slow = self.commit(repo, names, message, mark, deadline)
+                        if not sha:
+                            raise Left("write", "the commit took too long") if slow else Left("wall", "the commit was refused")
+                        landed = True                     # from here on nothing is put back: it is in the history
+                        if any(self.ctx.git(repo, "show", "%s:%s" % (sha, n)).stdout != text for n, text in zip(names, pages.values())):
+                            self.mixed = True         # saved by another hand as git read it: it is all in the commit, and an Undo would take their words
+                            raise Left("meanwhile", "the page changed as it was committed")
+                        self.keep(dict(row, commit=sha))
+                except BaseException as e:
+                    if landed:
+                        if isinstance(e, (Left, SystemExit)):
+                            open_drop(self.ws)            # its row is kept, or it gets none; a row that could not be saved is made by recover()
+                        raise
+                    with unstopped():
+                        whole = self.take_back(repo, p.path, plan, p.text, wrote)
+                        self.mixed = not whole
+                        open_drop(self.ws)
+                    if not whole and not isinstance(e, SystemExit):
+                        raise Left("meanwhile", "the page changed meanwhile, and what was saved stays")
+                    raise
+                open_drop(self.ws)
         except self.pa.Refused as e:
             raise Left("", str(e))
-        except (nurture.Held, FileExistsError) as e:
+        except nurture.Held as e:
             raise Left("", str(e))
+        except FileExistsError:
+            raise Left("", "a page of that name is there now")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:         # never its words: they hold the page's path
+            if landed:
+                raise Left("", "it is done, and its row waits for the next run")
+            if getattr(e, "errno", None) in (errno.ENOSPC, errno.EDQUOT):
+                self.full = True
+                raise Left("", "the disk is full")
+            raise Left("write", "the change could not be saved (%s)" % (errno.errorcode.get(getattr(e, "errno", None) or 0) or type(e).__name__))
+
+    def on_disk(self, path: str) -> Optional[str]:
+        """What a page holds now; None when it is no plain file, or no text."""
+        file = self.ws / path
+        try:
+            return None if file.is_symlink() else file.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    def new_page(self, path: str, text: str) -> None:
+        with open(str(self.ws / path), "x", encoding="utf-8", newline="") as f:          # never over a file that is there
+            try:
+                f.write(text)
+                f.flush()
+            except OSError:
+                os.unlink(str(self.ws / path))            # made this moment, and cut short: nobody has it
+                raise
+
+    def commit(self, repo: Path, names: List[str], message: str, mark: str, deadline: Optional[float]) -> Tuple[str, bool]:
+        """(the commit, or "" when there is none; whether it was stopped for time). Told by the history, not by how git ended: one stopped at
+        the last moment may have made it."""
+        limit = COMMIT_SECONDS if deadline is None else min(COMMIT_SECONDS, max(MARGIN, deadline - time.time()))
+        proc = subprocess.Popen(["git", "-c", "core.quotepath=off", "commit", "-q", "-m", message, "--"] + names, cwd=str(repo), env=agent.own_repo_env(),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        slow = False
+        try:
+            proc.wait(limit)
+        except subprocess.TimeoutExpired:
+            slow = True
+            proc.terminate()                              # git takes its lock files away
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        return self.commit_of(repo, mark), slow
+
+    def commit_of(self, repo: Path, mark: str) -> str:
+        return self.ctx.git(repo, "log", "-1", "--format=%H", "--fixed-strings", "--grep=" + mark).stdout.strip()
+
+    def keep(self, row: dict) -> None:
+        """The row of *Tidied for you*, and that the page is not tried again in the state an Undo brings back."""
+        fq, data = self.fq, self.fq.tidy_read(self.ws)
+        key, before = fq.later_key(row["kind"], row["path"]), row["before"]
+        data["left"][key] = {"h": before, "why": "undone", "n": 1}
+        if before not in data["tried"].setdefault(key, []):
+            data["tried"][key].append(before)
+        data["done"].append(dict({k: v for k, v in row.items() if k != "before"}, at=datetime.datetime.now().isoformat(timespec="seconds")))
+        fq.tidy_write(self.ws, data)
+
+    def take_back(self, repo: Path, page: str, plan: dict, old: str, wrote: List[str]) -> bool:
+        """Put back what the step wrote, each file only while it holds exactly that. A page saved by another hand stays, and with it every new
+        page whose words the page does not hold any more. Nothing stays staged. True when everything is as it was."""
+        names = [str((self.ws / path).relative_to(repo)) for path in plan["wrote"]]
+        same = lambda path: digest(self.on_disk(path) or "") == plan["wrote"][path]
+        whole = True
+        if page in wrote:
+            whole = same(page)
+            if whole:
+                try:
+                    self.nurture.write_nofollow(self.ws, self.ws / page, self.on_disk(page), old)
+                except (self.nurture.Held, OSError):
+                    whole = False
+        now = (self.on_disk(page) or "").replace("\r\n", "\n")
+        kept = False
+        for path in wrote:
+            if path == page or not os.path.lexists(str(self.ws / path)):
+                continue
+            if same(path) and (whole or moved_to(self.on_disk(path)) in now):
+                try:
+                    os.unlink(str(self.ws / path))
+                    continue
+                except OSError:
+                    pass
+            kept = True
+        for wait in (0, 0.2, 0.4, 0.6):                  # another git may hold the index for a moment
+            time.sleep(wait)
+            self.ctx.git(repo, "reset", "-q", "--", *names)
+            if not self.ctx.git(repo, "diff", "--cached", "--quiet", "--", *names).returncode:
+                break
+        return whole and not kept
+
+    def recover(self) -> Optional[str]:
+        """Put back what a run that was killed in the middle left, by the hashes it wrote first and by the same rule; a commit it made and
+        did not note gets its row. What it did, in words, or ""; None when it cannot be done now, and nothing else may start."""
+        plan = open_read(self.ws)
+        if plan is None:
+            return ""
+        row = plan["row"]
+        file = self.ws / row["path"]
+        repo = self.ctx.repo_of(file)
+        if repo is None:
+            open_drop(self.ws)
+            return ""
+        try:
+            with self.pa.zone_lock(repo), unstopped():
+                sha = self.commit_of(repo, plan["mark"])
+                if sha:
+                    if not any(r.get("commit") == sha for r in self.fq.tidy_read(self.ws)["done"]):
+                        self.keep(dict(row, commit=sha))
+                    open_drop(self.ws)
+                    return ""
+                old = self.ctx.git(repo, "show", "HEAD:%s" % file.relative_to(repo)).stdout
+                if digest(old) != plan["was"]:            # somebody committed since: it is theirs now
+                    open_drop(self.ws)
+                    return ""
+                left = [path for path in plan["wrote"] if path != row["path"] or self.on_disk(path) != old]
+                whole = self.take_back(repo, row["path"], plan, old, left)
+                if not whole:
+                    remember(self.fq, self.ws, row["kind"], row["path"], self.fq.file_hash(self.ws, row["path"]), "meanwhile")
+                open_drop(self.ws)
+                return "what a stopped run left was put back" if whole else "a stopped run left a change that somebody edited since, so it stays"
+        except self.pa.Refused:
+            return None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
 
     def check_new(self, p: Page, pages: Dict[str, str], deadline: Optional[float]) -> None:
         """The workspace's own quick check over the new pages: a finding in one of them, or a new one in the page, is no tidying."""
@@ -617,6 +868,40 @@ class Night:
 
     def known(self, path: str) -> set:
         return {self.table.said_of(f) for f in self.standing() or [] if re.sub(r":\d+$", "", f["path"]) == path}
+
+
+def moved_to(text: Optional[str]) -> str:
+    """The words a new page took over: all of it but the frontmatter and the title make_split gave it."""
+    at = front(text or "")
+    return re.sub(r"\A\n*# [^\n]*\n", "", (text or "")[at[1] if at else 0:]).strip("\n") or "\0"
+
+
+def open_write(ws: Path, plan: dict) -> None:
+    path = ws.joinpath(*OPEN_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(path.name + ".tmp")
+    new.write_text(json.dumps(plan), encoding="utf-8")
+    os.replace(str(new), str(path))
+
+
+def open_drop(ws: Path) -> None:
+    try:
+        ws.joinpath(*OPEN_FILE).unlink()
+    except OSError:
+        pass
+
+
+def open_read(ws: Path) -> Optional[dict]:
+    """What a killed run was about to write, when the file says it in its own form and names pages this step may touch; else None."""
+    try:
+        plan = json.loads(ws.joinpath(*OPEN_FILE).read_text(encoding="utf-8"))
+        row, wrote = plan["row"], plan["wrote"]
+        page = row["path"]
+        good = row["kind"] in KINDS and page in wrote and re.fullmatch(r"Garrick-Bounded: [0-9a-f]{8}", plan["mark"]) and isinstance(plan["was"], str) \
+            and isinstance(row["before"], str) and all(may_tidy(x) and x.rsplit("/", 1)[0] == page.rsplit("/", 1)[0] and isinstance(h, str) for x, h in wrote.items())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return plan if good else None
 
 
 def fq_module(name: str):
@@ -661,10 +946,12 @@ def open_here(ws: Path, path: str, rows: Optional[List[dict]]) -> bool:
     return False
 
 
-def remember(fq, ws: Path, p: Page, before: str, code: str) -> bool:
+def remember(fq, ws: Path, kind: str, path: str, before: str, code: str) -> bool:
     """Keep that the page was tried in this state, and why it stays. A call that failed counts against the page only the second time."""
+    if not before:
+        return False                  # there is no page any more
     data = fq.tidy_read(ws)
-    key = fq.later_key(p.kind, p.path)
+    key = fq.later_key(kind, path)
     row = data["left"].get(key) or {}
     n = row.get("n", 0) + 1 if row.get("h") == before and row.get("why") == code else 1
     data["left"][key] = {"h": before, "why": code, "n": n}
@@ -677,11 +964,20 @@ def remember(fq, ws: Path, p: Page, before: str, code: str) -> bool:
 
 def tidy(ws: Path, fq, today: datetime.date, tier: str, deadline: Optional[float], token: str) -> str:
     night = Night(ws, fq, today)
+    said = night.recover()
+    if said is None:
+        return "nothing done: what a stopped run left could not be put back yet"
+    if said:
+        print("tidy: " + said)
+    if fq.tidy_mode(ws) != "auto":
+        return ASKS
     standing = night.standing()
     if standing is None:
         return "nothing done: Nurture left no record to work from"
     pages = night.pages(standing)
-    done, left, waiting, why_wait, fails = 0, 0, 0, "", 0
+    done, left, waiting, why_wait, fails = 0, 0, night.stale, "", 0
+    if night.stale:
+        why_wait = "the night's check did not look at every zone"
     failed: List[Tuple[Page, str]] = []           # a call that failed counts against its page only when another one of the night worked
     worked = False
     for i, p in enumerate(pages):
@@ -694,6 +990,10 @@ def tidy(ws: Path, fq, today: datetime.date, tier: str, deadline: Optional[float
             why = night.waits(p)
             if why:
                 raise Left("", why)
+            if not os.access(str(p.file), os.W_OK) or p.kind == SPLIT and not os.access(str(p.file.parent), os.W_OK):
+                raise Left("write", "it takes no change")
+            if night.undone(p):
+                raise Left("undone", "what was done to it was undone")
             p.read()
             READY[p.kind](p)
             if p.kind == PARENT and len(p.options) == 1:
@@ -723,36 +1023,36 @@ def tidy(ws: Path, fq, today: datetime.date, tier: str, deadline: Optional[float
             if fq.file_hash(ws, p.path) != before:
                 raise Left("", "the page changed meanwhile")
             made = MAKE[p.kind](p, chosen)
-            commit, repo = night.put(p, made, deadline)
+            night.put(p, made, deadline, {"kind": p.kind, "path": p.path, "repo": "/".join(p.path.split("/")[:2]), "before": before, "to": made[3],
+                                          "after": hashlib.sha1(made[0][p.path].encode("utf-8")).hexdigest()[:12], "count": len(chosen)})
+        except SystemExit:
+            if night.mixed:                                       # the stop came as another hand was writing: say so on the page's row
+                remember(fq, ws, p.kind, p.path, fq.file_hash(ws, p.path), "meanwhile")
+            raise
         except Left as e:
             print("tidy: %s: left as it is, %s" % (p.zone, e))        # the zone, never the page: a log is read outside its zone
-            if e.code and remember(fq, ws, p, before, e.code):
+            if e.code and remember(fq, ws, p.kind, p.path, fq.file_hash(ws, p.path) if e.code == "meanwhile" else before, e.code):
                 left += 1
             else:
                 waiting += 1
                 why_wait = why_wait or str(e)
+            night.mixed = False
+            if night.full:
+                waiting, why_wait = waiting + len(pages) - i - 1, str(e)
+                break
             if fails >= FAILS_STOP:
                 waiting, why_wait = waiting + len(pages) - i - 1, "the assistant did not answer"
                 break
             continue
-        remember(fq, ws, p, before, "undone")                          # read only when Undo brings this very state back
-        data = fq.tidy_read(ws)
-        data["done"].append({"kind": p.kind, "path": p.path, "commit": commit, "repo": repo, "after": fq.file_hash(ws, p.path), "count": len(chosen),
-                             "to": made[3], "at": datetime.datetime.now().isoformat(timespec="seconds")})
-        fq.tidy_write(ws, data)
         night.ctx._notes = None
         done += 1
     for p, before in failed if worked else []:
-        if remember(fq, ws, p, before, "failed"):
+        if remember(fq, ws, p.kind, p.path, before, "failed"):
             left, waiting = left + 1, waiting - 1
     agent.report_items(done)
     calls, cost = spent()
     return "%d tidied, %d left as %s, %d for another night%s (%d of %d calls, $%.2f of $%g tonight)" % (
         done, left, "it is" if left == 1 else "they are", waiting, ": " + why_wait if waiting and why_wait else "", calls, MOST_CALLS, cost, MOST_COST)
-
-
-def stopped(signum, frame):
-    raise SystemExit(128 + signum)            # through every `finally`: what is half done is put back, and the lock goes
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -768,8 +1068,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("tidy: no System/status/finding_queue.py, or a core older than this step", file=sys.stderr)
         return EXIT_NO_STATUS
     fq = fq_module("finding_queue")
-    if fq.tidy_mode(ws) != "auto":
-        print("tidy: nothing done, since `tidy` is `ask`")
+    if fq.tidy_mode(ws) != "auto" and not ws.joinpath(*OPEN_FILE).exists():
+        print("tidy: " + ASKS)
         return 0
     before = {sig: signal.signal(sig, stopped) for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
     token = fq.tidy_lock(ws)
@@ -779,6 +1079,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         print("tidy: " + tidy(ws, fq, datetime.date.fromisoformat(args.today) if args.today else datetime.date.today(), args.tier, deadline, token))
         return 0
+    except Exception as e:                     # its words can hold a page's path, and what this prints is read outside its zone
+        at = traceback.extract_tb(e.__traceback__)[-1]
+        print("tidy: stopped by a fault, %s at %s:%d" % (type(e).__name__, Path(at.filename).name, at.lineno), file=sys.stderr)
+        return 1
     finally:
         fq.tidy_unlock(ws, token)
         for sig, handler in before.items():

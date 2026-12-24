@@ -53,6 +53,8 @@ plan = json.load(open(os.path.join(here, "plan.json")))
 step = plan[min(n, len(plan) - 1)]
 if step.get("touch"):
     open(step["touch"], "a").write("\nAnother hand wrote this.\n")
+if step.get("chmod"):
+    os.chmod(step["chmod"], 0o555)
 if step.get("sleep"):
     time.sleep(step["sleep"])
 if step.get("exit"):
@@ -119,8 +121,10 @@ class Night(unittest.TestCase):
         write(self.ws / path, text)
         commit_all(self.zone, message)
 
-    def record(self, *found, day=None):
-        write(self.ws / "System/generated/nurture" / ("%s.json" % (day or TODAY).isoformat()), json.dumps({"date": TODAY.isoformat(), "standing": [
+    def record(self, *found, day=None, looked=None):
+        """Nurture's record of a day, which looked at every place that day, or at each the day `looked` says."""
+        looked = {p: (day or TODAY).isoformat() for p in ("Zones/Work", "Zones/Personal", "Wikis/Meetings", "Wikis/Knowledge")} if looked is None else looked
+        write(self.ws / "System/generated/nurture" / ("%s.json" % (day or TODAY).isoformat()), json.dumps({"date": TODAY.isoformat(), "looked": looked, "standing": [
             {"kind": f[3] if len(f) > 3 else "judgment", "check": f[0], "path": f[1], "line": "%s: %s" % (f[1], f[2])} for f in found]}))
 
     def env(self, **more):
@@ -201,6 +205,56 @@ class TestAParent(Night):
         self.note(LOOSE, self.text(LOOSE) + "\nMore.\n")
         self.assertIn("1 tidied", self.night('{"choice": 1}'))
 
+    def test_frontmatter_is_read_as_garrick_reads_it_and_only_the_parent_is_new(self):
+        import garrick_lib
+        for name, text, tidied in (("a byte order mark", "\ufeff---\ntitle: Price list\ntype: note\nparty: acme\n---\n\n# Price list\n", 1),
+                                   ("empty, with a rule below", "---\n---\n\nPrices\n---\n\nWords.\n\n---\n\nMore.\n", 1), ("closed by dots", "---\ntitle: P\n...\n\nWords.\n\n---\n", 1),
+                                   ("no end", "---\ntitle: P\n\nWords.\n", 0), ("a mark and none", "\ufeff# Price list\n", 0), ("an indented rule", "---\nnote: |\n  ---\ntitle: P\n---\nWords.\n", 1),
+                                   ("a last line with no end", "---\ntitle: P\n---", 1)):
+            with self.subTest(name=name):
+                self.note(LOOSE, text, name)
+                self.record(("links", LOOSE, NO_PARENT))
+                self.assertIn("%d tidied" % tidied, self.night('{"choice": 1}'))
+                now = self.text(LOOSE)
+                want = dict(garrick_lib.parse_frontmatter_text(text), **({"parent": "[[Acme Review/Acme Review|Acme Review]]"} if tidied else {}))
+                self.assertEqual(want, garrick_lib.parse_frontmatter_text(now))
+                self.assertEqual(text, now.replace('parent: "[[Acme Review/Acme Review|Acme Review]]"\n', ""))
+                self.clean()
+
+    def test_an_undone_fix_is_known_from_the_history_when_the_record_is_lost(self):
+        self.record(("links", LOOSE, NO_PARENT))
+        self.night('{"choice": 1}')
+        self.assertTrue(self.undo(fq.tidied_document(self.ws)[0])["ok"])
+        for lost in (None, '{"version": 1, "done": ['):
+            path = self.ws.joinpath(*fq.TIDY_FILE)
+            path.unlink() if lost is None else path.write_text(lost)
+            with self.subTest(lost=lost):
+                self.assertIn("0 tidied, 1 left", self.night('{"choice": 1}'))
+                self.assertEqual([], self.calls())
+                self.assertNotIn("parent:", self.text(LOOSE))
+                self.assertEqual([fq.NIGHT_LEFT["undone"]], self.small("links", LOOSE, NO_PARENT))
+        self.note(LOOSE, self.text(LOOSE) + "\nMore.\n")
+        self.assertIn("1 tidied", self.night('{"choice": 1}'))
+
+    def test_a_folder_that_takes_no_change_parks_the_page_and_the_run_goes_on(self):
+        self.note(WORK + "Solo/Solo.md", "---\ntitle: Solo\ntype: project\nzone: Work\nparty: acme\nstatus: active\n---\n\n# Solo\n")
+        self.note(WORK + "Solo/Plan.md", "# Plan\n\nWords.\n")
+        self.record(("links", LOOSE, NO_PARENT), ("links", WORK + "Solo/Plan.md", NO_PARENT))
+        os.chmod(self.ws / LOOSE, 0o444)
+        self.assertIn("1 tidied, 1 left", self.night('{"choice": 1}'))
+        self.assertNotRegex(self.out, r"Price|Acme|/")
+        os.chmod(self.ws / LOOSE, 0o644)
+        self.clean()
+
+    def test_a_fault_of_the_step_is_told_without_a_page_s_name(self):
+        self.record(("links", LOOSE, NO_PARENT))
+        tool = self.ws / "System/jobs/tidy.py"
+        tool.write_text(tool.read_text().replace("def ready_parent(p: Page) -> None:\n", "def ready_parent(p: Page) -> None:\n    raise KeyError(str(p.file))\n"))
+        r = subprocess.run(self.command(), env=self.env(), capture_output=True, text=True, timeout=120)
+        self.assertEqual(1, r.returncode)
+        self.assertIn("KeyError at tidy.py", r.stderr)
+        self.assertNotRegex(r.stdout + r.stderr, r"Price|Acme|Traceback")
+
     def test_the_list_holds_this_projects_notes_only_and_the_call_has_no_tool(self):
         self.record(("links", LOOSE, NO_PARENT))
         self.night('{"choice": 1}')
@@ -272,6 +326,25 @@ class TestTheWikiOfAName(Night):
                          .replace("| [[orbit]] | x |", "| [[Knowledge/wiki/entities/orbit\\|orbit]] | x |"), now)
         self.assertEqual("A link in \u201cNotes\u201d in Work now names the Knowledge wiki.", fq.tidied_document(self.ws)[0]["text"])
 
+    def test_a_link_in_code_of_any_form_or_in_a_comment_is_never_changed(self):
+        kept = ["````\n```\n[[orbit]]\n```\n[[orbit]]\n````", "Two ``[[orbit]] ` `` ticks.", "Words.\n\n    [[orbit]] by indent\n\n\t[[orbit]] by a tab", "So <code>[[orbit]]</code> it is.",
+                "<!-- [[orbit]] -->", "<!--\n\n[[orbit]]\n\n-->", "~~~\n[[orbit]]\n```\n[[orbit]]\n~~~", "<pre>\n[[orbit]]\n</pre>"]
+        body = self.BODY + "\n" + "\n\nNext.\n\n".join(kept) + "\n\n- one\n\n    [[orbit]] in a list\n"
+        self.note(self.PATH, body)
+        self.record(("links", self.PATH, BOTH))
+        self.assertIn("1 tidied", self.night('{"choice": 2}'))
+        now = self.text(self.PATH)
+        for text in kept:
+            with self.subTest(text=text):
+                self.assertIn(text, now)
+        self.assertIn("    [[Knowledge/wiki/entities/orbit|orbit]] in a list", now)
+
+    def test_a_page_whose_links_are_all_in_code_costs_no_call(self):
+        self.note(self.PATH, "---\ntitle: Notes\n---\n\n````\n```\n[[orbit]]\n```\n[[orbit]]\n````\n")
+        self.record(("links", self.PATH, BOTH))
+        self.assertIn("0 tidied, 1 left", self.night('{"choice": 2}'))
+        self.assertEqual([], self.calls())
+
     def test_a_meeting_page_of_another_walled_zone_is_never_in_a_prompt(self):
         for zone in ("Personal", ""):
             write(self.ws / MEET, "---\ntitle: Orbit\ntype: entity\n%s---\n\n# Orbit\n\nSecret of the other zone.\n" % ("zone: %s\n" % zone if zone else ""))
@@ -284,7 +357,7 @@ class TestTheWikiOfAName(Night):
                 self.assertNotRegex(why, r"(?i)wall|zone|Personal|secret")
 
 
-class TestALongPage(Night):
+class LongPage(Night):
     OVER = "has 4600 words, over the 4000 of `note-max-words`; move its older dated entries to history files"
 
     def long(self, text=None):
@@ -294,6 +367,8 @@ class TestALongPage(Night):
     def new(self):
         return sorted(p.name for p in (self.ws / PRICING).parent.glob("*.md") if p.name != "Pricing.md")
 
+
+class TestALongPage(LongPage):
     def test_a_section_goes_to_a_page_that_links_back_and_every_block_is_still_there(self):
         self.long()
         before = self.text(PRICING)
@@ -361,6 +436,29 @@ class TestALongPage(Night):
         self.assertIn("1 left", self.night())
         self.assertEqual([], self.calls())
 
+    def test_a_heading_in_a_longer_fence_or_a_comment_is_no_place_to_cut(self):
+        inner = "\n\n````\n```\n## Not a heading\n```\n## Nor this\n````\n"
+        aside = "<!--\n\n" + section("Put aside", 300) + "\n-->\n"
+        self.long(thread_note("Acme Review", "Pricing", body=section("Vendor history", 2500, inner) + "\nBefore.\n\n" + section("Middle", 1500) + "\n" + aside + "\n" + section("Rate tables", 1500)))
+        self.assertIn("1 tidied", self.night('{"move": [1]}'))
+        self.assertNotRegex(self.prompt(), r"\d\. (?:Put aside|Not a heading|Nor this)")
+        self.assertIn("## Nor this\n````", self.text(ACME + "Threads/Pricing/Pricing Vendor history.md"))
+
+    def test_a_folder_that_takes_no_new_page_parks_it_with_no_path_in_the_log(self):
+        self.long()
+        before, folder = self.text(PRICING), (self.ws / PRICING).parent
+        self.addCleanup(os.chmod, folder, 0o755)
+        self.assertIn("0 tidied, 1 left", self.night({"say": '{"move": [1]}', "chmod": str(folder)}))          # while the assistant thought
+        self.assertNotRegex(self.out, r"Pricing|Vendor|Acme|/")
+        self.assertEqual([fq.NIGHT_LEFT["write"]], [fq.night_why("night-split", PRICING, self.ws)])
+        for file in (None, self.ws.joinpath(*fq.TIDY_FILE)):              # a second night spends nothing on it, nor does a first one
+            file and file.unlink()
+            self.night('{"move": [1]}')
+            self.assertEqual([], self.calls())
+        os.chmod(folder, 0o755)
+        self.assertEqual((before, []), (self.text(PRICING), self.new()))
+        self.clean()
+
     def test_a_check_that_finds_a_fault_in_the_new_page_puts_everything_back(self):
         self.long()
         before, head = self.text(PRICING), self.head()
@@ -383,6 +481,231 @@ if __name__ == "__main__":''' % (ACME + "Threads/Pricing/Pricing Vendor history.
         self.clean()
 
 
+class TestAnotherHandWritesToo(LongPage):
+    """Somebody saves the page, or the new one, after the step's own write. What they saved stays, no word is gone, and nothing is committed."""
+
+    MINE = "Another hand wrote this."
+    NEW = ACME + "Threads/Pricing/Pricing Vendor history.md"
+    QUICK = """if __name__ == "__main__" and "--quick" in sys.argv:
+    import os, signal, time
+    from pathlib import Path
+    page, new, old = (Path(x) for x in %r)
+%s
+    print(json.dumps({"findings": %s}))
+    sys.exit(0)
+if __name__ == "__main__":"""
+    APPEND = "    page.write_text(page.read_text() + '\\n%s\\n')" % MINE
+    OLDER = "    page.write_text(old.read_text() + '\\n%s\\n')" % MINE              # an editor that had the page open saves all it holds
+    GONE = "    page.unlink()"
+    OTHER = "    new.write_text(new.read_text() + '\\n%s\\n')" % MINE
+
+    def at_check(self, act, found="[]"):
+        write(self.top / "old.md", self.text(PRICING))
+        check = self.ws / "System/tools/check.py"
+        write(check, (REPO / "template/System/tools/check.py").read_text().replace(
+            'if __name__ == "__main__":', self.QUICK % ([str(self.ws / PRICING), str(self.ws / self.NEW), str(self.top / "old.md")], act, found)))
+
+    def at_git(self, verb, act):
+        """A `git` first on PATH that does something to the page just before one of the step's own calls."""
+        write(self.bin / "git", "#!/bin/sh\ncase \"$*\" in *\"%s\"*) %s ;; esac\nexec %s \"$@\"\n" % (verb, act, shutil.which("git"))).chmod(0o755)
+
+    def at_hook(self, act):
+        (self.zone / ".git/hooks/pre-commit").write_text("#!/bin/sh\n# Garrick wall check\n%s\n" % act)
+
+    def everything_is_there(self, before, head):
+        """No block of the page is gone, over the page and the new page; nothing is committed or staged; the page is parked."""
+        import collections
+        have = collections.Counter()
+        for name in ["Pricing.md"] + self.new():
+            f = (self.ws / PRICING).with_name(name)
+            have += tidy.blocks(f.read_text()) if f.exists() else collections.Counter()
+        self.assertEqual({}, dict(tidy.blocks(before) - have))
+        self.assertEqual(head, self.head())
+        self.assertEqual("", git(self.zone, "diff", "--cached", "--name-only"))
+        self.assertFalse(self.ws.joinpath(*tidy.OPEN_FILE).exists())
+
+    def parked(self):
+        rows = self.tidy_file()["left"]
+        self.assertEqual(["meanwhile"], [r["why"] for r in rows.values()])
+        self.assertEqual([], self.tidy_file()["done"])
+
+    def test_before_the_check_ends(self):
+        fault = '[{"path": %r, "message": "odd"}]' % self.NEW
+        for name, act, found, new in (("words added", self.APPEND, "[]", 1), ("words added, and a fault found", self.APPEND, fault, 1), ("an older copy saved", self.OLDER, fault, 0),
+                                      ("the new page edited", self.OTHER, fault, 1), ("the new page edited, no fault", self.OTHER, "[]", 1)):
+            with self.subTest(name=name):
+                self.long()
+                before, head = self.text(PRICING), self.head()
+                self.at_check(act, found)
+                said = self.night('{"move": [1]}')
+                self.assertIn("1 left", said)
+                self.everything_is_there(before, head)
+                self.assertIn(self.MINE, self.text(PRICING) + "".join(self.text(self.NEW) for _ in self.new()))
+                self.assertEqual(new, len(self.new()))
+                self.parked()
+                self.assertNotIn("Pricing", self.out)
+            self.tearAway(head)
+
+    def tearAway(self, head):
+        git(self.zone, "reset", "-q", "--hard", head)
+        git(self.zone, "clean", "-fdq")
+        shutil.rmtree(self.ws / "System/generated", ignore_errors=True)
+        shutil.rmtree(self.jobs, ignore_errors=True)
+        (self.bin / "git").unlink(missing_ok=True)
+
+    def test_a_page_taken_away_leaves_the_words_that_had_moved(self):
+        self.long()
+        head = self.head()
+        self.at_check(self.GONE)
+        self.night('{"move": [1]}')
+        self.assertFalse((self.ws / PRICING).exists())
+        self.assertIn("code of Vendor history", self.text(self.NEW))
+        self.assertEqual((head, ""), (self.head(), git(self.zone, "diff", "--cached", "--name-only")))
+
+    def test_before_the_commit(self):
+        for verb in ("diff --quiet", "add -- "):
+            with self.subTest(verb=verb):
+                self.long()
+                before, head = self.text(PRICING), self.head()
+                self.at_git(verb, "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / PRICING))
+                self.assertIn("1 left", self.night('{"move": [1]}'))
+                (self.bin / "git").unlink()
+                self.assertIn(self.MINE, self.text(PRICING))
+                self.everything_is_there(before, head)
+                self.assertEqual(1, len(self.new()))
+                self.parked()
+            self.tearAway(head)
+
+    def test_a_link_or_a_parent_with_words_added_stays_as_saved(self):
+        self.record(("links", LOOSE, NO_PARENT))
+        head = self.head()
+        self.at_git("diff --quiet", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / LOOSE))
+        self.assertIn("1 left", self.night('{"choice": 1}'))
+        (self.bin / "git").unlink()
+        self.assertIn(self.MINE, self.text(LOOSE))
+        self.assertEqual((head, ""), (self.head(), git(self.zone, "diff", "--cached", "--name-only")))
+        self.parked()
+        self.assertEqual([fq.NIGHT_LEFT["meanwhile"]], self.small("links", LOOSE, NO_PARENT))
+
+    def test_during_a_hook_that_refuses(self):
+        self.long()
+        before, head = self.text(PRICING), self.head()
+        self.at_hook("printf '\\n%s\\n' >> '%s'\nexit 1" % (self.MINE, self.ws / PRICING))
+        self.assertIn("1 left", self.night('{"move": [1]}'))
+        self.assertIn(self.MINE, self.text(PRICING))
+        self.everything_is_there(before, head)
+        self.parked()
+
+    def test_during_a_hook_that_passes_the_commit_holds_the_steps_words_only(self):
+        self.long()
+        self.at_hook("printf '\\n%s\\n' >> '%s'\nexit 0" % (self.MINE, self.ws / PRICING))
+        self.assertIn("1 tidied", self.night('{"move": [1]}'))
+        self.assertIn(self.MINE, self.text(PRICING))
+        self.assertNotIn(self.MINE, git(self.zone, "show", "HEAD"))
+        self.assertEqual(' M "%s"\n' % PRICING[len(WORK):], git(self.zone, "status", "--porcelain"))
+
+    def test_words_that_slip_into_the_commit_get_no_undo(self):
+        self.long()
+        self.at_git("commit -q", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / PRICING))
+        self.assertIn("1 left", self.night('{"move": [1]}'))
+        self.assertIn(self.MINE, self.text(PRICING))
+        self.assertEqual(1, len(self.new()))
+        self.clean()
+        self.parked()
+
+    def test_a_stop_and_a_time_out(self):
+        for name, mine in (("untouched", ""), ("words added", self.APPEND)):
+            with self.subTest(name=name, how="a stop"):
+                self.long()
+                before, head = self.text(PRICING), self.head()
+                self.at_check((mine or "    pass") + "\n    os.kill(os.getppid(), signal.SIGTERM); time.sleep(5)")
+                write(self.bin / "plan.json", json.dumps([{"say": '{"move": [1]}'}]))
+                r = subprocess.run(self.command(), env=self.env(), capture_output=True, text=True, timeout=120)
+                self.assertEqual((128 + signal.SIGTERM, ""), (r.returncode, r.stderr))
+                self.everything_is_there(before, head)
+                self.assertFalse(self.ws.joinpath(*fq.TIDY_LOCK).exists())
+                if mine:
+                    self.assertIn(self.MINE, self.text(PRICING))
+                    self.parked()
+                else:
+                    self.assertEqual((before, []), (self.text(PRICING), self.new()))
+                    self.clean()
+            self.tearAway(head)
+        shutil.copy(REPO / "template/System/tools/check.py", self.ws / "System/tools/check.py")
+        step = self.ws / "System/jobs/tidy.py"
+        step.write_text(step.read_text().replace("COMMIT_SECONDS = 300", "COMMIT_SECONDS = 1"))
+        for name, mine in (("untouched", "true"), ("words added", "printf '\\n%s\\n' >> '%s'" % (self.MINE, self.ws / PRICING))):
+            with self.subTest(name=name, how="a hook that never ends"):
+                self.long()
+                before, head = self.text(PRICING), self.head()
+                self.at_hook(mine + "\nexec sleep 20")
+                self.assertIn("1 left", self.night('{"move": [1]}'))
+                self.everything_is_there(before, head)
+                self.assertEqual("words added" == name, self.MINE in self.text(PRICING))
+                if name == "untouched":
+                    self.assertEqual((before, []), (self.text(PRICING), self.new()))
+                    self.assertEqual(["write"], [r["why"] for r in self.tidy_file()["left"].values()])
+            self.tearAway(head)
+
+    def test_a_stop_as_it_commits_keeps_the_commit_and_its_undo(self):
+        self.record(("links", LOOSE, NO_PARENT))
+        self.at_hook("kill -TERM $(ps -o ppid= -p $PPID)\nsleep 1\nexit 0")
+        write(self.bin / "plan.json", json.dumps([{"say": '{"choice": 1}'}]))
+        r = subprocess.run(self.command(), env=self.env(), capture_output=True, text=True, timeout=120)
+        self.assertEqual(128 + signal.SIGTERM, r.returncode)
+        self.assertIn("parent:", self.text(LOOSE))
+        self.clean()
+        self.assertEqual(1, len(fq.tidied_document(self.ws)))
+
+    # ---- a run that was killed: nothing of its own could run
+    def killed(self, act="    pass"):
+        self.long()
+        before, head = self.text(PRICING), self.head()
+        self.at_check(act + "\n    os.kill(os.getppid(), signal.SIGKILL)")
+        write(self.bin / "plan.json", json.dumps([{"say": '{"move": [1]}'}]))
+        r = subprocess.run(self.command(), env=self.env(), capture_output=True, text=True, timeout=120)
+        self.assertEqual(-signal.SIGKILL, r.returncode)
+        shutil.copy(REPO / "template/System/tools/check.py", self.ws / "System/tools/check.py")
+        self.ws.joinpath(*fq.TIDY_LOCK).unlink()                       # the next night: the lock is too old to hold
+        shutil.rmtree(self.jobs, ignore_errors=True)
+        return before, head
+
+    def test_the_next_run_puts_back_what_a_killed_one_left(self):
+        before, head = self.killed()
+        self.assertEqual((1, True), (len(self.new()), before != self.text(PRICING)))
+        self.settings(tidy="ask")                                      # also when nothing else is to be done
+        self.night()
+        self.assertIn("was put back", self.out)
+        self.assertEqual((before, [], head), (self.text(PRICING), self.new(), self.head()))
+        self.clean()
+        self.settings()
+        self.assertIn("1 tidied", self.night('{"move": [1]}'))
+
+    def test_the_next_run_leaves_what_somebody_edited_or_committed_since(self):
+        before, head = self.killed(self.APPEND)
+        self.night()
+        self.assertIn(self.MINE, self.text(PRICING))
+        self.assertEqual(1, len(self.new()))
+        self.everything_is_there(before, head)
+        self.parked()
+        self.tearAway(head)
+        before, head = self.killed()
+        commit_all(self.zone, "mine now")
+        now = self.text(PRICING)
+        self.night()
+        self.assertEqual((now, 1), (self.text(PRICING), len(self.new())))
+        self.clean()
+
+    def test_a_record_of_a_killed_run_that_names_another_page_touches_nothing(self):
+        todo = self.text(WORK + "Todo.md")
+        for wrote in ({WORK + "Todo.md": tidy.digest(todo)}, {LOOSE: "x", "Zones/Personal/Todo.md": "x"}, {}):
+            write(self.ws.joinpath(*tidy.OPEN_FILE), json.dumps({"was": "x", "mark": "Garrick-Bounded: 01234567", "wrote": wrote,
+                                                                "row": {"kind": "night-parent", "path": next(iter(wrote), ""), "before": "x"}}))
+            self.night()
+            self.assertEqual(todo, self.text(WORK + "Todo.md"))
+            self.clean()
+
+
 class TestNothingIsLost(unittest.TestCase):
     BEFORE = "---\na: 1\nb:\n  - x\n---\n\n# T\n\nOne.\n\nOne.\n\n| a |\n|---|\n\n```\ncode\n\nmore\n```\n\n- l\n- m\n"
 
@@ -399,7 +722,7 @@ class TestNothingIsLost(unittest.TestCase):
         page = mock.Mock(kind=tidy.SPLIT, text=self.BEFORE, path="Zones/Work/A/A.md")
         night = mock.Mock()
         with self.assertRaises(tidy.Left) as c:
-            tidy.Night.put(night, page, ({page.path: self.BEFORE.replace("One.\n\n", "", 1)}, [], "", ""), None)
+            tidy.Night.put(night, page, ({page.path: self.BEFORE.replace("One.\n\n", "", 1)}, [], "", ""), None, {})
         self.assertEqual("lost", c.exception.code)
         night.ctx.repo_of.assert_not_called()
 
@@ -427,6 +750,24 @@ class TestTheLimit(Night):
         said = self.night({"say": '{"choice": 1}', "cost": 0.6})
         self.assertEqual(5, len(self.calls()))                     # 5 x 0.6 is 3.0: a sixth could not fit
         self.assertIn("5 tidied, 0 left as they are, 3 for another night: the limit is $3 a night", said)
+
+    def test_a_cost_that_is_no_price_and_a_line_nobody_can_read_count_in_full(self):
+        now = time.time()
+        row = lambda **k: json.dumps(dict({"ts": now - 60, "job": tidy.JOB}, **k))
+        ledger = self.jobs / "ledger.jsonl"
+        with mock.patch.dict(os.environ, GARRICK_JOBS_DIR=str(self.jobs)):
+            for lines, calls, cost in (([row(cost_usd=0.1)], 1, 0.1), ([row(cost_usd=float("nan"))], 1, 0.3), ([row(cost_usd=float("inf"))], 1, 0.3), ([row(cost_usd=-5)], 1, 0.3),
+                                       ([row(cost_usd=True)], 1, 0.3), ([row(cost_usd="0.1")], 1, 0.3), ([row()], 1, 0.3), ([row(cost_usd=0.1)[:20]], 1, 0.3), (["[1]", "", row(cost_usd=0.1)], 2, 0.4),
+                                       ([row(cost_usd=0.1), json.dumps({"job": tidy.JOB, "ts": float("nan")})], 2, 0.4), (["{torn", row(ts=now - 90000, cost_usd=1), row(cost_usd=0.1)], 1, 0.1)):
+                write(ledger, "\n".join(lines) + "\n")
+                with self.subTest(lines=lines):
+                    got = tidy.spent(now)
+                    self.assertEqual((calls, cost), (got[0], round(got[1], 6)))
+            write(ledger, "\n".join([row(cost_usd=2.9), row(cost_usd=float("nan"))]) + "\n")
+            self.assertEqual("$3 a night", tidy.may_call(now))
+            write(ledger, "\n".join([row(cost_usd=1, job="gr-other"), row(cost_usd=float("nan"), job="gr-other")]) + "\n")
+            with mock.patch.dict(os.environ, GARRICK_CAP_COST_DAY="1.5"):
+                self.assertEqual("the caps all jobs share", tidy.may_call(now))
 
     def test_the_caps_all_jobs_share_hold_it_too(self):
         self.many(3)
@@ -490,6 +831,21 @@ class TestWhatIsLeftAlone(Night):
                 self.night('{"choice": 1}')
                 self.assertEqual([], self.calls())
 
+    def test_the_closed_line_of_a_page_with_a_question_says_that_it_waits_for_the_answer(self):
+        small = {"kind": "judgment", "check": "links", "path": LOOSE, "line": "%s: %s" % (LOOSE, NO_PARENT), "scope": "Zones/Work"}
+        other = dict(small, path=PRICING, line="%s: %s" % (PRICING, NO_PARENT))
+        wall = {"kind": "wall", "check": "walls", "path": LOOSE + ":4", "line": LOOSE + ":4: links [[P]], in the Personal zone; zones never reference each other", "scope": "Zones/Work"}
+        asked = {"kind": "judgment", "check": "decisions", "path": LOOSE, "line": LOOSE + ": rests on no raw answer: `source:` points at none in raw/answers/", "scope": "Zones/Work"}
+        def notes(items, hidden=()):
+            keeps = fq.Keeps()
+            fq.forecast_questions(items, set(hidden), ws=self.ws, kept_out=keeps)
+            return {r["path"]: r["note"] for r in keeps.small}
+        for q in (wall, asked):
+            for items in ([small, other, q], [q, other, small]):
+                self.assertEqual({LOOSE: fq.NIGHT_WAITS, PRICING: fq.NIGHT_NEXT}, notes(items))
+        key = fq.later_key(fq.plain_kind(asked) or fq.OTHER, LOOSE, fq.which_other(asked))
+        self.assertEqual({LOOSE: fq.NIGHT_WAITS_OFF}, notes([small, asked], [key]))
+
     def test_what_is_not_its_to_tidy(self):
         paths = [WORK + "Todo.md", ACME + "Sources/In.md", ACME + "Deliverables/Out.md", ACME + "archive/Old.md", WORK + "archive/X/X.md", "Wikis/Meetings/wiki/sources/a.md",
                  "Wikis/Meetings/raw/a.md", "System/memory/MEMORY.md", ACME + "AGENTS.md", WORK + "Inbox/a/b.md", ACME + "../../Personal/x.md"]
@@ -544,6 +900,23 @@ class TestWhatIsLeftAlone(Night):
         self.record(("links", LOOSE, NO_PARENT))
         fq.kept_put(self.ws, fq.later_key("other", LOOSE, fq.which_other(f)), fq.file_hash(self.ws, LOOSE))
         self.assertIn("0 tidied, 0 left as they are, 0 for", self.night('{"choice": 1}'))
+
+    def test_a_finding_carried_from_an_earlier_night_is_not_worked_from(self):
+        """The newest record holds it, and nobody looked at its zone tonight: what else is wrong with the page now, the record cannot say."""
+        yesterday = (TODAY - dt.timedelta(days=1)).isoformat()
+        for looked in ({"Zones/Work": yesterday, "Wikis/Meetings": TODAY.isoformat()}, {"Zones/Personal": TODAY.isoformat()}, {}):
+            self.record(("links", LOOSE, NO_PARENT), looked=looked)
+            with self.subTest(looked=looked):
+                self.assertIn("0 tidied, 0 left as they are, 1 for another night: the night's check did not look at every zone", self.night('{"choice": 1}'))
+                self.assertEqual([], self.calls())
+        record = self.ws / "System/generated/nurture" / ("%s.json" % TODAY.isoformat())
+        record.unlink()
+        self.record(("links", LOOSE, NO_PARENT), day=TODAY - dt.timedelta(days=1))          # a run that began before midnight
+        old = self.ws / "System/generated/nurture" / ("%s.json" % yesterday)
+        os.utime(old, (time.time() - 9 * 3600,) * 2)
+        self.assertIn("1 for another night", self.night('{"choice": 1}'))
+        os.utime(old)
+        self.assertIn("1 tidied", self.night('{"choice": 1}'))
 
     def test_an_old_record_is_not_worked_from(self):
         self.record(("links", LOOSE, NO_PARENT), day=TODAY - dt.timedelta(days=3))
@@ -608,7 +981,7 @@ class TestTheSwitchInSettings(Night):
 
     def test_the_sentence_in_settings_says_the_limits_the_step_has(self):
         text = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
-        self.assertIn("Each night Garrick may use your assistant for up to %d pages, and up to %g dollars." % (tidy.MOST_CALLS, tidy.MOST_COST), text)
+        self.assertIn("Each night Garrick may use your assistant for up to %d pages and up to %g dollars; the rest waits for the next night." % (tidy.MOST_CALLS, tidy.MOST_COST), text)
 
 
 class TestTheKindsAndTheirWords(unittest.TestCase):
@@ -616,7 +989,7 @@ class TestTheKindsAndTheirWords(unittest.TestCase):
         self.assertEqual(fq.NIGHT_KINDS, tidy.KINDS)
         source = (REPO / "extras/jobs/tidy.py").read_text()
         import re
-        codes = set(re.findall(r'Left\("([a-z]+)"', source)) | set(re.findall(r'remember\(fq, ws, p, before, "([a-z]+)"', source))
+        codes = set(re.findall(r'Left\("([a-z]+)"', source)) | set(re.findall(r'(?:before|\)), "([a-z]+)"\)', source))
         self.assertEqual(set(fq.NIGHT_LEFT), codes)
         for kind in fq.NIGHT_KINDS:
             self.assertEqual((fq.UNDO,), fq.VERB_ANSWERS[kind])

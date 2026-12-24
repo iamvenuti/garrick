@@ -114,8 +114,8 @@ TIDY_ROWS = 40              # the tidy-ups the card lists, the newest: a few nig
 # of their own. They stand under *Tidied for you* with Undo, and are no kind of question.
 NIGHT_KINDS = ("night-parent", "night-name", "night-split")
 # Why the nightly run left a page as it is, by the code status-tidy.json keeps: never a word of the page or of the assistant's answer.
-NIGHT_LEFT = {"choice": {"night-parent": "Garrick looked at it at night, and could not tell which one it is.",
-                         "night-name": "Garrick looked at it at night, and could not tell which of the two pages is meant.",
+NIGHT_LEFT = {"choice": {"night-parent": "Garrick looked at it at night, and cannot tell which one it is.",
+                         "night-name": "Garrick looked at it at night, and cannot tell which of the two pages is meant.",
                          "night-split": "Garrick looked at it at night, and found no good place to cut it."},
               "nothing": {"night-parent": "Garrick found nothing in its project that it could belong to.",
                           "night-name": "Garrick cannot choose between the two pages by itself.",
@@ -124,9 +124,13 @@ NIGHT_LEFT = {"choice": {"night-parent": "Garrick looked at it at night, and cou
               "check": "Garrick tried at night. A check then found a fault in the result, so everything is as it was.",
               "wall": "Garrick tried at night. The wall check refused the change, so everything is as it was.",
               "lost": "Garrick tried at night. Something would have been lost, so everything is as it was.",
+              "meanwhile": "Somebody saved this page while Garrick was tidying it at night. What was saved stays, and Garrick stopped there.",
+              "write": "Garrick tried at night. The change could not be saved, so everything is as it was.",
               "failed": "Garrick tried on two nights, and its assistant did not finish.",
               "undone": "You undid what Garrick did here, so it leaves the page alone until the page changes."}
 NIGHT_NEXT = "Garrick looks at a few of these each night."
+NIGHT_WAITS = "Garrick leaves this page as it is until the question about it above is answered."
+NIGHT_WAITS_OFF = "Garrick leaves this page as it is, since there is a question about it that you put aside."
 NIGHT_STEP = ("System", "jobs", "tidy.py")
 TIDY_STALE = 1800           # seconds after which a lock of a run that never ended is taken over
 
@@ -1011,7 +1015,7 @@ def table_words(item: dict) -> Optional[Tuple[str, str]]:
     if table is None:
         return None
     row, (name, where) = table.row(item), file_place(str(item.get("path") or ""))
-    where = "the workspace" if where == "System" else where
+    where = "the workspace" if where == "System" else "the wikis" if re.fullmatch(r"Wikis/[^/]+\.[^/]+", str(item.get("path") or "")) else where
     return ("\u201c%s\u201d in %s %s." % (name, where, row.what) if name else "%s%s %s." % (where[:1].upper(), where[1:], row.what)), row.why
 
 
@@ -1224,6 +1228,7 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
     done = tidy_read(ws)["done"] if auto else []
     table = kinds_table() if ws is not None else None
     small = getattr(kept_out, "small", None)         # where what is not asked is put (Keeps): the closed line's list
+    shown = set()                                    # the pages that have a question in the queue
     walled = {str(i["path"]) for i in items if plain_kind(i) in ("wall", "wall-template")}       # a page with a wall finding has no question of its own
     for item in items:
         plain = plain_kind(item)
@@ -1266,6 +1271,12 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
         if auto and table is not None and table.always_asked(item):
             q["asks"] = True
         out.setdefault(str(item["scope"]), []).append(q)
+        shown.add(re.sub(r":\d+$", "", str(item["path"])))
+    if small:
+        own = {re.sub(r":\d+$", "", str(i["path"])) for i in items if table.always_asked(i) or table.asked(i)}         # the pages the nightly step never takes
+        for row in small:
+            if row["note"] == NIGHT_NEXT and re.sub(r":\d+$", "", row["path"]) in own:
+                row["note"] = NIGHT_WAITS if re.sub(r":\d+$", "", row["path"]) in shown else NIGHT_WAITS_OFF
     settle(out)
     return out
 
@@ -1282,6 +1293,7 @@ class Keeps(list):
 
 
 SMALL_ANSWERS = ("handoff", "run", "open", "keep")          # what a row of the closed line offers, of the answers its question has
+SMALL_LABELS = {"open": "Open", "keep": "Leave it", "fix-now": "Ask assistant"}          # three buttons beside the sentence: short, the full words in their help
 TRY_LATER = {"note-long": "Garrick moves its older entries to history the next time you choose Refresh.",
              "resume-long": "Garrick shortens it the next time you choose Refresh."}
 TRIED = {"note-long": "Garrick tried to move its older entries to history, and could not.",
@@ -1331,7 +1343,9 @@ def small_add(small: List[dict], plain: str, item: dict, plan: Optional[dict], w
     q = question(item, str(item["scope"]), plan, ws)
     if any(r["key"] == q["key"] and r["text"] == q["sentence"] for r in small):
         return
-    answers = [a for a in q["answers"] if a["action"] in SMALL_ANSWERS]
+    answers = [dict(a, label=SMALL_LABELS.get(a["id"], a["label"])) for a in q["answers"] if a["action"] in SMALL_ANSWERS]
+    if plain == "todo-long" and not re.match(r"(?:1|One) line\b", q["sentence"]):
+        answers = [dict(a, label="Shorten the lines") if a["id"] == "shorten" else a for a in answers]
     if keepable_path(path) and path.endswith(".md") and not any(a["action"] == "open" for a in answers):
         answers.append(A_OPEN_SMALL(path))
     small.append({"key": q["key"], "scope": str(item["scope"]), "kind": q["id"], "text": q["sentence"], "note": small_why(plain, item, plan, ws),
@@ -1339,12 +1353,12 @@ def small_add(small: List[dict], plain: str, item: dict, plan: Optional[dict], w
 
 
 def A_OPEN_SMALL(path: str) -> dict:
-    return dict(A("open", "Let me open it", "Opens the page in your notes app. Nothing changes.", "open"), reqs=[{"verb": "note-open", "path": path}])
+    return dict(A("open", SMALL_LABELS["open"], "Opens the page in your notes app. Nothing changes.", "open"), reqs=[{"verb": "note-open", "path": path}])
 
 
 def small_document(small: List[dict]) -> List[dict]:
     """The closed line's rows for the document, place by place, those of one kind together. A row keeps its key when another one leaves."""
-    rows = sorted(small, key=lambda r: (scope_order(r["scope"]), r["kind"], r["note"], r["path"], r["text"]))
+    rows = sorted(small, key=lambda r: (scope_order(r["scope"]), r["kind"], r["note"], re.sub("\u201c[^\u201d]*\u201d", "", r["text"]), r["path"], r["text"]))
     taken: Dict[str, int] = {}
     keys = []
     for r in rows:

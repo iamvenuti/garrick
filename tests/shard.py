@@ -508,6 +508,10 @@ for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_ru
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live", "test_live_crash"]
 for _key in ("extras/status/live.py", "install.py", "update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
+# check-01070 (A4, #938): the helper reads less for each change, and its documents say the same.
+for _key in ("extras/status/live.py", "extras/status/status_reads.py", "extras/status/status_rows.py", "template/System/tools/view.py",
+             "template/System/tools/garrick_lib.py", "tests/live_case.py", "tests/test_live_waiting.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_less"]
 
 # client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
 for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",

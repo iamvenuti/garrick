@@ -1939,11 +1939,41 @@ def refusal_counts(root: PathLike, now=None, days: int = 30) -> dict:
     return out
 
 
+# What refusal_override_times() has found, for a process that asks again and again (the app's helper, on every pass): per repository, the
+# commit it stood at and, for each refusal whose ten minutes are over, whether a commit followed. In memory alone (#938).
+_OVERRIDDEN: Dict[str, Tuple[str, Dict[str, bool]]] = {}
+REFUSAL_MINUTES = datetime.timedelta(minutes=10)
+
+
+def _overridden_so_far(folder: Path) -> Tuple[str, Dict[str, bool]]:
+    """The commit `folder` stands at ("" when git cannot say), and the answers kept for it that still hold. A commit on top changes none
+    but by bringing in one dated inside a refusal's ten minutes (a merge, a pull): those refusals are asked again. Where the kept commit is
+    not below the new one, history was rewritten or a branch switched, and none is kept."""
+    try:
+        head = git(["rev-parse", "--verify", "HEAD"], folder)
+    except (GitError, OSError):
+        return "", {}
+    was, kept = _OVERRIDDEN.get(str(folder), ("", {}))
+    if was == head or not kept:
+        return head, dict(kept)
+    try:
+        git(["merge-base", "--is-ancestor", was, head], folder)
+        came = [int(t) for t in git(["log", "--format=%ct", "%s..%s" % (was, head)], folder).split()]
+    except (GitError, OSError, ValueError):
+        return head, {}
+
+    def inside(when: str) -> bool:
+        start = datetime.datetime.fromisoformat(when).timestamp()
+        return any(start - 1 <= t <= start + REFUSAL_MINUTES.total_seconds() + 1 for t in came)
+    return head, {when: followed for when, followed in kept.items() if not inside(when)}
+
+
 def refusal_override_times(root: PathLike, now=None, days: int = 30) -> List[str]:
     """When each refusal of the last `days` that a commit followed within ten minutes fell, as ISO times, oldest
     first (#530). A read of the record beside refusal_counts(), which counts these same refusals (one `at` in one
     repository of a zone or a wiki, a repository nested in a zone left out); it changes no count. The page says
-    "1 wall override since Tuesday" from it. Times only: the record holds no path, name or text."""
+    "1 wall override since Tuesday" from it. Times only: the record holds no path, name or text. A refusal's answer is
+    kept once its ten minutes are over (_overridden_so_far), so a second call in one process runs git for a newer one alone."""
     now = now or datetime.datetime.now().astimezone()
     try:
         rows = [json.loads(l) for l in Path(root).joinpath(*REFUSALS).read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -1961,16 +1991,27 @@ def refusal_override_times(root: PathLike, now=None, days: int = 30) -> List[str
             continue
         refused.add((row["at"], row.get("repo") or "zone", str(row["zone"])))
     out = []
+    held: Dict[Path, tuple] = {}
     for when, repo, zone in sorted(refused):
         at = datetime.datetime.fromisoformat(when)
         folder = Path(root) / ("Wikis" if repo == "wiki" else "Zones") / zone
-        try:
-            log = git(["log", "--since=%s" % at.isoformat(), "--until=%s" % (at + datetime.timedelta(minutes=10)).isoformat(),
-                       "--format=%H"], folder)
-        except (GitError, OSError):
-            continue
-        if log.strip():
+        if folder not in held:
+            held[folder] = (_overridden_so_far(folder), {})
+        (head, kept), answers = held[folder]
+        followed = kept.get(when)
+        if followed is None:
+            try:
+                followed = bool(git(["log", "--since=%s" % at.isoformat(), "--until=%s" % (at + REFUSAL_MINUTES).isoformat(),
+                                     "--format=%H"], folder).strip())
+            except (GitError, OSError):
+                continue
+        if now - at > REFUSAL_MINUTES:
+            answers[when] = followed
+        if followed:
             out.append(at.isoformat())
+    for folder, ((head, _), answers) in held.items():
+        if head:
+            _OVERRIDDEN[str(folder)] = (head, answers)
     return out
 
 

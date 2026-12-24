@@ -33,6 +33,11 @@ final class CardWebView: WKWebView {
 	var latched: Bool?                             // where the gesture under way goes: true the page, false the Overview
 	var sent: [Bool] = []                          // --drive: where each scroll went (true: the page's part)
 
+	var onShown: () -> Void = {}                    // the card came back on the Overview: another tab, a fold or a hidden card had taken it off (#938)
+
+	override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { onShown() } }
+	override func viewDidUnhide() { super.viewDidUnhide(); onShown() }
+
 	func reset() { over = false; atTop = false; atBottom = false; latched = nil }     // a page that loads again knows nothing of where the pointer was
 
 	func takes(_ event: NSEvent) -> Bool {
@@ -212,7 +217,10 @@ extension StatusApp {
 		guard let n = nativeTodo else { return }
 		let o = n.nativeWork.overview
 		if graphPlaceIsOverview() && FileManager.default.fileExists(atPath: explorePage.path) {
-			if exploreCard == nil { exploreCard = ExploreWindow(app: self, card: true) }
+			if exploreCard == nil {
+				exploreCard = ExploreWindow(app: self, card: true)
+				(exploreCard?.web as? CardWebView)?.onShown = { [weak self] in DispatchQueue.main.async { self?.exploreShown() } }
+			}
 			if let c = exploreCard, c.shown == nil || modified(explorePage) != c.shown { c.load() }
 			exploreCard?.web.setAccessibilityIdentifier("overview-graph")
 			o.graphView = exploreCard?.web
@@ -240,16 +248,48 @@ extension StatusApp {
 		exploreView?.refresh()
 		exploreCard?.refresh()
 		syncGraphCard()
-		if let doc = helper.docs["explore"], doc["stale"] as? Bool == true { writeExplore(for: doc["notes"]) }
+		let doc = helper.docs["explore"]
+		exploreStale = doc?["stale"] as? Bool == true ? "\(doc?["notes"] ?? "")" : nil
+		exploreShown()
+	}
+
+	// Explore or its card may have come on screen, or its page may have become older than its notes (#938): a stale page is written again only while
+	// one of them can be seen, so a note that changes with Explore closed costs nothing, and the next look at Explore runs explore.py once.
+	func exploreShown() {
+		if let notes = exploreStale, exploreOnScreen() { writeExplore(for: notes) }
+	}
+
+	// Whether a person can see Explore: its window, or its card on the Overview (or, with no page yet, the Overview that would hold the card).
+	func exploreOnScreen() -> Bool {
+		func seen(_ w: NSWindow?) -> Bool {
+			guard let w else { return false }
+			if driving && w === window { return true }                     // --drive never shows the main window: a case counts it as up
+			guard w.isVisible, !w.isMiniaturized else { return false }
+			return driving || w.occlusionState.contains(.visible)          // behind another window, or on a locked screen, nothing is seen
+		}
+		if seen(exploreView?.window) { return true }
+		if let web = exploreCard?.web { return seen(web.window) && !web.isHiddenOrHasHiddenAncestor }
+		guard seen(window), graphPlaceIsOverview(), !FileManager.default.fileExists(atPath: explorePage.path) else { return false }
+		return nativeTodo?.nativeWork.pane?.isHidden == false
+	}
+
+	// Asked again each time something comes on screen: a window that is opened, uncovered or taken out of the Dock. The card says for itself when the
+	// Overview draws it again (CardWebView).
+	func watchExplore() {
+		for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification] {
+			NotificationCenter.default.addObserver(self, selector: #selector(exploreMayShow(_:)), name: name, object: nil)
+		}
+	}
+
+	@objc func exploreMayShow(_ note: Notification) {
+		if exploreStale != nil { DispatchQueue.main.async { self.exploreShown() } }
 	}
 
 	// Explore's page is older than the notes it draws (0.96.0, P6f): explore.py writes it again, once for each change the helper saw, one run at a
 	// time, and the helper's next `explore` document has the window and the graph card take it. The app builds no status page (0.97.0, P7a), so
 	// it runs explore.py in every start where the helper says Explore is stale, page or none (M5 of 0.96.0); the helper itself never writes.
-	func writeExplore(for notes: Any?) {
-		guard !exploreWriting else { return }
-		let key = "\(notes ?? "")"
-		guard key != exploreWroteFor else { return }
+	func writeExplore(for key: String) {
+		guard !exploreWriting, key != exploreWroteFor else { return }
 		exploreWroteFor = key
 		exploreWriting = true
 		exploreWrites += 1
@@ -279,9 +319,11 @@ extension StatusApp {
 
 	@objc func openExplore(_ sender: Any?) {
 		guard FileManager.default.fileExists(atPath: explorePage.path) else {
-			return toast("Explore has no page yet. Choose Refresh and try again in a moment.")
+			if let notes = exploreStale { writeExplore(for: notes) }
+			return toast(exploreWriting ? "Explore is being written. Try again in a moment." : "Explore has no page yet. Choose Refresh and try again in a moment.")
 		}
 		if exploreView == nil { exploreView = ExploreWindow(app: self) }
 		exploreView?.open()
+		exploreShown()
 	}
 }

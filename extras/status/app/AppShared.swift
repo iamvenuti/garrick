@@ -356,6 +356,9 @@ extension StatusApp {
 		case "exploreopen":
 			openExplore(nil)
 			driveSay(["id": id, "ok": exploreView != nil])
+		case "exploreclose":                     // as its close button does
+			exploreView?.window.close()
+			driveSay(["id": id, "ok": true])
 		case "explorestate":
 			var said = exploreView?.state() ?? ["open": false]
 			said["id"] = id

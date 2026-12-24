@@ -8,6 +8,10 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 - The architecture page ends with a detailed picture of the whole system: what is Garrick, what is a third-party tool, what is yours, what runs outside your Mac, and where the wall check sits.
 
+### Changed
+
+- The README's video is new: 50 seconds, with the app as it is now. It shows one list of your work, the note a wrap writes, *Resume*, and an action ticked off.
+
 ## [0.107.0] - 2026-12-24
 
 ### Added

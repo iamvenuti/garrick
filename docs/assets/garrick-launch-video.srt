@@ -1,47 +1,43 @@
 1
-00:00:00,200 --> 00:00:06,963
-All your work in one view: every thread, grouped by project and zone, with its open actions and when you last touched it.
+00:00:00,200 --> 00:00:04,573
+All your work on one list: what comes next on each piece, and who it's waiting on.
 
 2
-00:00:07,733 --> 00:00:10,641
-Work in Claude, with the band showing where you are.
+00:00:07,200 --> 00:00:08,726
+When you stop, say wrap it.
 
 3
-00:00:10,641 --> 00:00:13,045
-When you stop, Wrap saves where you got to.
+00:00:08,726 --> 00:00:14,432
+Your assistant writes where the work stands, and what comes next, in a note you can read and correct.
 
 4
-00:00:15,233 --> 00:00:18,241
-Next morning, pick it up again, in Claude or Codex.
+00:00:17,500 --> 00:00:19,488
+When you come back, press Resume.
 
 5
-00:00:18,241 --> 00:00:22,252
-Claude opens already knowing where you stopped, and what comes next.
+00:00:19,488 --> 00:00:23,584
+Claude or Codex opens in that work's folder, with the request typed.
 
 6
-00:00:27,033 --> 00:00:28,763
-Ask Garrick what's due this week.
+00:00:23,584 --> 00:00:25,692
+Press Enter, and it reads the note.
 
 7
-00:00:28,763 --> 00:00:30,702
-The answer comes from your own lists.
+00:00:31,800 --> 00:00:33,694
+Tick an action off when it's done.
 
 8
-00:00:34,233 --> 00:00:35,692
-Tick it off when it's done.
+00:00:33,694 --> 00:00:35,811
+Each one names the work it belongs to.
 
 9
-00:00:35,692 --> 00:00:40,014
-Every action stays linked to its thread, and nightly sweeps keep the list short.
+00:00:37,400 --> 00:00:42,904
+Behind the list: what you read, what was said, and what you're working on, in plain files on your Mac.
 
 10
-00:00:40,767 --> 00:00:47,828
-Behind it: what you read, what was said, and your files, kept as plain files on your Mac, whichever assistant you use.
-
-11
-00:00:49,267 --> 00:00:51,072
+00:00:45,000 --> 00:00:46,805
 Garrick. Leave any piece of work.
 
-12
-00:00:51,072 --> 00:00:52,659
+11
+00:00:46,805 --> 00:00:48,392
 Come back to the next action.

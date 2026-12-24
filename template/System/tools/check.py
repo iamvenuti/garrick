@@ -116,6 +116,7 @@ from garrick_lib import (  # noqa: E402
     is_domain,
     is_display_name,
     is_instruction_file,
+    is_instruction_name,
     is_sayable,
     is_webmail,
     knowledge_schema,
@@ -1129,10 +1130,22 @@ def meeting_noun(ws: Workspace, page: Path, kind: str = "meeting") -> str:
 CLAUDE_NAMES = {"claude.md", "claude.local.md"}
 
 
+def own_note_named_as_instructions(ws: Workspace, path: Path) -> bool:
+    """A project's hub or a thread's note whose folder is called Claude or Agents (#982). The scaffold refuses the name now;
+    a folder that has it already is a warning. A zone's own `AGENTS.md` is where it belongs, whatever the zone is called."""
+    return path.suffix.lower() == ".md" and is_instruction_name(path.stem) and path.stem.casefold() == path.parent.name.casefold() \
+        and (path.parent.parent in ws.zones or path.parent.parent.name == "Threads")
+
+
 def check_claude_md(ws: Workspace) -> List[Finding]:
     out = []
     for path in walk_files(ws.root):
-        if path.name.lower() in CLAUDE_NAMES:
+        if own_note_named_as_instructions(ws, path):
+            out.append(Finding(WARNING, "claude-md", rel(ws, path),
+                               "the note of a folder called %s is a file an assistant reads as its instructions; rename the "
+                               "folder and its note, by asking the assistant to rename it" % path.parent.name,
+                               "A folder is called %s, and an assistant reads its note as instructions" % path.parent.name))
+        elif path.name.lower() in CLAUDE_NAMES:
             out.append(Finding(ERROR, "claude-md", rel(ws, path),
                                "Claude Code stops reading AGENTS.md while this file exists; delete it or rename it AGENTS.md",
                                "There is a CLAUDE file in the workspace, which switches off the instructions"))

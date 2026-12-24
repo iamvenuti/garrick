@@ -80,6 +80,7 @@ __all__ = [
     "parse_frontmatter_text",
     "is_path_safe",
     "is_display_name",
+    "is_instruction_name",
     "is_sayable",
     "NAME_LIMIT",
     "spoken_forms",
@@ -574,6 +575,15 @@ def is_path_safe(name: str) -> Tuple[bool, str]:
     if name.split(".")[0].lower() in _RESERVED:
         return False, "%s is a name a synced folder reserves" % name
     return True, ""
+
+
+def is_instruction_name(name: str) -> bool:
+    """Would a note of this name be a file an assistant loads as its instructions: `CLAUDE.md`, `CLAUDE.local.md`,
+    `AGENTS.md` or `AGENTS.local.md`? In any case and width, since a disk may take `Claude.md` for the same file, and
+    with no regard to a character that shows nothing or a dot or space at the end."""
+    said = unicodedata.normalize("NFKC", str(name or "")).casefold()
+    said = "".join(ch for ch in said if unicodedata.category(ch) not in ("Cf", "Cc") and not "\ufe00" <= ch <= "\ufe0f")
+    return said.strip().split(".")[0].strip() in ("claude", "agents")
 
 
 def is_display_name(name: str) -> Tuple[bool, str]:

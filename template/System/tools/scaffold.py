@@ -153,6 +153,7 @@ from garrick_lib import (  # noqa: E402
     init_repo,
     install_wall_hook,
     is_display_name,
+    is_instruction_name,
     is_sayable,
     learned_cell,
     learned_row,
@@ -287,8 +288,12 @@ def check_name(name, siblings, kind, where, spoken=None, parent=None, must_be_sa
     form. A name that does not say how it is said is good as a name: it needs
     a `spoken` form, which only a zone cannot carry. Every refusal over a
     sibling ends in a question, because which of the two the user meant is
-    theirs to answer, not the script's to decide.
+    theirs to answer, not the script's to decide. A name that would make the
+    note an assistant's instruction file (`is_instruction_name`) is refused first.
     """
+    if is_instruction_name(name):
+        raise Refusal(f'"{name}" will not work as a {kind} name: an assistant would read a note of that name as its '
+                      "instructions, and could stop reading the workspace's own. Pick another name.")
     ok, reason = is_display_name(name)
     if not ok:
         raise Refusal(f'"{name}" will not work as a {kind} name: {reason}')

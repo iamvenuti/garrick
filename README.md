@@ -86,9 +86,9 @@ At your desk, use your app's voice features or dictation. Garrick supplies the n
 
 ## Try the fictional workspace
 
-https://github.com/user-attachments/assets/54996021-8e82-4c7e-b5be-fe9be6f3167e
+https://github.com/user-attachments/assets/e7733181-8aaf-4c77-b01e-c0c24707cf94
 
-*The walkthrough, 54 seconds, with [captions](docs/assets/garrick-launch-video.srt). Recorded in Garrick 0.51.0 on the demo workspace, whose people and companies are made up. Since then the button is called Resume, and it types the request for you to send.*
+*The walkthrough, 50 seconds, with [captions](docs/assets/garrick-launch-video.srt). The app is Garrick 0.102.0 on the demo workspace, whose people and companies are made up. The note and the assistant's session are drawn for the video.*
 
 On a Mac with git, Python 3.9+ and Claude Code or Codex ready:
 

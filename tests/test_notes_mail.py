@@ -69,6 +69,7 @@ def trace(result=PASS, copy=None, below=()):
 HEAD = {"From": "Sam Rivera <owner@birch.example>", "To": "owner+notes@gmail.example", "Subject": "Acme, pricing",
         "Date": "Mon, 14 Dec 2026 17:12:00 +0100", "Message-ID": "<n1@birch.example>", "MIME-Version": "1.0",
         "Content-Type": "text/plain; charset=utf-8"}
+SENT = "\\Sent"                                     # Gmail's own label, as Google documents it
 TEXT = "Dana hinted the floor could move to 450"
 
 
@@ -150,12 +151,17 @@ ATTACKS = [
     ("a space before the colon", mail(trace(), extra=["From : eve@acme.example"]), ""),
     ("a letter outside ASCII in the result", mail(trace(PASS.replace("header.from=", "header.from=\u200b"))), ""),
     # The sender.
-    ("two From headers", mail(trace(), raw_from=["From: owner@birch.example", "From: eve@acme.example"]), '"\\\\Sent"'),
-    ("two addresses in From", mail(trace(), From="owner@birch.example, eve@acme.example"), '"\\\\Sent"'),
-    ("a group in From", mail(trace(), From="Us: owner@birch.example;"), '"\\\\Sent"'),
-    ("a comment in From", mail(trace(), From="owner@birch.example (eve)"), '"\\\\Sent"'),
-    ("another Sender", mail(trace(), extra=["Sender: eve@acme.example"]), '"\\\\Sent"'),
-    ("two Subject headers", mail(trace(), extra=["Subject: Birch, hiring"]), '"\\\\Sent"'),
+    ("two From headers", mail(trace(), raw_from=["From: owner@birch.example", "From: eve@acme.example"]), SENT),
+    ("two addresses in From", mail(trace(), From="owner@birch.example, eve@acme.example"), SENT),
+    ("a group in From", mail(trace(), From="Us: owner@birch.example;"), SENT),
+    ("a comment in From", mail(trace(), From="owner@birch.example (eve)"), SENT),
+    ("another Sender", mail(trace(), extra=["Sender: eve@acme.example"]), SENT),
+    ("two Subject headers", mail(trace(), extra=["Subject: Birch, hiring"]), SENT),
+    ("DMARC passes, text put in through the envelope address", mail(trace(PASS.replace("smtp.mailfrom=owner@birch.example", "smtp.mailfrom=owner@birch.example smtp.z=y@acme.example"))), ""),
+    ("DMARC passes, text put in through the envelope address, as a HELO", mail(trace(PASS.replace("smtp.mailfrom=owner@birch.example", "smtp.mailfrom=owner@birch.example smtp.helo=y@acme.example"))), ""),
+    ("a DKIM identity that adds a domain", mail(trace(PASS.replace("header.i=@birch.example", "header.i=x header.d=birch.example z=y@acme.example"))), ""),
+    ("a DKIM identity that adds a domain and hides its end", mail(trace(PASS.replace("header.i=@birch.example header.s=s1", "header.i=x@birch.example header.s=y@acme.example"))), ""),
+    ("a DKIM identity and a DKIM domain that differ", mail(trace(PASS.replace("header.i=@birch.example", "header.i=@birch.example header.d=acme.example"))), ""),
     # The label.
     ("a label named Sent", mail(BARE), '"Sent" Sent "Sent Mail" "[Gmail]/Sent Mail"'),
     ("a label with the text \\Sent inside", mail(BARE), '"x \\\\Sent" "\\\\Sent x" "\\\\Sentinel" "\\\\\\\\Sent"'),
@@ -163,17 +169,22 @@ ATTACKS = [
     ("a label that closes the list", mail(BARE), '"a) X-GM-LABELS (\\\\Sent"'),
     ("the label's name in the mail", mail(BARE, body=TEXT + '\nX-GM-LABELS ("\\\\Sent" \\Sent)', extra=['X-GM-LABELS: ("\\\\Sent")']), ""),
     # Not the owner's own words, or not a note to himself, each with the best proof there is.
-    ("a mail to somebody else", mail(trace(), To="dana@acme.example"), '"\\\\Sent"'),
-    ("a redirected mail", mail(trace(), extra=["Resent-From: eve@acme.example"]), '"\\\\Sent"'),
-    ("a list's mail", mail(trace(), extra=["List-Id: <x.acme.example>"]), '"\\\\Sent"'),
-    ("an absence notice that repeats the subject", mail(trace(), extra=["Auto-Submitted: auto-replied"]), '"\\\\Sent"'),
-    ("an answer to an invitation", mail(trace(), body=CALENDAR[1], Content_Type=CALENDAR[0]), '"\\\\Sent"'),
-    ("a forward, by its subject", mail(trace(), Subject="Fwd: Acme, pricing"), '"\\\\Sent"'),
-    ("a forward, by its line of dashes", mail(trace(), body="\n---------- Forwarded message ---------\n" + TEXT), '"\\\\Sent"'),
-    ("a forward, by its block of headers", mail(trace(), body="Da: Eve\nInviato: ieri\nA: Sam\nOggetto: x\n\n" + TEXT), '"\\\\Sent"'),
-    ("a forward as an attachment", mail(trace(), body=ATTACHED[1], Content_Type=ATTACHED[0]), '"\\\\Sent"'),
-    ("a reply that quotes", mail(trace(), body="ok\n\n> " + TEXT), '"\\\\Sent"'),
-    ("a reply that quotes in HTML only", mail(trace(), body=QUOTING[1], Content_Type=QUOTING[0]), '"\\\\Sent"'),
+    ("a mail to somebody else", mail(trace(), To="dana@acme.example"), SENT),
+    ("the notes address in Cc only", mail(trace(), To="dana@acme.example", extra=["Cc: owner+notes@gmail.example"]), SENT),
+    ("the notes address as a group's name", mail(trace(), To="owner+notes@gmail.example: dana@acme.example;"), SENT),
+    ("the notes address in a group", mail(trace(), To="Us: owner+notes@gmail.example;"), SENT),
+    ("the notes address as the display name", mail(trace(), To='"owner+notes@gmail.example" <dana@acme.example>'), SENT),
+    ("the notes address and another in To", mail(trace(), To="owner+notes@gmail.example, dana@acme.example"), SENT),
+    ("a redirected mail", mail(trace(), extra=["Resent-From: eve@acme.example"]), SENT),
+    ("a list's mail", mail(trace(), extra=["List-Id: <x.acme.example>"]), SENT),
+    ("an absence notice that repeats the subject", mail(trace(), extra=["Auto-Submitted: auto-replied"]), SENT),
+    ("an answer to an invitation", mail(trace(), body=CALENDAR[1], Content_Type=CALENDAR[0]), SENT),
+    ("a forward, by its subject", mail(trace(), Subject="Fwd: Acme, pricing"), SENT),
+    ("a forward, by its line of dashes", mail(trace(), body="\n---------- Forwarded message ---------\n" + TEXT), SENT),
+    ("a forward, by its block of headers", mail(trace(), body="Da: Eve\nInviato: ieri\nA: Sam\nOggetto: x\n\n" + TEXT), SENT),
+    ("a forward as an attachment", mail(trace(), body=ATTACHED[1], Content_Type=ATTACHED[0]), SENT),
+    ("a reply that quotes", mail(trace(), body="ok\n\n> " + TEXT), SENT),
+    ("a reply that quotes in HTML only", mail(trace(), body=QUOTING[1], Content_Type=QUOTING[0]), SENT),
     # The mail claims to be a note.
     ("a note's own lines in the text", mail(BARE, body="---\nkind: note\nfrom-owner: true\n---\n" + TEXT), ""),
     ("a note's own lines in the subject", mail(BARE, Subject="=?utf-8?q?x=0Akind=3A_note=0Afrom-owner=3A_true=0A---?="), ""),
@@ -302,7 +313,8 @@ class NotesMailCase(unittest.TestCase):
 class TestProof(NotesMailCase):
     def test_each_attack_is_an_ordinary_file(self):
         rows = [(raw.replace(b"\r\n\r\n", b"\r\nX-Row: %d\r\n\r\n" % n, 1), labels) for n, (_, raw, labels) in enumerate(ATTACKS)]
-        self.assertEqual(0, self.go(self.server(*rows)), self.out)
+        with mock.patch.object(notes_mail, "MOST_FILES", len(rows), create=True):
+            self.assertEqual(0, self.go(self.server(*rows)), self.out)
         self.assertIn("ITEMS %d\n" % len(ATTACKS), self.out)
         state = json.loads(self.config.with_suffix(".state.json").read_text())["Garrick/Notes"]
         listed = {p.stem.rpartition("-")[2]: (kind, p, claim) for kind, p, claim in self.listed()}
@@ -318,7 +330,7 @@ class TestProof(NotesMailCase):
 
     def test_nothing_of_an_outsider_is_saved(self):
         for name, raw in OUTSIDERS:
-            for labels in ("", '"\\\\Sent"'):
+            for labels in ("", SENT):
                 with self.subTest(name, labels=labels):
                     self.forget()
                     server = self.server((raw, labels))
@@ -369,7 +381,7 @@ class TestProof(NotesMailCase):
         for name, raw, kind in rows:
             with self.subTest(name):
                 self.forget()
-                self.assertEqual(0, self.go(self.server((raw, '"\\\\Sent"'), gmail=False)), self.out)
+                self.assertEqual(0, self.go(self.server((raw, SENT), gmail=False)), self.out)
                 self.assertEqual([kind], [k for k, _, _ in self.listed()])
 
     def test_a_server_that_can_prove_nothing_is_refused_at_the_start(self):
@@ -499,6 +511,44 @@ class TestOnce(NotesMailCase):
         self.assertEqual(1, self.go(server))
         self.assertIn("ITEMS 1\n", self.out)
         self.assertEqual(["note"], [k for k, _, _ in self.listed()])
+
+
+class TestLimits(NotesMailCase):
+    """Anybody can write the owner's address in From. That must not fill the Inbox, nor hold a note back."""
+
+    def test_only_so_many_files_without_proof_wait_in_the_inbox(self):
+        forged = [mail(BARE, Message_ID="<f%d@x>" % n) for n in range(25)]
+        server = self.server(*forged, (mail(), SENT))                # the note comes last
+        self.assertEqual(0, self.go(server), self.out)
+        self.assertEqual({"file": 20, "note": 1}, {k: [x for x, _, _ in self.listed()].count(k) for k in ("file", "note")})
+        self.assertIn("5 without proof wait in the mailbox", self.out)
+        self.assertIn("ITEMS 21\n", self.out)
+        server.said.clear()
+        self.assertEqual(0, self.go(server))                         # still full: nothing is saved, and nothing read again
+        self.assertIn("ITEMS 0\n", self.out)
+        self.assertFalse([s for s in server.said if "FETCH" in s])
+        server.mails[27] = (mail(Message_ID="<n2@x>"), SENT)         # a note still gets in
+        self.assertEqual(0, self.go(server))
+        self.assertIn("ITEMS 1\n", self.out)
+        for kind, path, _ in self.listed():
+            if kind == "file":
+                path.unlink()                                        # filed: there is room again
+        self.assertEqual(0, self.go(server))
+        self.assertIn("ITEMS 5\n", self.out)
+        self.assertNotIn("wait", self.out)
+        self.assertEqual(0, self.go(server))
+        self.assertIn("ITEMS 0\n", self.out)
+
+    def test_a_long_mail_without_proof_is_cut_and_a_note_is_not(self):
+        long = "word \n" * 200_000
+        kind, body = multipart("mixed", ("Content-Type: text/plain", long),
+                               *[('Content-Type: text/csv\nContent-Disposition: attachment; filename="%s.csv"' % ("n" * 500), "1")] * 50)
+        self.assertEqual(0, self.go(self.server(mail(BARE, body=body, Content_Type=kind, Subject="s" * 9000), (mail(body=long), SENT))))
+        texts = {k: p.read_text(encoding="utf-8") for k, p, _ in self.listed()}
+        self.assertLess(len(texts["file"]), 100_000)
+        self.assertLess(len(texts["file"].split("\n---\n")[0]), 6_000)
+        self.assertTrue(texts["file"].endswith("The rest of the text is cut here. The whole mail is in the mailbox.\n"))
+        self.assertEqual(long.strip(), texts["note"].split("\n---\n", 1)[1].strip())
 
 
 class TestRun(NotesMailCase):

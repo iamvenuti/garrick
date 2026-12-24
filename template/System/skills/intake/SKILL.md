@@ -203,11 +203,18 @@ subject, not the file. Never retry with other parties to get round it.
   helper refuses a question that names another walled zone's party or person.
 
 - **Something to read that names a party** is refused by `file-reading` with "Needs your answer first", whatever zone the
-  party is in, because every zone reads Knowledge. Leave it in its inbox and ask. No unattended run can file it there, so
-  the answer for that says how it is done:
+  party is in, because every zone reads Knowledge. Leave it in its inbox and ask. The one answer an unattended
+  run can carry out is a button, and the line says what to do otherwise:
   ```sh
-  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" --question "Is this mail published, or written to you?" \
-      --option "Written to me=File it in Meetings" --option "Published=Keep it here; say 'file this mail' in a session"
+  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" \
+      --question "Is this mail written to you? If it is published, say 'file this mail' in a session." \
+      --option "Written to me=File it in Meetings"
+  ```
+  When the refusal names another walled zone, or says the addresses cannot be read, the run cannot file it in Meetings
+  either. Then give no button:
+  ```sh
+  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" \
+      --question "This mail needs you to say where it goes: say 'file this mail' in a session."
   ```
 
 - **An item that is in the Meetings inbox or the workspace's own `Inbox/`, and whose zone the rules do not settle, gets no

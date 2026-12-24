@@ -1658,10 +1658,10 @@ def _foreign_names(ctx: dict, zone: str) -> List[str]:
 
 def ask_question(root: Path, item: Path, question: str, options: List[Tuple[str, str]], today: Optional[str] = None) -> Tuple[Path, bool]:
     """One question about an item that waits in a zone's Inbox, as a file in that zone's `Needs you` folder, in the form the
-    status page lists: a bold line to ask, a button for each option, and the item's name. (the question's file, whether it
-    was written now). The item stays where it is. An item in the Meetings inbox or the workspace's own Inbox gets none: no
-    zone holds a question about it, so it is left for a visible session. The words name nothing of a walled zone but the
-    item's own; a question already open for the item is not asked twice."""
+    status page lists: a bold line to ask, a button for each option, and the item's name. With no option the page shows the
+    line and *Not now*: for an item no background run can file. (the question's file, whether it was written now). The item
+    stays where it is. An item in the Meetings inbox or the workspace's own Inbox gets none: no zone holds a question about
+    it, so it is left for a visible session. The words name nothing of a walled zone but the item's own; a question already open for the item is not asked twice."""
     item = Path(item)
     item = item if item.is_absolute() else root / item
     where, zone = place_of(root, item)
@@ -1672,8 +1672,8 @@ def ask_question(root: Path, item: Path, question: str, options: List[Tuple[str,
     question = " ".join(str(question or "").split())
     if not question or len(question) > MOST_ASK or "**" in question:
         raise Refusal("Ask in one short line, with no bold marks.")
-    if not 1 <= len(options) <= MOST_OPTIONS:
-        raise Refusal("Give from one to %d answers." % MOST_OPTIONS)
+    if len(options) > MOST_OPTIONS:
+        raise Refusal("Give %d answers at most." % MOST_OPTIONS)
     clean = []
     for label, does in options:
         label, does = " ".join(str(label).split()), " ".join(str(does).split())
@@ -1769,7 +1769,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     a = sub.add_parser("ask", help="an unattended run's question about one item in a zone's Inbox, as a Needs you file")
     a.add_argument("--file", required=True, help="the item, in Zones/<Zone>/Inbox/")
     a.add_argument("--question", required=True, help="one short line, such as: Acme Review or Acme Renewal?")
-    a.add_argument("--option", action="append", default=[], metavar="LABEL=WHAT_IT_DOES", help="one answer; repeat for each")
+    a.add_argument("--option", action="append", default=[], metavar="LABEL=WHAT_IT_DOES", 
+                   help="one answer a background run can carry out; repeat for each, or leave out when there is none")
     l = sub.add_parser("learn", help="record that mail from a domain belongs to a party")
     l.add_argument("--domain", required=True)
     l.add_argument("--party", required=True)

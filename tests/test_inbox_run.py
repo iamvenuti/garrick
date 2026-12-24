@@ -814,9 +814,17 @@ class TestTheQuestion(RunCase):
     def test_a_label_and_the_number_of_answers_are_held(self):
         self.drop("Work", "a.eml")
         item = self.work / "Inbox" / "a.eml"
-        for options in ([], [("x", "does")], [("Not now", "does")], [("a]b", "does")], [("A", "d"), ("a", "d")], [("L%d" % i, "d") for i in range(7)]):
+        for options in ([("x", "does")], [("Not now", "does")], [("a]b", "does")], [("A", "d"), ("a", "d")], [("L%d" % i, "d") for i in range(7)]):
             with self.assertRaises(intake.Refusal, msg=options):
                 intake.ask_question(self.root, item, "Which one?", options)
+
+    def test_a_question_a_background_run_can_act_on_in_no_way_has_no_button_but_not_now(self):
+        self.drop("Work", "a.eml")
+        q, fresh = intake.ask_question(self.root, self.work / "Inbox" / "a.eml", "Say 'file this mail' in a session.", [])
+        self.assertTrue(fresh)
+        import status_rows
+        [row] = [r for r in status_rows.question_needs(self.root, dt.date.today()) if r["q"].endswith(q.name)]
+        self.assertEqual((["Not now"], "Say 'file this mail' in a session."), ([b["label"] for b in row["buttons"]], row["text"]))
 
 
 class TestStarting(RunCase):
@@ -890,7 +898,8 @@ class TestStarting(RunCase):
         jobs = (REPO / "extras" / "jobs")
         for f in jobs.glob("*.py"):
             self.assertNotIn("inbox_run", f.read_text(), f.name)
-            self.assertNotIn("intake.py ask", f.read_text(), f.name)
+            if f.name != "reading_sweep.py":                # it writes a question for a party's mail it may not file, and files nothing by it
+                self.assertNotIn("intake.py ask", f.read_text(), f.name)
 
 
 class TestTheRow(unittest.TestCase):

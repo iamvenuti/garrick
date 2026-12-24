@@ -99,7 +99,7 @@ On the home server, the jobs run as they do on one computer, and `check.py` warn
 
 ## Two computers that both run sessions
 
-The setup above is for a laptop that only reads. If you work and commit on two computers, such as a desktop and a laptop that both hold their own clone, each one keeps its own record of your sessions: Claude Code deletes its transcripts after 30 days, and only the computer where a session ran can read them.
+The setup above is for a laptop that only reads. If you work and commit on two computers, such as a desktop and a laptop that both hold their own clone, each one keeps its own record of your sessions: the assistant deletes its transcripts after 30 days by default, and only the computer where a session ran can read them.
 
 - On one computer, load `gr-nightly` ([the nightly job](extras/scheduled-jobs.md#the-nightly-job)). It does the whole night's work, commits included.
 - On the other, load `gr-sessions` instead. It records effort and saves your sessions, and does nothing else: no commit, no assistant, no release check.

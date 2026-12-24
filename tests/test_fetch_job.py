@@ -36,6 +36,14 @@ sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
 import view_status  # noqa: E402
 
 
+def setUpModule():
+    test_update.setUpModule()
+
+
+def tearDownModule():
+    test_update.tearDownModule()
+
+
 def py(code: str) -> list:
     return [sys.executable, "-c", code]
 

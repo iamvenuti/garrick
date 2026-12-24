@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-24
+
 ### Added
 
 - `save`, a tool for an assistant on a remote connection: it saves a note, a to-do change, a park, a wake or a checkpoint in one call instead of three, so a chat that asks before each call asks once. It takes up to ten changes in one zone. All of them are checked before the first one runs, and each has its receipt. A rename and a move still show a preview first (#963).

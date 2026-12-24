@@ -59,11 +59,13 @@ A thought about a piece of work comes up away from the desk. It is not a convers
 - Gmail marks it as sent from this mailbox.
 - The mail server that received it wrote, in its own part of the mail, that DMARC, SPF and DKIM all passed for your address.
 
-A mail from one of your addresses without that proof is saved as an ordinary file, which says why. The same happens to a forward, a reply that quotes, an automatic answer and a mail addressed to somebody else, because those hold other people's words or were not meant as notes. A mail from anybody else is not saved. No mail is deleted, and attachments stay in the mailbox: the note only names them.
+A mail from one of your addresses without that proof is saved as an ordinary file, which says why. Send a note to your notes address alone: a mail with a second To address, or with your notes address in Cc, is an ordinary file too. The same happens to a forward, a reply that quotes, an automatic answer and a mail addressed to somebody else, because those hold other people's words or were not meant as notes. A mail from anybody else is not saved. No mail is deleted, and attachments stay in the mailbox: the note only names them.
+
+Anybody can write your address in a mail, so these files have a limit. The text of each is cut at 50,000 characters, and at most 20 of them wait in the Inbox. The next ones stay in the mailbox until you file or delete some, and the run says how many wait. A proved note is never cut or held back.
 
 If a note from your work address keeps arriving as an ordinary file, your company's mail probably does not pass all three checks. Send the note from the mailbox itself instead.
 
-**What the proof does not cover.** DMARC speaks for a whole domain. Someone who can send mail as you from your own domain's servers, such as a mail administrator, can pass it. List only addresses on domains you trust that far. Never import or copy mail into the notes mailbox (a mail program's copy, an import or a move from another account): a mail that the server did not deliver carries only its sender's own headers, and they can claim any proof.
+**What the proof does not cover.** DMARC speaks for a whole domain. Someone who can send mail as you from your own domain's servers, such as a mail administrator, can pass it. List only addresses on domains you trust that far. Keep the notes mailbox for mail that was delivered to it. Never import or copy mail into it (a mail program's copy, an import or a move from another account): such a mail brings its sender's own headers, and the script cannot tell them from the server's.
 
 **Which servers it works with.** Gmail works as it is. Another server works only if it writes its `Authentication-Results` header above every `Received` line. Look at the source of a mail you received to see the order and the name. If the header is lower down, every note is saved as an ordinary file. With no `authserv_id` for such a server, the script stops and says so.
 

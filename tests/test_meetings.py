@@ -313,7 +313,7 @@ class PastedNotesTest(unittest.TestCase):
         self.ws.close()
 
     def test_the_skill_names_the_file_as_land_does(self):
-        text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        text = (SKILL_DIR / "reference" / "file.md").read_text(encoding="utf-8")
         pasted = text.split("\n## Notes pasted in\n", 1)[1].split("\n## ", 1)[0]
         self.assertIn("`Wikis/Meetings/raw/inbox/<YYMMDD-slug>.txt`", pasted)
         self.assertIn("(`260915-cobalt-renewal.txt`)", pasted)

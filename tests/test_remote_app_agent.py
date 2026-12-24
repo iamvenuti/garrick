@@ -1,4 +1,4 @@
-"""Remote access (preview): the launch agent registered by Garrick.app, so that Login Items names Garrick and not python3 (R4, #848).
+"""Remote access: the launch agent registered by Garrick.app, so that Login Items names Garrick and not python3 (R4, #848).
 
     cd tests && python3 -m unittest test_remote_app_agent
 

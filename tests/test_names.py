@@ -178,7 +178,7 @@ class TheAlwaysLoadedFiles(unittest.TestCase):
             text = self.read("System/skills/%s/SKILL.md" % skill)
             self.assertRegex(text, r"People, Aliases\s*\| `System/names.md`|People and Aliases\)? in `System/names.md`|`System/names.md`", skill)
         self.assertIn("Look it up in Aliases** (`System/names.md`, or `System/context.md` until the update has moved them)", self.read("System/skills/threads/SKILL.md"))
-        self.assertIn("People and Aliases of `System/names.md`", self.read("System/skills/intake/SKILL.md"))
+        self.assertIn("People and Aliases of `System/names.md`", self.read("System/skills/intake/reference/note.md"))
 
     def test_a_workspace_not_yet_moved_is_told_both_places(self):
         """C2: after an update and before the yes, People and Aliases are still in context.md."""

@@ -207,6 +207,17 @@ class BriefingTest(unittest.TestCase):
         self.assertEqual([("Pricing: Send the sheet to Dana", "overdue", 8)],
                          [(x["said"], x["state"], x["late"]) for x in todo["open"]])
 
+    def test_only_the_lists_own_example_is_left_out(self):
+        """A line of the user's that holds <action> among its words is theirs, in the briefing and on the Todo tab."""
+        spec = importlib.util.spec_from_file_location("garrick_view_todo", str(TOOL.with_name("view_todo.py")))
+        view_todo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(view_todo)
+        for reader in (br, view_todo):
+            for line in ("- [ ] [[<Thread>]]: <action> 📅 2026-10-01", "[[<Thread>]]: <action>", "- [ ] <action>", "<action>"):
+                self.assertTrue(reader.EXAMPLE.search(line), (reader.__name__, line))
+            for line in ("- [ ] [[Pricing]]: Replace the <action> placeholder", "Replace the <action> placeholder"):
+                self.assertFalse(reader.EXAMPLE.search(line), (reader.__name__, line))
+
     def test_a_todo_line_alone_is_a_change(self):
         launch = self.by_name(self.gather(days=7))["Launch"]
         self.assertEqual([], launch["commits"])

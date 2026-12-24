@@ -2,7 +2,7 @@
 
 Use your phone to ask about the Garrick files on your computer. For example, before a call while away from home, ask “Open Supplier Review, Next Call. What do I owe them? Answer briefly; do not change anything.” Include the project so the assistant knows which party's work the answer is for.
 
-Set up and test the desk workflow first. The routes below belong to the assistant provider; Garrick does not install or enable them. Garrick also has a remote service of its own, [remote access (preview)](remote-access.md), which you turn on in Settings at the Mac: it serves the workspace to an assistant with its own sign-in, and limits what a phone may see to a reach you set.
+Set up and test the desk workflow first. The routes below belong to the assistant provider; Garrick does not install or enable them. Garrick also has a remote service of its own, [remote access](remote-access.md), which you turn on in Settings at the Mac: it serves the workspace to an assistant with its own sign-in, and limits what a phone may see to a reach you set.
 
 ## Codex and remote voice on iPhone
 
@@ -19,6 +19,10 @@ Leave the host app running and the computer awake, online and preferably plugged
 Claude Code Remote Control can connect a local terminal session to Claude on your phone, without installing the Claude desktop app. In a signed-in session opened on your Garrick workspace, run `/remote-control` and follow the displayed link or QR code. In Claude Desktop's local Code session, the same command is available. Eligibility depends on the account and organization settings. Follow [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control).
 
 Keep the computer and the local session running. Use typing or mobile dictation for prompts; do not assume that remote access also supplies the same live voice experience as Codex.
+
+## A message when something waits for you
+
+Garrick can send one Telegram message when a session needs you and nobody is at the Mac. The message has a link that starts a Claude voice conversation on your iPhone, with one tap. It needs a paired Telegram chat and a small iPhone shortcut named `Garrick`, whose one action is Claude's **Start Voice Conversation**. It is off until you turn it on in Settings, under Notifications. [A message when you are away](telegram.md#a-message-when-you-are-away) says how to make the shortcut and when a message comes.
 
 ## Test before leaving home
 

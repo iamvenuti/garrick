@@ -911,6 +911,27 @@ class AssistantPairs(ServiceCase):
         self.assertIsNone(client.jwks_uri)
         self.assertEqual(["authorization_code", "refresh_token"], client.grant_types)
 
+    def test_the_document_is_kept_an_hour_and_then_needed_again(self):
+        """What the page says under Known limits: with the site out of reach the client is known for that hour, then not until the site answers."""
+        import asyncio
+        now, up = [1000.0], [True]
+
+        async def fetch(url):
+            if not up[0]:
+                raise OSError("down")
+            return self.CHAT
+        prov = mod("provider").Provider(self.store, "https://home.example.test", "https://home.example.test/mcp", lambda: True, fetch, lambda: now[0])
+        known = lambda: asyncio.run(prov.get_client(self.URL)) is not None
+        self.assertTrue(known())
+        up[0] = False
+        now[0] += 3590
+        self.assertTrue(known())
+        now[0] += 20
+        self.assertFalse(known())
+        up[0] = True
+        now[0] += 61
+        self.assertTrue(known())
+
     def test_none_must_be_an_offered_method(self):
         doc = json.loads(self.CHAT)
         p = mod("provider")

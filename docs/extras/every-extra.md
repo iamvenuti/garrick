@@ -12,7 +12,7 @@ Each extra says in its own manifest, `extras/<name>/extra.json`, what it needs, 
 | [The zone guard and the other hooks](../../extras/hooks/README.md) | python3, Claude Code or Codex | About five minutes: add the hooks to your assistant's settings | Nothing | Nothing |
 | [The Garrick band](../../extras/mods/README.md) | Claude Code | None: the install and the update turn it on | Nothing | Nothing |
 | [Mail and Telegram](ways-in.md) | the Garrick App, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To the company behind your assistant: a request from the chat, and what the assistant reads to answer it |
-| [Remote access (preview)](remote-access.md) | the Garrick App, an address | About twenty minutes, in Settings › Remote access | Nothing from Garrick. A relay or a server of your own may charge | To a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json` |
+| [Remote access](remote-access.md) | the Garrick App, an address | About twenty minutes, in Settings › Remote access | Nothing from Garrick. A relay or a server of your own may charge | To a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json` |
 
 ## The Garrick App
 
@@ -86,7 +86,9 @@ The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: 
 - **Leaves this Mac:** to the company behind your assistant: a request from the chat, and what the assistant reads to answer it.
 - **The check looks for:** the Telegram receiver is loaded.
 
-## Remote access (preview)
+<a id="remote-access-preview"></a>
+
+## Remote access
 
 Garrick's own service that lets an assistant on a phone or another computer read your workspace and save a note or a Todo action, with a reach you set at the Mac. [Its page](remote-access.md) says how to set it up.
 

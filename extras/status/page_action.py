@@ -386,7 +386,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "count-card",
          "first-steps",
          "remote",
-         "wrap", "session-url")
+         "wrap", "session-url", "look-now")
 SKIP = {"archive", "_template", ".git", ".obsidian", ".trash"}
 # The ways to open a thread Settings lists: the note's own link, Explore's Preview (#219),
 # which is switched on and off with them but opens nothing, then status.py's LAUNCHERS.
@@ -2130,6 +2130,8 @@ def save_settings(ws: Path, req: dict) -> str:
             raise Refused("cannot find System/tools/notifications.py, or it is older than this page; update Garrick")
         try:
             new["notifications"] = notify.clean(req["notifications"])
+            if callable(getattr(notify, "with_phone", None)):
+                new["notifications"] = notify.with_phone(ws, new["notifications"])      # the phone choice has its own verb (#966)
         except ValueError as e:
             raise Refused(str(e))
     if "memory" in req:
@@ -2207,7 +2209,7 @@ def machine_lib(ws: Path):
     return box._machine(ws) if box is not None else None
 
 
-REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename")
+REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end")
 REMOTE_READS = ("waiting",)       # asks for the panel as it is now, and changes nothing: opening Settings › Remote access reads the waiting sign-ins again (#827)
 REMOTE_NOT_INSTALLED = "Remote access is not installed."
 
@@ -2242,7 +2244,7 @@ def remote_view(ws: Path, mod=None):
 
 
 def remote_access(ws: Path, req: dict) -> dict:
-    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, done by the extra's own
+    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, sessions, sessions-end, done by the extra's own
     settings_actions.run(ws, req) -> dict. Only the app's bridge sends it (PAGE_ONLY), so no remote caller, session or
     ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
     The reply carries `remote_view`, the panel read again after the action, a refusal's too."""
@@ -2512,7 +2514,10 @@ ANSWER_WORDS = {"faster": "Faster", "balanced": "Balanced", "fuller": "Fuller"}
 def set_channel_answers(ws: Path, req: dict) -> str:
     """Settings › Ask and Telegram › Answers (#683): `channel`, `ask` or `telegram`, takes `answers`, `faster`, `balanced` or
     `fuller`, saved as the tier and effort channels.ANSWERS gives it, through the same check and save as Settings' channels.
-    The channel's autonomy stays as kept. Custom is no choice to send: it is only what another stored pair shows as."""
+    The channel's autonomy stays as kept. Custom is no choice to send: it is only what another stored pair shows as.
+    `away`, on or off and for `telegram` alone (#966), is Settings › Notifications › Tell my phone: see set_phone_notice()."""
+    if "away" in req:
+        return set_phone_notice(ws, req)
     lib = channels_lib()
     channel, answers = req.get("channel"), req.get("answers")
     if channel not in lib.CHANNELS:
@@ -2535,6 +2540,33 @@ def set_channel_answers(ws: Path, req: dict) -> str:
     except ValueError as e:
         raise Refused("%s; update Garrick to keep it" % e)
     return "Answers for %s: %s" % ("Ask" if channel == "ask" else "Telegram", ANSWER_WORDS[answers])
+
+
+def set_phone_notice(ws: Path, req: dict) -> str:
+    """Whether a session that waits sends one Telegram message when nobody is at the Mac (#966). It leaves this computer, so
+    it is the app's alone (PAGE_ONLY): `settings`, which a session may send, refuses it. On only with a chat paired."""
+    if req.get("channel") != "telegram" or not isinstance(req["away"], bool) or "answers" in req:
+        raise Refused("telling your phone is on or off, for Telegram")
+    notify = notifications_lib(ws)
+    if notify is None or not callable(getattr(notify, "set_phone", None)):
+        raise Refused("cannot find System/tools/notifications.py, or it is older than this page; update Garrick")
+    if req["away"]:
+        try:
+            spec = importlib.util.spec_from_file_location("garrick_phone_delivery", str(Path(__file__).resolve().parent / "telegram_delivery.py"))
+            delivery = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(delivery)
+            paired = delivery.pairing(ws)
+        except Exception:
+            paired = None
+        if paired is None:
+            raise Refused("No Telegram chat is paired with this workspace. Pair one first.")
+    keep = prefs()
+    keep.migrate(ws)
+    try:
+        notify.set_phone(ws, req["away"])
+    except (OSError, ValueError) as e:
+        raise Refused("%s; update Garrick to keep it" % e)
+    return "Garrick messages your phone when you are away." if req["away"] else "Garrick does not message your phone."
 
 
 _CHANNELS = None
@@ -6146,6 +6178,39 @@ def fix_finding(ws: Path, req: dict) -> str:
     return "Fixed: %s" % "; ".join(str(i.get("said") or i.get("line") or "") for i in fixed)
 
 
+def look_now(ws: Path) -> object:
+    """*Look now* on the Context tab (#969): Nurture over the whole workspace, started in the background and not waited for,
+    as `fix` runs it (GARRICK_HEADLESS=1, so drift is read from what drift.py last saved). It lists and records; it applies
+    no fix and calls no assistant. Nothing of the request is used. One run at a time: the run holds the lock, and a second
+    press says that it is looking already."""
+    tool = ws / "System" / "tools" / "nurture.py"
+    if fcntl is None or not tool.is_file():
+        raise Refused("System/tools/nurture.py is missing; update Garrick")
+    folder = ws / "System" / "generated" / "nurture"
+    folder.mkdir(parents=True, exist_ok=True)
+    if '"look"' not in tool.read_text(encoding="utf-8", errors="replace"):      # a kept older nurture.py has no such step: the run would only fail
+        (folder / "look.state").write_text('{"state": "failed"}\n', encoding="utf-8")        # so that the pane says it, and not only the toast
+        raise Refused("System/tools/nurture.py is older than this button, so Garrick cannot look: ask your assistant to merge the update")
+    fd = os.open(str(folder / "look.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return {"say": "Garrick is looking already."}
+        state = folder / "look.state"
+        state.write_text('{"state": "running"}\n', encoding="utf-8")
+        try:
+            subprocess.Popen([sys.executable, str(tool), "--root", str(ws), "look"], cwd=str(ws), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=(fd,),
+                             env=dict(os.environ, GARRICK_HEADLESS="1"))
+        except OSError:
+            state.write_text('{"state": "failed"}\n', encoding="utf-8")
+            raise Refused("Garrick could not start looking")
+    finally:
+        os.close(fd)            # the run holds its own copy of the open lock
+    return {"say": "Garrick is looking through your workspace."}
+
+
 # ---- an answer to a finding on the queue (#535) ------------------------------------------------------------------
 _FQ = None
 FINDING_RUN = 240       # seconds a history.py or check.py run may take, apart from its commit
@@ -6874,6 +6939,8 @@ def act(ws: Path, req, today=None, now=None):
         return example(ws, req)
     if req["verb"] == "fix":
         return fix_finding(ws, req)
+    if req["verb"] == "look-now":
+        return look_now(ws)
     if req["verb"] == "count-card":
         return count_card(ws, req)
     if req["verb"] == "first-steps":
@@ -6937,7 +7004,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
              "first-steps",
              "session-url",
              "band-update", "hooks-refresh",
-             "remote")
+             "remote", "look-now")
 
 
 # What a remote assistant is refused (#701), on top of everything `via != "page"` is refused already (PAGE_ONLY, a party,

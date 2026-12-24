@@ -17,6 +17,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -148,7 +149,7 @@ def seed(fx, **over):
 
 def remote_view(status="on", **over):
     """What `view_settings.remote()` says of the extra, for a connection with one walled zone and one open one; invented names."""
-    v = {"installed": True, "name": "Remote access", "label": "Preview", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
+    v = {"installed": True, "name": "Remote access", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
          "address": {"adapter": "relay", "url": "https://relay.acme.example", "connector": "https://relay.acme.example/mcp"}, "pairing": {"waiting": True, "locked": False, "request": ""},
          "requests": [{"id": "r1", "name": "Acme phone", "started": "10:02"}, {"id": "r2", "name": "Birch tablet", "started": "10:07"}],
          "steps": [{"key": "pick", "done": True, "text": "Choose how your assistant reaches this Mac", "note": ""}, {"key": "code", "done": False, "text": "Show a code", "note": "Once, for five minutes"}],
@@ -929,16 +930,17 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
     page's request: enable, pause, resume, off, pair, zone and revoke."""
     need_screen()
     try:
-        feed(d, seed(fx, remote={"installed": False, "name": "Remote access", "label": "Preview"}))
+        feed(d, seed(fx, remote={"installed": False, "name": "Remote access"}))
         view(d, "remote")
         items = ax_wait(d, "set-remote-add")
         assert val(items, "set-remote-state") == "Not installed"
         press(d, "set-remote-add")
         assert state(d)["handed"][-1].startswith("copy the folder extras/remote of my Garrick download"), state(d)["handed"]
-        feed(d, seed(fx, remote=remote_view("on")))
+        feed(d, seed(fx, remote=dict(remote_view("on"), label="Preview")))          # an extra from before 0.106.0 still sends its label: the app draws none
 
         def check(items):
             assert val(items, "set-heading") == "Remote access" and val(items, "set-remote-state").lower() == "on"
+            assert not [i for i in items if "preview" in str(val(items, i)).lower()] and "set-hint-remote-pill" not in items, "the pane still says Preview (#968)"
             assert "https://relay.acme.example/mcp" == val(items, "set-remote-address")
             assert "set-remote-pair" in items and "set-remote-pause" in items and "set-remote-off" in items and "set-remote-enable" not in items
             assert "set-remote-revoke-g1" in items and "set-remote-request-r1" in items
@@ -1848,7 +1850,7 @@ def case_settings_remote_access_is_spaced_as_the_other_sections(d, fx, base):
                 _, py, _, ph = frame(items, "set-remote-state")
                 if abs((py + ph / 2) - (ly + lh / 2)) > 2:
                     wrong.append("the pill's mid-line (%.1f) is not level with the name's (%.1f)" % (py + ph / 2, ly + lh / 2))
-                pairs = (("set-hint-remote-pill", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
+                pairs = (("set-remote-state", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
                          ("set-note-remote-waiting", "set-remote-steps"), ("set-remote-steps", "set-remote-grant-g1"))
                 for a, b in pairs:
                     if a not in items or b not in items:
@@ -2331,3 +2333,189 @@ CASES_REMOTE_0990 = [
 CASES.extend(CASES_REMOTE_0990)
 CASES.append(("Settings, the dictation key message names the pane of the version and opens it", case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_opens_it))
 CASES.append(("Settings, Remote access gives one connection several walled zones, each after its notice", case_settings_remote_access_gives_one_connection_several_walled_zones))
+
+
+# ---- away-01060 (#966): the one notice that leaves this computer ----------------------------------------------------------
+
+def phone_doc(fx, paired, on):
+    doc = seed(fx)
+    doc["notifications"]["notify_set_up"] = True
+    doc["notifications"]["settings"]["tell"]["needs-you"] = True
+    doc["notifications"]["settings"]["phone"], doc["notifications"]["phone_paired"] = on, paired
+    return doc
+
+
+PHONE_WHAT = "When a session needs you and this computer is locked or not in use: one Telegram message that names the thread, with a link to Claude."
+SESSIONS_WARNING = ("A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. "
+                    "What your Claude Code settings allow runs without asking.")
+
+
+def seen(d, items, idents):
+    """What the window's own picture shows of each element: (its ground, the pixel farthest from it). No screen is read."""
+    px = sys.modules["app_check_status"].png_pixels
+    out = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        shot = Path(tmp) / "window.png"
+        got = d.ask("settingsshot", path=str(shot))
+        assert got.get("ok"), "no picture of the Settings window: %s" % got
+        w, h, rows = px(shot)
+    win = d.ask("settingsax")["win"]                       # the tree's places are the screen's, the picture is the window's with its title bar
+    scale = w / win["w"]
+    left, top = win["x"], win["y"] - (h / scale - win["h"])
+    for ident in idents:
+        x, y, wide, high = frame(items, ident)
+        x, y = x - left, y - top
+        part = [row[int(x * scale):int((x + wide) * scale)] for row in rows[int(y * scale):int((y + high) * scale)]]
+        assert part and part[0], "%s is not in the picture" % ident
+        flat = [p for row in part for p in row]
+        ground = max(set(flat), key=flat.count)
+        out[ident] = (ground, max(flat, key=lambda p: sum((a - b) ** 2 for a, b in zip(p, ground))))
+    return out
+
+
+def contrast(a, b):
+    def lum(c):
+        r, g, b = [(v / 255 / 12.92 if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4) for v in c]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def reads_well(d, items, idents):
+    """Each of these lines is drawn with 4.5 to 1 or more against its ground."""
+    weak = {i: round(contrast(*c), 2) for i, c in seen(d, items, idents).items() if contrast(*c) < 4.5}
+    assert not weak, "lines that must be read are drawn too faint: %s" % weak
+
+
+def greyed(d, items, shut, free):
+    """The box that cannot be pressed is filled with another colour than one that can."""
+    got = seen(d, items, [shut, free])
+    a, b = got[shut][0], got[free][0]
+    assert sum(abs(x - y) for x, y in zip(a, b)) >= 30, "%s cannot be pressed and looks as %s does: %s and %s" % (shut, free, a, b)
+
+
+def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb(d, fx, base):
+    """B4 (#966): with no chat paired the box is off, greyed out, and says what to do; paired it is off until pressed, and a press sends the app's own
+    verb and nothing with the other notices; on it is on; a chat gone since leaves it open to be turned off, and an older helper draws no row."""
+    need_screen()
+    try:
+        def says(items):              # one line under the row, always there, two lines of text at most at the least width
+            assert txt(items.get("set-nt-phone-what", {"value": "", "label": ""})) == PHONE_WHAT, "the row does not say what is sent and when"
+            assert frame(items, "set-nt-phone-what")[3] <= 40, "the line under the row takes %.0f points" % frame(items, "set-nt-phone-what")[3]
+        feed(d, phone_doc(fx, False, False))
+
+        def none(items):
+            assert not on(items, "set-nt-phone") and not items["set-nt-phone"]["enabled"], "the box is open with no chat paired"
+            assert txt(items["set-hint-nt-phone"]) == "Connect a Telegram chat first. Ask your assistant to set it up.", txt(items["set-hint-nt-phone"])
+            says(items)
+            reads_well(d, items, ["set-hint-nt-phone", "set-nt-phone-what"])
+            greyed(d, items, "set-nt-phone", "set-nt-needs-you")
+        each_view(d, "notify", none, shot="Notifications, phone not paired", shots=SIZES)
+        feed(d, phone_doc(fx, True, False))
+
+        def off(items):
+            assert not on(items, "set-nt-phone") and items["set-nt-phone"]["enabled"] and "set-hint-nt-phone" not in items, items["set-nt-phone"]
+            says(items)
+        each_view(d, "notify", off, shot="Notifications, phone off", shots=SIZES)
+        sent(d)
+        press(d, "set-nt-phone")
+        assert sent(d) == [{"verb": "channel-answers", "channel": "telegram", "away": True}]
+        assert on(ax(d), "set-nt-phone")
+        press(d, "set-nt-finished")
+        got = sent(d)
+        assert len(got) == 1 and got[0]["verb"] == "settings" and "phone" not in got[0]["notifications"], got
+        each_view(d, "notify", lambda items: on(items, "set-nt-phone") or (_ for _ in ()).throw(AssertionError("the box is not on")),
+                  shot="Notifications, phone on", shots=SIZES)
+        feed(d, phone_doc(fx, False, True))
+        time.sleep(0.5)
+        assert ax(d)["set-nt-phone"]["enabled"], "a chat gone since holds the box on"
+        press(d, "set-nt-phone")
+        assert sent(d) == [{"verb": "channel-answers", "channel": "telegram", "away": False}]
+        older = phone_doc(fx, True, False)
+        del older["notifications"]["settings"]["phone"]
+        feed(d, older)
+        time.sleep(0.5)
+        assert "set-nt-phone" not in ax(d), "an older helper's document draws the row"
+    finally:
+        clean(d)
+
+
+CASES.append(("Settings, Tell my phone is off until a chat is paired and sends its own verb", case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb))
+
+
+def sessions_view():
+    """Remote access on with the switch for a Claude Code session (#952) off, on, and not to be turned on; the third card is an extra's from before, with none."""
+    v = named_view()
+    v["grants"] = [dict(v["grants"][0], sessions={"on": False, "cannot": ""}), dict(v["grants"][1], sessions={"on": True, "cannot": "", "open": 2}),
+                   dict(v["grants"][2], kind="reader", classes=["read"], sessions={"on": False, "cannot": "This connection only reads, so it cannot start a session."}),
+                   dict(v["grants"][2], id="g4", short="90ab12cd")]
+    return v
+
+
+def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on(d, fx, base):
+    """B2 (#952): each card has its own switch, off until pressed; a press sends that card's id and what was asked. One that cannot be turned on is greyed out and says why;
+    one that is on with a reason against it can still be turned off, and a card of an older extra has no switch."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=sessions_view()))
+
+        def check(items):
+            assert not on(items, "set-remote-sessions-g1") and items["set-remote-sessions-g1"]["enabled"], "the switch is not off and open"
+            assert on(items, "set-remote-sessions-g2"), "a switch that is on is drawn off"
+            for g in ("g1", "g2"):          # what it gives away is read before the box, what turning it off does after it
+                assert val(items, "set-remote-sessions-warning-" + g) == SESSIONS_WARNING, val(items, "set-remote-sessions-warning-" + g)
+                assert gap(items, "set-remote-sessions-warning-" + g, "set-remote-sessions-" + g) >= 0, "the warning does not stand above the box"
+                assert val(items, "set-remote-sessions-hint-" + g) == "Turning this off ends no session that is open."
+                assert gap(items, "set-remote-sessions-" + g, "set-remote-sessions-hint-" + g) >= -4, "what turning it off does is not under the box"
+            assert val(items, "set-remote-sessions-open-g2") == "2 sessions are open." and "set-remote-sessions-open-g1" not in items, "the open sessions are not counted"
+            assert not on(items, "set-remote-sessions-g3") and not items["set-remote-sessions-g3"]["enabled"], "one that cannot be turned on is open"
+            assert val(items, "set-remote-sessions-hint-g3") == "This connection only reads, so it cannot start a session."
+            assert "set-remote-sessions-warning-g3" not in items, "a switch that cannot be turned on has the warning"
+            assert "set-remote-sessions-g4" not in items, "an older extra's card has the switch"
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1500, dark)
+                items = ax_wait(d, "set-remote-sessions-g1")
+                check(items)
+                held_inside(items, width)
+                if SHOTS["dir"]:
+                    shoot(d, "Remote access, a session at %d" % width, dark)
+        shut = sessions_view()                # the one that cannot be turned on first, so that it and the next card are both in the window
+        shut["grants"] = shut["grants"][2:3] + shut["grants"][:2]
+        feed(d, seed(fx, remote=shut))
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1500, dark)
+                items = ax_wait(d, "set-remote-sessions-g3")
+                reads_well(d, items, ["set-remote-sessions-hint-g3", "set-remote-sessions-warning-g1", "set-remote-sessions-hint-g1"])
+                greyed(d, items, "set-remote-sessions-g3", "set-remote-sessions-g1")
+                if SHOTS["dir"]:
+                    shoot(d, "Remote access, a session that cannot be turned on at %d" % width, dark)
+        feed(d, seed(fx, remote=sessions_view()))
+        view(d, "remote", 1280, 1500, False)
+        ax_wait(d, "set-remote-sessions-g1")
+        sent(d)
+        press(d, "set-remote-sessions-g1")
+        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g1", "on": True}]
+        press(d, "set-remote-sessions-g2")
+        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
+        press(d, "set-remote-sessions-end-g2")
+        assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}]
+        gone = sessions_view()
+        gone["grants"][1]["sessions"]["open"] = 1
+        gone["grants"][1]["sessions"]["cannot"] = "Claude Code is not on this Mac."
+        feed(d, seed(fx, remote=gone))
+        time.sleep(0.5)
+        items = ax_wait(d, "set-remote-sessions-g2")
+        assert items["set-remote-sessions-g2"]["enabled"], "one that is on cannot be turned off"
+        assert val(items, "set-remote-sessions-open-g2") == "1 session is open.", "one open session is not counted"
+        press(d, "set-remote-sessions-g2")
+        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+CASES.append(("Settings, Remote access lets a connection start a session only when it is turned on",
+              case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on))

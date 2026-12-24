@@ -251,9 +251,9 @@ def own_way(lib, jobs: Optional[Dict[str, dict]]) -> Dict[str, str]:
     return out
 
 
-def notifications(root: Path, jobs: Optional[Dict[str, dict]] = None) -> Optional[dict]:
-    """The six notices and their switches, the minutes a long task takes, quiet hours (notifications.py), and which rows a
-    job sends its own way. None where notifications.py is not there."""
+def notifications(root: Path, jobs: Optional[Dict[str, dict]] = None, extras: Optional[Path] = None) -> Optional[dict]:
+    """The six notices and their switches, the minutes a long task takes, quiet hours (notifications.py), which rows a
+    job sends its own way, and whether a Telegram chat is paired (`phone_paired`, #966; never which). None where notifications.py is not there."""
     lib = notify_lib(root)
     if lib is None or not hasattr(lib, "TELL"):
         return None
@@ -261,8 +261,19 @@ def notifications(root: Path, jobs: Optional[Dict[str, dict]] = None) -> Optiona
         cfg = lib.settings(root)
     except Exception:
         return None
+    if callable(getattr(lib, "with_phone", None)):            # a notifications.py older than the phone choice has none, and no row is drawn
+        cfg = dict(cfg, phone=cfg.get("phone") is True)
     return {"settings": cfg, "tell": [[e, label] for e, label in lib.TELL], "after_max": lib.AFTER_MAX, "own_way": own_way(lib, jobs),
-            "notify_set_up": notify_set_up(lib, root)}
+            "notify_set_up": notify_set_up(lib, root), "phone_paired": phone_paired(root, extras)}
+
+
+def phone_paired(root: Path, extras: Optional[Path]) -> bool:
+    """Whether a private Telegram chat is paired with this workspace, as the sender itself reads it."""
+    sender = _extra(extras, "telegram_delivery", ("pairing",))
+    try:
+        return sender is not None and sender.pairing(Path(root)) is not None
+    except Exception:
+        return False
 
 
 def notify_set_up(lib, root: Path) -> bool:
@@ -408,14 +419,14 @@ def guard(root: Path, extras: Optional[Path]) -> Optional[dict]:
 
 
 def remote(root: Path) -> dict:
-    """Remote access (preview) as Settings shows it: what the extra's own `state.py` says (`System/remote/state.py`, standard library, run on the
+    """Remote access as Settings shows it: what the extra's own `state.py` says (`System/remote/state.py`, standard library, run on the
     Python macOS ships), or `{"installed": False, ...}` where the extra is not in this workspace or does not read. Reads; the extra's state
     folder is not made and nothing is written."""
     mod = _load(Path(root) / "System" / "remote" / "state.py", "garrick_settings_remote_state", ("view", "installed"))
     try:
-        return dict(mod.view(Path(root))) if mod is not None else {"installed": False, "name": "Remote access", "label": "Preview"}
+        return dict(mod.view(Path(root))) if mod is not None else {"installed": False, "name": "Remote access"}
     except Exception:
-        return {"installed": False, "name": "Remote access", "label": "Preview"}
+        return {"installed": False, "name": "Remote access"}
 
 
 def choices(root: Path, extras: Optional[Path] = None) -> dict:
@@ -474,7 +485,7 @@ def read(root, extras: Optional[Path] = None, jobs: Optional[Dict[str, dict]] = 
     if "walls" in parts:
         out["walls"] = walls(root)
     if "notifications" in parts:
-        out["notifications"] = notifications(root, jobs)
+        out["notifications"] = notifications(root, jobs, extras)
     if "channels" in parts:
         out["channels"] = channels(root, extras)
     if "memory" in parts:

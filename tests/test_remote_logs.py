@@ -1,4 +1,4 @@
-"""Remote access (preview): the call log's reason for an error line (#850).
+"""Remote access: the call log's reason for an error line (#850).
 
     cd tests && python3 -m unittest test_remote_logs
 
@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "extras" / "remote" / "tests"))
 
-from remote_fixture import RemoteCase, mod  # noqa: E402
+from remote_fixture import EXTRA, RemoteCase, mod  # noqa: E402
 
 SERVICE = HERE.parent / "extras" / "remote" / "service.py"
 
@@ -44,7 +44,7 @@ class TheReason(RemoteCase):
         self.assertEqual(list(logs.REASONS), [l["reason"] for l in got])
         for l in got:
             self.assertEqual({"grant", "ms", "outcome", "reason", "t", "tool"}, set(l))
-        self.assertEqual(11, len(logs.REASONS))                       # a new reason is a new test line, on purpose
+        self.assertEqual(19, len(logs.REASONS))                       # a new reason is a new test line, on purpose
 
     def test_a_reason_that_is_not_on_the_list_is_written_as_internal(self):
         logs = mod("logs")
@@ -67,11 +67,17 @@ class TheReason(RemoteCase):
         table = {"not_signed_in": "not_signed_in", "read_only": "read_only", "needs_confirmation": "needs_confirmation",
                  "not_confirmed": "not_confirmed", "new_context_required": "new_context", "start_new_chat": "stale_handle",
                  "call_places_first": "no_handle", "failed": "internal", "not_available": "refused", "made_up_code": "refused"}
+        table.update((code, code) for code in ("sessions_off", "not_this_mac", "bad_name", "too_many", "no_claude", "needs_the_mac", "not_started", "no_session"))      # #952
         for code, reason in table.items():
             said = json.dumps({"error": code, "say": "Dana said the price holds. Call 0171 555 0100."})
             self.assertEqual(reason, logs.reason_of_result(error_result(said)), code)
         for reason in table.values():
             self.assertIn(reason, logs.REASONS)
+
+    def test_the_docs_list_every_reason(self):
+        text = (EXTRA.parents[1] / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        listed = text[text.index("one more word, its reason"):text.index("`bad_request` means")]
+        self.assertEqual([], [r for r in mod("logs").REASONS if "`%s`" % r not in listed])
 
     def test_a_code_that_is_text_never_becomes_a_reason(self):
         logs = mod("logs")

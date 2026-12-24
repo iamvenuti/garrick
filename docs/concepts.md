@@ -60,7 +60,7 @@ No host's close event is used for any of it: none of them fires on a crash, a ki
 
 ### Next action
 
-The row of the Resume here block that names the single next thing, small enough to start in two minutes, and whose it is. Open actions live in the zone's [`Todo.md`](#todomd), and the `todo` skill sweeps each live thread's next action into it, so the two say the same thing.
+The row of the Resume here block that names the single next thing, small enough to start in two minutes, and whose it is. Open actions live in the zone's [`Todo.md`](#todomd). The next action stays in this row and is not copied to the list.
 
 ### Keep in mind
 
@@ -253,7 +253,7 @@ The `parked/` folder inside your assistant's memory folder, where a parked threa
 
 ### Remote access
 
-The optional extra that serves the workspace to an assistant on a phone or another computer, over a remote connection. It is off until you turn it on in Settings, at the Mac, and it is a preview. Decided in [#695](https://github.com/iamvenuti/garrick/issues/695). See [Remote access](extras/remote-access.md).
+The optional extra that serves the workspace to an assistant on a phone or another computer, over a remote connection. It is off until you turn it on in Settings, at the Mac. Decided in [#695](https://github.com/iamvenuti/garrick/issues/695). See [Remote access](extras/remote-access.md).
 
 ### Grant
 

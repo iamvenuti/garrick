@@ -1,4 +1,4 @@
-"""Remote access (preview): the start-up agent keeps the service running (#822).
+"""Remote access: the start-up agent keeps the service running (#822).
 
     cd tests && python3 -m unittest test_remote_launchagent
 

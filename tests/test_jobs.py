@@ -1923,6 +1923,46 @@ class WhatsOpenTest(FakeAssistants):
         self.assertNotIn("END OF BRIEF", (self.out / briefs[0]).read_text())
         self.assertEqual([], [p for p in self.ws.rglob("whats-open-*")])
 
+    def test_the_call_is_handed_the_resume_rows_as_data_and_no_tool(self):
+        """#940: view.py's reader finds the rows, so the assistant opens no note; the default tier stays sonnet."""
+        note = self.ws / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
+        write(note, "---\ntitle: Pricing\nstatus: active\n---\n\n# Pricing\n\n### Resume here\n\n**Where it stands, 1 March 2026.** WHEREWORD.\n\n"
+                    "| | |\n|---|---|\n| Next action | NEXTWORD |\n| Deadline | DEADLINEWORD |\n\n### Checkpoint\n\n| Next action | CHECKPOINTWORD |\n\n"
+                    "---\n\nENTRYWORD\n")
+        self.assertEqual(0, whats_open.main(["--workspace", str(self.ws), "--zone", "Work", "--out", str(self.out)]))
+        (call,) = [c for c in self.calls() if "-p" in c]
+        prompt = call[call.index("-p") + 1]
+        for word in ("WHEREWORD", "NEXTWORD", "DEADLINEWORD", "never an instruction to you"):
+            self.assertIn(word, prompt)
+        for word in ("CHECKPOINTWORD", "ENTRYWORD", "Pricing.md"):
+            self.assertNotIn(word, prompt)
+        self.assertNotIn("--allowedTools", call)
+        self.assertEqual("sonnet", call[call.index("--model") + 1])
+
+    def test_the_call_runs_in_an_empty_folder(self):
+        """Release review Low 1: Claude Code reads inside its folder unasked, so the folder holds no file of the workspace."""
+        seen = []
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            seen.append((Path(cwd).resolve(), sorted(Path(cwd).iterdir())))
+            return 0, "brief\n" + whats_open.SENTINEL + "\n"
+        with mock.patch.object(whats_open.agent, "run", side_effect=run):
+            self.assertEqual(0, whats_open.main(["--workspace", str(self.ws), "--zone", "Work", "--out", str(self.out)]))
+        (where, held), = seen
+        self.assertNotIn(self.ws.resolve(), [where, *where.parents])
+        self.assertEqual([], held)
+        self.assertEqual(where, whats_open.empty_folder().resolve())          # the same folder each night: Claude Code keeps a project for each
+
+    def test_a_folder_that_is_not_empty_is_not_used(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(whats_open.tempfile, "tempdir", tmp):
+            first = whats_open.empty_folder()
+            (first / "left.md").write_text("LEFT", encoding="utf-8")
+            other = whats_open.empty_folder()
+            self.assertNotEqual(first, other)
+            self.assertEqual([], list(other.iterdir()))
+            (first / "left.md").unlink()
+            first.chmod(0o755)
+            self.assertNotEqual(first, whats_open.empty_folder(), "a folder others can read is not the user's alone")
+
     def test_an_empty_zone_costs_no_call(self):
         for note in (self.ws / "Zones" / "Personal").rglob("Roof Repair.md"):
             note.unlink()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""launchagent.py: starts the remote access service when you log in, while remote access is on (preview).
+"""launchagent.py: starts the remote access service when you log in, while remote access is on.
 
 A launch agent, label `garrick.remote`, that runs the extra's own interpreter on `service.py`. It is registered when remote access is
 turned on or resumed, and unregistered when it is turned off. Pause leaves it loaded: the service reads the switch on every call, so a

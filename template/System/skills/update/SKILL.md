@@ -237,6 +237,9 @@ Do one file at a time, and never more than the user has agreed to.
 4. **Resolve each conflict with the user.** A conflict is a passage both
    sides changed. Offer the two versions and a suggestion; the user decides.
    Never resolve one silently in Garrick's favour.
+   When Garrick has moved the passage to another file, as when a skill was split
+   into `reference/`, the user's change goes into that file, where the passage
+   now stands; a rule about walls goes into `SKILL.md` as well.
 5. **On a yes**, put the merged text in place of the file, delete `.base` and
    `.merged`, remove the `.new` with `git rm`, and commit the file and the
    removal together, nothing else: `Merged Garrick's update into <file>`. The

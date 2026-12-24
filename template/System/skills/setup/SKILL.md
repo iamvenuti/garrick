@@ -81,9 +81,11 @@ mode* in the `threads` skill describes.
      Garrick's hooks to the assistant's own settings in your home folder and
      keeps every hook already there; `--uninstall` takes them out. For
      Codex, then say to run `/hooks` in Codex and trust them. Notices go to
-     this Mac, or to a session's own tab in cmux; which ones, and quiet
-     hours, are the status page's Settings › Notifications: say so, and
-     change nothing there.
+     this Mac, or to a session's own tab in cmux; with a Telegram chat
+     paired, one message can also go to the user's phone when nobody is at
+     the Mac, off until turned on. Which ones, and quiet hours, are the
+     status page's Settings › Notifications: say so, and change nothing
+     there.
    - Only if the assistant is Claude Code: "Claude Code deletes its session
      transcripts after 30 days unless told otherwise. Recall copies each
      session to plain text every night, but only one that is still there.
@@ -197,7 +199,7 @@ it needs, how long it takes, what it costs and what it sends.
 2. **Offer one at a time**, in that order, and only an extra that is not
    installed, whose `requires.extras` are installed, and whose
    `requires.tools` the probe found. Leave out remote access unless the
-   user names it: it is a preview, turned on in Settings at the Mac.
+   user names it: it is turned on in Settings, at the Mac.
 3. **Say it in two sentences:** what it does, then its time and cost and
    what it sends. Spoken: "Scheduled jobs run the check and an assistant
    while you sleep. About fifteen minutes a job; nothing for a script, and
@@ -216,8 +218,8 @@ it needs, how long it takes, what it costs and what it sends.
 Ask the notification question from step 3 of *Set up Garrick*, alone, and
 act on the answer as it says. Then say where the rest is chosen: the status
 page's Settings › Notifications, in the Mac app or Obsidian. Without the
-status page, notices go to this Mac until `notifications` in
-`System/garrick-settings.json` says otherwise; the status page's docs say
+status page, notices go to this Mac, and never to a phone, until
+`notifications` in `System/garrick-settings.json` says otherwise; the status page's docs say
 how it reads.
 
 ## "Add a rule", "make that a rule"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""consent.py: the page where the owner lets an assistant in, with the code the Mac shows (preview).
+"""consent.py: the page where the owner lets an assistant in, with the code the Mac shows.
 
 The page sits on the service's own address. It shows the name the assistant gave itself, two choices (read, write), a box for a name
 of the owner's own (#897) and one for the six-digit pairing code that Settings shows at the Mac. A code works once and lives five minutes. Each sign-in request has its own five

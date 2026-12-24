@@ -303,8 +303,8 @@ NEW_VOCABULARY = ("approval matrix", "standing permission", "standing approval",
 
 
 def read_skill(path: Path) -> str:
-    """A file's text; the threads skill's (#512) is its dispatcher and its references together."""
-    if path == SKILLS / "threads" / "SKILL.md":
+    """A file's text; a split skill's (#512, #941) is its core and its references together."""
+    if path.name == "SKILL.md" and (path.parent / "reference").is_dir():
         files = [path] + sorted((path.parent / "reference").glob("*.md"))
         return "\n".join(f.read_text(encoding="utf-8") for f in files)
     return path.read_text(encoding="utf-8")
@@ -478,7 +478,7 @@ class CheckpointDialogueTest(unittest.TestCase):
         self.assertIn("in the same commit as the `Todo.md` lines it files", said)
         self.assertIn("**To file** items are the actions for step 8, word for word, each compared with the "
                       "list as that step compares any line", said)
-        todo_skill = (SKILLS / "todo" / "SKILL.md").read_text(encoding="utf-8")
+        todo_skill = read_skill(SKILLS / "todo" / "SKILL.md")
         self.assertIn("Never the `### Checkpoint` block beside it", flat(todo_skill))
 
 
@@ -567,7 +567,9 @@ class WallRefusalTest(unittest.TestCase):
     # refused ends on them in the card that stays on the page (#107).
     ROUTES = (REPO / "template" / "System" / "rules.md",
               SKILLS / "meetings" / "SKILL.md",
+              SKILLS / "meetings" / "reference" / "prep.md",
               SKILLS / "intake" / "SKILL.md",
+              SKILLS / "intake" / "reference" / "process.md",
               SKILLS / "intake" / "intake.py",
               SKILLS / "threads" / "reference" / "wall-check.md",
               SKILLS / "threads" / "reference" / "wrap.md",

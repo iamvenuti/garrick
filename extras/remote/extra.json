@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "name": "remote",
- "title": "Remote access (preview)",
+ "title": "Remote access",
  "summary": "Garrick's own service that lets an assistant on a phone or another computer read your workspace and save a note or a Todo action, with a reach you set at the Mac.",
  "page": "docs/extras/remote-access.md",
  "requires": {

@@ -1,4 +1,4 @@
-"""Remote access (preview): a name for each connection, and what Settings knows of it (#897).
+"""Remote access: a name for each connection, and what Settings knows of it (#897).
 
     cd tests && python3 -m unittest test_remote_names
 

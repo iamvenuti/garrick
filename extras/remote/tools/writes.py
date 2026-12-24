@@ -1,11 +1,11 @@
-"""writes.py: the ten write verbs, as prepare, execute and status.
+"""writes.py: the ten write verbs, as prepare, execute and status. saves.py puts them in one call for a small change.
 
 One prepare, one execute and one status serve all ten verbs, with the verb as an argument limited to the manifest's
 served rows. Three tools are fewer for a voice client to choose between than thirty, and the verb is checked against
 the manifest on every call.
 
     prepare   checks the request against the grant, and returns an operation id and what would change
-    execute   runs that operation once, as a process of its own, and returns at once
+    execute   runs that operation once, as a process of its own, and returns at once (the tool then waits a few seconds: registry.py)
     status    returns the receipt from the durable record
 
 The durable record is this module's own store, `<state folder>/operations/<id>.json`, mode 0600. It is the receipt
@@ -24,20 +24,23 @@ Standard library only.
 
 from __future__ import annotations
 
+import datetime
 import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import checkpoint_shape, common, manifest, marks, run_op, wrap_verb
+from . import checkpoint_shape, common, line_check, manifest, marks, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -47,6 +50,7 @@ MOST_ITEMS, MOST_DROP = 20, 20
 PREPARED_KEEP = 3600            # seconds an operation waits to be executed
 DONE_KEEP = 7 * 86400           # and how long a receipt is kept: longer than any client's wait or retry
 UNKNOWN_AFTER = 30              # seconds before a running operation with no worker is called unknown
+LINE_WAIT = 20                  # seconds the look for a Todo line may take
 NOT_FOUND = "There is no such operation."
 
 # What each verb takes, besides `zone`, and what it must have.
@@ -71,6 +75,7 @@ MUST = {
 }
 LONG = {"text": MOST_TODO, "line": MOST_TODO, "reason": 300, "title": MOST_TITLE, "target": 2 * MOST_NAME}
 NAMES = ("project", "thread")
+NO_LIST = "The Todo list could not be read, so the line was not looked for."
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 FIELDS = ("project", "thread", "text", "title", "line", "date", "target", "reason", "items", "drop",
           "resume", "entry", "message", "todo", "checkpoint")
@@ -158,6 +163,13 @@ class Store:
                         pass
 
 
+def real_day(value) -> bool:
+    try:
+        return isinstance(value, str) and bool(ISO.match(value)) and bool(datetime.date.fromisoformat(value))
+    except ValueError:
+        return False
+
+
 def payload_hash(verb, zone, fields):
     body = json.dumps({"verb": verb, "zone": zone, "fields": fields}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
@@ -224,8 +236,8 @@ class Writes:
                 if (not isinstance(v, str) or not v.strip() or len(v) > MOST_NAME or any(c in v for c in "/\\\0\n")
                         or v.startswith((".", "_")) or v in ("..", "Threads")):
                     return None, "%s is not the name of a %s." % (name, name)
-        if "date" in fields and not (isinstance(fields["date"], str) and ISO.match(fields["date"])):
-            return None, "date is a day as YYYY-MM-DD."
+        if "date" in fields and not real_day(fields["date"]):
+            return None, "date is a day of the calendar, as YYYY-MM-DD."
         if "target" in fields:
             parts = fields["target"].split("/")
             if len(parts) not in (1, 2) or any(not p or p.startswith((".", "_")) or p in ("..", "Threads") for p in parts):
@@ -292,30 +304,82 @@ class Writes:
 
     # ------------------------------------------------------------ prepare
 
-    def prepare(self, verb, zone, operation_id=None, **given):
+    def asked(self, verb, zone, given):
+        """What a request asks for, checked against the grant and the shape of its verb: (the zone, the fields, None), or (None, None, the
+        refusal). `prepare` and `save` both start here."""
         if verb not in self.verbs:
-            return say("not_available", manifest.answer(manifest.load(), verb))
+            return None, None, say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
         if canonical is None and self.knowledge_from_behind_a_wall(zone):
-            return common.write_reach_refusal()
+            return None, None, common.write_reach_refusal()
         if canonical is None:
-            return common.said(common.NO_ZONE)
+            return None, None, common.said(common.NO_ZONE)
         if common.elsewhere(self.session, canonical):
-            return common.change_zone_refusal()
+            return None, None, common.change_zone_refusal()
         if not self.may_write(canonical):
-            return common.write_reach_refusal()
+            return None, None, common.write_reach_refusal()
         fields, why = self.clean(verb, given)
         if fields is None:
-            return say("not_prepared", why)
+            return None, None, say("not_prepared", why)
+        return canonical, fields, None
+
+    def prepare(self, verb, zone, operation_id=None, **given):
+        canonical, fields, refused = self.asked(verb, zone, given)
+        if refused is not None:
+            return refused
         if verb in lifecycle.VERBS:
             return lifecycle.prepare(self, verb, canonical, fields, operation_id)
         if verb == "wrap" and not wrap_verb.inside(self.ws / "Zones" / canonical, fields):
             return say("not_prepared", "That project or thread is not a folder of this zone.")
         digest = payload_hash(verb, canonical, fields)
+        with self.store.locked("prepare"):
+            found = self.known(digest, operation_id)
+        if found is not None:
+            return found
+        why = self.lines_refused(canonical, [(verb, fields)])[0]        # outside the lock: it waits for another process, and every connection's prepare takes that lock
+        if why:
+            return say("not_prepared", why)
         with self.store.locked("prepare"):               # two prepares of one request at once are still one operation
             return self.prepared(verb, canonical, fields, digest, operation_id)
 
-    def prepared(self, verb, canonical, fields, digest, operation_id, extra=None):
+    def record(self, op, verb, canonical, fields, digest, extra=None):
+        """A new operation, as it is kept."""
+        return {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
+                "hash": digest, "state": "prepared", "created": time.time(),
+                "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
+                "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
+                "origin": marks.origin(self.session, canonical, self.ws)}
+
+    def lines_refused(self, zone, changes):
+        """What the change would be told if it ran now; the change itself looks for its line again when it runs, so nothing rests on this look.
+        For each change, in order, why its `line` is not one line of the Todo list, or "": found as the change itself finds it, by the page
+        action, on the list as the changes before it leave it (line_check.py). `prepare` asks for one change, `save` for its list."""
+        none = [""] * len(changes)
+        if not any(verb in run_op.LINE_VERBS for verb, _ in changes):
+            return none
+        origin = marks.origin(self.session, zone, self.ws)
+        marked = [(verb, marks.words(verb, f, origin) if origin else f) for verb, f in changes]
+        root = common.private_dir(Path(self.store.root))
+        for left in root.glob("lines-*"):                   # what a service that was cut off left behind
+            if not left.is_symlink() and time.time() - left.lstat().st_mtime > 120:
+                shutil.rmtree(str(left), ignore_errors=True)
+        where = Path(tempfile.mkdtemp(prefix="lines-", dir=str(root)))
+        try:
+            env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
+            env["GARRICK_JOBS_DIR"] = str(where / "jobs")
+            done = subprocess.run([run_op.python(), "-I", "-B", str(Path(line_check.__file__).resolve())], capture_output=True, text=True, timeout=LINE_WAIT,
+                                  input=json.dumps({"workspace": str(self.ws), "zone": zone, "changes": marked}), env=env, cwd=str(where))
+            got = json.loads(done.stdout) if done.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            got = None
+        finally:
+            shutil.rmtree(str(where), ignore_errors=True)
+        if not (isinstance(got, list) and len(got) == len(changes)):
+            return [NO_LIST if verb in run_op.LINE_VERBS else "" for verb, _ in changes]
+        return [w[:1].upper() + w[1:] + "." if w else "" for w in (str(w).rstrip(".")[:300] for w in got)]
+
+    def known(self, digest, operation_id):
+        """The answer for a request that has an operation already, or None. The caller holds the prepare lock."""
         self.store.tidy()
         if operation_id not in (None, ""):
             if not common.op_id_ok(operation_id) or len(operation_id) != 16:
@@ -334,15 +398,17 @@ class Writes:
                     return say("changed", REACH_CHANGED_SAY)
                 return self.view(rec)
         for rec in self.store.all():                     # the same request prepared twice, and not yet run, is one operation
-            if rec.get("grant") == self.grant and rec.get("hash") == digest and rec.get("state") == "prepared" \
+            if rec.get("grant") == self.grant and rec.get("hash") == digest and rec.get("state") == "prepared" and not rec.get("save") \
                     and not self.reach_changed(rec):     # one made under an earlier reach is not that operation: a new one is made
                 return self.view(rec)
+        return None
+
+    def prepared(self, verb, canonical, fields, digest, operation_id, extra=None):
+        found = self.known(digest, operation_id)
+        if found is not None:
+            return found
         op = secrets.token_hex(8)
-        rec = {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
-               "hash": digest, "state": "prepared", "created": time.time(),
-               "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
-               "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
-               "origin": marks.origin(self.session, canonical, self.ws)}
+        rec = self.record(op, verb, canonical, fields, digest, extra)
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields
         with self.store.locked(op):
             self.store.write(op, rec)
@@ -447,7 +513,8 @@ class Writes:
         except (OSError, ValueError):
             return None
 
-    def execute(self, operation_id, confirmation=None):
+    def execute(self, operation_id, confirmation=None, save=None):
+        """`save` is the save a change belongs to (saves.py), which alone may run it: no call names such a change before it has run."""
         self.store.tidy()
         if not (common.op_id_ok(operation_id) and len(str(operation_id)) == 16):
             return say("not_found", NOT_FOUND)
@@ -456,7 +523,7 @@ class Writes:
             return say("not_found", NOT_FOUND)
         with self.store.locked(op):
             rec = self.store.read(op)
-            if rec is None or rec.get("grant") != self.grant:
+            if rec is None or rec.get("grant") != self.grant or (rec["state"] == "prepared" and rec.get("save") != save):
                 return say("not_found", NOT_FOUND)
             if self.of_another_zone(rec):
                 return say(common.OTHER_ZONE, common.OTHER_ZONE_SAY)
@@ -534,6 +601,12 @@ class Writes:
 
     def status(self, operation_id):
         self.store.tidy()
+        from . import saves
+        whole = saves.Saves(self).status(operation_id)        # the id of a save, which holds a receipt for each of its changes
+        return self.look(operation_id) if whole is None else whole
+
+    def look(self, operation_id):
+        """The receipt of one operation, or how far it is."""
         if not (common.op_id_ok(operation_id) and len(str(operation_id)) == 16):
             return say("not_found", NOT_FOUND)
         op = str(operation_id)

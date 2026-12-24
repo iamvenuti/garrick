@@ -556,7 +556,8 @@ class WrapWordsAfterReviewTest(unittest.TestCase):
     """The wording the release review asked for (#645)."""
 
     def test_the_todo_skill_names_the_wraps_commit_step_as_the_skill_numbers_it(self):
-        todo = (REPO / "template" / "System" / "skills" / "todo" / "SKILL.md").read_text(encoding="utf-8")
+        folder = REPO / "template" / "System" / "skills" / "todo"           # the core and its references (#941)
+        todo = "\n".join(f.read_text(encoding="utf-8") for f in [folder / "SKILL.md"] + sorted((folder / "reference").glob("*.md")))
         wrap = (REPO / "template" / "System" / "skills" / "threads" / "reference" / "wrap.md").read_text(encoding="utf-8")
         steps = re.findall(r"(?m)^(\d+)\. \*\*", wrap.split("**What you decide, in order.**", 1)[1].split("**The receipt**", 1)[0])
         self.assertEqual(str(len(steps)), steps[-1])

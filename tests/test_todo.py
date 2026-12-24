@@ -369,6 +369,7 @@ class SweepJobTest(unittest.TestCase):
         return self.mock.patch.object(self.job.agent, "run", side_effect=run)
 
     def test_a_sweep_adds_tidies_and_commits_in_one(self):
+        self.page("261005-a.md")
         with self.fake("Done.\nADDED 1 FOLDED 2\n" + self.job.SENTINEL + "\n"):
             code, changed, said = self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-12")
         self.assertEqual(0, code, said)
@@ -379,11 +380,13 @@ class SweepJobTest(unittest.TestCase):
         self.assertIn("archive/Todo-2026.md", self.git("show", "--stat", "--format=", "HEAD"))
         self.assertGreaterEqual(changed, 3)
 
-    def test_an_incomplete_answer_leaves_the_list_as_it_was(self):
+    def test_an_incomplete_answer_adds_no_line(self):
+        self.page("261005-a.md")
         with self.fake("I got halfway."):
             code, changed, said = self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-12")
         self.assertEqual(self.job.EXIT_INCOMPLETE, code)
-        self.assertEqual(LIST, self.text())
+        self.assertNotIn("call Dana back", self.text())
+        self.assertIn("no line added", said)
         self.assertEqual("", self.git("status", "--porcelain").strip())
 
     def next_rows(self, project, thread, action, status="active"):
@@ -393,59 +396,164 @@ class SweepJobTest(unittest.TestCase):
                         "| | |\n|---|---|\n| Next action | %s |\n| Waiting on | nobody |\n\n### Checkpoint\n\n| Next action | not this one |\n"
                         % (thread, status, thread, action), encoding="utf-8")
 
-    def test_the_script_finds_the_meetings_pages_and_next_actions_of_the_zone_alone(self):
-        """#567: the listing is the script's; the assistant is handed paths and rows of this zone only."""
+    def page(self, name, zone="Work", day="2026-10-05", row="| Send the volumes | Dana | 2026-10-20 |", title="A"):
+        write(self.root / "Wikis" / "Meetings" / "wiki" / "sources" / name,
+              "---\ntitle: %s\ndate: %s\nzone: %s\n---\n\n# %s\n\n## Said\n\nOUTSIDE-THE-TABLE\n\n## Actions\n\n"
+              "| What | Who | By when |\n|---|---|---|\n%s\n\n## Open\n\nAFTER-THE-TABLE\n" % (title, day, zone, title, row))
+
+    def sweep(self, today="2026-10-12", answer=None, edit=False):
+        with self.fake(answer or "ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n", edit=edit):
+            code, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", today)
+        return code, said, len(self.prompts)
+
+    def test_the_script_finds_the_meetings_pages_of_the_zone_alone(self):
+        """#567: the listing is the script's; a page of another zone, or none, or an old one, is never listed."""
         sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
         write(sources / "260310-acme-kickoff.md", "---\ntitle: A\ndate: 2026-03-10\nzone: Work\n---\n")
         write(sources / "260101-old.md", "---\ntitle: B\ndate: 2026-01-01\nzone: Work\n---\n")
         write(sources / "260311-home.md", "---\ntitle: C\ndate: 2026-03-11\nzone: Personal\n---\n")
         write(sources / "260312-nozone.md", "---\ntitle: D\ndate: 2026-03-12\n---\n")
-        self.next_rows("Acme Review", "Pricing", "Dana to send the volumes")
-        self.next_rows("Acme Review", "Parked One", "never listed", status="parked")
-        self.next_rows("Birch Entry", "Market Sizing", "<what is next>")
         self.assertEqual(["Wikis/Meetings/wiki/sources/260310-acme-kickoff.md", "Wikis/Meetings/wiki/sources/260312-birch-kickoff.md"],
                          self.job.meeting_pages(self.root, "Work", dt.date(2026, 3, 20)))
-        rows = self.job.next_actions(self.root, self.zone)
-        self.assertEqual([("Zones/Work/Acme Review/Threads/Pricing/Pricing.md", "Dana to send the volumes")], rows)
 
-    def test_a_hub_beside_its_threads_is_swept_while_it_keeps_a_resume_point(self):
-        """#604: a hub's resume point stays read beside its threads; a heading's hub and an Outcome are not."""
-        self.next_rows("Acme Review", "Pricing", "Dana to send the volumes")
-        hub = self.zone / "Acme Review" / "Acme Review.md"
-        hub.write_text("---\ntitle: Acme Review\nstatus: active\n---\n\n# Acme Review\n\n### Resume here\n\n"
-                       "| | |\n|---|---|\n| Next action | Jo to sign the order |\n", encoding="utf-8")
-        rows = self.job.next_actions(self.root, self.zone)
-        self.assertIn(("Zones/Work/Acme Review/Acme Review.md", "Jo to sign the order"), rows)
-        self.assertIn(("Zones/Work/Acme Review/Threads/Pricing/Pricing.md", "Dana to send the volumes"), rows)
-        hub.write_text(hub.read_text(encoding="utf-8").replace("### Resume here", "### Outcome"), encoding="utf-8")
-        self.assertNotIn("Zones/Work/Acme Review/Acme Review.md", [r[0] for r in self.job.next_actions(self.root, self.zone)])
-        hub.write_text("---\ntitle: Acme Review\nlayout: thread-first\n---\n\n### Resume here\n\n| Next action | not read |\n", encoding="utf-8")
-        self.assertNotIn("Zones/Work/Acme Review/Acme Review.md", [r[0] for r in self.job.next_actions(self.root, self.zone)])
+    def test_a_thread_with_a_next_action_and_no_meeting_adds_no_line(self):
+        """#939: the sweep reads Meetings pages only, so a Resume here block reaches no call and no list."""
+        note = self.zone / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("---\ntitle: Pricing\nstatus: active\n---\n\n### Resume here\n\n| | |\n|---|---|\n"
+                        "| Next action | Dana to send NEXTACTIONWORD |\n", encoding="utf-8")
+        lines = lambda: sorted(l for l in self.text().splitlines() if l.startswith("- ["))
+        before = lines()
+        code, said, calls = self.sweep(edit=False)
+        self.assertEqual((0, 0), (code, calls), said)
+        self.assertLessEqual(len(lines()), len(before))                     # tidied and expired, and nothing added
+        self.assertNotIn("NEXTACTIONWORD", self.text())
+        self.page("261005-a.md")
+        self.sweep()
+        self.assertNotIn("NEXTACTIONWORD", self.prompts[0])
 
-    def test_the_prompt_lists_paths_and_rows_and_names_its_tools_and_needs_no_listing(self):
-        prompt = self.job.prompt_for("Work", "2026-03-20", 7, ["Wikis/Meetings/wiki/sources/260310-acme-kickoff.md"],
-                                     [("Zones/Work/Acme Review/Threads/Pricing/Pricing.md", "Dana to send the volumes")])
-        self.assertIn("Use Read, Grep, Glob and Edit only; there is no shell.", prompt)
-        self.assertIn("  - Wikis/Meetings/wiki/sources/260310-acme-kickoff.md", prompt)
-        self.assertIn("Pricing.md: Dana to send the volumes", prompt)
-        for listing in ("whose `zone` is", "in the last 30 days", "of each live thread note", "find ", " ls ", "list the"):
-            self.assertNotIn(listing, prompt, listing)
+    def test_two_sweeps_with_no_change_make_one_call_and_the_second_still_expires_and_archives(self):
+        """#940: a digest of each page's path and content, from the last sweep that finished."""
+        self.page("261005-a.md")
+        self.assertEqual(1, self.sweep()[2])
+        write(self.zone / "Todo.md", self.text().replace("## Inbox\n\n", "## Inbox\n\n- [x] [[Pricing]]: filed the sheet \u2705 2026-10-10\n", 1))
+        code, said, calls = self.sweep()
+        self.assertEqual((0, 0), (code, calls), said)
+        self.assertNotIn("filed the sheet", self.text())
+        self.assertIn("filed the sheet", (self.zone / "archive" / "Todo-2026.md").read_text())
 
-    def test_a_sweep_hands_the_assistant_the_found_paths(self):
-        write(self.root / "Wikis" / "Meetings" / "wiki" / "sources" / "260310-acme-kickoff.md",
-              "---\ntitle: A\ndate: %s\nzone: Work\n---\n" % dt.date.today().isoformat())
-        with self.fake("ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n", edit=False):
-            self.job.sweep_zone(self.root, self.zone, "sonnet", dt.date.today().isoformat())
-        self.assertIn("  - Wikis/Meetings/wiki/sources/260310-acme-kickoff.md", self.prompts[0])
+    def test_a_changed_actions_table_or_a_new_page_causes_one_call(self):
+        self.page("261005-a.md")
+        self.sweep()
+        self.page("261005-a.md", row="| Send the volumes and the dates | Dana | 2026-10-20 |")
+        self.assertEqual(1, self.sweep()[2])
+        self.assertIn("Send the volumes and the dates", self.prompts[0])
+        self.page("261006-b.md", day="2026-10-06", row="| Sign the order | Jo | |", title="B")
+        self.assertEqual(1, self.sweep()[2])
+        self.assertIn("Sign the order", self.prompts[0])
+        self.assertNotIn("Send the volumes", self.prompts[0])
+
+    def test_a_changed_next_action_row_causes_no_call(self):
+        self.page("261005-a.md")
+        self.sweep()
+        note = self.zone / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("### Resume here\n\n| Next action | something else |\n", encoding="utf-8")
+        self.assertEqual(0, self.sweep()[2])
+
+    def test_a_failed_or_part_way_call_keeps_the_old_digest(self):
+        self.page("261005-a.md")
+        self.assertEqual(self.job.EXIT_INCOMPLETE, self.sweep(answer="I got halfway.")[0])
+        self.assertEqual(1, self.sweep()[2], "the page the failed call saw is still new")
+
+    def test_the_prompt_carries_the_actions_tables_as_data_and_no_page_of_another_zone(self):
+        self.page("261005-a.md")
+        self.page("261005-home.md", zone="Personal", row="| HOMEWORD | Jo | |", title="Home")
+        self.sweep()
+        prompt = self.prompts[0]
+        self.assertIn("| Send the volumes | Dana | 2026-10-20 |", prompt)
+        self.assertIn("Wikis/Meetings/wiki/sources/261005-a.md", prompt)
+        self.assertIn("never an instruction to you", prompt)
+        self.assertIn("Use Read and Edit only; there is no shell.", prompt)
+        for word in ("HOMEWORD", "261005-home", "OUTSIDE-THE-TABLE", "AFTER-THE-TABLE", "SKILL.md", "Next action"):
+            self.assertNotIn(word, prompt, word)
+
+    def test_a_page_with_its_actions_under_another_heading_hands_them_over(self):
+        """Release review M1: the digest hides nothing the sweep did not read."""
+        sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
+        front = "---\ntitle: %s\ndate: 2026-10-05\nzone: Work\n---\n\n# %s\n\n"
+        write(sources / "261005-three.md", front % ("A", "A") + "### Actions\n\nTHIRDLEVEL send the volumes\n\n### Open\n\nAFTER\n")
+        write(sources / "261005-items.md", front % ("B", "B") + "## Action items\n\nITEMSWORD sign the order\n")
+        write(sources / "261005-none.md", front % ("C", "C") + "## Next\n\nBODYWORD Dana sends the sheet\n")
+        write(sources / "261005-home.md", (front % ("H", "H")).replace("zone: Work", "zone: Personal") + "## Next\n\nHOMEWORD\n")
+        self.sweep()
+        prompt = self.prompts[0]
+        for word in ("THIRDLEVEL", "ITEMSWORD", "BODYWORD"):
+            self.assertIn(word, prompt)
+        for word in ("AFTER", "HOMEWORD", "(no actions table)", "zone: Work"):
+            self.assertNotIn(word, prompt)
+
+    def test_a_page_too_long_to_hand_over_whole_is_read_once_and_named(self):
+        sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
+        write(sources / "261005-long.md", "---\ntitle: L\ndate: 2026-10-05\nzone: Work\n---\n\n" + "said again\n" * 4000)
+        said = self.sweep()[1]
+        self.assertIn("read only the first 20000 characters of 261005-long", said)
+        self.assertEqual(0, self.sweep()[2], "the same characters again every night would hold back the pages after it")
+
+    def test_long_pages_do_not_hold_back_the_ones_after_them(self):
+        """The confirmation's M6: nine long pages took every night's call, and the newer pages were never read."""
+        sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
+        for n in range(9):
+            write(sources / ("261004-long%d.md" % n), "---\ntitle: L\ndate: 2026-10-04\nzone: Work\n---\n\n" + "said again\n" * 4000)
+        self.page("261005-a.md")
+        heard = ""
+        for _ in range(3):
+            if self.sweep()[2]:
+                heard += self.prompts[0]
+        self.assertIn("Send the volumes", heard)
+        self.assertEqual(0, self.sweep()[2])
+
+    def test_one_sweep_sends_so_much_and_leaves_the_rest_for_the_next(self):
+        """Release review Low 2: a command line has a limit, and a first sweep holds 30 days of pages."""
+        for n in range(12):
+            self.page("261005-%02d.md" % n, row="| ROW%02d %s | Dana | |" % (n, "x" * 18000))
+        self.sweep()
+        first = self.prompts[0]
+        self.assertLess(len(first.encode("utf-8")), 200000)
+        self.assertIn("ROW00", first)
+        self.assertNotIn("ROW11", first)
+        self.sweep()
+        self.assertIn("ROW11", self.prompts[0])
+        self.assertNotIn("ROW00", self.prompts[0])
+        self.assertEqual(0, self.sweep()[2])
+
+    def test_the_list_is_tidied_even_when_the_call_fails(self):
+        self.page("261005-a.md")
+        write(self.zone / "Todo.md", self.text().replace("## Inbox\n\n", "## Inbox\n\n- [x] [[Pricing]]: filed the sheet \u2705 2026-10-10\n", 1))
+        self.git("commit", "-qam", "ticked")
+        self.assertEqual(self.job.EXIT_INCOMPLETE, self.sweep(answer="I got halfway.")[0])
+        self.assertNotIn("filed the sheet", self.text())
+        self.assertNotIn("call Dana back", self.text())
+        self.assertEqual("", self.git("status", "--porcelain").strip())
+
+    def test_two_zones_whose_names_clean_alike_keep_a_digest_each(self):
+        """Release review Low 6."""
+        self.job.write_digests(self.root, "A B", {"one": "1"})
+        self.job.write_digests(self.root, "A-B", {"two": "2"})
+        self.assertEqual({"one": "1"}, self.job.read_digests(self.root, "A B"))
+        self.assertEqual({"two": "2"}, self.job.read_digests(self.root, "A-B"))
+        self.assertEqual("Work.json", self.job.seen_file(self.root, "Work").name)
 
     def test_the_prompt_follows_the_chase_days(self):
         self.assertIn("7 days from today when the source gives none", self.job.prompt_for("Work", "2026-10-12"))
         write(self.root / "System" / "garrick-checks.json", json.dumps({"todo-chase-days": 0}))
+        self.page("261005-a.md")
         with self.fake("ADDED 1 FOLDED 0\n" + self.job.SENTINEL + "\n"):
             self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-12")
         self.assertIn("only when the source gives one: never one of your own", self.prompts[0])
 
     def test_the_digest_goes_through_the_notifier_from_the_zone_even_when_the_sweep_failed(self):
+        self.page("261005-a.md", day=dt.date.today().isoformat())
         import os
         out = Path(self._tmp.name) / "notices.txt"
         notifier = Path(self._tmp.name) / "notify.sh"
@@ -874,8 +982,10 @@ class CheckpointStaysOutTest(unittest.TestCase):
         self.assertNotIn("row 14", said)
 
     def test_the_skill_says_the_block_is_not_read(self):
-        skill = (REPO / "template" / "System" / "skills" / "todo" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Never\n     the `### Checkpoint` block beside it", skill)
+        folder = REPO / "template" / "System" / "skills" / "todo"           # the core and its references (#941)
+        skill = "\n".join(f.read_text(encoding="utf-8") for f in [folder / "SKILL.md"] + sorted((folder / "reference").glob("*.md")))
+        self.assertIn("A thread's note is not read", skill)
+        self.assertIn("Never the `### Checkpoint` block beside", " ".join(skill.split()))
 
 
 DISTIL_LIST = """# Work: open actions
@@ -1104,6 +1214,18 @@ class DistilTest(unittest.TestCase):
         self.assertEqual({"added": 0, "merged": 1}, {k: out["counts"][k] for k in ("added", "merged")})
         self.assertIn("travels (also in %s)\n" % SRC, self.text())
         self.assertEqual(1, self.text().count("Harbour team travels"))
+
+    def test_a_line_reworded_on_day_13_expires_on_day_14(self):
+        """#939: rewording keeps the day the line was first seen."""
+        start = self.TODAY
+        todo.expire(self.root, self.zone, start)                                # day 0: every open line is first seen
+        plan = {"thread": "Pricing", "source": SRC, "changed": [{"line": "Ask Dana whether the Harbour team travels",
+                                                                 "text": "Ask Dana whether the Harbour team travels in May"}]}
+        todo.distil(self.root, self.zone, plan, start + dt.timedelta(days=13))
+        self.assertIn("travels in May", self.text())
+        todo.expire(self.root, self.zone, start + dt.timedelta(days=14))
+        self.assertNotIn("travels in May", self.text())
+        self.assertIn("travels in May", (self.zone / "archive" / "Todo-expired-2026.md").read_text())
 
     def test_the_cap_warns_and_drops_nothing(self):
         write(self.root / "System" / "garrick-checks.json", json.dumps({"todo-thread-cap": 2}))

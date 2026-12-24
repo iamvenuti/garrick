@@ -8,8 +8,11 @@
     python3 System/tools/notifications.py hooks [--install | --uninstall]   Needs you and Finished, for Claude Code and Codex
 
 Every sender calls send(): the scheduled jobs (job.py), the todo sweep, the
-cmux desk, and the session hooks. Notices go to this Mac and nowhere else
-(#227). Which ones is set on the status page, Settings › Notifications, and
+cmux desk, and the session hooks. A notice goes to this Mac. One thing goes
+further, only when it is switched on (`phone`, #966): a session that still
+waits while nobody is at the Mac sends one Telegram message to the paired
+chat, which extras/status/telegram_delivery.py decides and sends. Which
+notices are sent is set on the status page, Settings › Notifications, and
 kept under `notifications` in System/garrick-settings.json, committed with
 the workspace:
 
@@ -259,7 +262,8 @@ def normal(raw) -> dict:
              "from": q.get("from") if isinstance(q.get("from"), str) and CLOCK.match(q["from"]) else "22:00",
              "to": q.get("to") if isinstance(q.get("to"), str) and CLOCK.match(q["to"]) else "07:00"}
     morning = raw.get("morning") if raw.get("morning") in MORNING else MORNING_DEFAULT
-    return {"tell": tell, "after": after, "quiet": quiet, "morning": morning}
+    # `phone` (#966): there only when it was saved on. clean() refuses it from a page's notices; page_action.py's own verb saves it.
+    return dict({"tell": tell, "after": after, "quiet": quiet, "morning": morning}, **({"phone": True} if raw.get("phone") is True else {}))
 
 
 def _merged(given: dict) -> bool:
@@ -324,9 +328,24 @@ def _garrick_lib(ws: Path):
 def keep(ws: Path, cfg: dict) -> dict:
     """Save these settings, checked as the page's are, leaving the rest of
     the settings file as it is. What was saved, in clean()'s shape."""
-    out = clean(cfg)
+    out = with_phone(ws, clean(cfg))
     _garrick_lib(ws).save_preferences(ws, {KEY: out})
     return out
+
+
+def with_phone(ws: Path, out: dict, on: Optional[bool] = None) -> dict:
+    """`out`, clean()'s shape, with the phone choice (#966) in it: `on`, or the one saved now when `on` is None. Saving
+    the other notices never changes it, and a file that never had it gets none."""
+    raw = saved(ws)
+    kept = raw.get("phone") if isinstance(raw, dict) else None
+    now = kept if on is None else on
+    return dict(out, phone=now) if isinstance(now, bool) else out
+
+
+def set_phone(ws: Path, on: bool) -> None:
+    """Save the phone choice alone, and leave every other notice as it was saved."""
+    raw = saved(ws)
+    _garrick_lib(ws).save_preferences(ws, {KEY: dict(raw if isinstance(raw, dict) else {}, phone=on)})
 
 
 def routed(raw) -> Tuple[str, ...]:
@@ -762,6 +781,15 @@ def hook(payload: dict, ws: Optional[Path] = None, env=None, now: Optional[float
                   "message": "%s: done, after %s." % (label, took(now - began)), "zone": zone}, ws, env, detach, now)
 
 
+def wait_said(row: dict) -> Tuple[str, str]:
+    """(where a session waits, what for), as a notice may say them: the thread and one of agents_working.py's own shapes,
+    never free text."""
+    what = str(row.get("waiting_for") or "")
+    if not re.fullmatch(r"a question|an approval for [A-Za-z0-9_.:-]{1,40}|an approval for the plan", what):
+        what = "an answer"
+    return re.sub(r"[\x00-\x1f\x7f]", " ", str(row.get("thread") or row.get("folder") or "A session"))[:80], what
+
+
 def waiting(rows, ws: Optional[Path] = None, env=None, now: Optional[dt.datetime] = None) -> int:
     """Tell the sessions that began to wait since the last call, once each.
     `rows` are agents_working.py's --json rows. What was told is kept in
@@ -785,10 +813,7 @@ def waiting(rows, ws: Optional[Path] = None, env=None, now: Optional[dt.datetime
         since = str(r.get("since") or "")
         if kept.get(sid) == since:
             continue
-        what = str(r.get("waiting_for") or "")
-        if not re.fullmatch(r"a question|an approval for [A-Za-z0-9_.:-]{1,40}|an approval for the plan", what):
-            what = "an answer"                  # only the shapes agents_working.py writes: never free text
-        place_said = re.sub(r"[\x00-\x1f\x7f]", " ", str(r.get("thread") or r.get("folder") or "A session"))[:80]
+        place_said, what = wait_said(r)
         where = place(ws, str(r.get("folder") or ""))
         zone = where[1] if where else None
         kept[sid] = since

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""settings_remote.py: Settings › Remote access (preview): the markup, the style and the script (#695, #697, #698, #696).
+"""settings_remote.py: Settings › Remote access: the markup, the style and the script (#695, #697, #698, #696).
 
 `status.py` loads this beside `settings_guard.py` and draws what `System/tools/view_settings.py` read through the extra's own `state.py`
 (`view_settings.remote()`): this module reads nothing and writes nothing. Each button sends the page-only verb `remote` with an `action`
 (`enable`, `pause`, `resume`, `off`, `pair`, `zone`, `revoke`), and the verb runs `System/remote/settings_actions.py` at the Mac.
 
-The section says **Preview** under its heading. Its words are plain: no path, key or command outside the *Details* fold. The notice that
+The section's words are plain: no path, key or command outside the *Details* fold. The notice that
 comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in, or `notice-second.md` when the
 connection holds another walled zone already, or `notice-reader.md` when it only reads. The buttons work in Garrick.app only.
 
@@ -18,7 +18,7 @@ from typing import Callable, Dict, List
 
 E = _html.escape
 
-LEDE = "Preview. Lets an assistant on your phone work with this workspace, when you allow it."
+LEDE = "Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
 ONE_AT_A_TIME = "Use a separate chat for each zone. Each chat works in one walled zone at a time."          # for a connection that writes; one that only reads has them all
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
@@ -156,7 +156,7 @@ def section(v: dict, h: Dict[str, Callable], workspace: str) -> str:
               % (lim["calls_per_minute"], lim["records_per_day"], lim["body_kb"])) if lim else ""
     details = ('<details class="rdetails"><summary>Details</summary><p class="hint">The service listens on this computer only, on port %d. '
                'The relay or your own address carries the traffic to it.</p>%s</details>' % (int(v["port"]), limits))
-    pill = row(label("Remote access", "Preview"), '<span class="st %s" id="remote-pill">%s</span>' % ("good" if state == "on" else "idle", STATES[state]))
+    pill = row(label("Remote access"), '<span class="st %s" id="remote-pill">%s</span>' % ("good" if state == "on" else "idle", STATES[state]))
     asking = _requests(v["requests"], str(pairing.get("request") or "")) if "requests" in v else ""      # an older extra has no list: none is drawn
     code = ('<p class="rcode" id="remote-code" aria-live="polite" hidden>Your code: <b class="rdigits"></b> '
             '<small>It works once, for five minutes.</small></p>')
@@ -167,7 +167,7 @@ def section(v: dict, h: Dict[str, Callable], workspace: str) -> str:
 
 
 CSS = r"""
-/* Settings › Remote access (preview) */
+/* Settings › Remote access */
 #remote-settings .rstate{margin:.2rem 0}#remote-settings .rsetup{display:grid;gap:8px;margin:.5rem 0}
 #remote-settings .rbtns{display:flex;flex-wrap:wrap;gap:8px;margin:.5rem 0}
 #remote-settings .remotesteps{list-style:none;margin:.5rem 0;padding:0;display:grid;gap:4px;font-size:var(--fs-meta)}

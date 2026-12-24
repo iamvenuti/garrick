@@ -137,6 +137,67 @@ class Base(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
+class ListRules(Base):
+    """#939: a wrap adds its lines through the todo skill's Distil, so the list's rules hold at a wrap too."""
+
+    def test_a_wrap_that_adds_a_line_to_a_thread_at_its_cap_prints_the_warning_distil_prints(self):
+        write(self.root / "System" / "garrick-checks.json", '{"todo-thread-cap": 1}')
+        got = self.run_wrap(payload(todo={"add": ["[[Pricing]]: send the lane map \U0001F4C5 2026-12-01",
+                                                  "[[Pricing]]: send the tier sheet \U0001F4C5 2026-12-01"]}))
+        self.assertEqual("saved", got["outcome"], got)
+        self.assertTrue([n for n in got["notes"] if "over the cap of 1" in n], got["notes"])
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        self.assertIn("[[Pricing]]: send the lane map \U0001F4C5 2026-12-01\n", text)
+        self.assertIn("[[Pricing]]: send the tier sheet \U0001F4C5 2026-12-01\n", text)
+
+    def test_the_lines_of_one_wrap_keep_their_order(self):
+        adds = ["Note: buy envelopes", "ring the depot", "Note: sort the labels", "[[Pricing]]: send the lane map", "Dana: send the volumes"]
+        got = self.run_wrap(payload(todo={"add": adds}))
+        self.assertEqual("saved", got["outcome"], got)
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        where = [text.index("- [ ] %s" % a) for a in adds]
+        self.assertEqual(sorted(where), where, text)
+
+    def test_a_line_of_the_users_that_holds_action_in_brackets_stays(self):
+        """Release review H1: only the template's own placeholder line goes with the first real one."""
+        mine = "- [ ] [[Pricing]]: Replace the <action> placeholder in the price template"
+        other = "- [ ] Dana: ask what <action> means on her form"
+        write(self.work / "Todo.md", "# Work: open actions\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \U0001F4C5 <YYYY-MM-DD>\n%s\n%s\n\n## Done\n"
+              % (mine, other))
+        commit_all(self.work, "todo")
+        got = self.run_wrap(payload(todo={"add": ["[[Pricing]]: send the lane map"]}))
+        self.assertEqual("saved", got["outcome"], got)
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        self.assertIn(mine + "\n", text)
+        self.assertIn(other + "\n", text)
+        self.assertNotIn("[[<Thread>]]", text)
+
+    def older_todo_script(self):
+        """The workspace kept a todo.py as v0.105.0 shipped it: its Distil reads "text", not "line" (release review H2)."""
+        shutil.copy2(REPO / "tests" / "old_todo_1050.py", self.root / "System" / "skills" / "todo" / "todo.py")
+        commit_all(self.work, "start")
+
+    def test_an_older_todo_script_still_gets_the_wraps_lines(self):
+        self.older_todo_script()
+        adds = ["[[Pricing]]: send the lane map \U0001F4C5 2026-12-01", "Dana: send the volumes"]
+        got = self.run_wrap(payload(todo={"add": adds}))
+        text = (self.work / "Todo.md").read_text(encoding="utf-8")
+        for line in adds:
+            self.assertIn("- [ ] %s\n" % line, text, got)
+        self.assertEqual("saved", got["outcome"], got)
+
+    def test_lines_an_older_todo_script_cannot_take_fail_the_wrap_and_write_nothing(self):
+        self.older_todo_script()
+        note, todo = self.thread.read_text(encoding="utf-8"), (self.work / "Todo.md").read_text(encoding="utf-8")
+        got = self.run_wrap(payload(todo={"add": ["[[Pricing]]: send the lane map", "ring the depot"]}))
+        self.assertEqual("failed", got["outcome"], got)
+        self.assertIn("System/skills/todo/todo.py is older than this wrap", json.dumps(got))
+        self.assertEqual(note, self.thread.read_text(encoding="utf-8"))
+        self.assertEqual(todo, (self.work / "Todo.md").read_text(encoding="utf-8"))
+        self.assertTrue(self.clean())
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
 class Saved(Base):
     def test_a_wrap_is_saved_and_committed_in_its_zone_only(self):
         heads = {z: self.head(z) for z in CASES}

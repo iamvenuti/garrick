@@ -33,6 +33,8 @@ DATE = re.compile(r" *((?:📅|📆|🗓|⏳|⌛|🛫|➕|✅|❌)️? *\d{4}-\d
 DUE = re.compile(r"(?:📅|📆|🗓)️? *(\d{4}-\d{2}-\d{2})")
 SCHEDULED = re.compile(r"(?:⏳|⌛)️? *(\d{4}-\d{2}-\d{2})")
 LABEL = re.compile(r"^\[\[([^\]]*)\]\]:\s*")
+# The example a list starts with, which is no line of the user's: `<action>` where the words begin.
+EXAMPLE = re.compile(r"^(?:- \[.\] )?(?:\[\[[^\]]*\]\]: )?<action>")
 UNSURE = re.compile(r"^⚠️ thread\?:\s*")
 SRC = re.compile(r"\s*·\s*\[src\]\(([^)\s]*)\)")
 ALSO = re.compile(r"\s*\(also in ((?:[^()]|\([^()]*\))*)\)")
@@ -229,8 +231,8 @@ def zone_todo(zone: Path, root: Path, today, system: Dict[str, str], live_files:
                 pass
         return dict(t, note=note, label=label, project=project, tname=tname)
 
-    open_ = [place(t) for t in tasks(zone, paths) if t["text"] and "<action>" not in t["text"]]
-    done = [place(t) for t in done_on(zone, paths, today) if t["text"] and "<action>" not in t["text"]]
+    open_ = [place(t) for t in tasks(zone, paths) if t["text"] and not EXAMPLE.search(t["text"])]
+    done = [place(t) for t in done_on(zone, paths, today) if t["text"] and not EXAMPLE.search(t["text"])]
     order: List[str] = []
     if has_todo:
         try:

@@ -348,6 +348,8 @@ DECLARED: Dict[str, Op] = {
                     "repo",
                     "old",
                     "new"), ("kind", "path", "answer"), "workspace", True),
+    # *Look now* on the Context tab (#969): Nurture over the whole workspace, started and not waited for. Only the app's bridge.
+    "look-now": _op((), (), "machine", retry="safe"),
     # Process the Inbox in the background (#634): one run at the workspace root, started and not waited for, and the answer to a
     # question it asked, which files that one item. Both only from the app's bridge (page_action.py's PAGE_ONLY).
     "inbox-run": _op((), (), "none"),
@@ -415,8 +417,9 @@ DECLARED: Dict[str, Op] = {
     # Connected services (#683): a service by its plain name, Check it or Leave it; the handler writes the patterns into the
     # read guard's two lists in the workspace's settings file. `add` is Add a service. Only the app's bridge.
     "connected-service": _op(("service", "choice", "add"), (), "workspace", retry="safe"),
-    # Answers (#683): Faster, Balanced or Fuller for Ask or Telegram, kept as the channel's tier and effort. Only the app's bridge.
-    "channel-answers": _op(("channel", "answers"), (), "workspace", retry="safe"),
+    # Answers (#683): Faster, Balanced or Fuller for Ask or Telegram, kept as the channel's tier and effort. `away` (#966): whether
+    # a session that waits sends a Telegram message when nobody is at the Mac. Only the app's bridge.
+    "channel-answers": _op(("channel", "answers", "away"), (), "workspace", retry="safe"),
     # The wrap (#645): the assistant's words in `input`, one JSON object, handed to System/tools/wrap.py, which does the lock,
     # the writes and the commit in the zone and answers with its receipt. A second run writes a second dated entry.
     "wrap": _op(("zone", "project", "thread", "input"), ("project", "thread"), "zone", True),
@@ -427,10 +430,10 @@ DECLARED: Dict[str, Op] = {
     # What the Start here card records (#959): *Resume* pressed once, or the card closed, in System/generated/first-steps.json.
     # Only the app's bridge. It commits nothing and keeps no record here.
     "first-steps": _op(("done",), ("done",), "workspace", False, "safe"),
-    # Remote access (preview): Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
+    # Remote access: Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
     # sends it and nothing else does (page_action.py's PAGE_ONLY); the handler is the extra's own System/remote/
     # settings_actions.py, and without the extra the verb is refused in a sentence. `action` is one of page_action.REMOTE_ACTIONS.
-    "remote": _op(("action", "grant", "zone", "read", "write", "address", "adapter", "acknowledged", "request", "name"), (), "machine", retry="safe"),
+    "remote": _op(("action", "grant", "zone", "read", "write", "address", "adapter", "acknowledged", "request", "name", "on"), (), "machine", retry="safe"),
 }
 # The verbs that keep a durable record: what the page sends under the zone
 # lock and commits a note. `OPS` is the name page_action.py has used since

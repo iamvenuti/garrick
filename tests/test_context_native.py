@@ -78,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(32, len(cases.CASES))       # C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(43, len(cases.CASES))       # todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -94,6 +94,11 @@ class TestTheApp(unittest.TestCase):
             self.assertIn(n, names)
         self.assertRegex(self.swift, r'let liveDraws = \[[^\]]*"context"')
         self.assertIn('if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }', self.swift)
+
+    def test_the_sentence_of_a_pane_with_no_list_is_in_the_lede_s_ink(self):
+        view = self.context.split("struct ContextWhyView: View {")[1].split("struct ContextSession")[0]
+        self.assertIn(".foregroundColor(PageMeasure.soft)", view)
+        self.assertNotIn(".secondary", view)
 
     def test_a_request_leaves_through_the_one_owner_of_what_is_in_flight(self):
         self.assertIn("workActions.act(request, say: \"\", lines: nil)", self.context)

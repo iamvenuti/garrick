@@ -174,9 +174,9 @@ class TestTheEffectIsTheRightOne(WritesCase):
 
     def test_a_line_that_is_not_there_or_not_one_is_refused_and_nothing_is_written(self):
         before = (self.work / "Todo.md").read_text()
-        out = self.go("todo-done", line="no such line anywhere")[1]
-        self.assertEqual("refused", out["state"])
-        self.assertIn("no open line says that", out["say"])
+        out = self.w.prepare("todo-done", "Work", line="no such line anywhere")
+        self.assertEqual("not_prepared", out.get("error"), out)
+        self.assertIn("No open line says that", out["say"])
         self.assertEqual(before, (self.work / "Todo.md").read_text())
 
     def test_park_and_wake_change_the_status_of_the_thread(self):
@@ -770,6 +770,7 @@ class TestWhatIsSentAndKept(WritesCase):
 
     def test_the_request_is_built_here_and_carries_no_confirm(self):
         seen = self.stand_in()
+        self.w.lines_refused = lambda zone, changes: [""] * len(changes)            # the stand-in finds no line
         for verb, fields in (("todo-add", dict(text="One", target="Acme Review")), ("park", dict(project="Acme Review", thread="Pricing")),
                              ("note-add", dict(project="Acme Review", text="A note")), ("todo-done", dict(line="Invoice"))):
             self.go(verb, **fields)
@@ -821,13 +822,14 @@ class TestWhatIsSentAndKept(WritesCase):
         self.assertEqual(0o700, os.stat(self.w.store.root).st_mode & 0o777)
         self.assertEqual(0o600, os.stat(self.w.store.path(op)).st_mode & 0o777)
 
-    def test_the_tool_list_has_the_three_write_tools_and_the_five_reads(self):
+    def test_the_tool_list_has_the_write_tools_and_the_reads(self):
         import asyncio
         from mcp.server.mcpserver import MCPServer
         from tools import register
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
-        self.assertEqual(["places", "thread_state", "search", "read", "owed", "prepare", "execute", "status"], names)
+        self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
+                          "session_preview", "session_start", "session_list", "session_end"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)
         self.assertFalse(listed["execute"].annotations.read_only_hint)

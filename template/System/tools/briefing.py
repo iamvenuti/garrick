@@ -136,6 +136,8 @@ MONTHS = ("january", "february", "march", "april", "may", "june", "july", "augus
           "november", "december")
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 MDLINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+# The example a list starts with, which is no line of the user's: `<action>` where the words begin.
+EXAMPLE = re.compile(r"^(?:- \[.\] )?(?:\[\[[^\]]*\]\]: )?<action>")
 SEP = "\x1e"
 FIELD = "\x1f"
 
@@ -462,7 +464,7 @@ def todo_lines(todo, nu, zone: Path, since: datetime.date, today: datetime.date,
 
     def put(line, kind, extra):
         link = todo.link_of(line)
-        if not link or "<action>" in line:
+        if not link or EXAMPLE.search(line):
             return
         item = {"said": said(line), "key": todo.key(line)}
         item.update(extra)

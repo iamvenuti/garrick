@@ -102,7 +102,8 @@ TOUCH_MAP = {
     "extras/status/channel_state.py": ["test_channels", "test_telegram"],
     "extras/status/exchanges.py": ["test_telegram"],
     "extras/status/dispatcher.py": ["test_telegram"],
-    "extras/status/telegram_delivery.py": ["test_telegram"],
+    "extras/status/telegram_delivery.py": ["test_telegram", "test_phone_notice"],
+    "tests/test_phone_notice.py": ["test_phone_notice"],
     "extras/fetch/telegram_receiver.py": ["test_telegram"],
     "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
@@ -117,13 +118,26 @@ TOUCH_MAP = {
     "extras/status/usage_counts.py": ["test_usage_counts"],
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
     "extras/status/settings_help.py": ["test_settings_ui"],
-    "extras/status/agents_working.py": ["test_agents_working"],
+    "extras/status/agents_working.py": ["test_agents_working", "test_phone_notice"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
     "tests/acceptance/": ["test_acceptance", "test_app_check"],
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
+    # A skill split into references (#941): the wall rules stay in the core, and each phrase leads to a file. Its readers too.
+    "template/System/skills/meetings/": ["test_skills", "test_docs", "test_skill_split", "test_meetings", "test_autonomy",
+                                         "test_onboarding", "test_recall_results", "test_work_in"],
+    "template/System/skills/todo/SKILL.md": ["test_skills", "test_docs", "test_skill_split", "test_todo", "test_autonomy",
+                                             "test_morning_brief"],
+    "template/System/skills/todo/reference/": ["test_skills", "test_docs", "test_skill_split", "test_todo", "test_autonomy",
+                                               "test_morning_brief"],
+    "template/System/skills/intake/SKILL.md": ["test_skills", "test_docs", "test_skill_split", "test_names", "test_autonomy",
+                                               "test_inbox_run", "test_rules_map", "test_reading", "test_install"],
+    "template/System/skills/intake/reference/": ["test_skills", "test_docs", "test_skill_split", "test_names", "test_autonomy",
+                                                 "test_inbox_run"],
+    "tests/test_skill_split.py": ["test_skill_split"],
+    "tests/old_todo_1050.py": ["test_wrap_tool"],
     "tests/walls/": ["test_walls_cases"],
     # The concept check (#654) and the pages it reads.
     "tests/concept_gate.py": ["test_concept_gate"],
@@ -341,6 +355,7 @@ RUNS_ON_LINUX = {
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
     "test_first_steps", "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
+    "test_phone_notice",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
     "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",
@@ -387,7 +402,7 @@ for _key in ("extras/status/live.py", "extras/status/outbox.py", "template/Syste
 # duties-0940 (D1): the app's two requests for the duties are pinned in test_duties by the source of AppLive.swift and AppPage.swift.
 for _key in ("extras/status/app/AppLive.swift", "extras/status/app/AppPage.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties"]
-# remote-0820 (#695, #696, #697, #698): remote access (preview), an extra with its own runtime. A change to the extra runs the core modules that
+# remote-0820 (#695, #696, #697, #698): remote access, an extra with its own runtime. A change to the extra runs the core modules that
 # read it on the Python macOS ships; the extra's own tests need its runtime and have a job of their own (tests.yml, "Remote access extra").
 TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test_remote_address", "test_remote_imports", "test_remote_context",
                                "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh", "test_remote_logs", "test_remote_checkpoint_shape"]
@@ -443,6 +458,10 @@ for _key, _mods in (("template/System/tools/view_work.py", ["test_contract_work"
 for _key in ("template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_work", "test_contract_sessions", "test_contract_launchers", "test_contract_inbox", "test_contract_waiting"]
 # questions-0920 (C1, #811): the Context queue's questions as one document, held to the page's own queue.
+for _key in ("template/System/tools/nurture.py", "template/System/tools/view_context.py", "extras/status/finding_queue.py",
+             "extras/status/status_reads.py", "extras/status/page_action.py", "extras/status/app/AppContext.swift",
+             "tests/test_context_states.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_states"]
 for _key, _mods in (("template/System/tools/view_context.py", ["test_contract_context", "test_live", "test_live_crash"]),
                     ("tests/test_contract_context.py", ["test_contract_context"]), ("tests/context_seeds.py", ["test_contract_context"]),
                     ("extras/status/finding_queue.py", ["test_contract_context"]), ("extras/status/live.py", ["test_contract_context"]),

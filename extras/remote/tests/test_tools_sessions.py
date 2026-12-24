@@ -1,0 +1,639 @@
+"""Start, list and end a Claude Code session from a remote chat (#952): tools/session_start.py, with a stand-in for `claude`.
+
+No test starts the real one: GARRICK_CLAUDE names the stand-in, and HOME is a folder of the test's own. The stand-in writes down how it was
+called, and keeps the session file Claude Code keeps, so what is held, found again and ended is a real process in a real pseudo-terminal.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tools_support as support  # noqa: E402  (it puts the extra and the repository's tests on the path)
+from remote_fixture import mod  # noqa: E402
+from tools import common, session_start as ss  # noqa: E402
+
+STAND_IN = r'''#!%s
+import json, os, signal, sys, time
+home = os.environ["HOME"]
+how = open(home + "/how").read().strip() if os.path.exists(home + "/how") else "on"
+if "--help" in sys.argv:
+    print("  --permission-mode <mode>   Permission mode\n     (choices: \"acceptEdits\", \"auto\",\n     %%s\"plan\")" %% ("" if how == "old" else "\"manual\", "))
+    print("" if how == "older" else "  --remote-control [name]   Start with Remote Control")
+    sys.exit(0)
+with open(home + "/calls", "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": dict(os.environ), "tty": os.isatty(0), "pid": os.getpid()}) + "\n")
+if how == "trust":
+    sys.stdout.write("\x1b[2J\x1b[1mQuick\x1b[1Csafety\x1b[1Ccheck\x1b[0m: is this a project you trust?\r\n Yes, I trust this folder\r\n"); sys.stdout.flush(); time.sleep(60)
+if how == "ask":
+    print("Something new. Enter to confirm"); time.sleep(60)
+if how == "exits":
+    sys.exit(1)
+if how == "stubborn":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if how in ("stays", "stubborn"):
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+os.makedirs(home + "/.claude/sessions", exist_ok=True)
+mine = home + "/.claude/sessions/%%d.json" %% os.getpid()
+json.dump({"pid": os.getpid(), "startedAt": int(time.time() * 1000) - (9000000 if how == "left-over" else 0), "bridgeSessionId": None if how == "no-control" else "session_0123456789abcdefABCD%%04d" %% (os.getpid() %% 10000)}, open(mine, "w"))
+if how != "stays":
+    print("ready")
+while not os.path.exists(home + "/leave"):
+    time.sleep(0.05)
+''' % sys.executable
+
+
+class Case(support.ToolsCase):
+    def setUp(self):
+        super().setUp()
+        self.home = Path(self._tmp.name).resolve() / "home"
+        self.home.mkdir()
+        self.root = Path(self.root).resolve()
+        exe = self.home / "claude"
+        exe.write_text(STAND_IN)
+        exe.chmod(0o755)
+        p = mock.patch.dict(os.environ, {"HOME": str(self.home), "GARRICK_CLAUDE": str(exe), "GARRICK_REMOTE_TOKEN": "secret-token"})
+        p.start()
+        self.addCleanup(p.stop)
+        for name, value in (("STOPPING", 2), ("READY", 4)):
+            p = mock.patch.object(ss, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.role("solo")
+        self.trust(str(self.root))
+        self.s = self.session(writable=("Work", "Knowledge", "docs"))
+        for gid in ("grant-one", "grant-two"):
+            self.connect(gid)
+        ss.allow(self.s.grant_id, True)
+
+    def connect(self, gid):
+        """A connection in the service's own list, which is where a session's holder looks for it."""
+        with mod("store").txn() as db:
+            db["grants"][gid] = {"client_id": "c", "name": "Test phone", "classes": ["read", "write"], "created": "2026-12-01", "revoked": False, "zones": {}}
+
+    def ended(self, op, seconds=20):
+        until = time.time() + seconds
+        while ss.alive(op) and time.time() < until:
+            time.sleep(0.05)
+        self.assertFalse(ss.alive(op), "the session is still held")
+
+    def tearDown(self):
+        """Every stand-in this test started is gone when it ends."""
+        (self.home / "leave").touch()
+        until = time.time() + 15
+        while time.time() < until and any(ss.alive(p.stem) for p in ss.folder().glob("*.run")):
+            time.sleep(0.05)
+        super().tearDown()
+
+    def role(self, role):
+        p = mock.patch.object(mod("state"), "role", lambda ws: role)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def trust(self, *folders, remote=True):
+        (self.home / ".claude.json").write_text(json.dumps({"remoteDialogSeen": remote, "projects": {f: {"hasTrustDialogAccepted": True} for f in folders}}))
+
+    def how(self, how):
+        (self.home / "how").write_text(how)
+
+    def calls(self):
+        f = self.home / "calls"
+        return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
+
+    def go(self, *what, s=None):
+        s = s or self.s
+        shown = ss.preview(s, *what)
+        self.assertEqual("preview", shown.get("state"), shown)
+        return ss.start(s, *what, confirmation=shown["confirmation"])
+
+    def refused(self, got, code=None):
+        self.assertTrue(common.is_refusal(got), got)
+        if code:
+            self.assertEqual(code, got.get("error"), got)
+        self.assertEqual([], self.calls(), "something started")
+        self.assertEqual([], [r for r in ss.running()])
+
+    def place(self):
+        """A project and a thread of Work, as the fixture has them."""
+        from tools import reads
+        for project, threads in reads.Reads(self.s).projects("Work"):
+            for thread in threads:
+                if ss.safe(project) and ss.safe(thread):
+                    return project, thread
+        raise AssertionError("the fixture has no thread in Work")
+
+
+class TestAStart(Case):
+    def test_the_preview_shows_the_zone_the_folder_and_the_mac_and_starts_nothing(self):
+        got = ss.preview(self.s, "work")
+        self.assertEqual(("preview", "Work", "Work"), (got["state"], got["zone"], got["name"]))
+        self.assertEqual(ss.shown(self.root / "Zones" / "Work"), got["folder"])
+        self.assertTrue(got["mac"])
+        self.assertIn("no thread is read until the owner writes to it", got["say"])
+        for true in ("also outside its zone", "settings allow runs without asking", "Garrick cannot check that the owner answered"):
+            self.assertIn(true, got["say"])
+        self.assertEqual([], self.calls())
+        self.assertEqual({"sessions": [], "say": "No session started from here is open."}, ss.listing(self.s))
+
+    def test_it_starts_the_fixed_command_in_the_zones_folder_with_a_terminal(self):
+        project, thread = self.place()
+        got = self.go("Work", project, thread)
+        self.assertEqual("started", got.get("state"), got)
+        self.assertEqual("Work, " + thread, got["name"])
+        self.assertRegex(got["link"], r"^https://claude\.ai/code/session_[0-9A-Za-z]+$")
+        call, = self.calls()
+        self.assertEqual(["--permission-mode", "manual", "--remote-control", "Work, " + thread], call["argv"])      # and no sentence after it: it waits for the owner
+        self.assertEqual("Open %s in %s" % (thread, project), got["first"])
+        self.assertIn("has read no thread", got["say"])
+        self.assertIn("say first: Open %s in %s." % (thread, project), got["say"])
+        self.assertEqual((str(self.root / "Zones" / "Work"), True), (call["cwd"], call["tty"]))
+
+    def test_nothing_of_the_services_environment_reaches_it(self):
+        self.go("Work")
+        env = self.calls()[0]["env"]
+        self.assertEqual(set(), set(env) - {"HOME", "PATH", "SHELL", "LANG", "TERM", "USER", "LOGNAME", "TMPDIR", "LC_CTYPE", "__CF_USER_TEXT_ENCODING", "CPATH", "LIBRARY_PATH",
+                                            "MANPATH", "SDKROOT", "__PYVENV_LAUNCHER__"}, sorted(env))      # what macOS's own python3 and the stand-in's add
+        self.assertNotIn("secret-token", json.dumps(env))
+        self.assertNotIn(str(self.remote), json.dumps(env))
+
+    def test_an_older_claude_code_names_the_asking_mode_its_own_way_and_one_with_none_starts_nothing(self):
+        self.how("old")
+        self.refused(ss.preview(self.s, "Work"), "no_claude")
+        self.how("older")
+        self.refused(ss.preview(self.s, "Work"), "no_claude")
+        for named, mode in (('"acceptEdits", "default", "plan"', "default"), ('"auto", "manual"', "manual"), ('"bypassPermissions", "auto"', None)):
+            text = "  --permission-mode <mode>  x (choices: %s)\n  --remote-control [name]  y\n" % named
+            with mock.patch.object(ss.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, text, "")):
+                self.assertEqual(mode, ss.asking("/x"))
+
+
+class TestRefused(Case):
+    def test_the_switch_is_off_until_the_mac_turns_it_on_for_that_connection(self):
+        other = self.session(writable=("Work",), grant_id="grant-two")
+        self.refused(ss.preview(other, "Work"), "sessions_off")
+        ss.allow(self.s.grant_id, False)
+        self.refused(ss.preview(self.s, "Work"), "sessions_off")
+        self.refused(ss.start(self.s, "Work", confirmation="x"), "sessions_off")
+        (ss.folder() / "allowed.json").write_text("{broken")
+        self.assertFalse(ss.allowed(self.s.grant_id))
+
+    def test_a_switch_turned_off_after_the_preview_starts_nothing(self):
+        shown = ss.preview(self.s, "Work")
+        ss.allow(self.s.grant_id, False)
+        self.refused(ss.start(self.s, "Work", confirmation=shown["confirmation"]), "sessions_off")
+
+    def test_a_connection_that_only_reads(self):
+        s = self.session(readable=("Work",), writable=(), grant_id="grant-r", kind="reader")
+        ss.allow("grant-r", True)
+        self.refused(ss.preview(s, "Work"), common.NEW_REACH)
+
+    def test_a_zone_outside_the_handle_is_refused_and_nothing_of_it_is_named(self):
+        got = ss.preview(self.s, "Personal", "Birch Renewal")
+        self.refused(got, common.NEW_REACH)
+        self.assertNotIn("Birch", json.dumps(got))
+        self.assertEqual(json.dumps(got), json.dumps(ss.preview(self.s, "Personal", "No such project")))       # the same answer, there or not
+        self.assertTrue(common.is_refusal(ss.preview(self.s, "Nowhere")))
+
+    def test_a_walled_zone_the_connection_holds_but_this_chat_does_not_work_in(self):
+        self.s.holds = lambda z: "Personal" if str(z).casefold() == "personal" else ""
+        self.refused(ss.preview(self.s, "Personal"), common.CHANGE_ZONE)
+
+    def test_a_roaming_mac(self):
+        self.role("roaming")
+        got = ss.preview(self.s, "Work")
+        self.refused(got, "not_this_mac")
+        self.assertIn("roaming", got["say"])
+
+    def test_a_name_with_a_shell_character_a_dash_or_a_line_break(self):
+        project, _ = self.place()
+        for bad in ("a;b", "a&b", "a|b", "$(id)", "`id`", "a>b", "a'b", 'a"b', "a\nb", "a\rb", "-p", "--dangerously-skip-permissions", "a\\b", "a*", "~x", "../x", ".x",
+                    "a\u2028b", "x" * 81, " x", 7):
+            with self.subTest(bad=bad):
+                for what in ((bad,), ("Work", bad), ("Work", project, bad)):
+                    self.refused(ss.preview(self.s, *what), "bad_name")
+                    self.refused(ss.start(self.s, *what, confirmation="x"), "bad_name")
+
+    def test_a_folder_with_such_a_name_is_refused_by_its_own_spelling(self):
+        from tools import reads
+        with mock.patch.object(reads.Reads, "find_place", return_value=("Work", "Work/Acme $(id)", "")):
+            self.refused(ss.preview(self.s, "Work", "Acme"), "bad_name")
+
+    def test_a_name_whose_note_claude_code_reads_as_instructions(self):
+        from tools import reads
+        project, _ = self.place()
+        for bad in ("claude", "CLAUDE", "Agents", "AGENTS.md", "Claude.local", "\uff23\uff2c\uff21\uff35\uff24\uff25"):
+            with self.subTest(bad=bad), mock.patch.object(reads.Reads, "find_place", lambda r, where: ("Work", where, "")):
+                for what in ((bad,), (project, bad)):
+                    got = ss.preview(self.s, "Work", *what)
+                    self.refused(got, "bad_name")
+                    self.assertIn("as instructions", got["say"])
+        with mock.patch.object(reads.Reads, "find_place", return_value=("Work", "Work/Acme/CLAUDE", "")):
+            self.refused(ss.preview(self.s, "Work", "Acme", "Other"), "bad_name")             # by the folder's own spelling too
+        self.assertFalse(ss.instructions("Claude rollout"))
+
+    def test_the_holder_makes_the_command_itself_and_takes_none_from_a_record(self):
+        op = "00112233445566bb"
+        exe = str(self.home / "claude")
+        rec = {"id": op, "state": "starting", "grant": ss.who("grant-one"), "zone": "Work", "project": None, "thread": None, "name": "--other", "created": time.time(),
+               "argv": [exe, "--from-the-record"], "folder": "/"}
+
+        def hold(rec, mode="manual"):
+            ss.write(ss.folder() / (op + ".json"), rec)
+            return subprocess.run([sys.executable, ss.__file__, "hold", str(ss.folder()), op, exe, mode], cwd=str(self.root / "Zones" / "Work"), env=ss.environment(),
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        for bad in ({"zone": "Work; id"}, {"zone": ""}, {"project": "--print"}, {"project": "Acme", "thread": "CLAUDE"}):
+            self.assertEqual(2, hold(dict(rec, **bad)), bad)
+        self.assertEqual(2, hold(rec, "auto"))
+        self.assertEqual([], self.calls())
+        self.assertEqual(0, hold(rec))
+        until = time.time() + 10
+        while not self.calls() and time.time() < until:
+            time.sleep(0.05)
+        self.assertEqual((["--permission-mode", "manual", "--remote-control", "Work"], str(self.root / "Zones" / "Work")), (self.calls()[0]["argv"], self.calls()[0]["cwd"]))
+
+    def test_a_place_that_is_not_there_and_a_thread_with_no_project(self):
+        self.refused(ss.preview(self.s, "Work", "No such project"))
+        self.refused(ss.preview(self.s, "Work", None, "Pricing"), "bad_name")
+
+    def test_a_zone_folder_that_is_a_link(self):
+        real = self.root / "Zones" / "Work"
+        real.rename(self.root / "elsewhere")
+        real.symlink_to(self.root / "elsewhere")
+        self.refused(ss.preview(self.s, "Work"))
+
+    def test_no_confirmation_a_wrong_one_and_one_of_another_plan(self):
+        shown = ss.preview(self.s, "Work")
+        for none in (None, ""):
+            self.refused(ss.start(self.s, "Work", confirmation=none), "needs_confirmation")
+        self.refused(ss.start(self.s, "Work", confirmation="0" * 20), "not_confirmed")
+        project, thread = self.place()
+        self.refused(ss.start(self.s, "Work", project, thread, confirmation=shown["confirmation"]), "not_confirmed")
+        other = self.session(writable=("Work",), grant_id="grant-two")
+        ss.allow("grant-two", True)
+        self.refused(ss.start(other, "Work", confirmation=shown["confirmation"]), "not_confirmed")
+
+    def test_a_confirmation_is_good_once_for_an_hour_and_until_the_next_preview(self):
+        first = ss.preview(self.s, "Work")
+        second = ss.preview(self.s, "Work")
+        self.refused(ss.start(self.s, "Work", confirmation=first["confirmation"]), "not_confirmed")
+        with mock.patch.object(ss.time, "time", return_value=time.time() + ss.PREVIEW_KEEP + 5):
+            self.refused(ss.start(self.s, "Work", confirmation=second["confirmation"]), "not_confirmed")
+        third = ss.preview(self.s, "Work")
+        self.assertEqual("started", ss.start(self.s, "Work", confirmation=third["confirmation"])["state"])
+        self.assertEqual("not_confirmed", ss.start(self.s, "Work", confirmation=third["confirmation"])["error"])
+        self.assertEqual(1, len(self.calls()))
+
+    def test_a_fourth_session(self):
+        for _ in range(ss.MOST):
+            self.assertEqual("started", self.go("Work").get("state"))
+        self.assertEqual("too_many", ss.preview(self.s, "Work")["error"])
+        self.assertEqual(3, len(self.calls()))
+        self.assertEqual("ended", ss.end(self.s, ss.listing(self.s)["sessions"][0]["session"])["state"])
+        self.assertEqual("started", self.go("Work").get("state"))
+
+    def test_three_previews_and_a_fourth_start_meet_the_cap_at_the_start_too(self):
+        shown = ss.preview(self.s, "Work")
+        with mock.patch.object(ss, "running", return_value=[{}] * ss.MOST):
+            self.assertEqual("too_many", ss.start(self.s, "Work", confirmation=shown["confirmation"])["error"])
+        self.assertEqual([], self.calls())
+
+    def test_a_folder_not_trusted_or_remote_control_not_accepted_names_the_folder(self):
+        where = ss.shown(self.root / "Zones" / "Work")
+        for trusted, remote in (((), True), ((str(self.root / "Zones" / "Personal"),), True), ((str(self.root),), False)):
+            with self.subTest(trusted=trusted, remote=remote):
+                self.trust(*trusted, remote=remote)
+                got = ss.preview(self.s, "Work")
+                self.refused(got, "needs_the_mac")
+                self.assertIn(where, got["say"])
+                self.assertIn("once at the Mac", got["say"])
+        (self.home / ".claude.json").unlink()
+        self.refused(ss.preview(self.s, "Work"), "needs_the_mac")
+
+    def test_no_claude_code(self):
+        with mock.patch.dict(os.environ, {"GARRICK_CLAUDE": str(self.home / "gone")}):
+            self.refused(ss.preview(self.s, "Work"), "no_claude")
+
+
+class TestAPromptOrAFailure(Case):
+    def test_a_prompt_that_shows_all_the_same_is_answered_by_nobody_and_the_session_is_stopped(self):
+        for how, words in (("trust", "once at the Mac before it works in"), ("ask", "only the Mac can answer")):
+            with self.subTest(how=how):
+                self.how(how)
+                got = self.go("Work")
+                self.assertEqual("needs_the_mac", got.get("error"), got)
+                self.assertIn(words, got["say"])
+                self.gone(self.calls()[-1]["pid"])
+                until = time.time() + 5                                    # its holder ends a moment after it
+                while ss.running() and time.time() < until:
+                    time.sleep(0.05)
+                self.assertEqual([], ss.running())
+
+    def test_remote_control_that_does_not_come_on_or_a_session_that_ends_at_once(self):
+        for how in ("exits", "no-control", "left-over"):
+            with self.subTest(how=how), mock.patch.object(ss, "command", self.short_command):
+                self.how(how)
+                got = self.go("Work")
+                self.assertEqual("not_started", got.get("error"), got)
+                self.gone(self.calls()[-1]["pid"])
+
+    def short_command(self, exe, mode, plan):
+        return [exe, "--remote-control", plan["name"]]
+
+    def gone(self, pid):
+        until = time.time() + 15
+        while time.time() < until:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        self.fail("process %d is still there" % pid)
+
+    def test_the_screen_of_a_session_that_is_on_reads_as_no_question(self):
+        on = "\x1b[2J Claude Code v2 ~/Garrick/Zones/Work\r\n /remote-control active \u00b7 Continue here\r\n auto mode on (shift+tab to cycle)"
+        self.assertEqual("", ss.asks(on.encode()))
+        self.assertEqual("trust", ss.asks(b"Do you\x1b[1Ctrust the files in this folder?"))
+
+
+class TestItsLife(Case):
+    gone = TestAPromptOrAFailure.gone
+
+    def test_it_is_listed_with_its_link_and_ends_when_told(self):
+        got = self.go("Work")
+        row, = ss.listing(self.s)["sessions"]
+        self.assertEqual((got["session"], got["link"], "Work"), (row["session"], row["link"], row["zone"]))
+        self.assertEqual("ended", ss.end(self.s, got["session"])["state"])
+        self.gone(self.calls()[0]["pid"])
+        self.assertEqual([], ss.listing(self.s)["sessions"])
+        self.assertEqual("no_session", ss.end(self.s, got["session"])["error"])
+        self.assertEqual([], [p.name for p in ss.folder().iterdir() if p.name.startswith(got["session"])])
+
+    def test_one_that_does_not_stop_when_asked_is_stopped(self):
+        self.how("stubborn")
+        got = self.go("Work")
+        self.assertEqual("ended", ss.end(self.s, got["session"])["state"])
+        self.gone(self.calls()[0]["pid"])
+
+    def test_one_that_ends_by_itself_leaves_the_list(self):
+        self.go("Work")
+        (self.home / "leave").touch()
+        self.gone(self.calls()[0]["pid"])
+        until = time.time() + 10
+        while time.time() < until and ss.listing(self.s)["sessions"]:
+            time.sleep(0.1)
+        self.assertEqual([], ss.listing(self.s)["sessions"])
+
+    def test_it_outlives_the_service_that_started_it_and_is_found_again(self):
+        """The service is a process of its own here, and its whole group is killed, as launchd does when it stops a job."""
+        env = dict(os.environ, PYTHONPATH="%s:%s" % (support.REPO / "extras" / "remote", Path(support.__file__).parent))
+        script = ("import sys, time\nimport tools_support as support\nfrom tools import session_start as ss\n"
+                  "from remote_fixture import mod\nmod('state').role = lambda ws: 'solo'\n"
+                  "s = support.StubSession(%r, writable=('Work',))\n"
+                  "p = ss.preview(s, 'Work')\nprint(ss.start(s, 'Work', confirmation=p['confirmation'])['session'], flush=True)\ntime.sleep(60)\n" % str(self.root))
+        p = subprocess.Popen([sys.executable, "-c", script], env=env, stdout=subprocess.PIPE, text=True, start_new_session=True)
+        op = p.stdout.readline().strip()
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
+        p.stdout.close()
+        self.assertRegex(op, r"^[0-9a-f]{16}$")
+        self.assertEqual([op], [r["session"] for r in ss.listing(self.s)["sessions"]])
+        self.assertEqual("ended", ss.end(self.s, op)["state"])
+        self.gone(self.calls()[0]["pid"])
+
+    def test_a_session_garrick_did_not_start_is_never_listed_or_ended_also_with_a_used_process_id(self):
+        stranger = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(stranger.wait)
+        self.addCleanup(stranger.kill)
+        op = "00112233445566aa"
+        rec = {"id": op, "state": "on", "grant": ss.who(self.s.grant_id), "zone": "Work", "name": "Work", "folder": "/x", "created": time.time(), "pid": stranger.pid}
+        ss.write(ss.folder() / (op + ".json"), rec)                       # its holder is gone, and its process id is somebody else's now
+        (ss.folder() / (op + ".run")).touch()
+        self.assertEqual("no_session", ss.end(self.s, op)["error"])
+        self.assertEqual([], ss.listing(self.s)["sessions"])
+        for odd in ("../allowed", str(stranger.pid), "", None, 7):
+            self.assertEqual("no_session", ss.end(self.s, odd)["error"])
+        self.assertIsNone(stranger.poll())
+
+    def orphan(self):
+        """A session whose holder is killed and which goes on: it takes no notice that its terminal closed."""
+        self.how("stays")
+        got = self.go("Work")
+        self.assertEqual("started", got.get("state"), got)
+        rec = ss.read(ss.folder() / (got["session"] + ".json"))
+        out = subprocess.run(["/bin/ps", "-o", "ppid=", "-p", str(rec["pid"])], capture_output=True, text=True).stdout
+        os.kill(int(out), signal.SIGKILL)
+        self.ended(got["session"])
+        os.kill(rec["pid"], 0)                                             # it is still there
+        self.addCleanup(lambda: ss.left(rec) and os.kill(rec["pid"], signal.SIGKILL))
+        return got, rec
+
+    def test_one_whose_holder_died_is_still_listed_counted_and_ended(self):
+        got, rec = self.orphan()
+        self.assertEqual([got["session"]], [r["session"] for r in ss.listing(self.s)["sessions"]])
+        self.assertEqual(1, len(ss.running()))
+        self.assertEqual(1, len(ss.open_of("grant-one", self.remote)))
+        self.assertEqual("ended", ss.end(self.s, got["session"])["state"])
+        self.gone(rec["pid"])
+        self.assertEqual([], ss.running())
+
+    def test_an_id_used_again_is_not_it_and_one_that_cannot_be_told_is_kept(self):
+        got, rec = self.orphan()
+        path = ss.folder() / (got["session"] + ".json")
+        with mock.patch.object(ss, "began", return_value=None):
+            self.assertEqual(1, len(ss.running()))
+            with mock.patch.object(ss.os, "kill") as kill:
+                ss.tell_end(rec)
+                kill.assert_not_called()
+        (ss.folder() / (got["session"] + ".end")).unlink()
+        ss.write(path, dict(rec, began="Tue Dec 1 00:00:00 2026"))             # the same id, another start: somebody else's
+        self.assertEqual("no_session", ss.end(self.s, got["session"])["error"])
+        self.assertFalse(path.exists())
+        os.kill(rec["pid"], 0)
+
+    def test_an_orphan_of_a_connection_that_is_gone_is_ended_at_the_next_look(self):
+        got, rec = self.orphan()
+        mod("store").revoke("grant-one")
+        ss.running()
+        self.gone(rec["pid"])
+
+    def test_the_holder_looks_in_the_stores_own_file(self):
+        self.assertEqual(mod("store").AUTH_FILE, ss.GRANTS)
+
+    def test_the_stores_own_revoke_ends_the_sessions_of_that_connection_and_no_other(self):
+        """A refresh token used twice closes the grant inside the store (#952): the holder sees it in the service's own list."""
+        store = mod("store")
+        gid = store.create_grant("client-a", "Phone", ["read", "write"], None)
+        ss.allow(gid, True)
+        other, mine = self.go("Work"), self.go("Work", s=self.session(writable=("Work",), grant_id=gid))
+        pair = store.issue(gid, "client-a", ["read"], "https://home.example.test/mcp")
+        self.assertIsNotNone(store.rotate(pair["refresh"], ["read"]))
+        time.sleep(5)                                                      # longer than two looks of the holder
+        self.assertTrue(ss.alive(mine["session"]), "one in use was ended")
+        self.assertIsNone(store.rotate(pair["refresh"], ["read"]))
+        self.assertIsNone(store.get_grant(gid))
+        self.ended(mine["session"])
+        self.assertTrue(ss.alive(other["session"]))
+
+    def test_a_real_session_of_the_service_that_holds_two_zones_sees_only_the_one_its_chat_works_in(self):
+        base = mod("context").Session(grant_id="grant-two", workspace=self.root, classes=frozenset(("read", "write")), readable=frozenset(("Knowledge", "docs")),
+                                      writable=frozenset(), secret=b"k" * 32, held=(("Personal", True, True, "m-p"), ("Work", True, True, "m-w")))
+        ss.allow("grant-two", True)
+        work, personal, none = base.within("Work"), base.within("Personal"), base.within("")
+        self.assertEqual(common.CHANGE_ZONE, ss.preview(personal, "Work")["error"])
+        got = self.go("Work", s=work)
+        shown = ss.preview(work, "Work")
+        self.assertTrue(common.is_refusal(ss.start(personal, "Work", confirmation=shown["confirmation"])))
+        for other in (personal, none):
+            self.assertEqual([], ss.listing(other)["sessions"])
+            self.assertEqual("no_session", ss.end(other, got["session"])["error"])
+        self.assertEqual("ended", ss.end(work, got["session"])["state"])
+
+    def test_another_connection_or_a_chat_in_another_zone_neither_sees_nor_ends_it(self):
+        got = self.go("Work")
+        for other in (self.session(writable=("Work",), grant_id="grant-two"), self.session(readable=("Personal",), writable=("Personal",))):
+            self.assertEqual([], ss.listing(other)["sessions"])
+            self.assertEqual("no_session", ss.end(other, got["session"])["error"])
+        self.assertEqual(1, len(ss.listing(self.s)["sessions"]))
+
+    def test_the_link_is_in_no_file_of_the_service(self):
+        got = self.go("Work")
+        self.assertIn("link", got)
+        for f in self.remote.rglob("*"):
+            if f.is_file():
+                self.assertNotIn(got["link"].rsplit("/", 1)[1], f.read_text(errors="replace"), f)
+                self.assertEqual(0, f.stat().st_mode & 0o077, f)
+
+
+class TestTheTools(Case):
+    """The SDK half, on a server of the test's own: its entry in registry.py is a commit of its own."""
+
+    def setUp(self):
+        super().setUp()
+        import asyncio
+        from mcp.server.mcpserver import MCPServer
+        from tools import registry, session_registry
+        self.server = MCPServer("t")
+        self.names = session_registry.register(self.server, registry.Runner(lambda ctx: self.s).run, {})
+        self.run_ = asyncio.run
+
+    def call(self, name, **args):
+        got = self.run_(self.server.call_tool(name, dict(args, handle=self.s.new_handle())))
+        return got.is_error, json.loads(got.content[0].text)
+
+    def test_a_call_gives_the_names_a_confirmation_and_an_id_and_nothing_else(self):
+        listed = {t.name: t for t in self.run_(self.server.list_tools())}
+        self.assertEqual({"session_preview": {"zone", "project", "thread", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "handle"},
+                          "session_list": {"handle"}, "session_end": {"session", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
+        self.assertEqual(sorted(self.names), sorted(listed))
+        for name, t in listed.items():
+            self.assertEqual(name == "session_list", t.annotations.read_only_hint, name)
+            for claim in ("owner agreed", "said yes", "approved", "approval", "consent", "garrick knows"):
+                self.assertNotIn(claim, t.description.lower(), name)
+        self.assertIn("cannot check that", listed["session_start"].description)
+        self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True)},
+                         {n: (t.annotations.destructive_hint, t.annotations.idempotent_hint) for n, t in listed.items()})
+
+    def test_a_session_from_the_preview_to_the_end_and_no_log_line_names_it_or_its_link(self):
+        with self.assertLogs(level="DEBUG") as logs:
+            bad, shown = self.call("session_preview", zone="Work")
+            self.assertFalse(bad, shown)
+            bad, on = self.call("session_start", zone="Work", confirmation=shown["confirmation"])
+            self.assertFalse(bad, on)
+            self.assertEqual(on["link"], self.call("session_list")[1]["sessions"][0]["link"])
+            self.assertEqual("ended", self.call("session_end", session=on["session"])[1]["state"])
+            bad, no = self.call("session_start", zone="Work")
+            self.assertEqual((True, "needs_confirmation"), (bad, no["error"]))
+        text = "\n".join(logs.output)
+        self.assertIn("tool=session_start", text)
+        self.assertIn("outcome=refused", text)
+        for secret in (on["link"], on["link"].rsplit("/", 1)[1], on["session"], shown["confirmation"], str(self.root)):
+            self.assertNotIn(secret, text)
+
+
+class TestTheSwitch(Case):
+    """Settings' side: settings_actions.py's `sessions`, and what state.py says of it."""
+
+    def setUp(self):
+        super().setUp()
+        self.state, self.store, self.actions = mod("state"), mod("store"), mod("settings_actions")
+        self.rows = [{"id": "grant-one", "kind": "", "classes": ["read", "write"]}, {"id": "grant-r", "kind": "reader", "classes": ["read"]}]
+        for target, name, value in ((self.state, "grants", lambda ws=None: self.rows), (self.state, "installed", lambda ws: True)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        ss.allow("grant-one", False)
+
+    def do(self, **req):
+        return self.actions.run(self.root, dict({"action": "sessions"}, **req))
+
+    def test_off_on_and_off_again_and_the_tool_follows(self):
+        self.assertEqual({"on": False, "cannot": "", "open": 0}, self.state.session_switch(self.rows[0]))
+        self.assertEqual("sessions_off", ss.preview(self.s, "Work")["error"])
+        self.assertTrue(self.do(grant="grant-one", on=True)["ok"])
+        self.assertEqual({"on": True, "cannot": "", "open": 0}, self.state.session_switch(self.rows[0]))
+        got = self.go("Work", s=self.session(writable=("Work",), grant_id="grant-one"))
+        self.assertEqual("started", got["state"])
+        self.assertTrue(self.do(grant="grant-one", on=False)["ok"])
+        self.assertTrue(ss.alive(got["session"]), "turning it off ended a session that is open")
+        self.assertFalse(ss.allowed("grant-one"))
+        self.assertEqual({}, json.loads((ss.folder() / "allowed.json").read_text()))
+
+    def test_settings_counts_the_open_ones_and_ends_them_with_remote_access_off_too(self):
+        self.do(grant="grant-one", on=True)
+        s = self.session(writable=("Work",), grant_id="grant-one")
+        first, second = self.go("Work", s=s), self.go("Work", s=s)
+        ss.allow("grant-two", True)
+        other = self.go("Work", s=self.session(writable=("Work",), grant_id="grant-two"))
+        self.do(grant="grant-one", on=False)
+        self.state.set_status("off")
+        self.assertEqual({"on": False, "cannot": "", "open": 2}, self.state.session_switch(self.rows[0]))
+        got = self.actions.run(self.root, {"action": "sessions-end", "grant": "grant-one"})
+        self.assertEqual({"ok": True, "say": "Its 2 sessions are ended."}, got)
+        self.assertEqual(0, self.state.session_switch(self.rows[0])["open"])
+        self.assertEqual([False, False, True], [ss.alive(x["session"]) for x in (first, second, other)])
+        self.assertEqual({other["session"]}, {p.stem for p in ss.folder().glob("*.*") if ss.ID.fullmatch(p.stem)}, "the record of an ended session stayed")
+
+    def test_a_switch_that_cannot_be_read_says_so_in_a_whole_sentence(self):
+        with mock.patch.object(self.state, "sibling", side_effect=OSError("no")):
+            self.assertEqual({"on": False, "cannot": "Garrick cannot read this setting now. Try again in a moment.", "open": 0},
+                             self.state.session_switch(self.rows[0]))
+        self.assertFalse(self.actions.run(self.root, {"action": "sessions-end", "grant": "gone"})["ok"])
+
+    def test_why_it_cannot_be_turned_on(self):
+        self.assertIn("only reads", self.state.session_switch(self.rows[1])["cannot"])
+        self.assertFalse(self.do(grant="grant-r", on=True)["ok"])
+        for bad in ({"grant": "gone", "on": True}, {"grant": "grant-one"}, {"grant": "grant-one", "on": "yes"}):
+            self.assertFalse(self.do(**bad)["ok"])
+        with mock.patch.dict(os.environ, {"GARRICK_CLAUDE": str(self.home / "gone")}):
+            self.assertIn("not on this Mac", self.state.session_switch(self.rows[0])["cannot"])
+            self.assertFalse(self.do(grant="grant-one", on=True)["ok"])
+        self.role("roaming")
+        self.assertFalse(self.do(grant="grant-one", on=True)["ok"])
+        self.assertFalse(ss.allowed("grant-one"))
+
+    def test_a_connection_that_is_revoked_loses_the_switch_and_its_sessions_end(self):
+        self.do(grant="grant-one", on=True)
+        got = self.go("Work", s=self.session(writable=("Work",), grant_id="grant-one"))
+        self.assertTrue(self.actions.run(self.root, {"action": "revoke", "grant": "grant-one"})["ok"])
+        self.ended(got["session"])
+        self.assertFalse(ss.allowed("grant-one"))
+
+
+class TestTheWords(unittest.TestCase):
+    def test_no_text_says_that_the_owner_agreed(self):
+        texts = [v for k, v in vars(ss).items() if k.endswith("_SAY") or k in ("NEEDS_YES", "NOT_THIS", "NO_SESSION")]
+        for text in texts:
+            for claim in ("owner agreed", "said yes", "approved", "approval", "consent", "owner confirmed", "garrick knows"):
+                self.assertNotIn(claim, text.lower())
+        self.assertIn("cannot check", ss.NEEDS_YES)
+
+
+if __name__ == "__main__":
+    unittest.main()

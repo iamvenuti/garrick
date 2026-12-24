@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""state.py: what the remote access extra keeps on this Mac, and what Settings shows of it (preview).
+"""state.py: what the remote access extra keeps on this Mac, and what Settings shows of it.
 
 Remote access lets an assistant on a phone work with the workspace over a remote connection. Nothing runs until the
 owner turns it on in Settings. This module is the one reader of the extra's own state. Settings (`view_settings.py`)
@@ -40,7 +40,6 @@ SETUP_FILE = "setup.json"
 MODE_DIR = 0o700
 MODE_FILE = 0o600
 NAME = "Remote access"
-PREVIEW = "Preview"
 
 
 def sibling(name: str):
@@ -441,7 +440,7 @@ def view(ws: Path) -> Dict[str, Any]:
     """The whole of what Settings shows for remote access: one JSON-serialisable record. Reads; writes nothing."""
     ws = Path(ws)
     if not installed(ws):
-        return {"installed": False, "name": NAME, "label": PREVIEW}
+        return {"installed": False, "name": NAME}
     cfg = settings()
     refusal = host_refusal(ws)
     notice = ""
@@ -461,7 +460,7 @@ def view(ws: Path) -> Dict[str, Any]:
             reach = sibling("context").reach_rows(ws, g["id"])
         except Exception:
             reach = []
-        row = dict(g, reach=reach, writes=last_writes(g["id"]))
+        row = dict(g, reach=reach, writes=last_writes(g["id"]), sessions=session_switch(g))
         if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
             row["notice"] = reader_notice()
         else:                                              # and a writing one shows the second notice for each walled zone beside one it holds (#908)
@@ -470,10 +469,20 @@ def view(ws: Path) -> Dict[str, Any]:
             if second:
                 row["reach"] = [dict(z, notice=second) if z.get("walled") and on - {z["zone"]} else z for z in reach]
         rows.append(row)
-    return {"installed": True, "name": NAME, "label": PREVIEW, "status": cfg["status"], "port": cfg["port"],
+    return {"installed": True, "name": NAME, "status": cfg["status"], "port": cfg["port"],
             "address": dict(cfg["address"], connector=sibling("address").connector(cfg["address"]["url"])), "role": role(ws), "refusal": refusal, "can_enable": not refusal,
             "steps": steps(ws, cfg, refusal), "grants": rows, "notice": notice,
             "pairing": pairing_state(), "requests": waiting_requests(), "limits": cfg["limits"]}
+
+
+def session_switch(g: Dict[str, Any]) -> Dict[str, Any]:
+    """Whether this connection may start a Claude Code session (#952), why it cannot be turned on, or "", and how many it has open. Reads; writes nothing."""
+    try:
+        start = sibling("tools/session_start")
+        return {"on": start.allowed(g["id"], home()), "cannot": start.cannot(str(g.get("kind") or ""), g.get("classes") or []),
+                "open": len(start.open_of(g["id"], home()))}
+    except Exception:
+        return {"on": False, "cannot": "Garrick cannot read this setting now. Try again in a moment.", "open": 0}
 
 
 def _ago(seconds: float) -> str:

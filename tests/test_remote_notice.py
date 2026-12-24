@@ -1,4 +1,4 @@
-"""Remote access (preview): the notice before a walled zone is turned on is one text, in Settings and in the docs (#698, #703).
+"""Remote access: the notice before a walled zone is turned on is one text, in Settings and in the docs (#698, #703).
 
     cd tests && python3 -m unittest test_remote_notice
 

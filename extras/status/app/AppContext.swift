@@ -60,7 +60,8 @@ struct CtxScope: Identifiable {
 func ctxText(_ d: CtxJSON, _ k: String) -> String { d[k] as? String ?? "" }
 
 func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
-	guard doc["api"] as? Int == 1, doc["readable"] as? Bool == true else { return (false, []) }
+	// A document that says why it has no list (`state`, #969) is read, with or without one; one that does not say is read when it is `readable`.
+	guard doc["api"] as? Int == 1, doc["readable"] as? Bool == true || ["none", "partial", "whole"].contains(doc["state"] as? String ?? "") else { return (false, []) }
 	var out: [CtxScope] = []
 	for s in doc["scopes"] as? [CtxJSON] ?? [] {
 		var scope = CtxScope(scope: ctxText(s, "scope"), name: ctxText(s, "name"), work: ctxText(s, "work"))
@@ -125,6 +126,10 @@ final class ContextModel: ObservableObject {
 	var scopes: [CtxScope] = []
 	var readable = false
 	var loaded = false
+	var overdue = false                      // no document read after the time a first read takes (NativeContext.refresh): only then is the pane said to be unread
+	// Why there is a list or none (#969): "none", "partial", "whole" or "fault"; the places not looked at; and what Look now's run is doing.
+	var coverage = "fault", missing: [String] = [], look = ""
+	var reread: () -> Void = {}
 	var current: String?
 	var cache: [String: CtxQuestion] = [:]
 	var order: [String] = []
@@ -231,6 +236,31 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	// MARK: the document
 
+	// The one sentence a pane with no list says, and its one button (#969): nil when the list is the whole of what there is to say.
+	var whyNoList: (text: String, button: String)? {
+		if !loaded { return overdue ? ("Garrick has not read the list yet. Try again in a moment.", "Try again") : nil }
+		if look == "running" { return ("Garrick is looking through your whole workspace now. The list appears here when it is done.", "Look now") }
+		let none = scopes.isEmpty
+		if look == "failed" && coverage != "whole" { return ("Garrick could not finish looking through your workspace.", "Look again") }
+		switch coverage {
+		case "none": return ("Garrick has not looked through your whole workspace yet, so it cannot list what needs you.", "Look now")
+		case "partial":
+			let names = missing.count < 2 ? missing.joined() : missing.dropLast().joined(separator: ", ") + " and " + missing[missing.count - 1]
+			let end = none ? ", so it cannot say whether anything needs you." : "."
+			return (names.isEmpty ? "Garrick could not finish looking through your workspace" + end : "Garrick has not looked at \(names) yet" + end, "Look now")
+		case "whole":
+			// The day of the last look, from the document's own debt line: a list that is empty says nothing about a workspace looked at weeks ago.
+			// The line ends "Last <step> Thu 03 Dec" (context_lines.py): the day is what follows its first two words.
+			let day = lower.lines.compactMap { $0.components(separatedBy: "\u{00B7} ").last }.first { $0.hasPrefix("Last ") }?.split(separator: " ").dropFirst(2).joined(separator: " ")
+			return none && held.isEmpty ? ("Nothing needs you." + (day.map { " Garrick last looked on \($0)." } ?? ""), "Look again") : nil
+		default: return ("Garrick could not read the list.", "Try again")
+		}
+	}
+
+	func whyPressed() {
+		if whyNoList?.button == "Try again" { reread() } else if look != "running" { send(["verb": "look-now"]) }
+	}
+
 	func apply(_ doc: CtxJSON) {
 		let parsed = ctxParse(doc)
 		// The lower part is the card's whether or not the queue can be read: every document replaces it, and a row pressed is shown again only if
@@ -250,6 +280,10 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		}
 		else { unreadable += 1 }
 		readable = parsed.readable
+		let said = doc["state"] as? String ?? ""
+		coverage = said.isEmpty ? (parsed.readable ? "whole" : "fault") : said
+		missing = doc["missing"] as? [String] ?? []
+		look = doc["look"] as? String ?? ""
 		scopes = parsed.scopes.filter { !$0.questions.isEmpty }.sorted { ctxScopeOrder($0.scope) < ctxScopeOrder($1.scope) }
 		today = doc["today"] as? String ?? ""
 		loaded = true
@@ -920,7 +954,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			["id": r.id, "n": r.n, "kind": "\(r.kind)", "visible": r.visible, "enabled": r.enabled, "recommended": r.recommended,
 			 "label": r.answer?.label ?? r.fallback?.label ?? "", "does": r.answer?.does ?? r.fallback?.does ?? ""]
 		} } ?? []
-		return ["readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "cards": $0.cards, "minutes": $0.minutes] as CtxJSON },
+		return ["pane": whyNoList?.text ?? "", "button": whyNoList?.button ?? "", "coverage": coverage, "countShown": !checkCount.isEmpty && !scopes.isEmpty,
+		        "readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "cards": $0.cards, "minutes": $0.minutes] as CtxJSON },
 		        "current": current ?? NSNull(), "question": q?.gk ?? NSNull(), "kind": q?.kind ?? NSNull(), "sentence": q?.sentence ?? NSNull(), "rows": list,
 		        "tally": tally, "summary": summary(), "busy": busy.sorted(), "refused": refused.mapValues { $0.say }, "said": said.mapValues { $0.text },
 		        "progress": [progress().at, progress().of], "picked": picked ?? "", "why": q?.why ?? "",
@@ -1018,7 +1053,8 @@ struct ContextPlaces: View {
 	var body: some View {
 		let n = m.scopes.count
 		// The card header, as the page's Context card had it: its title and the kept check's count beside it, only when there is a count.
-		if !m.checkCount.isEmpty {
+		// A count with no list under it says that something is wrong and gives no way to act, so it is drawn with a list only (#969).
+		if !m.checkCount.isEmpty && n > 0 {
 			HStack(alignment: .firstTextBaseline, spacing: 8) {
 				Text(verbatim: "Context").font(.headline)
 				Text(verbatim: m.checkCount).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-check-count")
@@ -1039,10 +1075,10 @@ struct ContextPlaces: View {
 			.padding(.vertical, 4)
 			Divider()
 		}
-		if !m.loaded {
-			// No document yet: nothing is claimed and nothing is written (0.97.0, P7c).
-			Text(verbatim: "Not read yet. Try again in a moment.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-not-read")
-		} else if m.readable && (n > 0 || m.held.isEmpty) {
+		// No list: why, and what to do about it (#969). With a list that does not cover the whole workspace, the questions come first and this stands after them.
+		let listed = m.loaded && m.readable && n > 0
+		if !listed { ContextWhyView(m: m) }
+		if m.loaded && m.readable && n > 0 {
 			Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
 		}
 		ForEach(m.scopes) { s in
@@ -1059,7 +1095,28 @@ struct ContextPlaces: View {
 			.padding(.vertical, 4)
 			Divider()
 		}
+		if listed { ContextWhyView(m: m) }
 		ContextLowerView(m: m)          // the card's lower part, under the places (P7c)
+	}
+}
+
+// The one sentence and its one button (#969). A fault and a look that failed carry the warning mark; while Garrick looks, the button is off and
+// an indicator turns.
+struct ContextWhyView: View {
+	@ObservedObject var m: ContextModel
+	var body: some View {
+		if let why = m.whyNoList {
+			let looking = m.loaded && m.look == "running"
+			HStack(spacing: 6) {
+				if looking { ProgressView().controlSize(.small).accessibilityIdentifier("ctx-why-progress") }
+				if why.button == "Look again" && m.look == "failed" && m.coverage != "whole" || m.loaded && why.button == "Try again" {
+					Image(systemName: "exclamationmark.triangle.fill").foregroundColor(StInk.warning).accessibilityLabel("Warning").accessibilityIdentifier("ctx-why-mark")
+				}
+				Text(verbatim: why.text).font(.callout).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+					.accessibilityIdentifier(m.loaded ? "ctx-why" : "ctx-not-read")
+			}
+			Button(why.button) { m.whyPressed() }.controlSize(.small).disabled(looking).accessibilityIdentifier("ctx-why-button")
+		}
 	}
 }
 
@@ -1286,6 +1343,10 @@ final class NativeContext {
 	var onTab = false
 	var keyWatch: NSObjectProtocol?
 	var content: CGFloat = 0
+	// How long the first read of the list has before the pane says that it is not read: the Todo list is drawn by then, and the list of the same
+	// helper takes a few seconds more on a large workspace. Ten seconds is more than twice what the app gives a helper to come back (liveTodoGrace).
+	var notReadWait: TimeInterval = 10
+	var notReadTimer: DispatchWorkItem?
 
 	init(app: StatusApp) {
 		self.app = app
@@ -1297,6 +1358,11 @@ final class NativeContext {
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
 		model.handoffWork = { [weak self] phrase in self?.handoffWork(phrase) }
 		model.copyHeld = { [weak self] phrase in self?.copyHeld(phrase) }
+		model.reread = { [weak self] in
+			guard let self else { return }
+			if driving && !CommandLine.arguments.contains("--worklive") { self.model.sent.append(["reread": "context"]); return }
+			self.app?.liveSend(["type": "reread", "documents": ["context"]])
+		}
 		model.boundedOK = { askOn() }
 		// A hidden pane takes no key (Settings can sit over an open queue); a text field and the day picker of Later keep the keys typed in them.
 		model.typing = { [weak self] in
@@ -1397,6 +1463,7 @@ final class NativeContext {
 	if frozen { return }
 	let before = model.held, told = heldToasts
 	model.withdraw()
+	notReadTimer?.cancel(); notReadTimer = nil; model.overdue = false
 	// Words held just now: the pane may be hidden at once (the helper's going hides it), so the note is said whatever the pane shows.
 	if model.held != before, told == heldToasts { app?.toast("Nothing was sent. The words for your assistant wait on the Context tab.", alsoNotify: false) }
 	refresh()
@@ -1411,7 +1478,20 @@ final class NativeContext {
 		if !readableQueue && model.current != nil { model.close() }
 		// Worked out after the close: closing a queue with no assistant switched on holds its words, and they keep the pane drawn (a queue that gave way shows them).
 		// Since 0.97.0 (P7c) the pane draws the card's lower part too, so it is drawn for any document read, a queue or none: the page keeps nothing of the tab.
-		let has = todo.enabled && !forcedOff && (model.loaded || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
+		if !todo.enabled || forcedOff || model.loaded {
+			notReadTimer?.cancel(); notReadTimer = nil; model.overdue = false
+		} else if notReadTimer == nil && !model.overdue {
+			let work = DispatchWorkItem { [weak self] in
+				guard let self else { return }
+				self.notReadTimer = nil
+				self.model.overdue = true
+				self.model.redraw()
+				self.refresh()
+			}
+			notReadTimer = work
+			DispatchQueue.main.asyncAfter(deadline: .now() + notReadWait, execute: work)
+		}
+		let has = todo.enabled && !forcedOff && (model.loaded || model.overdue || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		enabled = has
 		show(todo.tabs.selected)
 	}

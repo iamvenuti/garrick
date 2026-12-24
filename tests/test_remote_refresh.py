@@ -1,4 +1,4 @@
-"""Remote access (preview): the open panel reads its view again after an action (#822).
+"""Remote access: the open panel reads its view again after an action (#822).
 
     cd tests && python3 -m unittest test_remote_refresh
 

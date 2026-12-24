@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""setup_runtime.py: make the interpreter and the packages that the remote access service runs on (preview).
+"""setup_runtime.py: make the interpreter and the packages that the remote access service runs on.
 
 The service needs a newer Python and third-party packages than the Python that macOS ships and the standard library the rest of
 Garrick keeps to. So the extra carries its own, pinned twice:

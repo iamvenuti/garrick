@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""limits.py: how many times a caller may knock on the sign-in routes of remote access (preview).
+"""limits.py: how many times a caller may knock on the sign-in routes of remote access.
 
 A sign-in page on the internet is open by nature: anyone can register a client and ask for the consent page. Each route has a
 window and two thresholds. Over the first, a request is slowed. Over the second, it is refused until the window moves on. One
@@ -88,6 +88,21 @@ RECORDS_SAY = ("This connection has read as many records as it may in one day. A
 READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
 
 
+READ_TOOLS += ("list_files", "read_file")                    # and so does a list of files, and a read of one (#951)
+LIST_SAY = "That list holds more changes than this connection may make in a minute. Nothing was saved. Send fewer at once."
+MOST_CHANGES = 10                # the most changes one `save` takes: saves.MOST, held equal by a test
+
+
+def weight(name: str, arguments: Any) -> int:
+    """How many calls a call counts as: a `save` counts each change it holds. A list that cannot be counted counts as a full one."""
+    if name != "save":
+        return 1
+    changes = arguments.get("changes") if isinstance(arguments, dict) else None
+    if isinstance(changes, dict):
+        return 1
+    return max(1, min(MOST_CHANGES, len(changes))) if isinstance(changes, list) else MOST_CHANGES
+
+
 def clean_limits(given: Any) -> Dict[str, int]:
     """The three limits, each an int inside its bounds; one that is missing, not a number or out of bounds is the default."""
     given = given if isinstance(given, dict) else {}
@@ -122,13 +137,16 @@ class Budget:
             table.popitem(last=False)
         return q
 
-    def call(self, grant: str) -> Optional[Tuple[str, str, int]]:
-        """Count one tool call. None when it may go on; else (code, sentence, seconds to wait)."""
+    def call(self, grant: str, count: int = 1) -> Optional[Tuple[str, str, int]]:
+        """Count one tool call, or the `count` changes one call asks for: all of them or none. None when it may go on; else (code, sentence,
+        seconds to wait)."""
         now, most = self.clock(), clean_limits(self.limits())["calls_per_minute"]
         q = self._window(self.calls, grant, now, MINUTE)
-        if len(q) >= most:
-            return "slow_down", CALLS_SAY, max(1, int(q[0] + MINUTE - now) + 1)
-        q.append(now)
+        if count > most:
+            return "list_too_long", LIST_SAY, 0                          # waiting would never let it through
+        if len(q) + count > most:
+            return "slow_down", CALLS_SAY, max(1, int(q[len(q) + count - most - 1] + MINUTE - now) + 1)
+        q.extend([now] * count)
         return None
 
     def reading(self, grant: str) -> Optional[Tuple[str, str, int]]:

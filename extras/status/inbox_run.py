@@ -77,6 +77,7 @@ DETAILS_COPIES = ".git/garrick-put-back/, in each repository where a version was
 SAY_SYSTEM = "The assistant changed a file of the workspace's rules or tools, so nothing was kept. That file was left as it is."
 SAY_SAVED = "A saved copy of what is neither filed nor back in its inbox is kept in %s."
 SKIP_LOG = ".skipped.log"                    # what `intake.py skip` writes in an inbox
+SKIPS_BEFORE = ".skips-before.json"          # in a run's backup folder: how long each inbox's skip log was when the run began
 MATERIAL_LINE = b"X-Garrick-Parties:"        # the line `intake.py file-to-project --as-material` adds at the top of a mail
 MEETINGS_INBOX = ("Wikis", "Meetings", "raw", "inbox")
 
@@ -404,6 +405,21 @@ def held_by(files: List[Path], data: bytes, suffix: str, own: list, mod) -> bool
     return False
 
 
+def note_skips(backup_root: Path, before: Dict[str, List[str]]) -> None:
+    (backup_root / SKIPS_BEFORE).write_text(json.dumps({place: len(lines) for place, lines in before.items()}), encoding="utf-8")
+
+
+def skips_of(backup_root: Path, logged: Dict[str, List[str]]) -> Dict[str, set]:
+    """The names `intake.py skip` logged in the run that made this folder, or after it: never an older line, which names another
+    file that had the same name. None for a folder that does not say how long the logs were."""
+    try:
+        before = json.loads((backup_root / SKIPS_BEFORE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {place: {line.split("\t")[1] for line in lines[before[place]:] if "\t" in line}
+            for place, lines in logged.items() if isinstance(before, dict) and isinstance(before.get(place), int)}
+
+
 def skipped_lines(folders: Dict[str, Path]) -> Dict[str, List[str]]:
     out = {}
     for place, folder in folders.items():
@@ -435,7 +451,6 @@ def settle(ws: Path, snap: Snapshot, backup: Backup, committed: List[Path], keep
         own = list(mod.load_context(ws).get("me", []))
     except Exception:
         own = []
-    seen: dict = {}
     loose = {r: [r / p for p in moved.get(r, [])] for r in keep}
     out = {}
     for orig, copy in backup.copies.items():
@@ -449,7 +464,7 @@ def settle(ws: Path, snap: Snapshot, backup: Backup, committed: List[Path], keep
                 if not orig.exists():
                     put_item(ws, copy, orig, backup.parents[orig])
                 continue
-            if not failed and (held_by(committed, data, orig.suffix, own, mod) or in_head(snap.repos, data, seen)):
+            if not failed and held_by(committed, data, orig.suffix, own, mod):       # only what this run committed
                 out[orig] = "filed"
             elif not failed and orig in skipped:
                 out[orig] = "skipped"
@@ -464,14 +479,48 @@ def settle(ws: Path, snap: Snapshot, backup: Backup, committed: List[Path], keep
     return out
 
 
+def take_away_copies(ws: Path, snap: Snapshot, backup: Backup, fate: Dict[Path, str], folders: Dict[str, Path]) -> None:
+    """After a run that stopped midway: remove what the call moved into a repository and nothing committed, when it is byte for
+    byte an item that is now back in its inbox, so that the item is not filed a second time. Any other file stays."""
+    data = []
+    for orig, copy in backup.copies.items():
+        if fate.get(orig) == "back":
+            try:
+                data.append(copy.read_bytes())
+            except OSError:
+                pass
+    if not data:
+        return
+    for repo, paths in snap.moved().items():
+        for p in paths:
+            full = repo / p
+            try:
+                rel = str(full.relative_to(ws)).replace(os.sep, "/")
+                if ((repo, p) in snap.sig or not allowed(rel) or linked(ws, repo, p) or not full.is_file()
+                        or any(f in full.parents for f in folders.values()) or full.read_bytes() not in data
+                        or git(repo, "cat-file", "-e", "HEAD:" + p).returncode == 0):
+                    continue
+                git(repo, "reset", "-q", "--", p)
+                full.unlink()
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+
+
 def saved_note(backup: Backup) -> str:
     where, home = str(backup.root), str(Path.home())
     return SAY_SAVED % ("~" + where[len(home):] if where.startswith(home + os.sep) else where)
 
 
 def close_backup(backup: Backup, fate: Dict[Path, str]) -> str:
-    """Delete the saved copy when no item needs it; otherwise keep it and return the sentence that says where."""
+    """Delete the saved copy when no item needs it; otherwise keep the copies of the items that are only there or in a
+    repository left as it is, and no other, and return the sentence that says where."""
     if "left" in fate.values():
+        for orig, copy in backup.copies.items():
+            if fate.get(orig) != "left":
+                try:
+                    copy.unlink()
+                except OSError:
+                    pass
         return saved_note(backup)
     backup.drop()
     return ""
@@ -776,9 +825,10 @@ def clear_stale(ws: Path, folder: Path, folders: Dict[str, Path]) -> None:
     seen: dict = {}
     for e in old:
         done = True
+        skipped = skips_of(e, logged)
         for copy in sorted(p for p in e.rglob("*") if p.is_file() and not p.is_symlink()):
             parts = copy.relative_to(e).parts
-            if any(p.startswith(".") for p in parts[1:]):
+            if any(p.startswith(".") for p in parts):
                 continue
             if parts[0] not in folders or len(parts) < 2:
                 done = False
@@ -787,12 +837,13 @@ def clear_stale(ws: Path, folder: Path, folders: Dict[str, Path]) -> None:
             try:
                 data = copy.read_bytes()
                 if orig.is_file() and not orig.is_symlink() and orig.read_bytes() == data:
-                    continue
-                if in_head(snap.repos, data, seen) or any(len(c) > 1 and c[1] == orig.name for c in
-                                                          (line.split("\t") for line in logged.get(parts[0], []))):
-                    continue
-                if held_by(dirt, data, orig.suffix, own, mod) or not put_item(ws, copy, orig):
+                    copy.unlink()
+                elif in_head(snap.repos, data, seen) or orig.name in skipped.get(parts[0], ()):
+                    copy.unlink()
+                elif held_by(dirt, data, orig.suffix, own, mod) or not put_item(ws, copy, orig):
                     done = False
+                else:
+                    copy.unlink()
             except (OSError, subprocess.SubprocessError):
                 done = False
         if done:
@@ -837,18 +888,25 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
     system_before = system_hash(ws)
     logged = skipped_lines(folders)
     backup = Backup(ws, folders, keep_at)
+    if backup.ok:
+        note_skips(backup.root, logged)
     if not snap.ok or not backup.ok:
         backup.drop()
         return finish(state="failed", say="There is too much waiting to process in the background, so this goes to a visible assistant.",
                       unavailable=True)
     if answer:
         set_question(ws, zone, answer["file"], label=answer["label"])
+    committed: List[Path] = []
     try:
         return _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_items, before_questions,
-                             system_before, logged, state, finish)
+                             system_before, logged, state, finish, committed)
     except Exception:
         # a run that stopped midway: every item not in a commit goes back, and the copy stays unless all are accounted for
-        fate = settle(ws, snap, backup, [], {}, {}, set(), failed=False)
+        fate = settle(ws, snap, backup, committed, {}, {}, set(), failed=False)
+        try:
+            take_away_copies(ws, snap, backup, fate, folders)
+        except (OSError, subprocess.SubprocessError):
+            pass
         note = close_backup(backup, fate)
         if answer:
             set_question(ws, zone, answer["file"], reopen=True)
@@ -857,7 +915,7 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
 
 
 def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_items, before_questions, system_before, logged,
-                  state, finish) -> dict:
+                  state, finish, committed) -> dict:
     cmd, env = build(ws, prompt_for(answer, item, zone), zone)
     try:
         code, got = (runner or default_runner)(cmd, TIER, ws, env)
@@ -891,7 +949,7 @@ def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_
         return finish(state="failed", say=sentence(out), refused=bool(changed_system or keep), system=changed_system,
                       lines={}, tail=base, kept=kept_places, saved=note, **more)
     undo(bad)
-    refused, committed = [], []
+    refused = []
     before_commit = {orig: copy.read_bytes() for orig, copy in backup.copies.items()
                      if not backup.places[orig][1] and not orig.exists()}
     mod = intake_module(ws)

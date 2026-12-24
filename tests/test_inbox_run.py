@@ -676,6 +676,65 @@ class TestNoItemIsLost(RunCase):
         self.assertFalse((self.jobs / "inbox-run" / "999999").exists())
 
 
+    def killed(self, act):
+        def runner(cmd, tier, cwd, env):
+            act()
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            ir.run(self.root, None, runner=runner, cap=self.cap, jobs=self.jobs)
+
+    def test_an_old_skip_line_of_the_same_name_does_not_close_a_killed_runs_copy_975(self):
+        write(self.work / "Inbox" / ".skipped.log", "2026-11-02\tscan.pdf\t\t\tthin\n")
+        item = self.drop("Work", "scan.pdf", "today's scan\n")
+        self.killed(item.unlink)
+        self.run_with(lambda: None)
+        self.assertTrue(item.exists(), "the item is in no place")
+        self.assertEqual("today's scan\n", item.read_text())
+
+    def test_a_skip_of_the_killed_run_itself_still_counts_975(self):
+        item = self.drop("Work", "a.eml")
+        self.killed(lambda: intake.skip(self.root, item, "thin", "2026-11-02"))
+        self.run_with(lambda: None)
+        self.assertFalse(item.exists())
+        self.assertEqual([], self.saved_copies())
+
+    def test_a_kept_copy_holds_only_the_items_that_are_left_975(self):
+        a = self.drop("Work", "a.eml")
+        self.drop("Work", "waiting.eml")
+        self.drop("Personal", "other.eml")
+
+        def act():
+            shutil.move(str(a), str(self.acme / "Sources" / "a.eml"))
+            write(self.work / "Acme Review" / "Acme Review.md", "changed\n")
+        self.run_with(act)
+        self.assertEqual(["a.eml"], self.saved_copies())
+
+    def test_bytes_a_commit_held_before_the_run_are_not_filed_by_it_975(self):
+        item = self.drop("Work", "a.eml")
+        write(self.acme / "Sources" / "earlier.eml", item.read_text())
+        commit_all(self.work, "earlier")
+        fixtures.stand_in_hook(self.wikis, "exit 1\n")
+
+        def act():
+            shutil.move(str(item), str(self.wikis / "Meetings" / "raw" / "a.eml"))
+        out = self.run_with(act)
+        self.assertNotIn("filed", out["say"])
+        self.assertTrue(item.exists())
+
+    def test_a_run_that_stops_midway_takes_the_uncommitted_copy_away_and_no_other_file_975(self):
+        item = self.drop("Work", "a.eml")
+        moved, other = self.acme / "Sources" / "a.eml", self.acme / "Sources" / "note.md"
+
+        def act():
+            shutil.move(str(item), str(moved))
+            write(other, "something else\n")
+        with mock.patch.object(ir, "commit", side_effect=OSError("stopped")):
+            self.run_with(act)
+        self.assertTrue(item.exists())
+        self.assertFalse(moved.exists(), "the item can be filed twice")
+        self.assertTrue(other.exists())
+
+
 class TestTheBackupFolder(RunCase):
     def test_a_folder_an_earlier_run_left_is_cleared_at_the_start_and_the_runs_own_is_private_s5(self):
         stale = self.jobs / "inbox-run" / "999999" / "Work"

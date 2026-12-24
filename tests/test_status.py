@@ -464,7 +464,7 @@ class TestJobs(StatusCase):
         agent = REPO / "extras" / "remote" / "agent" / "garrick.remote.plist"
         self.assertIn(agent, every)
         shipped = [p for p in every if p != agent]
-        self.assertEqual(7, len(shipped))                       # the evening status build is the nightly's last step (#276)
+        self.assertEqual(9, len(shipped))                       # the evening status build is the nightly's last step (#276)
         for plist in shipped:
             with self.subTest(plist.name):
                 p = plistlib.loads(plist.read_bytes())

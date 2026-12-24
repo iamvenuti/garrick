@@ -101,6 +101,7 @@ What the status page reads, all in the jobs folder:
                            80 characters at most, set when the exit is not 0),
                            title (the job's plain name: GARRICK_JOB_TITLE,
                            else --title, else the name without `gr-`), items,
+                           started_by ("fetch" for a job a fetch source started),
                            idle_days, idle, agent, no_call, failing_since, and
                            steps when the command reported them
     <name>.lock/until      while a run holds it: "<until> <pid> <started>",
@@ -1178,6 +1179,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     idle_alert = jobs / ("%s.idle-alert" % name)
     cwd = Path(args.cwd or os.environ.get("GARRICK_WORKSPACE") or Path.home()).expanduser()
     renamed = renamed_fields(name, beat, time.time())
+    # A job that a source of the fetch job starts (fetch_job.py) says so: a source inherits that job's GARRICK_JOB.
+    started_by = "fetch" if os.environ.get("GARRICK_JOB") == "gr-fetch" and name != "gr-fetch" else ""
+    if started_by:
+        renamed = dict(renamed, started_by=started_by)
     title = job_title(name, args.title)
     # The job's lock covers the wait for the shared one, the sign-in retry and
     # the run; the shared one covers the retry and the run.
@@ -1209,6 +1214,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             log.flush()
             env = dict(os.environ, GARRICK_JOB=name, GARRICK_ITEMS_FILE=str(items_file),
                        GARRICK_STEPS_FILE=str(steps_file), GARRICK_JOBS_DIR=str(jobs), GARRICK_HEADLESS="1")
+            env.pop("GARRICK_STARTED_BY", None)
+            if started_by:
+                env["GARRICK_STARTED_BY"] = started_by
             code, cause = 0, None
             try:
                 if args.agent:

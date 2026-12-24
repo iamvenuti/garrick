@@ -2,7 +2,7 @@
 """A scheduled job: Garrick's one nightly run, seven steps in order (#276, #550).
 
     python3 nightly.py --workspace /Users/<you>/Garrick [--scope Zones/Work]... [--digest]
-                       [--also FOLDER]... [--moved OLD=NEW]...
+                       [--also FOLDER]... [--moved OLD=NEW]... [--only STEP]...
 
 1. **hooks**: the wall check in every zone, in `Wikis/` and in each repository inside a project that lacks it, through the
    workspace's own `check.py --install-hooks` (#550). It writes the four hooks a repository is missing and never replaces a
@@ -32,6 +32,10 @@
    the app shows the state after the fixes, and the release check; then Explore's page, with the `--no-graph` and
    `--no-cmux` a person chose. It builds no page (0.98.0), and its one line in the log says what ran. Skipped when the
    status extra is not there.
+
+`--only STEP`, repeatable, runs those steps alone, in the order above, and leaves out the release check; a name that is
+not a step is a usage error and runs nothing. A second computer that you work on runs `--only effort --only recall`
+(the `gr-sessions` job), so that its sessions are kept while the other computer does the rest.
 
 Each step runs whatever happened in the steps before it, in a process group
 of its own, with a time limit of its own: one that hangs is stopped with
@@ -86,6 +90,8 @@ LOCAL = ("System", "jobs", "nightly.local")
 # seconds, the one call of the first night of 0.68.0 was stopped at 360 (#566), and two calls of ordinary size must fit (#926); nurture
 # gave up the time, and its partial runs go on next night.
 LIMITS = {"hooks": 30, "nurture": 1290, "answers": 600, "effort": 300, "recall": 180, "nightly.local": 600, "status": 480}
+# The step names, in the order they run: what --only takes. A step is added here (its limit) and in steps().
+STEPS = tuple(LIMITS)
 MARGIN = 120
 # Seconds of the recall step kept for bringing the search indexes up to date: its extract stops that long before the step's limit.
 RECALL_BUILD = 60
@@ -278,7 +284,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="for effort: a folder the workspace used to live in (repeatable)")
     ap.add_argument("--moved", action="append", default=[], metavar="OLD=NEW",
                     help="for effort: a folder renamed or moved, its old path and its path now (repeatable)")
+    ap.add_argument("--only", action="append", default=[], metavar="STEP",
+                    help="run this step alone (repeatable; %s), with no release check" % ", ".join(STEPS))
     args = ap.parse_args(argv)
+    unknown = sorted(set(args.only) - set(STEPS))
+    if unknown:
+        print("nightly: no step is called %s; the steps are %s. Nothing was run." % (", ".join(unknown), ", ".join(STEPS)),
+              file=sys.stderr)
+        return agent.EXIT_USAGE
     ws = Path(args.workspace).expanduser().resolve()
     if not (ws / "System").is_dir():
         print("nightly: %s is not a workspace: it has no System/ folder" % ws, file=sys.stderr)
@@ -295,8 +308,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 def run_steps(ws: Path, args: argparse.Namespace) -> int:
     done: List[dict] = []
-    release_check(ws)
+    only = getattr(args, "only", None)
+    if not only:
+        release_check(ws)
     for step, cmd, why in steps(ws, args):
+        if only and step not in only:
+            continue
         if cmd is None:
             print("nightly: %s skipped: %s" % (step, why))
             done.append({"step": step, "exit": 0, "skipped": why})

@@ -7,10 +7,12 @@ It reads one mailbox and writes into the workspace's own `Inbox/`. A note there 
 mail must prove who sent it:
 
 - **Proved:** saved in the form the intake skill reads (*A note to yourself*) and entered in the notes ledger.
-- **From one of the owner's addresses, not proved:** saved as an ordinary Markdown file that says why.
+- **From one of the owner's addresses, not proved:** saved as an ordinary Markdown file that says why. Anybody can send
+  such a mail, so its text is cut at `MOST_TEXT` characters, and no more than `MOST_FILES` of these files wait in the
+  Inbox at once: the next ones stay in the mailbox until there is room. No limit holds a proved note back.
 - **From anybody else:** nothing is saved.
 
-**The proof** (`why_not`). The mail has exactly one From address, one of `owners`, and is addressed to this mailbox. It
+**The proof** (`why_not`). The mail has exactly one From address, one of `owners`, and exactly one To address, this mailbox's. It
 is not an automatic answer, a list's mail, a mail sent on, or one that holds somebody else's words. And one of these:
 
 1. The server's own label says it was sent from this mailbox: Gmail's `\\Sent`, read in the server's answer and never in
@@ -24,6 +26,10 @@ that the receiving server puts on top of the mail. So a header counts by its pla
 `Received` line; or, for Gmail, which writes its result just below its own `Received` line, only when Gmail's copy of
 the same result stands above that line and says the same. A server that writes its result anywhere else gives no proof.
 DMARC speaks for a domain: whoever can send as any address of the owner's domain can pass it.
+
+**Keep the notes mailbox for delivered mail.** The place of a header says who wrote it only when this server took the mail
+in. A mail put into the mailbox whole, by an import, a migration or a copy from another account, brings its sender's own
+lines at the top, forged ones included, and nothing here can tell it from a delivered one.
 
 The config is the mail fetcher's (imap_fetch.py, whose connection, login and Keychain code this uses), without `inbox`
 and `reading`, and with:
@@ -71,6 +77,10 @@ GMAIL_SERVERS = ("imap.gmail.com", "imap.googlemail.com")
 GMAIL_ID = "mx.google.com"
 OWN_KEYS = ("owners", "to", "authserv_id")
 NOT_HERE = ("inbox", "reading")             # the mail fetcher's keys that mean nothing for a note
+MOST_TEXT = 50_000                          # characters of text in a file whose sender is not proved
+MOST_LINE = 200                             # characters of its subject and of each name in its frontmatter
+MOST_NAMES = 20                             # attachments it names
+MOST_FILES = 20                             # such files waiting in the Inbox at once
 TIMEOUT = 60                                # seconds the server may stay silent
 ADDR = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
 
@@ -185,14 +195,16 @@ def values(headers, name: str) -> List[str]:
     return [v for n, v in headers if n == name]
 
 
-def from_address(headers) -> str:
-    """The one address of the one From header, in lower case. Nothing for a group, a list, a comment, a quoted local part
-    or anything else that leaves a choice."""
-    found = values(headers, "from")
-    if len(found) != 1:
-        return ""
-    m = re.fullmatch(r'(?:(?:"(?:[^"\\]|\\.)*"|[^"\\<>@,;:()]*)\s*<(%s)>|(%s))' % (ADDR, ADDR), found[0])
+def one_address(value: str) -> str:
+    """The one plain address in a header's value, in lower case. Nothing for a group, a list, a comment, a quoted local
+    part or anything else that leaves a choice."""
+    m = re.fullmatch(r'(?:(?:"(?:[^"\\]|\\.)*"|[^"\\<>@,;:()]*)\s*<(%s)>|(%s))' % (ADDR, ADDR), value)
     return (m.group(1) or m.group(2)).lower() if m else ""
+
+
+def from_address(headers) -> str:
+    found = values(headers, "from")
+    return one_address(found[0]) if len(found) == 1 else ""
 
 
 def without_comments(value: str) -> Optional[str]:
@@ -248,6 +260,22 @@ def results(value: str, server: str) -> Optional[List[Tuple[str, str, dict]]]:
     return out
 
 
+def only(props: dict, *names: str) -> bool:
+    """Whether a result has these properties and no other, and only the first holds an address. The address is the
+    sender's to choose: printed as it came, `x header.d=<a domain> z=y@acme.example` would add properties of its own, and
+    the end of it, with its @, would stand in one of them."""
+    return set(props) <= set(names) and not any("@" in v for n, v in props.items() if n != names[0])
+
+
+def dkim_for(props: dict, domain: str) -> bool:
+    """Whether a DKIM result is about exactly this domain, in each property that names one."""
+    said = [n for n in ("header.i", "header.d") if n in props]
+    identity = props.get("header.i", "@" + domain).lower()
+    return (bool(said) and only(props, "header.i", "header.d", "header.s", "header.a", "header.b")
+            and (identity == "@" + domain or one_address(identity).endswith("@" + domain))
+            and props.get("header.d", domain).lower() == domain)
+
+
 def all_pass(value: str, server: str, address: str) -> bool:
     """Whether this result says that DMARC, SPF and DKIM passed for `address`. Two DMARC or two SPF results are no result:
     a sender chooses the text of some properties."""
@@ -259,9 +287,8 @@ def all_pass(value: str, server: str, address: str) -> bool:
     spf = [f for f in found if f[0] == "spf"]
     return (len(dmarc) == 1 and dmarc[0][1] == "pass" and dmarc[0][2].get("header.from", "").lower() == domain
             and len(spf) == 1 and spf[0][1] == "pass" and spf[0][2].get("smtp.mailfrom", "").lower() == address
-            and any(m == "dkim" and r == "pass"
-                    and domain in (p.get("header.d", "").lower(), p.get("header.i", "").lower().rpartition("@")[2])
-                    for m, r, p in found))
+            and only(spf[0][2], "smtp.mailfrom", "smtp.helo")
+            and any(m == "dkim" and r == "pass" and dkim_for(p, domain) for m, r, p in found))
 
 
 def server_results(headers, server: str) -> List[str]:
@@ -330,12 +357,12 @@ def other_words(subject: str, text: str, msg) -> bool:
 
 
 def to_here(headers, cfg: dict) -> bool:
-    for _, address in getaddresses(values(headers, "to") + values(headers, "cc")):
-        address = address.lower()
-        local, _, domain = address.rpartition("@")
-        if address in cfg["to"] or (not cfg["to"] and local.partition("+")[0] + "@" + domain == cfg["user"].lower()):
-            return True
-    return False
+    """Whether the one To address is this mailbox's. Cc does not count: a sender can add one to an old mail, and its
+    signature still holds."""
+    found = values(headers, "to")
+    address = one_address(found[0]) if len(found) == 1 else ""
+    local, _, domain = address.rpartition("@")
+    return bool(address) and (address in cfg["to"] or (not cfg["to"] and local.partition("+")[0] + "@" + domain == cfg["user"].lower()))
 
 
 def why_not(headers, msg, subject: str, text: str, labels, cfg: dict) -> str:
@@ -412,9 +439,9 @@ def date_of(msg, internal) -> Optional[datetime.datetime]:
 
 def file_text(msg, subject: str, text: str, when, reason: str) -> str:
     """The whole file. A note carries the two lines that intake asks for. Any other file carries neither, and each line
-    of its text is quoted, so that no line of the mail reads as a key."""
+    of its text is quoted, so that no line of the mail reads as a key; what is too long is cut, and the file says so."""
     def quoted(value) -> str:
-        return '"%s"' % one_line(value)
+        return '"%s"' % (one_line(value)[:MOST_LINE] if reason else one_line(value))
     names = [one_line(p.get_filename()) or "unnamed" for p in msg.iter_attachments()] if msg.is_multipart() else []
     head = ["via: mail", "sender: not proved"] if reason else ["kind: note", "via: mail", "from-owner: true"]
     if subject:
@@ -423,11 +450,15 @@ def file_text(msg, subject: str, text: str, when, reason: str) -> str:
         head.append("date: %s" % quoted(when.isoformat()))
     if msg["Message-ID"]:
         head.append("message-id: %s" % quoted(msg["Message-ID"]))
-    if names:
-        head.append("attachments: [%s]" % ", ".join(quoted(n + " (left in the mail)") for n in names))
     if reason:
+        names = names[:MOST_NAMES]
+    if names:
+        head.append("attachments: [%s]" % ", ".join(quoted((n[:MOST_LINE - 20] if reason else n) + " (left in the mail)") for n in names))
+    if reason:
+        cut = len(text) > MOST_TEXT
         text = "\n".join(["This mail names one of your addresses as its sender. It is not taken as your own note: %s." % reason, ""]
-                         + ["> " + line for line in re.split(r"[\n\v\f\x1c-\x1e\x85\u2028\u2029]", text)])
+                         + ["> " + line for line in re.split(r"[\n\v\f\x1c-\x1e\x85\u2028\u2029]", text[:MOST_TEXT])]
+                         + ["", "The rest of the text is cut here. The whole mail is in the mailbox."] * cut)
     return "---\n%s\n---\n%s\n" % ("\n".join(head), text)
 
 
@@ -444,7 +475,7 @@ class Saver:
         self.state = fetcher.load_state(state_path)
         box = self.state.get(mailbox)
         self.box = self.state[mailbox] = box if isinstance(box, dict) else {}
-        for key in ("uids", "digests", "message_ids"):
+        for key in ("uids", "digests", "message_ids", "unproved", "waiting"):
             if not isinstance(self.box.get(key), list):
                 self.box[key] = []
 
@@ -453,7 +484,12 @@ class Saver:
 
     def renumbered(self, validity: str) -> None:
         if self.box.get("uidvalidity") != validity:
-            self.box["uidvalidity"], self.box["uids"] = validity, []    # the digests still know each mail
+            self.box["uidvalidity"], self.box["uids"], self.box["waiting"] = validity, [], []   # the digests still know each mail
+
+    def room(self) -> bool:
+        """Whether one more file without proof may be put in the Inbox."""
+        self.box["unproved"] = [n for n in self.box["unproved"] if (self.inbox / n).is_file()]
+        return len(self.box["unproved"]) < MOST_FILES
 
     def save(self, digest: str, base: str, text: str, message_id: str) -> None:
         """`message_id` is given for a proved note only: an unproved mail may name any."""
@@ -487,12 +523,14 @@ class Saver:
         self.box["digests"].append(p["digest"])
         if p["note"]:
             self.box["message_ids"].append(p["message_id"])
+        else:
+            self.box["unproved"].append(p["name"])
         self.box["pending"] = None
         self.keep()
 
 
 def take(saver: Saver, raw: bytes, answer: dict, cfg: dict) -> str:
-    """One mail: `saved`, `unproved`, `refused`, or `again` for one already saved."""
+    """One mail: `saved`, `unproved`, `refused`, `again` for one already saved, or `waits` for one there is no room for."""
     digest = hashlib.sha256(raw).hexdigest()
     if digest in saver.box["digests"]:
         return "again"
@@ -505,6 +543,8 @@ def take(saver: Saver, raw: bytes, answer: dict, cfg: dict) -> str:
         text = file_text(email.message.EmailMessage(), "", "(%s.)" % NO_TEXT.capitalize(), None, UNCLEAR)
     if message_id and message_id in saver.box["message_ids"]:
         return "again"                              # the same note, delivered twice
+    if what == "unproved" and not saver.room():
+        return "waits"
     saver.save(digest, "%s-%s" % (base, digest[:12]), text, message_id)
     return what
 
@@ -617,13 +657,13 @@ def leave(imap) -> None:
 
 
 def run(cfg: dict, root: Path, fetcher, intake, factory: Optional[Callable] = None, password: Optional[Callable[[], str]] = None) -> Tuple[dict, int]:
-    """Fetch what is new. ({"saved", "unproved", "refused"}, how many are left to try again)."""
+    """Fetch what is new. ({"saved", "unproved", "refused", "waits"}, how many are left to try again)."""
     try:
         saver = Saver(fetcher, intake, root, cfg["state"], cfg["mailbox"])
     except fetcher.FetchError:
         raise NotesError("The list of mails already read, beside the config, is damaged. Without it a note could be saved twice.")
     saver.settle()
-    done, failed = {"saved": 0, "unproved": 0, "refused": 0}, 0
+    done, failed = {"saved": 0, "unproved": 0, "refused": 0, "waits": 0}, 0
     imap, labels = open_mailbox(cfg, fetcher, factory, password)
     try:
         saver.renumbered(((imap.response("UIDVALIDITY")[1] or [b""])[0] or b"").decode("latin-1"))
@@ -631,6 +671,9 @@ def run(cfg: dict, root: Path, fetcher, intake, factory: Optional[Callable] = No
         if typ != "OK":
             raise NotesError("The mail server refused the search the config names.")
         for uid in sorted({int(u) for u in b" ".join(x for x in data if x).split()} - set(saver.box["uids"])):
+            if uid in saver.box["waiting"] and not saver.room():
+                done["waits"] += 1                          # known to have no proof: not read again until there is room
+                continue
             typ, data = imap.uid("FETCH", str(uid), "(UID %sINTERNALDATE BODY.PEEK[])" % ("X-GM-LABELS " if labels else ""))
             try:
                 answer = answer_for(data, str(uid)) if typ == "OK" else None
@@ -642,6 +685,14 @@ def run(cfg: dict, root: Path, fetcher, intake, factory: Optional[Callable] = No
             except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
                 failed += 1                                 # this mail only
                 continue
+            if what == "waits":
+                done[what] += 1
+                if uid not in saver.box["waiting"]:
+                    saver.box["waiting"].append(uid)
+                    saver.keep()
+                continue
+            if uid in saver.box["waiting"]:
+                saver.box["waiting"].remove(uid)
             if what != "refused":
                 done[what] = done.get(what, 0) + 1
                 if cfg["copy_to"] and imap.uid("COPY", str(uid), fetcher.quote_mailbox(cfg["copy_to"]))[0] != "OK":
@@ -695,6 +746,8 @@ def main(argv: Optional[List[str]] = None, factory: Optional[Callable] = None, p
             lock.close()
     print("notes: %d saved as notes, %d saved as ordinary files, %d from other senders left alone"
           % (done["saved"], done["unproved"], done["refused"]))
+    if done["waits"]:
+        print("notes: %d without proof wait in the mailbox: %d such files are in the Inbox, the most it takes" % (done["waits"], MOST_FILES))
     if failed:
         print("notes: %d could not be finished; tried again next time" % failed, file=sys.stderr)
     print("ITEMS %d" % (done["saved"] + done["unproved"]))

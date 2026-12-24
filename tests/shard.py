@@ -88,6 +88,7 @@ TOUCH_MAP = {
                                      "test_new_session"],
     "template/System/skills/intake/intake.py": ["test_intake", "test_notes", "test_notes_process", "test_inbox_run", "test_reading"],
     "template/System/skills/intake/process_notes.py": ["test_notes_process"],
+    "template/System/skills/intake/reference/unattended.md": ["test_reading"],
     "extras/jobs/fetch_job.py": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-fetch.plist": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-sessions.plist": ["test_jobs"],

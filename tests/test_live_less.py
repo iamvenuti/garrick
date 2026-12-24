@@ -294,11 +294,11 @@ class WhatGitTouches(unittest.TestCase):
         self.assertIn(".git/worktrees/Tree/HEAD", self.counted(lambda: git(tree, "checkout", "-q", "--detach")))
 
     def test_the_paths_that_count_and_those_that_do_not(self):
-        for rel in ("HEAD", "index", "packed-refs", "refs/heads/main", "refs/heads/a/b", "refs/tags/v1", "refs", "worktrees/w/HEAD", "worktrees/w/index",
+        for rel in ("HEAD", "index", "packed-refs", "config", "modules/a/config", "refs/heads/main", "refs/heads/a/b", "refs/tags/v1", "refs", "worktrees/w/HEAD", "worktrees/w/index",
                     "modules/a/b/HEAD", "modules/a/refs/heads/main", "modules/a/modules/b/index"):
             self.assertTrue(self.rule.kinds(str(self.zone / ".git" / rel)), rel)
-        for rel in ("index.lock", "HEAD.lock", "packed-refs.lock", "refs/heads/main.lock", "fsmonitor--daemon/cookies/1-0", "fsmonitor--daemon.ipc",
-                    "logs/HEAD", "logs/refs/heads/main", "objects/ab/cd", "objects/pack/x.pack", "COMMIT_EDITMSG", "FETCH_HEAD", "gc.pid", "config",
+        for rel in ("index.lock", "HEAD.lock", "config.lock", "packed-refs.lock", "refs/heads/main.lock", "fsmonitor--daemon/cookies/1-0", "fsmonitor--daemon.ipc",
+                    "logs/HEAD", "logs/refs/heads/main", "objects/ab/cd", "objects/pack/x.pack", "COMMIT_EDITMSG", "FETCH_HEAD", "gc.pid",
                     "worktrees/w/index.lock", "worktrees/w/logs/HEAD", "modules/a/objects/ab/cd", "modules/a/logs/HEAD"):
             self.assertEqual(set(), self.rule.kinds(str(self.zone / ".git" / rel)), rel)
         for rel in (".gitignore", "refs/note.md", "index", "a/HEAD"):           # a name of git's outside a .git folder is a file like any other

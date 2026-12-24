@@ -61,7 +61,7 @@ A thought about a piece of work comes up away from the desk. It is not a convers
 
 A mail from one of your addresses without that proof is saved as an ordinary file, which says why. Send a note to your notes address alone: a mail with a second To address, or with your notes address in Cc, is an ordinary file too. The same happens to a forward, a reply that quotes, an automatic answer and a mail addressed to somebody else, because those hold other people's words or were not meant as notes. A mail from anybody else is not saved. No mail is deleted, and attachments stay in the mailbox: the note only names them.
 
-Anybody can write your address in a mail, so these files have a limit. The text of each is cut at 50,000 characters, and at most 20 of them wait in the Inbox. The next ones stay in the mailbox until you file or delete some, and the run says how many wait. A proved note is never cut or held back.
+Anybody can write your address in a mail, so these files have a limit. The text of each is cut at 50,000 characters, and at most 20 of them wait in the Inbox. The next ones stay in the mailbox until you file or delete some, and the script says how many wait when you run it by hand. A proved note is never cut or held back.
 
 If a note from your work address keeps arriving as an ordinary file, your company's mail probably does not pass all three checks. Send the note from the mailbox itself instead.
 

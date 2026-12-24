@@ -131,7 +131,7 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 
 | Fact | Source | Reads |
 |---|---|---|
-| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/`. Of a `.git` folder only `HEAD`, `index`, `packed-refs` and `refs/` (0.107.0): not its locks, its logs or its file monitor's cookies | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
+| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/`. Of a `.git` folder only `HEAD`, `index`, `packed-refs`, `config` and `refs/` (0.107.0): not its locks, its logs or its file monitor's cookies | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
 | The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs`, `waiting`, `settings`, `work` |
@@ -221,9 +221,9 @@ APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folde
 APP_REPORTS = (APP_REPORT, ".dat.nosync")      # it, and the names it has while the app's safe save writes it (0.107.0, A4)
 # The parts of the view model that `waiting` and `tabs` are made of (view.PARTS without `graph` and `wikis`), built once a pass (0.107.0, A4).
 MODEL_PARTS = ("work", "inbox", "system", "todo", "questions", "repos", "example")
-# What counts as a change in a repository's own folder: where it stands (HEAD), what is staged (index) and its branches and tags. Its locks,
+# What counts as a change in a repository's own folder: where it stands (HEAD), what is staged (index), its branches and tags, and its config (a remote, a hooks path). Its locks,
 # its logs, its objects and its file monitor's cookies come and go with every git command, and no document reads them (0.107.0, A4).
-GIT_FILES = ("HEAD", "index", "packed-refs")
+GIT_FILES = ("HEAD", "index", "packed-refs", "config")
 GIT_ASIDE = ("objects", "logs", "hooks", "info", "lfs", "fsmonitor--daemon")      # the folders beside them that hold no change
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
 DUTY_QUIT_WAIT = 330.0                 # seconds: a run in flight is finished at a quit, and the longest is the check's own 300 s limit, with a margin

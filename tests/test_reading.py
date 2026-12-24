@@ -228,7 +228,11 @@ class TestReadingSweep(ReadingCase):
         self.assertIn("reading-260928-freight-ledger-weekly-1.eml", prompt)
         self.assertNotIn("pallet-forecast", prompt)                                  # a party's domain: never unattended
         self.assertNotIn("other-3", prompt)                                          # not marked for reading
-        self.assertIn("Bash(python3 System/skills/intake/intake.py:*)", allow)
+        self.assertNotIn("Bash(python3 System/skills/intake/intake.py:*)", allow)
+        for sub in ("file-reading", "skip", "ask"):
+            self.assertIn("Bash(python3 System/skills/intake/intake.py %s:*)" % sub, allow)
+        for sub in ("learn", "person", "file-conversation", "file-to-project"):
+            self.assertNotIn("intake.py %s" % sub, " ".join(allow))
         [line] = [l for l in prompt.splitlines() if "Needs your answer first" in l]
         self.assertIn("leave the file in its inbox", line)
         self.assertIn("intake.py ask", line)

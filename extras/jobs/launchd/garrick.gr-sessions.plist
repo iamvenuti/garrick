@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keeps this computer's session history, at 05:30. It runs two steps of the
+  nightly job and no other: the effort record and Recall's saved sessions,
+  both read from the transcripts Claude Code deletes after 30 days.
+  Load it on a second computer that you work on, while gr-nightly runs on
+  the other. Never load both on one computer: gr-nightly already does this.
+  No assistant is called, nothing is committed, and no release check runs.
+  Copy it to ~/Library/LaunchAgents/ and edit the copy.
+  If your workspace is not ~/Garrick, replace each /Users/&lt;you&gt;/Garrick
+  with its full path. Then replace every other &lt;you&gt; (written that way
+  because this is XML) with your macOS user name; launchd does not expand ~.
+  The effort step takes an also argument and a moved argument, each followed
+  by a folder, as gr-nightly does; add a pair for each. Load it:
+
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/garrick.gr-sessions.plist
+
+  Unload with `launchctl bootout gui/$(id -u)/garrick.gr-sessions`.
+  Whatever job.py cannot write to its own log goes to
+  gr-sessions.launchd.log in the jobs' log folder. launchd does not create
+  that folder: run the job once by hand first.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>garrick.gr-sessions</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/job.py</string>
+    <string>gr-sessions</string>
+    <string>--cwd</string>
+    <string>/Users/&lt;you&gt;/Garrick</string>
+    <string>--timeout</string>
+    <string>900</string>
+    <string>--</string>
+    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/nightly.py</string>
+    <string>--workspace</string>
+    <string>/Users/&lt;you&gt;/Garrick</string>
+    <string>--only</string>
+    <string>effort</string>
+    <string>--only</string>
+    <string>recall</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>GARRICK_JOB_TITLE</key>
+    <string>Session history</string>
+    <key>GARRICK_ABOUT</key>
+    <string>Keeps this computer's session history, for Time and Cost and for Recall. For a second computer you work on.</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/&lt;you&gt;/Library/Logs/garrick-jobs/gr-sessions.launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/&lt;you&gt;/Library/Logs/garrick-jobs/gr-sessions.launchd.log</string>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>5</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+</dict>
+</plist>

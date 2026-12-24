@@ -15,6 +15,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -1407,7 +1408,7 @@ class GarrickPrefixTest(FakeAssistants):
     def test_every_shipped_job_runs_under_its_label_and_the_prefix(self):
         plists = sorted((JOBS / "launchd").glob("*.plist"))
         self.assertEqual(["garrick.gr-backup.plist", "garrick.gr-nightly.plist", "garrick.gr-notes.plist",
-                          "garrick.gr-reading-sweep.plist", "garrick.gr-telegram.plist", "garrick.gr-todo-sweep.plist",
+                          "garrick.gr-reading-sweep.plist", "garrick.gr-sessions.plist", "garrick.gr-telegram.plist", "garrick.gr-todo-sweep.plist",
                           "garrick.gr-whats-open.plist"], [p.name for p in plists])
         # The Telegram receiver is a service, not a timed job (#570): it keeps itself alive and is not run through job.py.
         service = plistlib.loads((JOBS / "launchd" / "garrick.gr-telegram.plist").read_bytes())
@@ -1515,6 +1516,74 @@ class NightlyRecallStep(unittest.TestCase):
         result, log, steps = self.run_with(0, ["sessions written: 3; placed nowhere: 0"])
         self.assertEqual((0, "nightly: recall exit 0 (5s)"), (result, [l for l in log.splitlines() if "exit 0" in l][0]))
         self.assertNotIn("partial", steps[0])
+
+
+class NightlyOnly(unittest.TestCase):
+    """#974: --only STEP runs those steps alone, without the release check, for a second computer's `gr-sessions` job."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.ws = build_workspace(self.tmp / "ws")
+        shutil.rmtree(self.ws / "System" / "tools", ignore_errors=True)
+        shutil.copytree(REPO / "template" / "System" / "tools", self.ws / "System" / "tools")
+
+    def only(self, *names, run=None):
+        args = []
+        for n in names:
+            args += ["--only", n]
+        ran, checked = [], []
+        with mock.patch.object(nightly, "release_check", side_effect=lambda ws: checked.append(ws)), \
+                mock.patch.object(nightly, "run_step", side_effect=run or (lambda cmd, cwd, limit: (ran.append(cmd), (0, [], 1.0))[1])), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            code = nightly.main(["--workspace", str(self.ws)] + args)
+        return code, ran, checked, err.getvalue()
+
+    def test_two_steps_run_in_the_usual_order_with_no_release_check(self):
+        steps_file = self.tmp / "steps.json"
+        with mock.patch.dict(os.environ, {"GARRICK_STEPS_FILE": str(steps_file)}):
+            code, ran, checked, _ = self.only("recall", "effort")
+        self.assertEqual(0, code)
+        self.assertEqual(["effort.py", "recall.py"], [Path(c[1]).name for c in ran])
+        self.assertEqual([], checked)
+        self.assertEqual(["effort", "recall"], [d["step"] for d in json.loads(steps_file.read_text())])
+
+    def test_an_unknown_step_is_a_usage_error_and_runs_nothing(self):
+        code, ran, checked, err = self.only("effort", "efort")
+        self.assertEqual(agent.EXIT_USAGE, code)
+        self.assertEqual(([], []), (ran, checked))
+        self.assertIn("efort", err)
+
+    def test_the_step_names_are_the_steps_in_order(self):
+        args = nightly.argparse.Namespace(scope=[], digest=False, also=[], moved=[])
+        self.assertEqual(list(nightly.STEPS), [step for step, _, _ in nightly.steps(self.ws, args)])
+
+    def test_the_sessions_job_keeps_every_earlier_day_and_session(self):
+        record = self.ws / "System" / "generated" / "effort.jsonl"
+        old = self.ws / "Zones" / "Work" / ".sessions" / "260101-old.md"
+        home = self.tmp / "home"
+        home.mkdir()
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text('{"d": "2026-01-01", "p": "Zones/Work", "s": "claude", "m": 5}\n')
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("an earlier session\n")
+        env = dict(os.environ, HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"), CODEX_HOME=str(home / ".codex"),
+                   GARRICK_JOBS_DIR=str(self.tmp / "jobs"))
+        before = record.read_text()
+        for _ in range(2):
+            r = subprocess.run([sys.executable, str(JOBS / "nightly.py"), "--workspace", str(self.ws), "--only", "effort", "--only", "recall"],
+                               env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertIn(before.strip(), record.read_text())
+        self.assertEqual("an earlier session\n", old.read_text())
+
+    def test_the_shipped_plist_runs_the_two_steps_under_garricks_name(self):
+        plist = plistlib.loads((JOBS / "launchd" / "garrick.gr-sessions.plist").read_bytes())
+        args = plist["ProgramArguments"]
+        self.assertEqual(["--only", "effort", "--only", "recall"], args[-4:])
+        self.assertEqual("Session history", plist["EnvironmentVariables"]["GARRICK_JOB_TITLE"])
+        self.assertTrue(plist["EnvironmentVariables"]["GARRICK_ABOUT"].strip())
+        self.assertLess(nightly.LIMITS["effort"] + nightly.LIMITS["recall"], int(args[args.index("--timeout") + 1]))
 
 
 class NightlyHooksStep(unittest.TestCase):

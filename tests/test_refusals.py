@@ -110,6 +110,72 @@ class RefusalRecord(unittest.TestCase):
         for name in NAMES:
             self.assertNotIn(name, got[0])
 
+    def git_asked(self):
+        """What garrick_lib asks git for from here on, by its first word."""
+        asked, real = [], lib.git
+        patch = mock.patch.object(lib, "git", lambda args, cwd: (asked.append(args[0]), real(args, cwd))[1])
+        patch.start()
+        self.addCleanup(patch.stop)
+        return asked
+
+    def commit_at(self, when, message, *more):
+        with mock.patch.dict("fixtures.GIT_ENV", {"GIT_COMMITTER_DATE": when.isoformat(), "GIT_AUTHOR_DATE": when.isoformat()}):
+            git(self.work, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "--allow-empty", "-m", message, *more)
+
+    def test_an_old_refusal_is_asked_of_git_once(self):
+        """#938: the app's helper asks on every pass."""
+        now = datetime.datetime.now().astimezone()
+        for n in range(50):
+            self.lines((now - datetime.timedelta(hours=1, minutes=11 * n)).isoformat(timespec="seconds"), 1)
+        self.commit_at(now - datetime.timedelta(minutes=58), "anyway")
+        asked = self.git_asked()
+        first = lib.refusal_override_times(self.root)
+        self.assertEqual((1, 50), (len(first), asked.count("log")))
+        del asked[:]
+        self.assertEqual(first, lib.refusal_override_times(self.root))
+        self.assertEqual(0, asked.count("log"))
+        self.lines(now.isoformat(timespec="seconds"), 1)            # its ten minutes are not over
+        for _ in range(2):
+            del asked[:]
+            lib.refusal_override_times(self.root)
+            self.assertEqual(1, asked.count("log"))
+        self.commit_at(now + datetime.timedelta(seconds=1), "and this one")
+        self.assertEqual(2, len(lib.refusal_override_times(self.root)))
+
+    def test_the_kept_answers_go_when_history_is_rewritten_or_brings_in_an_older_commit(self):
+        now = datetime.datetime.now().astimezone()
+        early, late = (now - datetime.timedelta(hours=h) for h in (30, 5))
+        for at in (early, late):
+            self.lines(at.isoformat(timespec="seconds"), 1)
+        inside = datetime.timedelta(minutes=3)
+        self.commit_at(now - datetime.timedelta(hours=40), "base", "--amend")
+        main = git(self.work, "symbolic-ref", "--short", "HEAD").strip()
+        times = lambda: lib.refusal_override_times(self.root)
+
+        def fresh():
+            kept = dict(lib._OVERRIDDEN)
+            lib._OVERRIDDEN.clear()
+            got = times()
+            lib._OVERRIDDEN.clear()
+            lib._OVERRIDDEN.update(kept)
+            return got
+        self.assertEqual([], times())
+        git(self.work, "checkout", "-q", "-b", "side")
+        self.commit_at(early + inside, "on a branch")
+        self.assertEqual((1, fresh()), (len(times()), times()))
+        git(self.work, "checkout", "-q", main)                      # the branch is left: its commit is not below this one
+        self.assertEqual(([], fresh()), (times(), times()))
+        self.commit_at(late + inside, "here")
+        self.assertEqual((1, fresh()), (len(times()), times()))
+        when = {"GIT_COMMITTER_DATE": now.isoformat(), "GIT_AUTHOR_DATE": now.isoformat()}
+        with mock.patch.dict("fixtures.GIT_ENV", when):
+            git(self.work, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull, "merge", "-q", "--no-ff", "-m", "both", "side")
+        self.assertEqual((2, fresh()), (len(times()), times()))     # a commit on top, that brings in one from inside the first refusal's ten minutes
+        git(self.work, "reset", "-q", "--hard", "HEAD~1")
+        self.assertEqual((1, fresh()), (len(times()), times()))
+        self.commit_at(now, "said again, today", "--amend")
+        self.assertEqual(([], fresh()), (times(), times()))
+
     def test_check_refusals_prints_the_summary(self):
         """#541: the 30-day summary the Checks card no longer carries is read from the terminal."""
         self.refuse()

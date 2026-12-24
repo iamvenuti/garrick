@@ -116,6 +116,7 @@ from garrick_lib import (  # noqa: E402
     is_domain,
     is_display_name,
     is_instruction_file,
+    is_instruction_name,
     is_sayable,
     is_webmail,
     knowledge_schema,
@@ -1129,10 +1130,23 @@ def meeting_noun(ws: Workspace, page: Path, kind: str = "meeting") -> str:
 CLAUDE_NAMES = {"claude.md", "claude.local.md"}
 
 
+def own_note_named_as_instructions(ws: Workspace, path: Path) -> bool:
+    """A project's hub or a thread's note whose folder is called Claude or Agents (#982). The scaffold refuses the name now;
+    a folder that has it already is a finding: an error for Claude, a warning for Agents. A zone's own
+    `AGENTS.md` is where it belongs, whatever the zone is called."""
+    return path.suffix.lower() == ".md" and is_instruction_name(path.stem) and path.stem.casefold() == path.parent.name.casefold() \
+        and (path.parent.parent in ws.zones or path.parent.parent.name == "Threads")
+
+
 def check_claude_md(ws: Workspace) -> List[Finding]:
     out = []
     for path in walk_files(ws.root):
-        if path.name.lower() in CLAUDE_NAMES:
+        if own_note_named_as_instructions(ws, path):
+            out.append(Finding(ERROR if path.name.lower() in CLAUDE_NAMES else WARNING, "claude-md", rel(ws, path),
+                               "the note of a folder called %s is a file an assistant reads as its instructions; rename the "
+                               "folder and its note, by asking the assistant to rename it" % path.parent.name,
+                               "A folder is called %s, and an assistant reads its note as instructions" % path.parent.name))
+        elif path.name.lower() in CLAUDE_NAMES:
             out.append(Finding(ERROR, "claude-md", rel(ws, path),
                                "Claude Code stops reading AGENTS.md while this file exists; delete it or rename it AGENTS.md",
                                "There is a CLAUDE file in the workspace, which switches off the instructions"))
@@ -7350,17 +7364,36 @@ def check_home_setting(ws: Workspace) -> List[Finding]:
                     "a setting the Garrick App no longer reads")]
 
 
+NIGHTLY_JOB, SESSIONS_JOB = "garrick.gr-nightly", "garrick.gr-sessions"
+
+
+def two_night_jobs(ws: Workspace) -> List[Finding]:
+    """One warning when this machine has loaded both the nightly job and the one for a second computer (#974), which runs
+    two of its steps. launchd is asked only where the workspace has the jobs extra."""
+    if not (ws.root / "System" / "jobs" / "nightly.py").is_file():
+        return []
+    loaded = launchd_labels()
+    if NIGHTLY_JOB not in loaded or SESSIONS_JOB not in loaded:
+        return []
+    return [Finding(WARNING, "machines", "this machine",
+                    "has both %s and %s loaded, so the time record and the saved sessions are made twice each night: the "
+                    "nightly job does that work already. %s is for a second computer that does not run the nightly job. Unload "
+                    "it here with `launchctl bootout gui/$(id -u)/%s`, and take its plist out of ~/Library/LaunchAgents"
+                    % (NIGHTLY_JOB, SESSIONS_JOB, SESSIONS_JOB, SESSIONS_JOB),
+                    "two jobs on this machine save the same sessions each night")]
+
+
 def check_machines(ws: Workspace) -> List[Finding]:
-    """What the machine's role asks of the workspace (#612). On `solo`, the default, nothing: no file is read but
-    machine.json, and no finding is made."""
+    """What the machine's role asks of the workspace (#612). On `solo`, the default, only whether two jobs do the same
+    work: no file is read but machine.json, and no other finding is made."""
     mach = _machine()
     if mach is None:
         return []
     record = mach.read()
     role = record["role"]
+    out: List[Finding] = two_night_jobs(ws) if role != "roaming" else []        # there, each loaded job is an error of its own
     if role == "solo":
-        return []
-    out: List[Finding] = []
+        return out
     local = str(ws.root.resolve())
     if role == "server":
         for place, names in sorted(conflict_copies(ws.root, mach.known_names()).items()):

@@ -100,6 +100,34 @@ class TestClaudeMd(CheckCase):
         self.assertEqual({".claude/CLAUDE.md", "Zones/Work/Acme Review/CLAUDE.local.md"}, paths)
 
 
+class TestNoteNamedAsInstructions(CheckCase):
+    """#982: the note of a project or a thread called Claude is an error, and of one called Agents a warning. The names are
+    refused when one is made."""
+
+    def test_a_folder_that_has_the_name_is_reported(self):
+        threads = self.acme / "Threads"
+        for folder, note in ((threads / "Claude", "Claude.md"), (threads / "agents", "agents.md"), (self.work / "CLAUDE", "CLAUDE.md"),
+                             (threads / "Claude.local", "Claude.local.md"), (threads / "Agents.local", "Agents.local.md")):
+            write(folder / note, "---\ntype: thread\n---\n")
+        found = self.findings("claude-md")
+        self.assertEqual({"Zones/Work/Acme Review/Threads/Claude/Claude.md": "error", "Zones/Work/CLAUDE/CLAUDE.md": "error",
+                          "Zones/Work/Acme Review/Threads/Claude.local/Claude.local.md": "error",
+                          "Zones/Work/Acme Review/Threads/agents/agents.md": "warning",
+                          "Zones/Work/Acme Review/Threads/Agents.local/Agents.local.md": "warning"}, {f.path: f.severity for f in found})
+        for f in found:
+            self.assertIn("rename the folder and its note", f.message)
+
+    def test_an_instruction_file_where_it_belongs_is_no_finding(self):
+        write(self.root / "AGENTS.md", "# Workspace\n")
+        write(self.work / "AGENTS.md", "# Work\n")
+        write(self.work / "AGENTS.local.md", "# Work\n")
+        self.assertClean("claude-md")
+
+    def test_a_claude_file_in_any_other_folder_is_still_an_error(self):
+        write(self.acme / "Sources" / "Claude" / "CLAUDE.md", "x")
+        self.assertFinds("claude-md", "error", path="Zones/Work/Acme Review/Sources/Claude/CLAUDE.md")
+
+
 class TestInstructions(CheckCase):
     def test_pass(self):
         self.assertClean("instructions")

@@ -77,7 +77,10 @@ Read `../SKILL.md` first: it says where things are, how to answer, and what may 
    Inbox before anything else. Something to read needs no parties, with one
    exception: **when `suggested` names a party, ask before treating it as
    published.** "That newsletter comes from Cobalt's own domain. Is it
-   published, or Cobalt writing to you?"
+   published, or Cobalt writing to you?" `file-reading` asks the same: a
+   mail that names a party of any zone stops with `Needs your answer first`
+   and files nothing. Pass `--confirmed` only when the user has said it is
+   published. A mail that names nobody Garrick knows is filed with no question.
 
 6. **For project material, the project.** The candidates are the projects in
    that zone. One: use it and say its name. Several: ask, "Acme Review or

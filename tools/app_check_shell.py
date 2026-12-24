@@ -655,6 +655,59 @@ def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
 
 
 @no_page
+def case_a_stale_explore_waits_until_explore_is_next_seen(d, fx, base):
+    """#938: with Explore closed (the Status tab in view, and no Explore window), notes that change start no explore.py; going back to the
+    Overview, where the graph's card is, starts it once, and so does opening Explore's window. Fails on v0.106.0, which runs it at each change."""
+    explore = fx.page.parent / "explore.html"
+    kept = explore.read_bytes()
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
+    notes = [project / ("Birch and Co %s notes.md" % n) for n in ("gate", "fence", "shed")]
+    writes = lambda: A.live(d).get("exploreWrites", 0)
+    told = lambda: (A.live(d).get("held") or {}).get("explore", 0)
+
+    def change(note):
+        was = told()
+        note.write_text("---\nupdated: 2026-12-10\n---\n\n# %s\n\nThe posts come from Birch & Co.\n" % note.stem, encoding="utf-8")
+        d.wait(lambda: told() > was, 60, "the helper to say Explore's page is older than a note")
+
+    def written(note, before, how):
+        d.wait(lambda: writes() > before, 30, "the app to have explore.py write the page once %s" % how)
+        d.wait(lambda: note.stem in explore.read_text(encoding="utf-8"), 60, "Explore's page to hold the note")
+        time.sleep(3)
+        assert writes() == before + 1, "%d runs of explore.py for one look at Explore (%s)" % (writes() - before, how)
+        assert A.live(d).get("exploreWriteFailed") == 0, A.live(d)
+    try:
+        tabs_on(d)
+        d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 30, "the graph card")
+        d.ask("todoact", do="tab", tab="status")
+        time.sleep(3)
+        before = writes()
+        for note in notes[:2]:
+            change(note)
+            time.sleep(2)
+        assert writes() == before, "explore.py ran %d times with Explore closed" % (writes() - before)
+        assert notes[0].stem not in explore.read_text(encoding="utf-8")
+        d.ask("todoact", do="tab", tab="overview")
+        written(notes[1], before, "the Overview shows the card again")
+        assert notes[0].stem in explore.read_text(encoding="utf-8")
+        d.ask("todoact", do="tab", tab="status")
+        before = writes()
+        change(notes[2])
+        time.sleep(2)
+        assert writes() == before, "explore.py ran with Explore closed again"
+        assert d.ask("exploreopen").get("ok")
+        written(notes[2], before, "Explore's window is open")
+    finally:
+        d.ask("exploreclose")
+        d.ask("todoact", do="tab", tab="overview")
+        for note in notes:
+            note.unlink(missing_ok=True)
+        time.sleep(3)
+        explore.write_bytes(kept)
+
+
+@no_page
 def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
     """P6d: on a roaming machine (a machine.json in the fake home) with no page, the Todo tab is the app's: it says the request the server held,
     in the page's words, shows the line as it was on Show me the line, and Drop it sends the page's own outbox-drop through the app's one owner of
@@ -1014,6 +1067,7 @@ CASES = [
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
     ("the Todo badge is the zone in view's, with a page loaded", case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded),
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
+    ("a stale Explore waits until Explore is next seen", case_a_stale_explore_waits_until_explore_is_next_seen),
     ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
     ("Commit them commits its own zone when two zones say the same", case_commit_them_commits_its_own_zone_when_two_zones_say_the_same),
 ]

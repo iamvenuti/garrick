@@ -43,6 +43,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.parsers import expat
 from typing import Dict, List, Optional, Tuple
 
 sys.dont_write_bytecode = True
@@ -83,6 +84,31 @@ class Unreadable(Exception):
 
 # ---------------------------------------------------------------- reading the package
 
+ODD_MARKUP = "it holds markup an Office file never has"
+
+
+def no_document_type(data: bytes) -> None:
+    """Refuses a part that declares a document type, which is where an entity comes from, in whatever encoding: the same
+    reader that parses the part decodes it here, by its byte order mark or its XML declaration, and stops at the first
+    element. An encoding that reader does not have is refused too."""
+    class Done(Exception):
+        pass
+
+    def stop(*_):
+        raise Done()
+
+    def refuse(*_):
+        raise Unreadable(ODD_MARKUP)
+    p = expat.ParserCreate()
+    p.StartDoctypeDeclHandler, p.EntityDeclHandler, p.StartElementHandler = refuse, refuse, stop
+    try:
+        p.Parse(data, True)
+    except Done:
+        pass
+    except (expat.ExpatError, ValueError, LookupError):
+        raise Unreadable("it is damaged, or not the kind of file its name says")
+
+
 def part(z: zipfile.ZipFile, name: str, needed: bool = True) -> Optional[ET.Element]:
     """One XML part of the file, parsed, or None when an optional part is absent."""
     try:
@@ -98,7 +124,8 @@ def part(z: zipfile.ZipFile, name: str, needed: bool = True) -> Optional[ET.Elem
     if len(data) > PART_LIMIT:
         raise Unreadable("it is too large to read")
     if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
-        raise Unreadable("it holds markup an Office file never has")
+        raise Unreadable(ODD_MARKUP)
+    no_document_type(data)
     return ET.fromstring(data)
 
 

@@ -269,6 +269,7 @@
     "cli intake.py file-note --file": "required=True",
     "cli intake.py file-note --title": "default=''",
     "cli intake.py file-reading": "command --file",
+    "cli intake.py file-reading --confirmed": "action='store_true'",
     "cli intake.py file-reading --file": "required=True",
     "cli intake.py file-reading --kind": "default=''",
     "cli intake.py file-reading --slug": "default=''",

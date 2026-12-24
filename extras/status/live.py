@@ -100,8 +100,8 @@ again at the next trigger.
 | `launchers` | Which apps a row can be opened in, and why one cannot (0.90.0): `api`, `installed`, `launchers` | `view_launchers.document(inputs.launchers, inputs.why)` |
 | `inbox` | The inbox rows (0.90.0): `api`, `count`, `places`, `text`, `zones`, `act`, `button`, `phrase`, `said`, `run` | `view_inbox.document(root, now, jobs)` |
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
-| `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`, and since 0.97.0 the card's lower part, `lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo` (`left` is then empty), and since 0.106.0 `state`, `missing` and `look` (#969); each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
-| `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
+| `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`, and since 0.97.0 the card's lower part, `lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo` (`left` is then empty), and since 0.106.0 `state`, `missing` and `look` (#969), and since 0.107.0 `small`, the closed line's rows (#970); each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
+| `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`, and since 0.107.0 `tidy` (#970). Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
 | `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the app draws its Todo once the `todo` document says `outboxRead`), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions, in `status_reads.py` since 0.98.0 (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
 | `outbox` | The zones' outbox folders (0.97.0): `api`, `requests` (each `[zone, file, size, mtime_ns]`, at most 500). Built only when the app names it in `draws`. The app asks for the outbox duty when it changes, since it builds no page that would run it | the folders `Zones/<Zone>/Inbox/.outbox/`, listed |
 | `explore` | Explore's own page (0.95.0, P5): `api`, `page` (whether `System/generated/explore.html` is there) and `modified` (its time, in nanoseconds, or `null`). The app's Explore window and graph card take a newer page when this changes, not when the status page loads |
@@ -131,12 +131,12 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 
 | Fact | Source | Reads |
 |---|---|---|
-| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
+| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/`. Of a `.git` folder only `HEAD`, `index`, `packed-refs` and `refs/` (0.107.0): not its locks, its logs or its file monitor's cookies | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
 | The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs`, `waiting`, `settings`, `work` |
 | Explore's page | `System/generated/explore.html`, watched by that name | `explore` |
-| Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting`, plus `work` for `effort.jsonl` |
+| Jobs, their runs | The jobs folder, outside the workspace, except the app's own `garrick-app-menu.json` | `jobs`, `menu`, `inbox`, `waiting`, plus `work` for `effort.jsonl` |
 | Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
 | What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
 | The Mac woke | `wake` from the app | everything, always sent |
@@ -218,6 +218,13 @@ QUEUE_NAMES = (("System", "generated", "status-later.json"), ("System", "generat
 NURTURE_DIR = ("System", "generated", "nurture")
 MAX_WAITING = 200                   # the rows of the app's minute watch one `inputs` message may carry
 APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folder each time it fills its menu: not a change the helper reports
+APP_REPORTS = (APP_REPORT, ".dat.nosync")      # it, and the names it has while the app's safe save writes it (0.107.0, A4)
+# The parts of the view model that `waiting` and `tabs` are made of (view.PARTS without `graph` and `wikis`), built once a pass (0.107.0, A4).
+MODEL_PARTS = ("work", "inbox", "system", "todo", "questions", "repos", "example")
+# What counts as a change in a repository's own folder: where it stands (HEAD), what is staged (index) and its branches and tags. Its locks,
+# its logs, its objects and its file monitor's cookies come and go with every git command, and no document reads them (0.107.0, A4).
+GIT_FILES = ("HEAD", "index", "packed-refs")
+GIT_ASIDE = ("objects", "logs", "hooks", "info", "lfs", "fsmonitor--daemon")      # the folders beside them that hold no change
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
 DUTY_QUIT_WAIT = 330.0                 # seconds: a run in flight is finished at a quit, and the longest is the check's own 300 s limit, with a margin
 DUTY_NAMES = ("outbox", "check", "release")      # duties.py's owners of what a page build does in passing (0.93.1)
@@ -429,6 +436,7 @@ class Builder:
         self.plans: dict = {}       # the Context queue's long-note plans across builds, by path, size and mtime (0.92.0)
         self.passes = 0             # the build pass under way: what needs attention is built once in it for `waiting` and `tabs` (L8)
         self._trouble: Optional[tuple] = None
+        self._model: Optional[tuple] = None         # the view model of the pass under way, shared the same way (0.107.0, A4)
         self.troubles_built = 0     # how often `status.attention` ran, for the tests (L8)
 
     def build(self, name: str) -> dict:
@@ -598,7 +606,7 @@ class Builder:
             ws, now = self.ws, self.clock.now()
             today = now.date()
             link = status.Links(ws)
-            model = status.view_model(ws, today=today)
+            model = self.model(status, today)
             C = kept_result(status, ws, now)
             attn, detail, _, _ = self.trouble(status, now, C, model, link)
             lists = status.todo_lists(ws, link, today, model)
@@ -610,6 +618,16 @@ class Builder:
         except Exception:
             say("could not read the rows of Waiting on you now: %s" % traceback.format_exc())
             return None
+
+    def model(self, status, today):
+        """The view model `waiting` and `tabs` are both made of, built once in a build pass (0.107.0, A4), as `trouble` is, and without the
+        parts neither shows: the graph, which reads every note, and the wikis."""
+        kept = self._model
+        if self.passes and kept is not None and kept[0] == (self.passes, today):      # outside a pass (a test's own call) it is built anew
+            return kept[1]
+        got = status.view_model(self.ws, MODEL_PARTS, today)
+        self._model = ((self.passes, today), got)
+        return got
 
     def trouble(self, status, now, C, model, link):
         """What needs attention, as the page lists it (`status.attention`), with the jobs and the calls it was read from. Read only.
@@ -722,7 +740,7 @@ class Builder:
         ws, now = self.ws, self.clock.now()
         today = now.date()
         link = status.Links(ws)
-        model = status.view_model(ws, today=today)
+        model = self.model(status, today)
         lists = status.todo_lists(ws, link, today, model)
         kept = kept_result(status, ws, now)     # the kept result: the check never runs here
         qdata = status.questions_data(ws, kept, today, link)
@@ -892,13 +910,26 @@ def canon(body) -> str:
 
 def ignored(rel: Tuple[str, ...]) -> bool:
     """Whether a path (its parts below the workspace) is left out of the watch: System/generated, but for the check's kept
-    result, and git's object folders."""
+    result, and what in a `.git` folder is no change (`git_change`)."""
     if rel[:2] == ("System", "generated"):
         return rel not in KEPT_NAMES and rel not in QUEUE_NAMES and rel[:3] != NURTURE_DIR
-    for i in range(len(rel) - 1):
-        if rel[i] == ".git" and rel[i + 1] == "objects":
-            return True
-    return False
+    return ".git" in rel[:-1] and not git_change(rel[rel.index(".git") + 1:])
+
+
+def git_change(inside: Tuple[str, ...]) -> bool:
+    """Whether a path inside a `.git` folder (its parts below it) can be a change: HEAD, index, packed-refs, or anything in refs/ but
+    a lock. A linked worktree and a submodule keep the same files in a folder of their own, below worktrees/ and modules/, and those count
+    too. The folders on the way to one count, so that the poll goes into them."""
+    if inside[0] in ("worktrees", "modules"):
+        for i in range(2, len(inside)):                  # a submodule's name may hold a slash, so its folder may be more than one down
+            if inside[i] in GIT_FILES + ("refs", "worktrees", "modules"):
+                return git_change(inside[i:])
+            if inside[i] in GIT_ASIDE:
+                return False
+        return not inside[-1].endswith(".lock")
+    if inside[0] == "refs":
+        return not inside[-1].endswith(".lock")
+    return len(inside) == 1 and inside[0] in GIT_FILES
 
 
 class Classifier:
@@ -911,6 +942,8 @@ class Classifier:
         p = Path(os.path.realpath(path)) if not os.path.isabs(path) else Path(path)
         try:
             rel_jobs = p.relative_to(self.jobs)
+            if len(rel_jobs.parts) == 1 and rel_jobs.name.startswith(APP_REPORTS):
+                return set()
             return {"jobs", "menu", "inbox", "waiting"} | ({"work"} if rel_jobs.parts == ("effort.jsonl",) else set())
         except ValueError:
             pass
@@ -953,9 +986,8 @@ class PollWatcher:
         while stack:
             folder = stack.pop()
             try:
-                st = os.stat(folder)
-                seen[folder] = (st.st_mtime_ns, 0)
                 entries = list(os.scandir(folder))
+                seen[folder] = (0, 0)            # that it is there: its time changes with every file in it, one left out of the watch too, and a file is reported by its own path
             except OSError:
                 continue
             for e in entries:

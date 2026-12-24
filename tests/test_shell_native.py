@@ -299,6 +299,19 @@ class ExploreFollowsTheHelper(unittest.TestCase):
         for line in ("helper.explores = true", "exploreView?.refresh()", "exploreCard?.refresh()", "syncGraphCard()"):
             self.assertIn(line, body)
 
+    def test_a_stale_page_is_written_only_while_explore_can_be_seen(self):
+        # #938: the helper's word is kept, and explore.py runs from one place, which asks first whether Explore is on screen
+        explore = read(APP / "AppExplore.swift")
+        self.assertEqual(1, explore.count("if let notes = exploreStale, exploreOnScreen() { writeExplore(for: notes) }"))
+        body = explore[explore.index("func exploreFromHelper()"):]
+        self.assertNotIn("writeExplore(", body[:body.index("\n\t}\n")])
+        opening = explore[explore.index("@objc func openExplore("):]
+        self.assertIn("exploreShown()", opening)
+        for name in ("didChangeOcclusionStateNotification", "didDeminiaturizeNotification", "didBecomeKeyNotification"):
+            self.assertIn("NSWindow." + name, explore)
+        self.assertIn("override func viewDidUnhide() { super.viewDidUnhide(); onShown() }", explore)
+        self.assertIn("watchExplore()", read(APP / "StatusApp.swift"))
+
     def test_the_pages_load_refreshes_explore_only_with_no_helper_saying_it(self):
         # 0.97.0 (P7b): no page loads, so only the helper's explore document refreshes Explore
         self.assertFalse((APP / "AppPage.swift").exists())

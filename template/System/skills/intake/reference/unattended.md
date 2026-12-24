@@ -26,6 +26,20 @@ afterwards, and a change outside the paths below is left as it is, reported, and
   The question is one short line and each answer a short label and what it does. It names nothing from a walled zone
   other than the item's own: for a transcript or a mail across two walled zones it asks only which zone files it. The
   helper refuses a question that names another walled zone's party or person.
+- **Something to read that names a party** is refused by `file-reading` with "Needs your answer first", whatever zone the
+  party is in, because every zone reads Knowledge. Leave it in its inbox and ask. The one answer an unattended
+  run can carry out is a button, and the line says what to do otherwise:
+  ```sh
+  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" \
+      --question "Is this mail written to you? If it is published, say 'file this mail' in a session." \
+      --option "Written to me=File it in Meetings"
+  ```
+  When the refusal names another walled zone, or says the addresses cannot be read, the run cannot file it in Meetings
+  either. Then give no button:
+  ```sh
+  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" \
+      --question "This mail needs you to say where it goes: say 'file this mail' in a session."
+  ```
 - **An item that is in the Meetings inbox or the workspace's own `Inbox/`, and whose zone the rules do not settle, gets no
   question file**, because no zone may hold it. Leave it where it is and go on; the page then says it needs the user.
 - **An item that already has an open question** is not asked again: `ask` says "already asked". Go on to the next.

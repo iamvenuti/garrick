@@ -86,7 +86,7 @@ TOUCH_MAP = {
     "extras/status/page_action.py": ["test_page_action", "test_finding_queue", "test_operations", "test_walls_page", "test_notes",
                                      "test_failure_words", "test_failures_plain", "test_page_route", "test_settings_actions", "test_settings_ui",
                                      "test_new_session"],
-    "template/System/skills/intake/intake.py": ["test_intake", "test_notes", "test_notes_process", "test_inbox_run"],
+    "template/System/skills/intake/intake.py": ["test_intake", "test_notes", "test_notes_process", "test_inbox_run", "test_reading"],
     "template/System/skills/intake/process_notes.py": ["test_notes_process"],
     "extras/jobs/fetch_job.py": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-fetch.plist": ["test_fetch_job", "test_jobs"],
@@ -357,7 +357,7 @@ MACOS_ONLY = {
 RUNS_ON_LINUX = {
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
-    "test_first_steps", "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
+    "test_first_steps", "test_jobs", "test_machine_checks", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
     "test_phone_notice",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
@@ -511,6 +511,10 @@ for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_ru
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live", "test_live_crash"]
 for _key in ("extras/status/live.py", "install.py", "update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
+# check-01070 (A4, #938): the helper reads less for each change, and its documents say the same.
+for _key in ("extras/status/live.py", "extras/status/status_reads.py", "extras/status/status_rows.py", "template/System/tools/view.py",
+             "template/System/tools/garrick_lib.py", "tests/live_case.py", "tests/test_live_waiting.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_less"]
 
 # client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
 for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",

@@ -743,6 +743,6 @@ extension StatusApp {
 		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs, "olderDraws": helper.olderDraws,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
-		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "hourlyStarts": helper.hourlyStarts, "keptWrites": helper.keptWrites, "keptFolder": liveKeptFolder.path, "tidyNext": helper.tidyNext, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
+		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "hourlyStarts": helper.hourlyStarts, "keptWrites": helper.keptWrites, "keptFolder": liveKeptFolder.path, "tidyNext": helper.tidyNext, "exploreWrites": exploreWrites, "exploreStale": exploreStale != nil, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
 	}
 }

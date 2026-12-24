@@ -21,6 +21,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -260,6 +261,62 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(0, res.returncode, res.stderr)
         self.assertIn("Not read: Locked.xlsx, because it is protected by a password", res.stdout)
         self.assertIn("2 other files can be read as they are.", res.stdout)
+
+    def test_a_document_type_is_refused_in_every_encoding_and_never_parsed(self):
+        typed = '<?xml version="1.0" encoding="%s"?>\n<!DOCTYPE w [<!ENTITY x "TYPEMARK">]><w>&x;</w>'
+        plain = '<!DOCTYPE w [<!ENTITY x "TYPEMARK">]><w>&x;</w>'
+        rows = {
+            "utf-8": typed % "UTF-8",
+            "utf-16 with its mark": (typed % "UTF-16").encode("utf-16"),
+            "utf-16 le, no mark": (typed % "UTF-16").encode("utf-16-le"), "utf-16 be, no mark": (typed % "UTF-16").encode("utf-16-be"),
+            "utf-16 le, mark and no declaration": b"\xff\xfe" + plain.encode("utf-16-le"),
+            "utf-16 be, mark and no declaration": b"\xfe\xff" + plain.encode("utf-16-be"),
+            "utf-32": (typed % "UTF-32").encode("utf-32"), "utf-32 le, no mark": (typed % "UTF-32").encode("utf-32-le"),
+            "a declaration that lies": (typed % "UTF-8").encode("utf-16"), "one that lies the other way": typed % "UTF-16",
+            "an encoding expat does not have": typed % "gb2312", "one nobody has": typed % "no-such-code", "utf-7": (typed % "utf-7").encode("utf-7"),
+            "ebcdic": (typed % "cp037").encode("cp037"), "a word split by a zero byte": (typed % "UTF-8").replace("<!DOCTYPE", "<!DOC\0TYPE"),
+            "far down": '<?xml version="1.0"?>' + " \n" * 5000 + plain, "after a comment": "<!-- %s -->" % ("x" * 9000) + plain,
+            "an outside one": '<!DOCTYPE w SYSTEM "file:///nowhere"><w/>',
+        }
+        parsed, real = [], ex.ET.fromstring
+        with mock.patch.object(ex.ET, "fromstring", lambda data: parsed.append(data) or real(data)):
+            for said, body in rows.items():
+                for name in ("_rels/.rels", "word/document.xml", "word/footnotes.xml"):
+                    with self.subTest(said=said, part=name):
+                        buf = io.BytesIO()
+                        with zipfile.ZipFile(io.BytesIO(docx())) as was, zipfile.ZipFile(buf, "w") as now:
+                            for i in was.infolist():
+                                now.writestr(i.filename, body if i.filename == name else was.read(i))
+                        path = Path(self.tmp.name) / "typed.docx"
+                        path.write_bytes(buf.getvalue())
+                        with self.assertRaises(ex.Unreadable):
+                            ex.text_of(str(path), "word")
+        self.assertFalse([d for d in parsed if b"TYPEMARK" in d.replace(b"\0", b"")])
+
+    def test_an_ordinary_file_in_another_encoding_still_reads(self):
+        want = None
+        for said, turn in (("utf-8", lambda t: t.encode("utf-8")), ("a utf-8 mark", lambda t: b"\xef\xbb\xbf" + t.encode("utf-8")),
+                           ("utf-16", lambda t: t.replace("UTF-8", "UTF-16", 1).encode("utf-16")),
+                           ("utf-16 be", lambda t: b"\xfe\xff" + t.replace("UTF-8", "UTF-16", 1).encode("utf-16-be")),
+                           ("latin-1", lambda t: t.replace("UTF-8", "ISO-8859-1", 1).encode("latin-1"))):
+            with self.subTest(said=said):
+                buf = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(docx("Caf\u00e9 opens"))) as was, zipfile.ZipFile(buf, "w") as now:
+                    for i in was.infolist():
+                        now.writestr(i.filename, turn(was.read(i).decode("utf-8")))
+                path = Path(self.tmp.name) / "wide.docx"
+                path.write_bytes(buf.getvalue())
+                got = ex.text_of(str(path), "word")
+                self.assertIn("Caf\u00e9 opens", got)
+                want = want or got
+                self.assertEqual(want, got)
+
+    def test_every_part_is_opened_through_the_one_reader(self):
+        source = TOOL.read_text(encoding="utf-8")
+        self.assertEqual(1, source.count("z.open("))
+        self.assertEqual(0, source.count("z.read("))
+        self.assertEqual(1, source.count("ET.fromstring("))
+        self.assertNotIn("ET.parse(", source)
 
     def test_rebuilt_only_when_a_file_changes_and_removed_when_it_is_gone(self):
         self.tool(self.work)

@@ -23,6 +23,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var exploreViews: [ExploreWindow] { [exploreView, exploreCard].compactMap { $0 } }
 	var guideView: GuideWindow?       // the Guide, in a window of its own (AppGuide.swift, 0.95.0 P4)
 	var guideWrites = 0, guideFailed = 0       // --drive: how often guide.py was asked to write the Guide's page, and how often it failed
+	var exploreStale: String?         // a note changed after Explore's page was written, by the time the helper saw it: the page is written when Explore is next seen (#938)
 	var exploreWriting = false, exploreWroteFor = "", exploreWrites = 0, exploreWriteFailed = 0     // explore.py's runs, for a stale Explore (P6f, P7a)
 	var heard: [String] = []          // --drive: what a case caught instead of acting on (a launch, a dictation, a menu's row)
 	var bridgeLog: [[String: Any]] = []   // --drive: every request the app's own controls handed to act(), in order
@@ -184,6 +185,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		window.center()
 		window.setFrameAutosaveName("GarrickStatus")   // the name it had as Garrick, so the window keeps its place
 		if driving { checkAppBuild() }          // only where a case asks (#933)
+		watchExplore()
 		if driving { startDriving(); startLive(); return }      // the cases (--drive): the app's tabs come from the helper, as in every start
 		menuState = savedMenu()
 		present()

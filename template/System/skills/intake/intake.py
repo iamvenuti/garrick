@@ -49,6 +49,7 @@ sys.path.insert(0, str(HERE.parent / "meetings"))
 from garrick_lib import (  # noqa: E402
     INBOX,
     MEDIA_EXTS,
+    html_to_text,
     is_domain,
     is_own_address,
     is_webmail,
@@ -521,6 +522,148 @@ def _refuse_other_walled_zone(ctx: dict, zone: str, tags: List[str], what: str) 
                       "belongs to; a conversation for two walled zones is split by zone first." % (what, " and ".join(other), zone))
 
 
+ASK_FIRST = "Needs your answer first: "
+NOT_FILED = " Nothing was filed."
+
+
+def _ask_about_other_walled_zone(ctx: dict, zone: str, tags: List[str], where: str = "") -> None:
+    """The question every filing asks when a mail's addresses name a party of a walled zone other than `zone`."""
+    other = sorted({_walled_zone(ctx, t) for t in tags} - {"", zone})
+    if other:
+        raise Confirm(ASK_FIRST + "the mail's addresses name a party of the walled zone %s%s." % (" and ".join(other), where)
+                      + NOT_FILED)
+
+
+# Mail in a form this script cannot read the addresses of. As reading it is a question; it is never taken for a plain file.
+UNREAD_MAIL_EXTS = (".msg", ".oft", ".emlx", ".mbox", ".mbx", ".pst")
+MAIL_HEADERS = ("From", "Sender", "Reply-To", "To", "Cc", "Bcc", "Delivered-To", "X-Original-To", "Envelope-To",
+                "Return-Path", "Resent-From", "X-Original-From", "X-Google-Original-From", "X-Original-Sender", "X-Envelope-From",
+                "Mail-Reply-To")
+PLAIN_EXTS, WEB_EXTS = (".md", ".txt"), (".html", ".htm")
+MOST_NESTED = 5                 # mails inside mails; deeper than this and the user is asked
+# "On Monday, Dana <dana@acme.example> wrote:", in any language and over two lines
+QUOTED_BY_RE = re.compile(r"<(?:mailto:)?([^<>\s@]+@[^<>\s@]+)>[^\n:<>]{0,40}(?:\n[^\n:<>]{0,40})?:[ \t]*$", re.M)
+ADDRESS_RE = re.compile(r"[^\s<>\",;:()\[\]@]{1,128}@[^\s<>\"',;:()\[\]@]{1,255}")
+
+# "Da: Dana <dana@acme.example>": one line of the header block over a forwarded mail, in any language, quoted or starred.
+# The label is up to three words, so a sentence is none. What follows it is an address in angle or square brackets.
+LABEL_RE = re.compile(r"^[\s>|]*[*_]{0,2}([^\W\d_][^\n:\uff1a<>@/\d]{0,24}?)[*_]{0,2}\s*[:\uff1a][*_]{0,2}\s*(.*?)\s*$")
+NAMED_RE = re.compile(r"[<\[]\s*(?:mailto:)?([^<>\[\]\s@]+@[^<>\[\]\s@]+?)\s*[>\]]", re.I)
+DAY_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)|(?<!\d)\d{1,2}[./-]\d{1,2}[./-]\d\d(?!\d)")
+# The headers that make a file with no name, or another name, a mail.
+MAIL_SIGNS = {"from", "to", "subject", "date", "received", "message-id", "mime-version", "return-path", "delivered-to", "sender"}
+
+
+def _header_people(text: str) -> List[str]:
+    """The addresses in the header lines of the mails forwarded in a mail's text, whatever language they are in and with no
+    blank line needed above them. A label and a bracketed address is such a line. An address with no brackets counts after an
+    English label, or in a block of three labels or more that gives a day: `Contact: press@acme.example` under a newsletter
+    is neither, and nor is an address in a sentence. For a mail filed as reading alone: a conversation reads its forwards with
+    `parse_mail`."""
+    lines = [l for l in text.split("\n") if l.strip(" \t\r>|")]
+    out: List[str] = []
+    block: List[Tuple[str, str]] = []
+
+    def close() -> None:
+        whole = len(block) >= 3 and any(DAY_RE.search(v) for _, v in block)
+        for label, value in block:
+            known = label.casefold() in {h.casefold() for h in MAIL_HEADERS}
+            out.extend(ADDRESS_RE.findall(value) if whole or known else NAMED_RE.findall(value))
+        del block[:]
+    for line in lines:
+        m = LABEL_RE.match(line)
+        if m and len(m.group(1).split()) <= 3 and not m.group(2).startswith("//"):
+            block.append((m.group(1).strip(), m.group(2)))
+        elif block and (not block[-1][1] or block[-1][1][-1] in ",;"):         # the rest of a long list, on the next line
+            block[-1] = (block[-1][0], (block[-1][1] + " " + line.lstrip(" \t>|")).strip())
+        else:
+            close()
+    close()
+    return out
+
+
+def _is_mail(data: bytes) -> bool:
+    """Whether a file's first lines are a mail's own headers, whatever the file is called."""
+    import email.parser
+    head = email.parser.BytesHeaderParser().parsebytes(data[:65536].lstrip())
+    return len({k.lower() for k in head.keys()} & MAIL_SIGNS) >= 2
+
+
+def _decoded(data: bytes, charset: str = "utf-8") -> str:
+    """A text's words, for its addresses alone: a two-byte encoding reads too, since an address is plain letters."""
+    try:
+        text = data.decode(charset, errors="replace")
+    except LookupError:
+        text = data.decode("utf-8", errors="replace")
+    return text.replace("\0", "").lstrip("\ufeff\ufffd")
+
+
+def _text_people(text: str) -> List[str]:
+    """The addresses a mail saved as text names: its own header block, each one forwarded or quoted in it, and who a
+    quoted answer is by. A web page or an article with none of these names nobody, whatever addresses it prints."""
+    m = parse_mail_bytes(text.encode("utf-8", errors="replace"), ".md")
+    return [a for key in ("from", "to", "cc", "delivered", "forwarded") for _, a in m[key]] + QUOTED_BY_RE.findall(text)
+
+
+def _eml_people(data: bytes, depth: int = 0) -> List[str]:
+    """The addresses a `.eml` names: its headers, its text, and the same of every mail inside it."""
+    import email
+    if depth > MOST_NESTED:
+        raise ValueError("too many mails inside each other")
+    out: List[str] = []
+    for part in email.message_from_bytes(data).walk():                  # walk() goes into an attached mail too
+        out += [a for h in MAIL_HEADERS for v in part.get_all(h) or [] for a in ADDRESS_RE.findall(str(v))]
+        out += ADDRESS_RE.findall(part.get_unixfrom() or "")            # the line a mailbox puts above a mail
+        if part.is_multipart():
+            continue
+        payload = part.get_payload(decode=True) or b""
+        name = (part.get_filename() or "").lower()
+        if name.endswith(".eml"):                       # a mail attached as a plain file
+            out += _eml_people(payload, depth + 1)
+        elif name.endswith(UNREAD_MAIL_EXTS):
+            raise ValueError("a mail inside it cannot be read")
+        elif part.get_content_maintype() == "text" or name.endswith(PLAIN_EXTS + WEB_EXTS):
+            text = _decoded(payload, part.get_content_charset() or "utf-8")
+            text = html_to_text(text) if part.get_content_subtype() == "html" or name.endswith(WEB_EXTS) else text
+            out += _text_people(text) + _header_people(text)
+        elif _is_mail(payload):                         # a mail with no name, or a name that does not say so
+            out += _eml_people(payload, depth + 1)
+    return out
+
+
+def _reading_people(path: Path) -> List[str]:
+    """Every address an item gives as somebody it is from, to or about, when it is a mail in any form; [] when it is none.
+    Raises when it is a mail whose addresses cannot be read."""
+    ext = path.suffix.lower()
+    if ext in UNREAD_MAIL_EXTS:
+        raise ValueError("a mail in a form that is not read")
+    if ext in (".mht", ".mhtml"):                       # a saved web page, in a mail's own form
+        return _eml_people(path.read_bytes())
+    if ext == ".eml":
+        m = parse_mail(path)
+        return [a for key in ("from", "to", "cc", "delivered", "forwarded") for _, a in m[key]] + _eml_people(path.read_bytes())
+    if ext in WEB_EXTS:
+        return _text_people(html_to_text(_decoded(path.read_bytes())))
+    return _text_people(_decoded(path.read_bytes())) if ext in PLAIN_EXTS else []
+
+
+def _ask_before_reading(ctx: dict, zone: str, path: Path) -> None:
+    """Every zone reads Knowledge, so a mail that names a party of any zone, the inbox's own included, is the user's
+    question before it is filed there. The user's own addresses carry a mail and say nothing about whose it is, as in
+    `suggest`; a mail that names nobody Garrick knows is reading, with no question."""
+    try:
+        hint = suggest(ctx, zone, {"from": [("", a.lower()) for a in _reading_people(path)]})
+    except Exception:           # a mail nobody can read the addresses of may be a party's
+        raise Confirm(ASK_FIRST + "this is a mail whose addresses cannot be read, so whose it is cannot be told, and every "
+                      "zone reads Knowledge." + NOT_FILED)
+    tags = sorted(set(hint["plus"]) | {t for found in hint["domains"].values() for t in found})
+    _ask_about_other_walled_zone(ctx, zone, tags, ", and every zone reads Knowledge")
+    if tags:
+        zones = sorted({_zone_of_party(ctx, t) for t in tags} - {""})
+        whose = " of the %szone %s" % ("walled " if walled(ctx, zones[0]) else "", zones[0]) if len(zones) == 1 else ""
+        raise Confirm(ASK_FIRST + "the mail's addresses name a party%s, and every zone reads Knowledge." % whose + NOT_FILED)
+
+
 def _page_then(root: Path, home: Path, page: Path, text: str, place) -> None:
     """Write a draft page, then file the item it describes with `place()`.
     When filing is refused, the page is taken back, so the item stays in its
@@ -564,12 +707,9 @@ def file_conversation(root: Path, path: Path, parties: List[str], title: str = "
         # what its addresses name, whatever parties were given: another walled zone's is the user's question, and so
         # is a mail whose addresses settle nothing when no party was given
         hint = suggest(ctx, zone, mail)
-        other = sorted({_walled_zone(ctx, t) for t in hint["parties"]} - {"", zone})
-        if other:
-            raise Confirm("Needs your answer first: the mail's addresses name a party of the walled zone %s, but it is in "
-                          "the %s inbox. Nothing was filed." % (" and ".join(other), zone))
+        _ask_about_other_walled_zone(ctx, zone, hint["parties"], ", but it is in the %s inbox" % zone)
         if not tags and hint["ask"]:
-            raise Confirm("Needs your answer first: %s Nothing was filed." % hint["ask"][0])
+            raise Confirm(ASK_FIRST + hint["ask"][0] + NOT_FILED)
     date = date or mail["date"] or ""
     try:
         datetime.date.fromisoformat(date)
@@ -627,15 +767,17 @@ def raw_place(kroot: Path, schema: dict, slug: str, ext: str, kind: str, date: s
 
 
 def file_reading(root: Path, path: Path, title: str = "", slug: str = "",
-                 today: Optional[str] = None, shelf: str = "") -> Tuple[str, Path, Path]:
+                 today: Optional[str] = None, shelf: str = "", confirmed: bool = False) -> Tuple[str, Path, Path]:
     """Freeze an item from a zone's Inbox into `Wikis/Knowledge/raw/` and write a
     draft source page for the knowledge skill to finish. A mail is frozen with
     the reader's own addresses removed (`strip_recipients`); anything else is
     moved untouched.
 
     The page carries no zone and no parties: Knowledge holds published
-    material, usable anywhere. Refuses audio, a transcript, and a slug already
-    used; never overwrites. Returns (slug, raw path, page path).
+    material, usable anywhere. So a mail whose addresses name a party, of any
+    zone, is a question for the user (`Confirm`): the filing goes on only when
+    the user has answered (`confirmed`). Refuses audio, a transcript, and a slug
+    already used; never overwrites. Returns (slug, raw path, page path).
     """
     path, where, zone, kind, m = _item(root, path)
     if where not in ("zone", "workspace"):          # reading carries no zone: it may come straight from the workspace's
@@ -643,6 +785,8 @@ def file_reading(root: Path, path: Path, title: str = "", slug: str = "",
     if kind in ("unreadable", "transcript"):
         raise Refusal("%s is %s, which is never filed as reading." % (
             path.name, "a transcript, a conversation," if kind == "transcript" else "audio or video"))
+    if not confirmed:
+        _ask_before_reading(load_context(root), zone, path)
     mail = m if kind == "mail" else None
     title = (title or (title_from_subject(mail["subject"]) if mail else "") or path.stem).strip()
     slug = reading_slug(slug or title)
@@ -780,11 +924,7 @@ def file_to_project(root: Path, path: Path, project: Optional[str], parties: Lis
     tags = _known_tags(ctx, parties, "A file for a project")
     if kind == "mail" and path.suffix.lower() == ".eml" and not confirmed:
         # the parties its addresses carry: any in a walled zone other than the project's is the user's question
-        hint = suggest(ctx, zone, parse_mail_bytes(path.read_bytes()))
-        other = sorted({_walled_zone(ctx, t) for t in hint["parties"]} - {"", pzone})
-        if other:
-            raise Confirm("Needs your answer first: the mail's addresses name a party of the walled zone %s. "
-                          "Nothing was filed." % " and ".join(other))
+        _ask_about_other_walled_zone(ctx, pzone, suggest(ctx, zone, parse_mail_bytes(path.read_bytes()))["parties"])
     _refuse_other_walled_zone(ctx, pzone, tags, "This file")
     dest = folder / "Sources" / _safe_name(name or path.name)
     with filing(root):
@@ -1518,10 +1658,10 @@ def _foreign_names(ctx: dict, zone: str) -> List[str]:
 
 def ask_question(root: Path, item: Path, question: str, options: List[Tuple[str, str]], today: Optional[str] = None) -> Tuple[Path, bool]:
     """One question about an item that waits in a zone's Inbox, as a file in that zone's `Needs you` folder, in the form the
-    status page lists: a bold line to ask, a button for each option, and the item's name. (the question's file, whether it
-    was written now). The item stays where it is. An item in the Meetings inbox or the workspace's own Inbox gets none: no
-    zone holds a question about it, so it is left for a visible session. The words name nothing of a walled zone but the
-    item's own; a question already open for the item is not asked twice."""
+    status page lists: a bold line to ask, a button for each option, and the item's name. With no option the page shows the
+    line and *Not now*: for an item no background run can file. (the question's file, whether it was written now). The item
+    stays where it is. An item in the Meetings inbox or the workspace's own Inbox gets none: no zone holds a question about
+    it, so it is left for a visible session. The words name nothing of a walled zone but the item's own; a question already open for the item is not asked twice."""
     item = Path(item)
     item = item if item.is_absolute() else root / item
     where, zone = place_of(root, item)
@@ -1532,8 +1672,8 @@ def ask_question(root: Path, item: Path, question: str, options: List[Tuple[str,
     question = " ".join(str(question or "").split())
     if not question or len(question) > MOST_ASK or "**" in question:
         raise Refusal("Ask in one short line, with no bold marks.")
-    if not 1 <= len(options) <= MOST_OPTIONS:
-        raise Refusal("Give from one to %d answers." % MOST_OPTIONS)
+    if len(options) > MOST_OPTIONS:
+        raise Refusal("Give %d answers at most." % MOST_OPTIONS)
     clean = []
     for label, does in options:
         label, does = " ".join(str(label).split()), " ".join(str(does).split())
@@ -1591,6 +1731,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     r.add_argument("--title", default="", help="title of the work (default: the subject, or the file name)")
     r.add_argument("--slug", default="", help="the name in Knowledge (default: from the title)")
     r.add_argument("--kind", default="", help="where the original goes, when the wiki's schema.json keeps them by kind")
+    r.add_argument("--confirmed", action="store_true",
+                   help="the user has answered the question a `Needs your answer first` refusal asked; never pass it unasked")
     t = sub.add_parser("file-to-project", help="move a dropped file into a project's Sources/")
     t.add_argument("--file", required=True)
     t.add_argument("--project", required=True, help="Zones/<Zone>/<Project>")
@@ -1627,12 +1769,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     a = sub.add_parser("ask", help="an unattended run's question about one item in a zone's Inbox, as a Needs you file")
     a.add_argument("--file", required=True, help="the item, in Zones/<Zone>/Inbox/")
     a.add_argument("--question", required=True, help="one short line, such as: Acme Review or Acme Renewal?")
-    a.add_argument("--option", action="append", default=[], metavar="LABEL=WHAT_IT_DOES", help="one answer; repeat for each")
+    a.add_argument("--option", action="append", default=[], metavar="LABEL=WHAT_IT_DOES", 
+                   help="one answer a background run can carry out; repeat for each, or leave out when there is none")
     l = sub.add_parser("learn", help="record that mail from a domain belongs to a party")
     l.add_argument("--domain", required=True)
     l.add_argument("--party", required=True)
     args = ap.parse_args(argv)
-    if getattr(args, "confirmed", False) and os.environ.get("GARRICK_BACKGROUND"):
+    # GARRICK_BACKGROUND: a run the page or a channel started. GARRICK_HEADLESS: a scheduled job, such as the reading sweep.
+    if getattr(args, "confirmed", False) and (os.environ.get("GARRICK_BACKGROUND") or os.environ.get("GARRICK_HEADLESS")):
         print("An unattended run never passes --confirmed: only the user's own answer confirms. Ask with `ask` instead.",
               file=sys.stderr)
         return 2
@@ -1657,7 +1801,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                                                  args.today, args.confirmed)
             print("%s\t%s\t%s" % (slug, rel(dest), rel(page)))
         elif args.command == "file-reading":
-            slug, dest, page = file_reading(root, Path(args.file), args.title, args.slug, args.today, args.kind)
+            slug, dest, page = file_reading(root, Path(args.file), args.title, args.slug, args.today, args.kind,
+                                            args.confirmed)
             print("%s\t%s\t%s" % (slug, rel(dest), rel(page)))
         elif args.command == "file-to-project":
             print(rel(file_to_project(root, Path(args.file), args.project, _tags(args.parties), args.name,

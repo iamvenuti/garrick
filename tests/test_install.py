@@ -288,7 +288,9 @@ class InstallTest(unittest.TestCase):
         # The pages and the images they show; a file a page only links to stays on GitHub.
         self.assertIn("extras/status-page.md", shipped)
         self.assertIn("assets/status-graph.png", shipped)                     # extras/status-page.md shows it
-        for left in ("architecture/overview.html", "architecture/overview.png", "assets/social-preview.png",
+        self.assertIn("architecture/solution.png", shipped)                   # architecture.md shows it
+        for left in ("architecture/overview.html", "architecture/overview.png", "architecture/solution.html",
+                     "assets/social-preview.png",
                      "assets/brand.md", "assets/garrick-lockup.svg"):
             self.assertNotIn(left, shipped)
             self.assertFalse((copy / left).exists(), left)

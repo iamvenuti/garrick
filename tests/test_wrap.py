@@ -319,7 +319,7 @@ class WordsTest(unittest.TestCase):
     PAGES = ("README.md", "docs/commands.md", "docs/concepts.md", "docs/principles.md", "docs/architecture.md",
              "docs/decisions/internals/architecture.md",
              "docs/extras/status-page.md", "docs/extras/cmux.md", "extras/mods/README.md", "extras/cmux/desk/SKILL.md",
-             "presentation/index.html", "docs/architecture/overview.html")
+             "presentation/index.html", "docs/architecture/overview.html", "docs/architecture/solution.html")
 
     def test_no_page_mentions_a_stack_or_the_file_it_kept(self):
         for page in self.PAGES:

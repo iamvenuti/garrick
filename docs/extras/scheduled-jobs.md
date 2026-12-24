@@ -34,7 +34,7 @@ Each step has a time limit of its own (30 seconds for hooks, 21 and a half minut
 
 #### What the night tidies
 
-The tidy step takes three things, one page at a time: a note that does not say which thread or project it belongs to, a link whose name both wikis hold, and a project page, thread note or Knowledge page over its word limit with whole sections that can stand alone. It never touches a long meeting page, a to-do list, the memory index, a raw record or anything in an archive, nor a page with a finding about a wall or about whose material it is.
+The tidy step takes three things, one page at a time: a note that does not say which thread or project it belongs to, a link whose name both wikis hold, and a project page or thread note over its word limit with whole sections that can stand alone. It never touches a long meeting page, a to-do list, the memory index, a raw record or anything in an archive, nor a page with a finding about a wall or about whose material it is.
 
 The assistant only chooses. It gets the page and a numbered list, has no tools, and answers with numbers; the script checks the answer and writes the change. It is shown only what the page's own zone may see. A section that moves goes to a page beside the first one, which links to it and which it links back to; *State of play* and the frontmatter never move. Before the commit every paragraph, table, code block, list and frontmatter key is counted: if one is missing, if the wall check refuses, or if the page changed meanwhile, everything is put back.
 

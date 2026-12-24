@@ -314,7 +314,7 @@ page at a time, and nothing else:
 |---|---|
 | A note with no `parent:` | the assistant picks the thread or hub from a list of the project's own |
 | A link whose name both wikis hold | the assistant picks which wiki the page means |
-| A long note, or a long Knowledge page | the assistant picks whole sections to move to a page beside it, which links back |
+| A long project page or thread note | the assistant picks whole sections to move to a page beside it, which links back |
 
 The assistant sees the page and the list, has no tools, and answers with
 numbers; the script writes. Every paragraph is still there afterwards, or the

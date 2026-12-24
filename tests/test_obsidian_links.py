@@ -249,6 +249,26 @@ class TestNurture(Links):
         self.assertEqual(sorted(left), sorted(again["left"]))
         self.assertEqual(0, again["rewritable"])
 
+    def test_an_address_that_also_holds_a_path_stays_and_its_wall_finding_too(self):
+        """Obsidian opens `path`, whatever `file` says: a rewrite by `file` alone would hide where the link leads."""
+        secret = self.root / "Zones" / "Personal" / "House" / "House.md"
+        write(secret, "---\ntitle: House\ntype: project\n---\n\n# House\n")
+        there = str(secret).replace(" ", "%20")
+        both = ["%s&path=%s" % (KICKOFF, there), KICKOFF.replace("?", "?path=%s&" % there), "%s&Path=%s" % (KICKOFF, there), "%s&%%70ath=%s" % (KICKOFF, there),
+                "%s&path=%s" % (KICKOFF, str(self.page))]
+        two = self.acme / "Two.md"
+        write(two, "".join("See [it](%s).\n" % u for u in both))
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "two")
+        before = two.read_bytes()
+        walls = lambda: sorted((f.path, f.message) for f in check.run_checks(self.root) if f.check == "walls" and "Two.md" in f.path)
+        had = walls()
+        self.assertTrue(had)
+        _, out = self.run_tool("links", "--yes")
+        self.assertEqual(before, two.read_bytes())
+        self.assertEqual(had, walls())
+        self.assertTrue({self.rel(two) + ":%d" % n for n in range(1, 6)} <= set(out["left"]), out["left"])
+
     def test_the_bare_forms_and_a_heading_are_written_as_links_and_code_is_left(self):
         self.run_tool("fix", "--yes")
         lines = self.notes.read_text().splitlines()

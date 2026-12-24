@@ -1020,11 +1020,18 @@ def ungraded(parts: List[str]) -> List[str]:
     return parts[:2] + parts[3:] if len(parts) > 3 and parts[2] in fade.GRADE_FOLDERS else parts
 
 
+def address_keys(uri: str) -> set:
+    """The names in an address's query, as Obsidian reads them: decoded, in any case."""
+    return {urllib.parse.unquote(x.partition("=")[0]).strip().lower() for x in urllib.parse.urlsplit(uri).query.split("&")}
+
+
 def wiki_hits(ctx: Ctx, uri: str) -> Optional[List[Path]]:
     """The files of the two wikis an `obsidian://open?vault=...&file=...` address leads to, read against the disk (#944):
     the vault is `Wikis`, one wiki, or the workspace with a path under `Wikis/`; the path, encoded or not and with `.md` or
     without, is that of a page in whatever grade it stands in now, else the end of one. None when the address is about
-    something else, which the wall check's resolver reads as before."""
+    something else, which the wall check's resolver reads as before: one with a `path` too, since Obsidian opens that."""
+    if "path" in address_keys(uri):
+        return None
     said = dict(reversed([x.partition("=")[::2] for x in urllib.parse.urlsplit(uri).query.split("&")]))
     vault, file = (urllib.parse.unquote(said.get(k, "")) for k in ("vault", "file"))
     parts = [folded(x) for x in file.split("#", 1)[0].replace("\\", "/").strip().split("/") if x]
@@ -1072,6 +1079,8 @@ def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
         uri = uri.replace(" ", "%20")
         if not check.URI_RE.fullmatch(uri):
             return None            # an address that holds a bracket or a quote is no address the check reads whole
+        if {"path", "file"} <= address_keys(uri):
+            return None            # it names two files, and Obsidian opens the one of `path`: it stays, and the check reports it
         hits = wiki_hits(ctx, uri)
         if hits is None:
             refs = [r for r in check.link_references(ws, path, uri, ws.meeting_links) if r[0].startswith("obsidian://")]

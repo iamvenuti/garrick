@@ -53,7 +53,7 @@
   "routes": [
    {
     "to": "your mail server",
-    "what": "The sign-in that fetches your mail. Nothing is sent from the mailbox."
+    "what": "The sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox."
    },
    {
     "to": "Telegram",

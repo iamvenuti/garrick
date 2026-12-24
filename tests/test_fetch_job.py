@@ -23,6 +23,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
+import test_notes_mail  # noqa: E402
 import test_update  # noqa: E402
 from test_jobs import JOBS, REPO, agent  # noqa: E402
 
@@ -277,6 +278,37 @@ class TestStartedByFetch(Case):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GARRICK_STARTED_BY", None)
             self.assertNotIn("by", agent.ledger_entry(0.0, "x", "sonnet", {}, 1.0, 0))
+
+
+class TestNotesByMailAsASource(test_notes_mail.NotesMailCase):
+    """notes_mail.py run as a source of the fetch job, against its stand-in IMAP server on loopback: the count reaches the state
+    file, and no address and no subject of a mail reaches anything the job keeps."""
+
+    def test_the_count_is_kept_and_no_address_or_subject_is(self):
+        server = self.server((test_notes_mail.mail(), "\\Sent"))
+        wrapper = Path(self.config).parent / "run_notes.py"
+        wrapper.write_text(
+            "import imaplib, sys\n"
+            "sys.dont_write_bytecode = True\n"
+            "sys.path.insert(0, %r)\n"
+            "import notes_mail\n"
+            "factory = lambda host, port, ssl_context=None: imaplib.IMAP4('127.0.0.1', %d)\n"
+            "sys.exit(notes_mail.main(sys.argv[1:], factory, lambda: %r))\n"
+            % (str(REPO / "extras" / "fetch"), server.server_address[1], test_notes_mail.PASSWORD), encoding="utf-8")
+        (self.root / "System" / "fetch-sources.json").write_text(json.dumps({"sources": [
+            {"name": "notes", "title": "Notes by mail", "timeout": 60,
+             "command": [sys.executable, str(wrapper), "--config", str(self.config), "--workspace", str(self.root)]}]}))
+        jobs = Path(self.config).parent / "jobs"
+        env = dict(os.environ, GARRICK_JOBS_DIR=str(jobs), GARRICK_NOTIFY="0", PYTHONDONTWRITEBYTECODE="1")
+        r = subprocess.run([sys.executable, str(JOBS / "job.py"), "gr-fetch", "--cwd", str(self.root), "--", sys.executable,
+                            str(JOBS / "fetch_job.py"), "--workspace", str(self.root), "--retry-after", "0"],
+                           env=env, capture_output=True, text=True, timeout=120)
+        kept = "".join(p.read_text(errors="replace") for p in jobs.rglob("*") if p.is_file()) + r.stdout + r.stderr
+        self.assertEqual(0, r.returncode, kept)
+        self.assertEqual(1, json.loads((jobs / fj.STATE).read_text())["notes"]["items"], kept)
+        for secret in (test_notes_mail.OWNER, test_notes_mail.BOX, "Acme, pricing", test_notes_mail.MARK,
+                       test_notes_mail.PASSWORD):
+            self.assertNotIn(secret, kept)
 
 
 class TestThePlist(unittest.TestCase):

@@ -164,9 +164,8 @@ def answer_for(data, uid: str) -> Optional[dict]:
 
 
 def sent_label(labels) -> bool:
-    """Whether Gmail's own label for sent mail is there, as Google documents it: the bare word `\\Sent`. A label in quotes
-    or sent as a literal is one that somebody named."""
-    return isinstance(labels, list) and ("atom", "\\Sent") in labels
+    """Whether Gmail's own label for sent mail is there. A label somebody named `Sent` has no backslash."""
+    return isinstance(labels, list) and any(t in (("atom", "\\Sent"), ("quoted", "\\Sent")) for t in labels)
 
 
 # --------------------------------------------------------------------------- the headers, as they came

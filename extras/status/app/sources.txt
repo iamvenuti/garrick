@@ -45,6 +45,7 @@ AppDriveWork.swift
 AppDriveTodo.swift
 AppContext.swift
 AppContextLower.swift
+AppContextClosed.swift
 AppContextGroups.swift
 AppDriveContext.swift
 AppSettings.swift

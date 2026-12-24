@@ -11,7 +11,8 @@ description: >
   latest audit with me", which open the status page's Context tab. Also graded oblivion, old pages fading out of working
   memory: "fade the meetings", "fade the library", "what would fade", and
   "keep X" for a wiki page. The jobs extra can apply the mechanical kind
-  nightly; nothing ever fades overnight.
+  nightly, and tidy up to ten pages with the assistant; nothing ever fades
+  overnight.
 ---
 
 # Context Nurture
@@ -305,6 +306,30 @@ what waits. A long note whose older entries could not move for seven nights in a
 count reaches the setting's minimum: "41 meeting pages would go dormant and
 9 to the archive. Say "fade the meetings"." Nothing fades overnight. When
 the user asks what changed overnight, read the day's report.
+
+After it, the step `tidy` takes what is only untidy and needs a choice, one
+page at a time, and nothing else:
+
+| Tidied at night | How |
+|---|---|
+| A note with no `parent:` | the assistant picks the thread or hub from a list of the project's own |
+| A link whose name both wikis hold | the assistant picks which wiki the page means |
+| A long project page or thread note | the assistant picks whole sections to move to a page beside it, which links back |
+
+The assistant sees the page and the list, has no tools, and answers with
+numbers; the script writes. Every paragraph is still there afterwards, or the
+page is put back. Text that somebody saved meanwhile stays as saved. Each fix is one commit through the wall check, listed under
+*Tidied for you* with *Undo*; a page undone is not tried again until it
+changes. The step stops at ten calls or three dollars a night. A page another
+session has open, or with changes not committed, waits for the next night.
+It runs only while *Tidy small things by itself* is on (`"tidy": "auto"` in
+`System/garrick-settings.json`, the default).
+
+What crosses a wall, whose a page is, which of two facts is right: always
+asked, never tidied. What the step could not tidy stands in the closed line
+under the questions in the Context tab, with the reason, and waits for
+nobody: do not read it out as open work. A long meeting page, a to-do list,
+the memory index and a raw record are never touched by it.
 
 ## Listening mode
 

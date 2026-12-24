@@ -152,6 +152,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import correct  # noqa: E402
+import finding_kinds  # noqa: E402
 import garrick_lib as LIB  # noqa: E402
 from operations import WALL_REFUSAL  # noqa: E402
 from garrick_lib import (  # noqa: E402
@@ -951,11 +952,12 @@ def parent_fix(ctx: Ctx, item: Item) -> Optional[dict]:
 
 # An `obsidian://` link in a live note opens Obsidian whatever app the user chose (#747). check.py warns about each
 # line that writes one; a link that leads to exactly one file of the workspace becomes a relative Markdown link to it,
-# resolved as the wall check resolves a link (check.link_references). A link that leads nowhere, to more than one file,
+# read against the files of the two wikis on disk (wiki_hits, #944), and for anything else as the wall check resolves a
+# link (check.link_references). A link that leads nowhere, to more than one file,
 # or across a wall from the note is left as it is and reported: never guessed. A wiki's raw/, an archive/ folder and a
 # project's Sources/ and Deliverables/ are never written (check.held_note).
 OBSIDIAN_LINE = re.compile(r"^line (\d+) writes an (`?)obsidian://\2 link")      # the form before 0.104.0 and the one in a code span (#937)
-OBSIDIAN_MD = re.compile(r'\[([^\[\]\n]*)\]\(\s*<?(obsidian://[^()\s<>]*)>?(\s+"[^"\n]*")?\s*\)')
+OBSIDIAN_MD = re.compile(r'\[([^\[\]\n]*)\]\(\s*<?((?<=<)obsidian://[^()<>\n]*(?=>)|obsidian://[^()\s<>]*)>?(\s+"[^"\n]*")?\s*\)')
 OBSIDIAN_REF = re.compile(r'^(\s{0,3}\[[^\[\]\n]+\]:\s*)<?(obsidian://[^\s<>]*)>?(\s+"[^"\n]*")?(\s*)$')
 OBSIDIAN_BARE = re.compile(r"<?(obsidian://[^\s)\]>\"'`]+)>?")
 INSIDE_MARKUP = re.compile(r"""(\]\(\s*<?|=\s*["']?|^\s{0,3}\[[^\[\]\n]*\]:\s*<?)$""")      # after `](`, `="`, `=` or `[ref]: `
@@ -995,23 +997,103 @@ def crosses_zone(ctx: Ctx, source: str, target: str) -> bool:
     return theirs is not None and ours != theirs
 
 
+def folded(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def wiki_files(ctx: Ctx) -> List[Tuple[List[str], Path]]:
+    """Every Markdown file under Wikis/ as it is on disk now, read once a run: (its path from the workspace's top, in
+    one case, without `.md` and without the grade's folder, dormant/ or archive/; the file). A folder that is a link is
+    not entered."""
+    got = getattr(ctx, "_wiki_files", None)
+    if got is None:
+        got = []
+        for f in fade.walk(ctx.root / "Wikis"):
+            parts = [folded(x) for x in f.relative_to(ctx.root).parts]
+            parts[-1] = parts[-1][:-3]
+            got.append((ungraded(parts), f))
+        ctx._wiki_files = got
+    return got
+
+
+def ungraded(parts: List[str]) -> List[str]:
+    return parts[:2] + parts[3:] if len(parts) > 3 and parts[2] in fade.GRADE_FOLDERS else parts
+
+
+def address_keys(uri: str) -> set:
+    """The names in an address's query, as Obsidian reads them: decoded, in any case."""
+    return {urllib.parse.unquote(x.partition("=")[0]).strip().lower() for x in urllib.parse.urlsplit(uri).query.split("&")}
+
+
+def wiki_hits(ctx: Ctx, uri: str) -> Optional[List[Path]]:
+    """The files of the two wikis an `obsidian://open?vault=...&file=...` address leads to, read against the disk (#944):
+    the vault is `Wikis`, one wiki, or the workspace with a path under `Wikis/`; the path, encoded or not and with `.md` or
+    without, is that of a page in whatever grade it stands in now, else the end of one. None when the address is about
+    something else, which the wall check's resolver reads as before: one with a `path` too, since Obsidian opens that."""
+    if "path" in address_keys(uri):
+        return None
+    said = dict(reversed([x.partition("=")[::2] for x in urllib.parse.urlsplit(uri).query.split("&")]))
+    vault, file = (urllib.parse.unquote(said.get(k, "")) for k in ("vault", "file"))
+    parts = [folded(x) for x in file.split("#", 1)[0].replace("\\", "/").strip().split("/") if x]
+    if not vault or not parts:
+        return None
+    if parts[-1].endswith(".md"):
+        parts[-1] = parts[-1][:-3]
+    names = {folded(w): ["wikis", folded(w)] for w in WIKIS}
+    names["wikis"] = ["wikis"]
+    top = names.get(folded(vault), [])
+    if not top and (folded(vault) != folded(ctx.root.name) or parts[0] != "wikis"):
+        return None
+    if any(x in (".", "..") for x in parts):
+        return []
+    want = ungraded(top + parts)
+    exact = [f for have, f in wiki_files(ctx) if have == want]
+    return exact or [f for have, f in wiki_files(ctx) if have[:len(top)] == top and have[-len(parts):] == parts]
+
+
+SHARED_PAGES = ("entities", "domains", "people")        # the Meetings wiki's pages that are no conversation, so name no zone
+
+
+def shared_page(ctx: Ctx, source: str, target: str) -> bool:
+    """Is the file at `target` an entity, domain or person page of the Meetings wiki that a note of `source`'s zone may
+    lead to? Such a page is no meeting and carries no `zone:`. One that names a zone, whatever it says, or whose party
+    is of another walled zone, is not: it is asked about like any other."""
+    parts = target.split("/")
+    parts = parts[:2] + parts[3:] if parts[2:3] and parts[2] in fade.GRADE_FOLDERS else parts
+    if parts[:3] != ["Wikis", "Meetings", "wiki"] or len(parts) < 5 or parts[3] not in SHARED_PAGES or not source.startswith("Zones/"):
+        return False
+    fm = parse_frontmatter_text((ctx.root / target).read_text(encoding="utf-8"))
+    if "zone" in fm or str(fm.get("type") or "").strip().lower() in ("meeting", "email"):
+        return False
+    ours = zone_of(ctx.root, ctx.root / source)
+    given = [x for k in ("party", "parties") for x in (fm.get(k) if isinstance(fm.get(k), list) else [fm.get(k)]) if x]
+    zones = [ctx.context["parties"].get(str(t).strip().strip("`"), {}).get("zone") for t in given]
+    return all(may_flow(ctx.context, z, ours) for z in zones if z)
+
+
 def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
     """The relative Markdown destination of the one file `uri`, written in the note at `path`, leads to; None when it
     leads to no file, to more than one, to a file outside the workspace or across a wall from the note."""
     check, ws = link_world(ctx)
     try:
+        uri = uri.replace(" ", "%20")
         if not check.URI_RE.fullmatch(uri):
             return None            # an address that holds a bracket or a quote is no address the check reads whole
-        refs = [r for r in check.link_references(ws, path, uri, ws.meeting_links) if r[0].startswith("obsidian://")]
-        hits = list(dict.fromkeys(h for _, found in refs for h in found))
-        if len(refs) != 1 or len(hits) != 1:
+        if {"path", "file"} <= address_keys(uri):
+            return None            # it names two files, and Obsidian opens the one of `path`: it stays, and the check reports it
+        hits = wiki_hits(ctx, uri)
+        if hits is None:
+            refs = [r for r in check.link_references(ws, path, uri, ws.meeting_links) if r[0].startswith("obsidian://")]
+            hits = list(dict.fromkeys(h for _, found in refs for h in found)) if len(refs) == 1 else []
+        if len(hits) != 1:
             return None
         hit = hits[0]
         if not hit.is_file() or hit.suffix.lower() != ".md" or hit.is_symlink() or ctx.root.resolve() not in hit.resolve().parents:
             return None            # only a plain note: a link to a file that runs, or a picture, is left
         if hit.resolve() != ctx.root.resolve() / hit.relative_to(ctx.root):
             return None            # a folder on the way is a link
-        if crosses_zone(ctx, path.relative_to(ctx.root).as_posix(), hit.relative_to(ctx.root).as_posix()):
+        ours, theirs = path.relative_to(ctx.root).as_posix(), hit.relative_to(ctx.root).as_posix()
+        if crosses_zone(ctx, ours, theirs) and not shared_page(ctx, ours, theirs):
             return None
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(uri).query)
         value = (query.get("file") or query.get("path") or [""])[0]
@@ -2575,9 +2657,12 @@ def plural(n: int, word: str) -> str:
     return "%d %s%s" % (n, word, "" if n == 1 else "es" if word.endswith(("x", "s")) else "s")
 
 
-def waiting(done: dict, items: List[Item]) -> Dict[str, int]:
+def waiting(done: dict, items: List[Item], ctx: Optional[Ctx] = None) -> Dict[str, int]:
     """{kind: how many} of what a run left for a person, but the quiet kinds:
-    a pass lists them, the morning line does not."""
+    a pass lists them, the morning line does not. With the workspace (`ctx`) and `tidy` on `auto`, only what is a question counts
+    (finding_kinds.py, #970): what Garrick could not tidy is a closed list in Context, and nobody is waited on for it."""
+    if ctx is not None and LIB.read_settings(ctx.root).get("tidy", "auto") == "auto":
+        items = [i for i in items if finding_kinds.asked({"kind": i.kind, "check": i.check, "path": i.path, "message": i.message})]
     fixed_ids = {id(i) for i in done["fixed"]}
     waits: Dict[str, int] = {}
     for i in items:
@@ -2660,7 +2745,7 @@ def digest(ctx: Ctx, done: dict, items: List[Item]) -> str:
 def digest_head(ctx: Ctx, done: dict, items: List[Item]) -> str:
     fixed = done["fixed"]
     when = " overnight" if ctx.headless else ""
-    waits = waiting(done, items)
+    waits = waiting(done, items, ctx)
     if fixed:
         repos = {}
         for i in fixed:
@@ -2800,7 +2885,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if done is not None:
             out.update({"fixed": [item_json(i) for i in done["fixed"]], "held": [item_json(i) for i in done["held"]],
                         "commits": done["commits"], "refused": done["refused"], "digest": digest(ctx, done, items),
-                        "waiting": sum(waiting(done, items).values()), "fade": fade_line(ctx, items),
+                        "waiting": sum(waiting(done, items, ctx).values()), "fade": fade_line(ctx, items),
                         "debt_line": owed, "hold_line": hold_line(ctx, scopes)})
         print(json.dumps(out, indent=1, ensure_ascii=False))
     elif a.ear:

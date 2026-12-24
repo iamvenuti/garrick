@@ -78,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(43, len(cases.CASES))       # todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(46, len(cases.CASES))       # context-01070 (#970): three; todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 

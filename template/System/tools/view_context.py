@@ -28,14 +28,18 @@ The document (every field name is stable)
                "kept": [KEPT, ...],           # Kept by you, one place each
                "kepthelp": {"text": "...", "details": "..."},   # Kept by you's help text and Details line; both "" with nothing kept
                "tidied": [ROW, ...],          # Tidied for you, newest first
+               "small": [SMALL, ...],         # the closed line (#970): what Garrick could not tidy. No question, and in no count
                "overrides": ["2026-12-14T09:00:00", ...],   # when each wall override of the last 30 days fell: times only
                "wallgo": "Zones/Work"}        # the place whose queue the overrides' line opens; "" for none
 
     KEPT      {"scope": "Zones/Work" | "", "name": "Work" | "", "rows": [ROW, ...]}
     ROW       {"where": "Work · Acme", "name": "One.md", "text": "...", "note": "...", "button": "Undo" | "Remove",
                "send": {...}}                 # the request the row's button sends, as the page's did
+    SMALL     {"key": "...", "scope": "Zones/Work", "text": "“One” in Work does not say which thread or project it belongs to.",
+               "note": "Garrick cannot tell which one it is.",      # why it was not tidied
+               "answers": [{"id": "open", "label": "Open", "does": "...", "send": {...}}, ...]}   # `send` as an ANSWER's
 
-The lower part (`lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo`) is carried by an unreadable document too: the card drew it whether or not the queue could be
+The lower part (`lines`, `kept`, `kepthelp`, `tidied`, `small`, `overrides`, `wallgo`) is carried by an unreadable document too: the card drew it whether or not the queue could be
 read. A document from an extra of before 0.97.0 has none of the four: each is then empty.
 
     SCOPE     {"scope": "Zones/Work", "name": "Work", "work": "work in the answers in Work" | "",
@@ -88,7 +92,7 @@ sys.dont_write_bytecode = True
 
 API = 1
 LEFT = ()          # 0.97.0, P7c: the context lines, Kept by you and Tidied for you are in the document (`lines`, `kept`, `tidied`)
-LOWER = ("lines", "kept", "kepthelp", "tidied", "overrides", "wallgo", "state", "missing", "look")
+LOWER = ("lines", "kept", "kepthelp", "tidied", "small", "overrides", "wallgo", "state", "missing", "look")
 KEPT_HELP_EMPTY = {"text": "", "details": ""}
 GATES = ("", "look", "seen")
 # Why there is, or is not, a list (#969): "" is a source that does not say (an extra of before 0.106.0).
@@ -96,11 +100,13 @@ STATES = ("", "none", "partial", "whole", "fault")
 LOOKS = ("", "running", "failed")
 
 FIELDS = {
-    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "overrides", "wallgo", "state", "missing", "look"),
+    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "small", "overrides", "wallgo", "state", "missing", "look"),
     "kept": ("scope", "name", "rows"),
     "kepthelp": ("text", "details"),                      # Kept by you's help text and Details line, plain (the design gate of 0.97.0)
     "row": ("where", "name", "text", "note", "button", "send"),
     "tidied": ("text", "note", "button", "send"),          # a Tidied for you row: finding_queue.tidied_document's, with no place or name
+    "small": ("key", "scope", "text", "note", "answers"),    # one row of the closed line (#970): nothing of it is a question or in a count
+    "choice": ("id", "label", "does", "send"),               # what the user can do with it, if they want to
     "scope": ("scope", "name", "work", "questions", "groups"),
     "group": ("gk", "kind", "tag", "words", "why", "ask", "members"),
     "member": ("gk", "name"),
@@ -117,7 +123,7 @@ TEXT = {"scope": ("scope", "name", "work"), "group": ("gk", "kind", "tag", "word
                      "fh", "recommended"),
         "answer": ("id", "label", "does", "action", "gate"), "fallback": ("id", "label", "does", "for"), "field": ("placeholder",), "free": ("prefix", "placeholder"),
         "kept": ("scope", "name"), "row": ("where", "name", "text", "note", "button"),
-        "tidied": ("text", "note", "button"), "kepthelp": ("text", "details")}
+        "tidied": ("text", "note", "button"), "small": ("key", "scope", "text", "note"), "choice": ("id", "label", "does"), "kepthelp": ("text", "details")}
 
 
 class Unreadable(Exception):
@@ -220,6 +226,26 @@ def _tidied(r) -> dict:
     return out
 
 
+def _small(r) -> dict:
+    """A row of the closed line. One with no words is left out by the caller: nothing is shown that says nothing."""
+    out = _only("small", r)
+    if not out["text"].strip() or not out["note"].strip() or not isinstance(out["answers"], list):
+        raise Unreadable("small")
+    out["answers"] = [dict(_only("choice", a), send=_send(a["send"])) for a in out["answers"]]
+    return out
+
+
+def _smalls(value) -> list:
+    """The closed line's rows, each read on its own: one of the wrong shape is left out, and the others stand."""
+    out = []
+    for r in value if isinstance(value, list) else []:
+        try:
+            out.append(_small(r))
+        except (Unreadable, TypeError, KeyError):
+            continue
+    return out
+
+
 def _kept(k) -> dict:
     out = _only("kept", k)
     if not isinstance(out["rows"], list):
@@ -230,8 +256,9 @@ def _kept(k) -> dict:
 
 def _lower(body) -> dict:
     """The card's lower part, checked: a part of the wrong shape is empty, never the whole document refused (the queue stands alone)."""
-    out = {"lines": [], "kept": [], "kepthelp": dict(KEPT_HELP_EMPTY), "tidied": [], "overrides": [], "wallgo": "", "state": "", "missing": [], "look": ""}
+    out = {"lines": [], "kept": [], "kepthelp": dict(KEPT_HELP_EMPTY), "tidied": [], "small": [], "overrides": [], "wallgo": "", "state": "", "missing": [], "look": ""}
     given = body if isinstance(body, dict) else {}
+    out["small"] = _smalls(given.get("small"))
     out["state"] = given.get("state") if given.get("state") in STATES else ""
     out["look"] = given.get("look") if given.get("look") in LOOKS else ""
     missing = given.get("missing")

@@ -57,12 +57,13 @@ func ctxLowerParse(_ doc: CtxJSON) -> CtxLower {
 }
 
 // The page's Context card header said the kept check's counts beside its title (status.py's `found`): "1 error · 2 warnings", each only when it
-// is not 0. Read from the helper's `check` document as it came; a result with no count, or none kept, says nothing, never a pass.
+// is not 0. Read from the helper's `check` document; a result with no count, or none kept, says nothing, never a pass.
 func ctxCheckCount(_ doc: [String: Any]) -> String {
 	guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }
+	let counts = doc["yours"] as? [String: Any] ?? result          // what stands in the closed line is in no count (#970); an older helper says none
 	var parts: [String] = []
 	for (key, one) in [("errors", "error"), ("warnings", "warning")] {
-		if let n = result[key] as? Int, n > 0 { parts.append("\(n) \(one)\(n == 1 ? "" : "s")") }
+		if let n = counts[key] as? Int, n > 0 { parts.append("\(n) \(one)\(n == 1 ? "" : "s")") }
 	}
 	return parts.joined(separator: " \u{00B7} ")
 }
@@ -114,7 +115,7 @@ extension ContextModel {
 	func lowerState() -> [String: Any] {
 		let l = lowerShown
 		return ["checkCount": checkCount, "lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
-		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count]
+		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count, "small": smallState(), "smallTitle": smallShown.isEmpty ? "" : ctxSmallTitle(smallShown.count)]
 	}
 }
 
@@ -155,6 +156,7 @@ struct ContextLowerView: View {
 			.accessibilityIdentifier("ctx-tidied")
 			.padding(.top, 6)
 		}
+		ContextClosedView(m: m)          // last: an open list pushes neither Undo nor what the user kept out of reach
 	}
 }
 

@@ -43,7 +43,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(43, len(self.cases.CASES))                    # away-01060 (#966, #952): two; update-01050 (#955): three, and one for R1 of the review; remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one; remote-0990 (R1, R2): two; app-0990 (T5): one; remote-01000 (#908): one; app-01020 (#921): one; app-01020 (L2): one; app-01040 (#946): one; app-01040 (K3): one
+        self.assertEqual(44, len(self.cases.CASES))                    # context-01070 (#970): one; away-01060 (#966, #952): two; update-01050 (#955): three, and one for R1 of the review; remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one; remote-0990 (R1, R2): two; app-0990 (T5): one; remote-01000 (#908): one; app-01020 (#921): one; app-01020 (L2): one; app-01040 (#946): one; app-01040 (K3): one
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):

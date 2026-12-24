@@ -44,6 +44,16 @@ class Held(Base):
         return [dict(f, scope=nurture.debt_scope(f["path"])) for f in rec["standing"]]
 
     def questions(self):
+        """The questions of the note with `tidy` on `ask`: with `auto` it stands in the closed line (#970, closed())."""
+        with mock.patch.object(fq, "tidy_mode", return_value="ask"):
+            return self.asked()
+
+    def closed(self):
+        out = fq.Keeps()
+        fq.forecast_questions(self.records(), set(), self.root, None, None, out)
+        return [r for r in out.small if r["path"] == FREIGHT]
+
+    def asked(self):
         got = fq.forecast_questions(self.records(), set(), ws=self.root)
         return [q for qs in got.values() for q in qs if q["path"] == FREIGHT and q["id"] in ("note-long",) + fq.HISTORY_KINDS + ("fix-failed",)]
 

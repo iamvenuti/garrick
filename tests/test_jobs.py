@@ -1608,7 +1608,7 @@ class NightlyHooksStep(unittest.TestCase):
     def test_the_hooks_step_is_the_first_step_and_is_skipped_without_check_py(self):
         args = nightly.argparse.Namespace(scope=[], digest=False, also=[], moved=[])
         names = [step for step, cmd, why in nightly.steps(self.ws, args)]
-        self.assertEqual(["hooks", "nurture", "answers", "effort", "recall", "nightly.local", "status"], names)
+        self.assertEqual(["hooks", "nurture", "answers", "tidy", "effort", "recall", "nightly.local", "status"], names)
         (self.ws / "System" / "tools" / "check.py").unlink()
         self.assertEqual("no System/tools/check.py", nightly.steps(self.ws, args)[0][2])
 
@@ -1684,6 +1684,23 @@ class NightlyTest(FakeAssistants):
         steps = self.steps()
         self.assertEqual(["my check found 2"], steps["nightly.local"]["tail"])
         self.assertEqual({0}, {s["exit"] for s in steps.values()})
+
+    def test_the_tidy_step_gets_what_the_steps_before_it_left_and_is_skipped_when_that_is_too_little(self):
+        """#970: `tidy` runs after `answers` with a limit of its own only for this night, also with --only; with no time left it is skipped,
+        which is no fault, and the steps after it run."""
+        (self.status_dir / "finding_queue.py").write_text("")
+        for extra, ran in ((), ["nurture", "tidy", "effort", "status"]), (("--only", "tidy"), ["tidy"]):
+            with self.subTest(extra), mock.patch.object(nightly, "TIDY", self.fake(self.tmp / "tidy.py", "tidy")):
+                self.record.unlink(missing_ok=True)
+                self.assertEqual(0, self.run_nightly(*extra))
+                self.assertEqual(ran, self.ran())
+                line = next(x for x in self.record.read_text().splitlines() if x.startswith("tidy"))
+                self.assertEqual("tidy --workspace %s --limit %d" % (self.ws.resolve(), nightly.TIDY_MOST - nightly.TIDY_STOP), line)
+        with mock.patch.object(nightly, "TIDY", self.fake(self.tmp / "tidy.py", "tidy")), mock.patch.object(nightly, "tidy_seconds", return_value=100):
+            self.record.unlink()
+            self.assertEqual(0, self.run_nightly())
+            self.assertEqual(["nurture", "effort", "status"], self.ran())
+            self.assertEqual("the steps before it left no time", self.steps()["tidy"]["skipped"])
 
     def test_each_step_failing_alone_leaves_the_others_to_run(self):
         for failing, code in (("nurture", 1), ("effort", 2), ("nightly.local", 3), ("status", 4)):
@@ -1923,7 +1940,7 @@ class NightlyTest(FakeAssistants):
         with mock.patch.object(nightly, "STATUS", self.tmp / "none"):
             self.assertEqual(0, self.run_nightly())
         self.assertEqual(["nurture"], self.ran())
-        self.assertEqual({"hooks", "answers", "effort", "recall", "nightly.local", "status"},
+        self.assertEqual({"hooks", "answers", "tidy", "effort", "recall", "nightly.local", "status"},
                          {k for k, s in self.steps().items() if s.get("skipped")})
 
     def test_the_heartbeat_says_which_step_failed(self):
@@ -1949,6 +1966,19 @@ class NightlyTest(FakeAssistants):
         timeout = int(args[args.index("--timeout") + 1])
         self.assertGreaterEqual(timeout - nightly.MARGIN, sum(nightly.LIMITS.values()))       # a margin, so a step's limit ends a slow night
         self.assertGreaterEqual(nightly.MARGIN, 120)
+        # The tidy step (#970) has no limit in that sum. The whole night, with it, is never more: what has run, its own time and the full
+        # limits of the steps after it are at most 3480, whatever the steps before it used.
+        self.assertEqual(3480, sum(nightly.LIMITS.values()))
+        self.assertNotIn("tidy", nightly.LIMITS)
+        after = list(nightly.STEPS[nightly.STEPS.index("tidy") + 1:])
+        self.assertEqual(1560, sum(nightly.LIMITS[s] for s in after))
+        for used in (0, 60, 719, 721, 1500, 1740, 1920, 2500):
+            left = nightly.tidy_seconds(used, after)
+            self.assertLessEqual(left, nightly.TIDY_MOST)
+            self.assertLessEqual(used + max(0, left) + 1560, max(3480, used + 1560))
+        self.assertEqual(nightly.TIDY_MOST, nightly.tidy_seconds(60, after))
+        self.assertEqual(420, nightly.tidy_seconds(1500, after))
+        self.assertLess(nightly.tidy_seconds(1920, after), nightly.TIDY_FLOOR)        # hooks, nurture and answers used all of theirs: skipped
         self.assertEqual("/Users/<you>/Garrick/System/jobs/nightly.py", args[args.index("--") + 2])
         self.assertIn("--digest", args)
         self.assertEqual({"Hour": 5, "Minute": 15}, plist["StartCalendarInterval"])

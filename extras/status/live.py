@@ -94,7 +94,7 @@ again at the next trigger.
 | `menu` | The menu bar icon's document: `api`, `trouble`, `launchers`, `intake`, `zones`; each record with the fields of `view_menu.FIELDS` | `view.menu_reader().menu(root, sessions, launchers, drive, warning)` |
 | `todo` | The Todo tab's document: `api`, `today`, `zones`; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
 | `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK},"warning":WARNING}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them, and the Status warning by `view_status.verdict` (`null` when it could not be judged) | `view.jobs_reader()`, `view.status_reader()` |
-| `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written | `view.app_reader().kept_check(System/generated/status.check.json)` |
+| `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written; and `yours`, `{"errors":n,"warnings":n}` without what stands in Context's closed line, or `null` (#970) | `view.app_reader().kept_check(System/generated/status.check.json)` |
 | `work` | Your work and the threads by zone (0.90.0): `api`, `today`, `rows`, `zones`, `left`; each record with the fields of `view_work.FIELDS`, plus optional `effort` and `checks` on live rows with the preview on | `view_work.document(root, today, sessions, drive)` |
 | `sessions` | Which sessions are open, and on which row (0.90.0): `api`, `cmux`, `desk`, `open`, `rows` | `view_sessions.document(root, sessions, drive)` |
 | `launchers` | Which apps a row can be opened in, and why one cannot (0.90.0): `api`, `installed`, `launchers` | `view_launchers.document(inputs.launchers, inputs.why)` |
@@ -533,7 +533,12 @@ class Builder:
         return {"api": 1, "files": files, "beats": beats, "locks": locks, "warning": self.verdict()}
 
     def _check(self) -> dict:
-        return {"api": 1, "kept": self.readers.app.kept_check(self.ws.joinpath(*CHECK_NAME))}
+        kept, yours = self.readers.app.kept_check(self.ws.joinpath(*CHECK_NAME)), None
+        rule = getattr(self.readers.status, "yours", None)          # a core of before 0.107.0 has none: the app then says the check's own counts
+        if rule is not None and isinstance(kept, dict) and isinstance(kept.get("result"), dict):
+            mine = rule(self.ws, kept["result"])
+            yours = {k: mine.get(k) or 0 for k in ("errors", "warnings")}
+        return {"api": 1, "kept": kept, "yours": yours}
 
     def _work(self) -> dict:
         i = self.inputs

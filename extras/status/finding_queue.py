@@ -22,6 +22,11 @@ Each answer names the action it takes, from the fixed table in ANSWERS:
               file that holds a key for each finding and the day it comes back, never a path or any text. No check
               and no Nurture record reads it, so what the checks report is the same with and without it.
 
+Since #970 the tab asks only for judgment, while the setting `tidy` is on `auto`. The core's one table (System/tools/finding_kinds.py) says
+for each finding whether it is a question, is tidied by a script or by the assistant, or stands in the closed line: *38 small things
+Garrick could not tidy*, a list the document carries as `small`, with the reason and the answers of each, and in no count. A finding about
+a wall, or about whose material something is, is always a question. With `tidy` on `ask` the questions are the ones of before.
+
 A long note is asked from the plan, not from the kind alone (#539): while the page builds, `history.py dry-run --json` runs once for
 each such finding (never a write subcommand), and when it would move nothing, or cannot be run, the question offers no Move and no
 Show me; its recommended answer is the handoff in ANSWERS_NO_MOVE, and its why-line says in plain words which case applies.
@@ -104,7 +109,29 @@ TIDY_ANSWER = {"note-long": "move-older", "resume-long": "shorten"}
 TIDY_BUILD = "GARRICK_TIDY_BUILD"      # set to 1 by a page build the user asked for: the one signal that somebody is present
 TIDY_FILE = ("System", "generated", "status-tidy.json")
 TIDY_LOCK = ("System", "generated", "status-tidy.lock")
-TIDY_ROWS = 12              # the tidy-ups the card lists, the newest
+TIDY_ROWS = 40              # the tidy-ups the card lists, the newest: a few nights' at their limit
+# The nightly run's own tidy-ups (#970, extras/jobs/tidy.py): a parent for a note, the wiki of a link's name, a long page's sections on pages
+# of their own. They stand under *Tidied for you* with Undo, and are no kind of question.
+NIGHT_KINDS = ("night-parent", "night-name", "night-split")
+# Why the nightly run left a page as it is, by the code status-tidy.json keeps: never a word of the page or of the assistant's answer.
+NIGHT_LEFT = {"choice": {"night-parent": "Garrick looked at it at night, and cannot tell which one it is.",
+                         "night-name": "Garrick looked at it at night, and cannot tell which of the two pages is meant.",
+                         "night-split": "Garrick looked at it at night, and found no good place to cut it."},
+              "nothing": {"night-parent": "Garrick found nothing in its project that it could belong to.",
+                          "night-name": "Garrick cannot choose between the two pages by itself.",
+                          "night-split": "Most of its length is in its state of play or in parts that belong together, and Garrick does not take those apart."},
+              "answer": "Garrick tried at night, and got no answer it could use.",
+              "check": "Garrick tried at night. A check then found a fault in the result, so everything is as it was.",
+              "wall": "Garrick tried at night. The wall check refused the change, so everything is as it was.",
+              "lost": "Garrick tried at night. Something would have been lost, so everything is as it was.",
+              "meanwhile": "Somebody saved this page while Garrick was tidying it at night. What was saved stays, and Garrick stopped there.",
+              "write": "Garrick tried at night. The change could not be saved, so everything is as it was.",
+              "failed": "Garrick tried on two nights, and its assistant did not finish.",
+              "undone": "You undid what Garrick did here, so it leaves the page alone until the page changes."}
+NIGHT_NEXT = "Garrick looks at a few of these each night."
+NIGHT_WAITS = "Garrick leaves this page as it is until the question about it above is answered."
+NIGHT_WAITS_OFF = "Garrick leaves this page as it is, since there is a question about it that you put aside."
+NIGHT_STEP = ("System", "jobs", "tidy.py")
 TIDY_STALE = 1800           # seconds after which a lock of a run that never ended is taken over
 
 
@@ -187,6 +214,7 @@ HISTORY_KINDS = ("history-foreign", "history-heading", "history-rule")
 OTHER = "other"
 ANSWERS_OTHER: List[dict] = [A("fix-now", "Ask my assistant to fix it", "Your assistant looks at it and shows you the change.", "handoff"),
                              A_KEEP, A("later", "Not now", "Ask again in a week.", "later")]
+OTHER_WITH = "Your assistant can look at it with you, and nothing changes until you say yes."
 OTHER_WHY = "Garrick has no plain wording for this check yet. Your assistant can look at it with you, and nothing changes until you say yes."
 # What a long note is asked when its plan moves nothing: no Move and no Show me, the handoff first (#539).
 ANSWERS_NO_MOVE: Dict[str, List[dict]] = {
@@ -244,6 +272,7 @@ ASKED_KINDS = ("wiki-question", "verdict", "decision-review", "answers-held")
 BOUNDED = {"wall": ("take-out",), "resume-long": ("shorten",), "meeting-long": ("shorten",), "fix-failed": ("fix-now",),
            "note-long": ("split",), "other": ("fix-now",), "todo-long": ("shorten",), "correction": ("finish",)}
 UNDO = "undo-bounded"
+VERB_ANSWERS.update({kind: (UNDO,) for kind in NIGHT_KINDS})
 VERB_ANSWERS.update({"verdict": ("later",), "decision-review": ("later", HOLDS), "answers-held": ("later",), OTHER: ("later", KEEP, UNKEEP)})
 for _kind, _ids in BOUNDED.items():
     VERB_ANSWERS[_kind] = VERB_ANSWERS[_kind] + _ids + (UNDO,)
@@ -960,6 +989,36 @@ def other_files(item: dict) -> List[str]:
     return found[:1]
 
 
+_KINDS = None
+
+
+def kinds_table():
+    """The core's table of what becomes of each finding (finding_kinds.py, #970), from the workspace this file is in, or from the
+    repository; None beside a core that has none, and every finding is then asked as before."""
+    global _KINDS
+    if _KINDS is None:
+        here = Path(__file__).resolve().parent
+        for home in (here.parent / "tools", here.parent.parent / "template" / "System" / "tools"):
+            if (home / "finding_kinds.py").is_file():
+                spec = importlib.util.spec_from_file_location("garrick_finding_kinds", str(home / "finding_kinds.py"))
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = mod
+                spec.loader.exec_module(mod)
+                _KINDS = mod
+                break
+    return _KINDS
+
+
+def table_words(item: dict) -> Optional[Tuple[str, str]]:
+    """(the sentence, why) of a finding with no wording of its own here, from the core's table; None where the table has none."""
+    table = kinds_table()
+    if table is None:
+        return None
+    row, (name, where) = table.row(item), file_place(str(item.get("path") or ""))
+    where = "the workspace" if where == "System" else "the wikis" if re.fullmatch(r"Wikis/[^/]+\.[^/]+", str(item.get("path") or "")) else where
+    return ("\u201c%s\u201d in %s %s." % (name, where, row.what) if name else "%s%s %s." % (where[:1].upper(), where[1:], row.what)), row.why
+
+
 def question(item: dict, scope: str, plan: Optional[dict] = None, ws=None) -> dict:
     """One finding as a question. `item` holds kind (Nurture's), path, line and check from the record, and message,
     the quick check's own text, where the card has it. `plan` is the note's plan for a long note (Planner.plan), None
@@ -996,7 +1055,9 @@ def question(item: dict, scope: str, plan: Optional[dict] = None, ws=None) -> di
                 # or `keep-<which>`
                 a["req"] = {"verb": "finding", "kind": OTHER, "path": path, "answer": ("keep-" if a["action"] == "keep" else "later-") + which}
             answers.append(a)
-        q.update(tag=str(item.get("title") or "Check finding"), sentence=other_sentence(path), why=OTHER_WHY, answers=answers,
+        words = table_words(item)
+        q.update(tag=str(item.get("title") or "Check finding"), sentence=words[0] if words else other_sentence(path),
+                 why="%s %s" % (words[1], OTHER_WITH) if words else OTHER_WHY, answers=answers,
                  free=free_prefix("", item), recommended=answers[0]["id"])
         return q
     sentence, why = said(plain, item, ws)
@@ -1165,6 +1226,9 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
     here = auto and tidy_present()      # a build nobody asked for tidies nothing, so it hides no page that is still to be tidied
     tried = tidy_tried(ws) if here else {}
     done = tidy_read(ws)["done"] if auto else []
+    table = kinds_table() if ws is not None else None
+    small = getattr(kept_out, "small", None)         # where what is not asked is put (Keeps): the closed line's list
+    shown = set()                                    # the pages that have a question in the queue
     walled = {str(i["path"]) for i in items if plain_kind(i) in ("wall", "wall-template")}       # a page with a wall finding has no question of its own
     for item in items:
         plain = plain_kind(item)
@@ -1199,9 +1263,109 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
                     continue            # Garrick tidies it itself, with the user present (#763); a try that did not do it is asked below
             if now and any(r.get("path") == str(item["path"]) and r.get("after") == now and r.get("count") == finding_count(plain, item) for r in done):
                 continue                # the page is as the tidy-up left it and this is the finding it was made from: the check has not run since
-        out.setdefault(str(item["scope"]), []).append(question(item, str(item["scope"]), plan, ws))
+        if table is not None and not table.asked(item) and (auto or not plain and not table.known(item)):
+            if small is not None:           # form, not judgment (#970), or a check nobody has written words for: the closed line has it
+                small_add(small, plain, item, plan, ws)
+            continue
+        q = question(item, str(item["scope"]), plan, ws)
+        if auto and table is not None and table.always_asked(item):
+            q["asks"] = True
+        out.setdefault(str(item["scope"]), []).append(q)
+        shown.add(re.sub(r":\d+$", "", str(item["path"])))
+    if small:
+        own = {re.sub(r":\d+$", "", str(i["path"])) for i in items if table.always_asked(i) or table.asked(i)}         # the pages the nightly step never takes
+        for row in small:
+            if row["note"] == NIGHT_NEXT and re.sub(r":\d+$", "", row["path"]) in own:
+                row["note"] = NIGHT_WAITS if re.sub(r":\d+$", "", row["path"]) in shown else NIGHT_WAITS_OFF
     settle(out)
     return out
+
+
+# ---- The closed line (#970): what Garrick could not tidy, and nobody is asked about ----------------------------------
+
+class Keeps(list):
+    """What forecast_questions leaves out of the questions: the list holds what the user left as it is (*Kept by you*), and `small` what
+    stands in the closed line."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.small: List[dict] = []
+
+
+SMALL_ANSWERS = ("handoff", "run", "open", "keep")          # what a row of the closed line offers, of the answers its question has
+SMALL_LABELS = {"open": "Open", "keep": "Leave it", "fix-now": "Ask assistant"}          # three buttons beside the sentence: short, the full words in their help
+TRY_LATER = {"note-long": "Garrick moves its older entries to history the next time you choose Refresh.",
+             "resume-long": "Garrick shortens it the next time you choose Refresh."}
+TRIED = {"note-long": "Garrick tried to move its older entries to history, and could not.",
+         "resume-long": "Garrick tried to shorten it, and it is still long."}
+
+
+def small_why(plain: str, item: dict, plan: Optional[dict], ws) -> str:
+    """Why a finding of the closed line was not tidied, in one or two plain sentences: what is true of this page, not of its kind only."""
+    path, table = str(item["path"]), kinds_table()
+    row = table.row(item)
+    night = night_kind(plain, item, table)
+    if night and (plain != "note-long" or plan is not None and plan["moves"] <= 0):
+        said = night_why(night, path, ws)
+        if said:
+            return said
+    if plain in TIDY_KINDS and keepable_path(path):
+        if plain == "note-long" and plan is not None and plan["moves"] <= 0:
+            return "%s %s" % (NO_MOVE[plan["case"]][0], "Splitting its long sections is more than a move.")
+        now = file_hash(ws, path)
+        return (TRIED if now and now in tidy_tried(ws).get(later_key(plain, path), ()) else TRY_LATER)[plain]
+    if plain in ("fix-failed",) + HISTORY_KINDS:
+        return said(plain, item, ws)[1]
+    return row.why
+
+
+def night_kind(plain: str, item: dict, table) -> str:
+    """The nightly tidy-up that is for this finding, or ""."""
+    if plain == "note-long":
+        return "night-split"
+    text = table.said_of(item) if not plain and str(item.get("check")) == "links" and str(item["path"]).startswith("Zones/") else ""
+    return "night-parent" if text.startswith("no `parent:`") else "night-name" if "a name both wikis hold" in text else ""
+
+
+def night_why(night: str, path: str, ws) -> str:
+    """What the nightly run made of this page in the state it is in, or that it has still to look; "" where no nightly step is installed."""
+    now, key, data = file_hash(ws, path), later_key(night, path), tidy_read(ws)
+    row = data["left"].get(key) or {}
+    if now and now in data["tried"].get(key, ()) and row.get("h") == now:
+        said = NIGHT_LEFT.get(row.get("why"), "")
+        return said.get(night, "") if isinstance(said, dict) else said
+    return NIGHT_NEXT if Path(str(ws)).joinpath(*NIGHT_STEP).is_file() else ""
+
+
+def small_add(small: List[dict], plain: str, item: dict, plan: Optional[dict], ws) -> None:
+    """One row of the closed line: what and where, why not, and what the user can do. Each finding once."""
+    path = str(item["path"])
+    q = question(item, str(item["scope"]), plan, ws)
+    if any(r["key"] == q["key"] and r["text"] == q["sentence"] for r in small):
+        return
+    answers = [dict(a, label=SMALL_LABELS.get(a["id"], a["label"])) for a in q["answers"] if a["action"] in SMALL_ANSWERS]
+    if plain == "todo-long" and not re.match(r"(?:1|One) line\b", q["sentence"]):
+        answers = [dict(a, label="Shorten the lines") if a["id"] == "shorten" else a for a in answers]
+    if keepable_path(path) and path.endswith(".md") and not any(a["action"] == "open" for a in answers):
+        answers.append(A_OPEN_SMALL(path))
+    small.append({"key": q["key"], "scope": str(item["scope"]), "kind": q["id"], "text": q["sentence"], "note": small_why(plain, item, plan, ws),
+                  "path": path, "answers": [answer_document(dict(q, recommended=""), a) for a in answers]})
+
+
+def A_OPEN_SMALL(path: str) -> dict:
+    return dict(A("open", SMALL_LABELS["open"], "Opens the page in your notes app. Nothing changes.", "open"), reqs=[{"verb": "note-open", "path": path}])
+
+
+def small_document(small: List[dict]) -> List[dict]:
+    """The closed line's rows for the document, place by place, those of one kind together. A row keeps its key when another one leaves."""
+    rows = sorted(small, key=lambda r: (scope_order(r["scope"]), r["kind"], r["note"], re.sub("\u201c[^\u201d]*\u201d", "", r["text"]), r["path"], r["text"]))
+    taken: Dict[str, int] = {}
+    keys = []
+    for r in rows:
+        taken[r["key"]] = taken.get(r["key"], 0) + 1
+        keys.append(r["key"] if taken[r["key"]] == 1 else "%s.%d" % (r["key"], taken[r["key"]]))
+    return [{"key": keys[i], "scope": r["scope"], "text": r["text"], "note": r["note"],
+             "answers": [{"id": a["id"], "label": a["label"], "does": a["does"], "send": a["send"]} for a in r["answers"]]} for i, r in enumerate(rows)]
 
 
 def keep_record(plain: str, item: dict, key: str, ws=None) -> dict:
@@ -1305,11 +1469,13 @@ def tidy_read(ws) -> dict:
     try:
         data = json.loads(Path(str(ws)).joinpath(*TIDY_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"done": [], "tried": {}}
-    done, tried = (data.get("done"), data.get("tried")) if isinstance(data, dict) else (None, None)
+        return {"done": [], "tried": {}, "left": {}}
+    done, tried, left = (data.get("done"), data.get("tried"), data.get("left")) if isinstance(data, dict) else (None, None, None)
     return {"done": [r for r in done if isinstance(r, dict)] if isinstance(done, list) else [],
             "tried": {k: [h for h in v if isinstance(h, str)] for k, v in tried.items() if isinstance(k, str) and isinstance(v, list)}
-            if isinstance(tried, dict) else {}}
+            if isinstance(tried, dict) else {},
+            "left": {k: v for k, v in left.items() if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("h"), str) and v.get("why") in NIGHT_LEFT
+                     and type(v.get("n")) is int} if isinstance(left, dict) else {}}
 
 
 def tidy_tried(ws) -> Dict[str, List[str]]:
@@ -1319,7 +1485,7 @@ def tidy_tried(ws) -> Dict[str, List[str]]:
 def tidy_write(ws, data: dict) -> None:
     path = Path(str(ws)).joinpath(*TIDY_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc = {"version": 1, "done": data["done"][-TIDY_ROWS:], "tried": data["tried"]}
+    doc = {"version": 1, "done": data["done"][-TIDY_ROWS:], "tried": data["tried"], "left": data.get("left") or {}}
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -1453,9 +1619,22 @@ def _verb():
     return _VERB
 
 
+def small_name(path: str) -> str:
+    name, where = file_place(path)
+    return "\u201c%s\u201d in %s" % (name, where)
+
+
 def tidy_sentence(row: dict, ws=None) -> str:
     """One plain line for a tidy-up that was made: never the path."""
     kind, path = row["kind"], str(row["path"])
+    to = str(row.get("to") or "")
+    if kind == "night-parent":
+        return "%s now says it belongs to %s." % (small_name(path), to)
+    if kind == "night-name":
+        return "A link in %s now names the %s wiki." % (small_name(path), to)
+    if kind == "night-split":
+        n = row.get("count")
+        return "Moved %s of %s to %s: %s." % ("a section" if n == 1 else "%s sections" % n, small_name(path), "a page of its own" if n == 1 else "pages of their own", to)
     if kind == "note-long":
         return "Moved the older entries of %s to history." % note_name(path)[0]
     return bounded_said(kind, ws, path)
@@ -1466,7 +1645,7 @@ def tidied_card(ws, said=None) -> str:
     left it), each with Undo; "" with none. A file edited since, or put back by Undo, is no longer listed."""
     if tidy_mode(ws) != "auto":
         return ""
-    rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in TIDY_ANSWER and file_hash(ws, str(r.get("path"))) == r.get("after")]
+    rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in tuple(TIDY_ANSWER) + NIGHT_KINDS and file_hash(ws, str(r.get("path"))) == r.get("after")]
     if not rows:
         return ""
     lis = "".join(
@@ -1922,6 +2101,8 @@ def group_kind(q: dict) -> Optional[Tuple[str, str]]:
     if q["id"] in PLAIN_KINDS:
         words = GROUP_WORDS.get(q["id"])
         return (q["id"], words) if words else None
+    if q.get("asks"):
+        return None              # it is about a wall or about whose material something is (#970): asked on its own
     if q["id"] != OTHER or not re.fullmatch(r"[a-z][a-z-]{1,30}", q.get("check") or "") or q["check"] == "walls":
         return None
     for (check, shape), name, words in GROUP_SHAPES:
@@ -1984,7 +2165,7 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
 
 # The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
 # same functions the page's card is built from, in the same order; nothing is a second reading.
-LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "overrides": [], "wallgo": ""}
+LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": ""}
 _BLOCK = re.compile(r'<(p|div)\b([^>]*)>(.*?)</\1>', re.S)
 
 
@@ -2037,8 +2218,9 @@ def tidied_document(ws) -> List[dict]:
     """Tidied for you (#763), as tidied_card lists it: each tidy-up that still stands, newest first, its plain line and the Undo request."""
     if tidy_mode(ws) != "auto":
         return []
-    rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in TIDY_ANSWER and file_hash(ws, str(r.get("path"))) == r.get("after")]
-    return [{"text": tidy_sentence(r, ws), "note": "Garrick did this on its own. Undo puts the page back as it was.", "button": "Undo",
+    rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in tuple(TIDY_ANSWER) + NIGHT_KINDS and file_hash(ws, str(r.get("path"))) == r.get("after")]
+    return [{"text": tidy_sentence(r, ws), "note": "Garrick did this on its own. Undo puts the page back as it was%s." % (
+                ", and takes the new %s away" % ("page" if r.get("count") == 1 else "pages") if r["kind"] == "night-split" else ""), "button": "Undo",
              "send": {"verb": "finding", "kind": r["kind"], "path": r["path"], "answer": "undo-bounded", "commit": r.get("commit"), "repo": r.get("repo")}}
             for r in reversed(rows)]
 
@@ -2076,6 +2258,10 @@ def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, kee
         out["tidied"] = tidied_document(ws)
     except Exception:
         out["tidied"] = []
+    try:
+        out["small"] = small_document(getattr(keeps, "small", []))
+    except Exception:
+        out["small"] = []
     try:
         out["overrides"] = [str(t) for t in S.override_times(ws)]
         out["wallgo"] = S.wall_place(queues) if out["overrides"] else ""      # the place whose queue the overrides' line opens, as the page's line did
@@ -2122,7 +2308,7 @@ def _queues_of(ws, S, now: dt.datetime, C, lower: Optional[dict] = None):
     whole = cov["state"] == "whole"
     seen = [(cov["day"], cov["debt"])] if cov["day"] else history     # the latest record's findings, a partial one's too (#969)
     shown = history if whole else []                                  # the debt line is the whole workspace's, or none
-    keeps: list = []
+    keeps: list = Keeps()
     queues = S.finding_queues(ws, seen, C, today, said_scope, keeps, [])
     failed = queues is None
     asked = asked_questions(qdata, later_hidden(ws, today)) if qdata else {}

@@ -115,7 +115,8 @@ class NoPageCodeIsLeft(unittest.TestCase):
         fn = lower[lower.index("func ctxCheckCount("):lower.index("// The overrides' line")]
         self.assertIn('guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }', fn)   # none kept: nothing said
         self.assertIn('for (key, one) in [("errors", "error"), ("warnings", "warning")] {', fn)
-        self.assertIn("if let n = result[key] as? Int, n > 0", fn)
+        self.assertIn('let counts = doc["yours"] as? [String: Any] ?? result', fn)                    # without the closed line (#970)
+        self.assertIn("if let n = counts[key] as? Int, n > 0", fn)
         self.assertIn('parts.joined(separator: " \\u{00B7} ")', fn)                                     # status.py's `found`
         live = read(APP / "AppLive.swift")
         self.assertIn('m.checkCount = ctxCheckCount(doc); m.redraw()', live)

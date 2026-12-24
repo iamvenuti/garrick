@@ -429,13 +429,25 @@ def remote(root: Path) -> dict:
         return {"installed": False, "name": "Remote access"}
 
 
+def tidy(root: Path) -> str:
+    """Whether Garrick tidies by itself, read as the tidy-ups read it (finding_queue.tidy_mode): "auto" unless the file says otherwise or cannot
+    be read."""
+    try:
+        data = json.loads((Path(root) / "System" / "garrick-settings.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "auto"
+    except (OSError, ValueError):
+        return "ask"
+    return "auto" if not isinstance(data, dict) or data.get("tidy", "auto") == "auto" else "ask"
+
+
 def choices(root: Path, extras: Optional[Path] = None) -> dict:
     """The choices Opening work and Look keep in System/garrick-settings.json, as saved and with nothing checked against a list of
     apps, colours or icons (those lists are the drawer's): `launchers` (the apps on each card: a dict of name to on or off, or a list
     of the names on, or None when nothing is saved; the 0.79.0 two-row form read as one row), `default` (what a click on a thread
     does, or None), `resume_in` and `open_with` (Settings' two choices, from `default` and the `open-with` key by
     view_launchers.carried; None where nothing is chosen), `zones` (a zone's colour and icon, strings only), `graph` (a kind's colour, strings only) and `graph_place`
-    ("overview", or "window"). The page drew these from the same file, in its own script and not from this document (#650)."""
+    ("overview", or "window"), and `tidy` ("auto", or "ask", for a value nobody knows and a file that cannot be read too). The page drew these from the same file, in its own script and not from this document (#650)."""
     lib = prefs_lib(root)
     try:
         saved = lib.preferences(root) if lib is not None else {}
@@ -462,7 +474,8 @@ def choices(root: Path, extras: Optional[Path] = None) -> dict:
     place = raw.get("graph-place")
     return {"launchers": on if isinstance(on, (dict, list)) else None, "default": default if isinstance(default, str) else None,
             "resume_in": resume_in, "open_with": open_with,
-            "zones": zones, "graph": graph, "graph_place": place if place in ("overview", "window") else "overview"}
+            "zones": zones, "graph": graph, "graph_place": place if place in ("overview", "window") else "overview",
+            "tidy": tidy(root)}
 
 
 # --------------------------------------------------------------------------- the document

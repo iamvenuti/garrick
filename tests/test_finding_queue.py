@@ -235,7 +235,8 @@ class TestPlainWording(unittest.TestCase):
                           "answers-held": ("later",), "wall": ("take-out", "undo-bounded"),
                           "verdict": ("later",), "decision-review": ("later", "decision-holds"), "other": ("later", "keep", "unkeep", "fix-now", "undo-bounded"),
                           "attribution": ("later",), "correction": ("later", "finish", "undo-bounded"),
-                          "history-foreign": ("later",), "history-heading": ("later",), "history-rule": ("later",), "wall-template": (), "parked-pointer": ("later",)}, fq.VERB_ANSWERS)      # the wiki's kinds are put off and nothing else (#542)
+                          "history-foreign": ("later",), "history-heading": ("later",), "history-rule": ("later",), "wall-template": (), "parked-pointer": ("later",),
+                          "night-parent": ("undo-bounded",), "night-name": ("undo-bounded",), "night-split": ("undo-bounded",)}, fq.VERB_ANSWERS)      # the wiki's kinds are put off and nothing else (#542)
         for kind, answers in fq.ANSWERS.items():
             if kind != "wall":                                                               # a wall recommends nothing
                 self.assertIn(answers[0]["action"], ("handoff", "run"))                      # the recommended one does something

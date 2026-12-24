@@ -315,6 +315,18 @@ class TestALongPage(Night):
         self.night('{"move": [1]}')
         self.assertEqual(([], []), (self.calls(), self.new()))
 
+    def test_a_hub_with_other_findings_that_stand_is_split_from_nurtures_own_record(self):
+        """The hub of the fixture has a resume point older than its files, which the check says before and after: that is no fault of the split."""
+        hub = ACME + "Acme Review.md"
+        self.note(hub, self.text(hub).rstrip("\n") + "\n\n" + section("Vendor history", 2500) + "\n" + section("Rate tables", 2500), "a long hub")
+        r = subprocess.run([sys.executable, "-B", str(self.ws / "System/tools/nurture.py"), "--root", str(self.ws), "nightly"], env=self.env(), capture_output=True, text=True)
+        self.assertEqual(0, r.returncode, r.stderr)
+        record = json.loads(next((self.ws / "System/generated/nurture").glob("*.json")).read_text())
+        self.assertIn("files were added on", " ".join(f["line"] for f in record["standing"] if f["path"] == hub))
+        self.night('{"move": [1]}')                                    # the price list's call gets this too, which is no answer to it
+        self.assertIn("night-split", [d["kind"] for d in self.tidy_file()["done"]], self.out)
+        self.assertTrue((self.ws / ACME / "Acme Review Vendor history.md").is_file())
+
     def test_the_prompt_never_offers_the_state_of_play_or_a_short_section(self):
         self.long()
         self.night('{"move": [1, 2]}')

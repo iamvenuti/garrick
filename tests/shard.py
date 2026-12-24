@@ -86,7 +86,7 @@ TOUCH_MAP = {
     "extras/status/page_action.py": ["test_page_action", "test_finding_queue", "test_operations", "test_walls_page", "test_notes",
                                      "test_failure_words", "test_failures_plain", "test_page_route", "test_settings_actions", "test_settings_ui",
                                      "test_new_session"],
-    "template/System/skills/intake/intake.py": ["test_intake", "test_notes", "test_notes_process", "test_inbox_run"],
+    "template/System/skills/intake/intake.py": ["test_intake", "test_notes", "test_notes_process", "test_inbox_run", "test_reading"],
     "template/System/skills/intake/process_notes.py": ["test_notes_process"],
     "extras/jobs/notes_job.py": ["test_notes_process", "test_jobs"],
     "extras/status/ask.py": ["test_ask", "test_failures_plain"],

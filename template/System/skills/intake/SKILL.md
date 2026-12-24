@@ -60,7 +60,7 @@ Recordings, mail and files you drop in. Getting them here is fetching, done by h
   - something to read (a newsletter, an article, a report) is filed in Knowledge, with no zone. If it comes from a party's domain, ask before treating it as published;
   - material for a project (a client's document, a contract, a data file) goes into that project's `Sources/`. If it came by mail, the mail is filed in Meetings as a conversation too, and only the attachment goes to the project. A mail the Meetings wiki keeps out goes whole into a project's `Sources/` only when the user says it is material, not a conversation.
 - **The zone comes from the addresses, confirmed.** A domain in the Domains column of Parties names its party, and the party's row names its zone; a plus tag (`you+acme@`) is a strong hint. Personal webmail never names anyone, and neither do your own addresses (listed under Me in `System/context.md`): they carry what you forward, and the people inside the forward are the ones who count. Ask when a domain is unknown, when the parties on a mail sit in two walled zones, and for a company that is always asked about.
-  The script asks too: a mail whose addresses name a party of another walled zone, or settle nothing when no party is given, stops with `Needs your answer first`; pass `--confirmed` only after the user has answered.
+  The script asks too: a mail whose addresses name a party of another walled zone, or settle nothing when no party is given, stops with `Needs your answer first`. Filed as something to read, a mail whose addresses name a party of any zone stops the same way, because every zone reads Knowledge. Pass `--confirmed` only after the user has answered.
 - **Check the zone before anything goes into a project.** A walled zone's material goes only into that zone. If the project is in another walled zone, stop, and say only the sentence under *Zones and walls* in `System/rules.md`, word for word.
 - **Unsure of the kind, the zone or the project: ask**, in one short line. Never guess which zone.
 - **Code moves, parses and lists; it never chooses where a thing goes.**
@@ -201,6 +201,14 @@ subject, not the file. Never retry with other parties to get round it.
   The question is one short line and each answer a short label and what it does. It names nothing from a walled zone
   other than the item's own: for a transcript or a mail across two walled zones it asks only which zone files it. The
   helper refuses a question that names another walled zone's party or person.
+
+- **Something to read that names a party** is refused by `file-reading` with "Needs your answer first", whatever zone the
+  party is in, because every zone reads Knowledge. Leave it in its inbox and ask. No unattended run can file it there, so
+  the answer for that says how it is done:
+  ```sh
+  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" --question "Is this mail published, or written to you?" \
+      --option "Written to me=File it in Meetings" --option "Published=Keep it here; say 'file this mail' in a session"
+  ```
 
 - **An item that is in the Meetings inbox or the workspace's own `Inbox/`, and whose zone the rules do not settle, gets no
   question file**, because no zone may hold it. Leave it where it is and go on; the page then says it needs the user.

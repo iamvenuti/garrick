@@ -17,6 +17,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -681,6 +682,138 @@ class TestFileReading(MailCase):
         self.assertEqual("winter-surcharges\tWikis/Knowledge/raw/winter-surcharges.eml", "\t".join(r.stdout.split("\t")[:2]))
 
 
+APART = "| Work | `birch` |", "| Personal | `birch` |"
+
+
+class TestReadingAsksFirst(MailCase):
+    """Every zone reads Knowledge, so a mail that names a party is asked about before it is filed there."""
+
+    def setUp(self):
+        super().setUp()
+        from fixtures import CONTEXT
+        text = CONTEXT.replace(*APART).replace("| Personal | Everything else | | walled |",
+                                               "| Personal | Everything else | | walled |\n| Open | Ventures | | open |")
+        text = text.replace("## People", "| Maple Works | Venture partner | Open | `maple` | no | maple.example |\n\n## People", 1)
+        text = re.sub(r"\n\n(\| Maple Works)", r"\n\1", text)
+        text = text.replace("Jo Example. Independent advisor.\n",
+                            "Jo Example. Independent advisor.\n\nMy addresses: jo@joexample.example, jo@acmecorp.example\n")
+        write(self.root / "System" / "context.md", text)
+        ctx = lib.load_context(self.root)
+        self.assertEqual({"acme": "Work", "birch": "Personal", "maple": "Open"},
+                         {t: e["zone"] for t, e in ctx["parties"].items()})
+        self.assertIn("jo@acmecorp.example", ctx["me"])
+        self.knowledge = self.root / "Wikis" / "Knowledge"
+
+    def held(self):
+        return sorted(p.relative_to(self.knowledge).as_posix() for p in self.knowledge.rglob("*") if p.is_file())
+
+    def asks(self, path, needle="", **env):
+        """The command stops with the question, files nothing and leaves the item where it is; nothing named but a zone."""
+        before, data = self.held(), path.read_bytes()
+        with mock.patch.dict(os.environ, dict({"GARRICK_BACKGROUND": "", "GARRICK_HEADLESS": ""}, **env)):
+            r = run_intake(self.root, "file-reading", "--file", path)
+        self.assertEqual(1, r.returncode, r.stdout)
+        self.assertTrue(r.stderr.startswith("Needs your answer first: "), r.stderr)
+        self.assertIn(needle, r.stderr)
+        for word in ("acme", "birch", "maple", "dana", "theo"):
+            self.assertNotIn(word, r.stderr.lower())
+        self.assertEqual((before, data), (self.held(), path.read_bytes()))
+        return r
+
+    def files(self, path, *flags):
+        r = run_intake(self.root, "file-reading", "--file", path, *flags)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertFalse(path.exists())
+        return self.root / r.stdout.split("\t")[1]
+
+    def test_a_partys_mail_is_a_question_and_is_filed_after_the_answer(self):
+        path = self.drop("prices.eml", eml(plain="Our prices.\n"))
+        self.asks(path, "walled zone Work")
+        self.assertTrue(self.files(path, "--confirmed").is_file())
+
+    def test_unattended_it_is_the_same_question_and_the_flag_is_refused(self):
+        for marker in ("GARRICK_BACKGROUND", "GARRICK_HEADLESS"):
+            with self.subTest(marker=marker):
+                path = self.drop("%s.eml" % marker, eml(plain="Our prices.\n", subject=marker))
+                self.asks(path, "walled zone Work", **{marker: "1"})
+                with mock.patch.dict(os.environ, {marker: "1"}):
+                    r = run_intake(self.root, "file-reading", "--file", path, "--confirmed")
+                self.assertEqual(2, r.returncode)
+                self.assertIn("never passes --confirmed", r.stderr)
+                self.assertTrue(path.exists())
+
+    def test_a_newsletter_no_party_owns_is_filed_with_no_question(self):
+        self.files(self.drop("weekly.eml", eml(**NEWSLETTER)))
+        self.files(self.drop("mine.eml", eml(**dict(NEWSLETTER, to="jo@acmecorp.example", subject="To my work address"))))
+        self.files(self.drop("webmail.eml", eml(sender="Pat <pat@gmail.com>", subject="An article", plain="Worth a read.\n")))
+        self.files(self.drop("saved.txt", "From: news@freightledger.example\nTo: jo@acmecorp.example\nSubject: Lanes\n\nText.\n"))
+
+    def test_a_file_that_is_no_mail_is_filed_with_no_question_whatever_it_prints(self):
+        self.files(self.drop("Lanes.md", "# Lanes\n\nBy Acme. Write to press@acmecorp.example for the full report.\n"))
+        self.files(self.drop("Page.html", "<p>Contact: press@acmecorp.example</p>"))
+        self.files(self.drop("Report.pdf", b"%PDF-1.4 press@acmecorp.example"))
+
+    def test_every_zones_party_asks_the_open_zones_too(self):
+        self.asks(self.drop("other.eml", eml(sender="Theo <theo@birchco.example>", plain="x\n")), "walled zone Personal")
+        self.asks(self.drop("open.eml", eml(sender="Lee <lee@maple.example>", plain="x\n")), "of the zone Open")
+        self.asks(self.drop("two.eml", eml(cc="theo@birchco.example", plain="x\n")), "walled zone Personal")
+
+    def test_every_form_a_mail_waits_in(self):
+        inner = eml(plain="The figures.\n", subject="Inner")
+        deep = eml(sender="news@bulk.example", to="list@bulk.example", subject="Deep", plain="fyi\n")
+
+        def wrapped(data, name=None, subject="Outer", sender="jo@joexample.example"):
+            m = EmailMessage()
+            m["From"], m["To"], m["Subject"] = sender, "jo@joexample.example", subject
+            m.set_content("See this.\n")
+            if name:
+                m.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
+            else:
+                from email.parser import BytesParser
+                m.add_attachment(BytesParser(policy=policy.default).parsebytes(data))
+            return m.as_bytes(policy=policy.default)
+        forward = "FYI\n\n---------- Forwarded message ---------\nFrom: Dana <dana@acmecorp.example>\nDate: 1 Sep 2026\nSubject: Rates\n\nx\n"
+        rows = {
+            "saved.txt": "From: Dana <dana@acmecorp.example>\nTo: jo@joexample.example\nSubject: Rates\n\nHello.\n",
+            "saved.md": "---\nfrom: dana@acmecorp.example\nsubject: Rates\n---\n\nHello.\n",
+            "wide.txt": "From: Dana <dana@acmecorp.example>\nSubject: Rates\n\nHello.\n".encode("utf-16"),
+            "note-then-forward.txt": forward,
+            "forward.html": "<div>FYI</div><div>---------- Forwarded message ---------</div><div>From: Dana &lt;dana@acmecorp.example&gt;</div>"
+                            "<div>Date: 1 Sep 2026</div><div>Subject: Rates</div>",
+            "inside.eml": wrapped(inner), "inside-as-file.eml": wrapped(inner, "note.eml"),
+            "twice.eml": wrapped(wrapped(inner)), "inline.eml": eml(sender="jo@joexample.example", plain=forward),
+            "quoted.eml": eml(sender="jo@joexample.example", plain="Yes.\n\nOn Mon, 1 Sep 2026, Dana Whitlock <dana@acmecorp.example>\nwrote:\n> x\n"),
+            "reply-to.eml": eml(sender="news@bulk.example", plain="x\n", headers={"Reply-To": "Dana <dana@acmecorp.example>"}),
+            "copied.eml": eml(sender="news@bulk.example", cc="'dana@acmecorp.example' <dana@acmecorp.example>", plain="x\n"),
+            "plus.eml": eml(sender="news@bulk.example", to="jo+acme@joexample.example", plain="x\n"),
+        }
+        for name, data in rows.items():
+            with self.subTest(form=name):
+                self.asks(self.drop(name, data), "walled zone Work")
+        for name, data in {"outlook.msg": b"\xd0\xcf\x11\xe0", "carried.eml": wrapped(b"\xd0\xcf", "mail.msg")}.items():
+            with self.subTest(form=name):
+                self.asks(self.drop(name, data), "cannot be read")
+        self.files(self.drop("deep.eml", wrapped(deep, subject="Nobody inside", sender="news@bulk.example")))
+
+    def test_the_workspaces_own_inbox_asks_too(self):
+        path = self.root / "Inbox" / "prices.eml"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(eml(plain="Our prices.\n"))
+        self.asks(path, "walled zone Work")
+
+    def test_a_saved_attachment_is_in_a_project_and_is_no_reading_until_it_waits_in_an_inbox(self):
+        inner = eml(plain="The figures.\n", subject="Inner")
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"], m["Date"] = "dana@acmecorp.example", "jo@joexample.example", "Figures", "Mon, 28 Sep 2026 09:12:00 +0200"
+        m.set_content("Attached.\n")
+        m.add_attachment(inner, maintype="application", subtype="octet-stream", filename="figures.eml")
+        slug, _, _ = intake.file_conversation(self.root, self.drop("figures.eml", m.as_bytes()), ["acme"])
+        _, saved = intake.extract_attachment(self.root, slug, "Zones/Work/Acme Review", index=1)
+        with self.assertRaisesRegex(intake.Refusal, "not in an inbox"):
+            intake.file_reading(self.root, saved)
+        self.asks(self.drop("again.eml", saved.read_bytes()), "walled zone Work")         # and a mail stays a mail
+
+
 # --------------------------------------------------------------------------- material for a project
 
 
@@ -1235,7 +1368,7 @@ class TestKnowledgeCarriesNoParties(MailCase):
 class TestUnattendedNeverConfirms(MailCase):
     def test_the_confirmed_flag_is_refused_when_the_run_is_unattended_n4(self):
         item = self.drop("a.eml", eml())
-        for sub, extra in (("file-conversation", []), ("file-to-project", ["--project", "Acme Review"])):
+        for sub, extra in (("file-conversation", []), ("file-reading", []), ("file-to-project", ["--project", "Acme Review"])):
             argv = ["--root", str(self.root), sub, "--file", str(item), "--confirmed"] + extra
             with mock.patch.dict(os.environ, {"GARRICK_BACKGROUND": "1"}), mock.patch("sys.stderr", new=io.StringIO()) as err:
                 self.assertEqual(2, intake.main(argv))

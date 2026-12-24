@@ -20,6 +20,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 from fixtures import HAVE_GIT, build_workspace, git, write  # noqa: E402
+from test_inbox_run import RunCase  # noqa: E402
 from test_intake import NEWSLETTER, eml  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -49,6 +50,40 @@ class ReadingCase(unittest.TestCase):
         path = self.inbox / name
         path.write_bytes(data)
         return path
+
+
+class TestAPartysMailInABackgroundRun(RunCase):
+    """Process the Inbox over a party's mail that the assistant takes for reading: the question reaches the user."""
+
+    def test_the_mail_stays_and_its_question_is_in_needs_you(self):
+        item = self.drop("Work", "prices.eml")
+        kept, seen = item.read_bytes(), []
+        knowledge = self.root / "Wikis" / "Knowledge"
+        before = sorted(p.name for p in knowledge.rglob("*"))
+
+        def helper(env, *args):
+            r = subprocess.run([sys.executable, str(self.root / "System" / "skills" / "intake" / "intake.py"), "--root", str(self.root), *args],
+                               capture_output=True, text=True, env=dict(os.environ, **env))
+            seen.append((r.returncode, r.stderr))
+            return r
+
+        def act():                                       # a stand-in that follows the skill's unattended section
+            env = self.last[1]
+            if helper(env, "file-reading", "--file", str(item)).returncode:
+                helper(env, "file-reading", "--file", str(item), "--confirmed")
+                helper(env, "ask", "--file", str(item), "--question", "Is this mail published, or written to you?",
+                       "--option", "Written to me=File it in Meetings", "--option", "Published=Keep it here; say 'file this mail' in a session")
+        out = self.run_with(act)
+        self.assertEqual([1, 2, 0], [code for code, _ in seen], seen)
+        self.assertTrue(seen[0][1].startswith("Needs your answer first: "))
+        self.assertEqual("done", out["state"], out)
+        self.assertEqual({"Work": {"filed": 0, "questions": 1, "needs": 0}}, out["places"])
+        self.assertEqual("Work: 1 question", out["say"])
+        self.assertEqual(kept, item.read_bytes())
+        self.assertEqual(before, sorted(p.name for p in knowledge.rglob("*")))
+        questions = list((self.work / "Needs you").glob("*.md"))
+        self.assertEqual(1, len(questions))
+        self.assertIn("**Is this mail published, or written to you?**", questions[0].read_text())
 
 
 class TestSkip(ReadingCase):

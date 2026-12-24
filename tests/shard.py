@@ -667,6 +667,10 @@ for _key in ("template/System/tools/view.py", "template/System/tools/operations.
 # 0.105.0 (ci-01050, #954): the Mac's own runner, its scripts and its page.
 TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
 
+# 0.107.0 (jobs-01070-notes, #976): notes by mail, against the real intake skill.
+for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_notes_mail"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

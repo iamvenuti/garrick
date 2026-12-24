@@ -63,7 +63,7 @@ A mail from one of your addresses without that proof is saved as an ordinary fil
 
 If a note from your work address keeps arriving as an ordinary file, your company's mail probably does not pass all three checks. Send the note from the mailbox itself instead.
 
-**What the proof does not cover.** DMARC speaks for a whole domain. Someone who can send mail as you from your own domain's servers, such as a mail administrator, can pass it. List only addresses on domains you trust that far.
+**What the proof does not cover.** DMARC speaks for a whole domain. Someone who can send mail as you from your own domain's servers, such as a mail administrator, can pass it. List only addresses on domains you trust that far. Never import or copy mail into the notes mailbox (a mail program's copy, an import or a move from another account): a mail that the server did not deliver carries only its sender's own headers, and they can claim any proof.
 
 **Which servers it works with.** Gmail works as it is. Another server works only if it writes its `Authentication-Results` header above every `Received` line. Look at the source of a mail you received to see the order and the name. If the header is lower down, every note is saved as an ordinary file. With no `authserv_id` for such a server, the script stops and says so.
 
@@ -226,7 +226,7 @@ You say what to fetch in `System/fetch-sources.json`. It is your file: Garrick s
 ```
 
 - `name`: lower-case letters, digits, `.`, `_` and `-`, and no two the same. `title` is what you read; leave it out and the name is shown.
-- `command`: a list of words, run without a shell, from the workspace. `~` is expanded. The paths above are to a copy of Garrick that you keep outside the workspace; the fetch scripts are run from there, and `install.py` does not copy them in.
+- `command`: a list of words, run without a shell, from the workspace. `~` is expanded. The paths above are to a copy of Garrick that you keep outside the workspace; the fetch scripts are run from there, and `install.py` does not copy them in. An update of the workspace does not change them either. After a release, replace your copy of Garrick yourself (pull it, or download the release and unpack it over the old one), so that `imap_fetch.py` and `notes_mail.py` are the new ones; a fix to the proof of who sent a note reaches you only that way.
 - `timeout`: seconds, from 5 to 1800, 300 when left out.
 
 **What a source does.** It saves what is new into an inbox, exits 0 when it answered, even with nothing, and prints `ITEMS <n>`. Both scripts above do that. Any script of yours that does the same can be a source, so support for a recorder or another service can stay outside Garrick. Nothing else a source prints is read, kept or logged.

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garrick: solution architecture</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #ffffff; --out: #1e2833; --out-ink: #f5f0e6; --out-mute: #b4bfca;
+    --mac: #f5f0e6; --mac-line: #c9bda3; --frame: #fdfcf9; --card: #ffffff; --ink: #1e2833; --mute: #55616e;
+    --own: #3d73e0; --own-bg: #eaf0fd; --tool: #96703a; --tool-bg: #f8efdf;
+    --content: #05855d; --content-bg: #e3f6ee;
+    --ext: #2c3946; --ext-line: #8a99ab; --ext-tile: #64748b;
+    --write: #d6127e; --flow: #1e2833; --glyph: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0b1120; --out: #0a1119; --out-ink: #f5f0e6; --out-mute: #a3b0c2;
+      --mac: #1e2833; --mac-line: #475569; --frame: #17202a; --card: #273441; --ink: #f5f0e6; --mute: #b0bbc7;
+      --own: #8eb1f5; --own-bg: #1c3058; --tool: #d4b483; --tool-bg: #3a3022;
+      --content: #34d399; --content-bg: #0f3b30;
+      --ext: #17212c; --ext-line: #64748b; --ext-tile: #94a3b8;
+      --write: #ff5cb0; --flow: #d5dde5; --glyph: #14202b;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b1120; --out: #0a1119; --out-ink: #f5f0e6; --out-mute: #a3b0c2;
+    --mac: #1e2833; --mac-line: #475569; --frame: #17202a; --card: #273441; --ink: #f5f0e6; --mute: #b0bbc7;
+    --own: #8eb1f5; --own-bg: #1c3058; --tool: #d4b483; --tool-bg: #3a3022;
+    --content: #34d399; --content-bg: #0f3b30;
+    --ext: #17212c; --ext-line: #64748b; --ext-tile: #94a3b8;
+    --write: #ff5cb0; --flow: #d5dde5; --glyph: #14202b;
+  }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .lede { margin: 0 0 16px; color: var(--mute); }
+  .scroll { overflow-x: auto; border-radius: 18px; }
+  svg.map { display: block; width: 100%; min-width: 960px; height: auto; }
+  body.embed main { padding: 0; max-width: none; }
+  body.embed h1, body.embed .lede { display: none; }
+  body.embed .scroll { border-radius: 0; }
+
+  /* Fill = who owns the box. Ground = where it runs. Magenta = a write. */
+  .sky { fill: var(--out); }
+  .mac { fill: var(--mac); stroke: var(--mac-line); stroke-width: 2; }
+  .frame { fill: var(--frame); stroke: var(--own); stroke-width: 3; stroke-linejoin: round; }
+  .own { fill: var(--own-bg); stroke: var(--own); }
+  .tool { fill: var(--tool-bg); stroke: var(--tool); }
+  .content { fill: var(--content-bg); stroke: var(--content); }
+  .ext { fill: var(--ext); stroke: var(--ext-line); }
+  .box { stroke-width: 1.75; }
+  .in { fill: var(--card); stroke-width: 1.25; }
+  .tint { fill: var(--content-bg); stroke-width: 1.25; }
+  .own-t { fill: var(--own); } .tool-t { fill: var(--tool); } .content-t { fill: var(--content); } .ext-t { fill: var(--ext-tile); }
+  .g { fill: none; stroke: var(--glyph); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .g-own { stroke: var(--own); } .g-content { stroke: var(--content); }
+  text { fill: var(--ink); }
+  .t { font-size: 17px; font-weight: 650; }
+  .n { font-size: 15px; font-weight: 600; }
+  .s { font-size: 13px; fill: var(--mute); }
+  .l { font-size: 13px; font-weight: 600; }
+  .c { text-anchor: middle; }
+  .e { text-anchor: end; }
+  .cap { font-size: 13px; font-weight: 700; letter-spacing: 1.4px; fill: var(--mute); }
+  .brand { font-size: 15px; font-weight: 750; letter-spacing: 1.4px; fill: var(--own); }
+  .o { fill: var(--out-ink); } .om { fill: var(--out-mute); }
+  .wl { fill: var(--write); }
+  .f { fill: none; stroke: var(--flow); stroke-width: 2; }
+  .fx { fill: none; stroke: var(--ext-line); stroke-width: 2; }
+  .w { fill: none; stroke: var(--write); stroke-width: 4; }
+  .af { fill: var(--flow); } .ax { fill: var(--ext-line); } .aw { fill: var(--write); }
+  .wall { fill: var(--content-bg); stroke: var(--content); stroke-width: 6; }
+  .gate { fill: var(--own); stroke: var(--mac); stroke-width: 3; }
+</style>
+</head>
+<body>
+<main>
+<h1>Garrick: solution architecture</h1>
+<p class="lede">Many ways in, one record. Every commit to it passes the same wall check.</p>
+<div class="scroll">
+<svg class="map" viewBox="0 0 1344 940" role="img" aria-labelledby="dt dd" xmlns="http://www.w3.org/2000/svg">
+  <title id="dt">Garrick: solution architecture</title>
+  <desc id="dd">On your Mac, one frame holds everything that is Garrick: the Garrick App, the agent framework, the runtime, remote access, the inbox and scheduled jobs, around your record. Outside that frame, still on the Mac, are the Claude or Codex app, cmux or a terminal, and Tailscale. The Garrick App opens sessions in the other two. The Claude or Codex app and the terminal both run the harness. Every session loads the agent framework into it: rules, context, skills, tools and guards. In the middle, the Garrick runtime has a read path and a write path. The Garrick App and the remote access service use both, and each write becomes one commit in the record. The record is your own Markdown files: as many zones as you need, walled or open, each with its projects and their threads; and a second brain of two wikis, Meetings and Knowledge, with a wall check on every commit. Remote access is published by Tailscale on the Mac to a phone or another computer. Mail, recordings and files land in the inbox and are filed into the record. Scheduled jobs run scripts or start the harness. At the bottom, the harness, Claude Code or Codex, runs on the Mac, reads and writes the record, and calls the model, which is outside, in the cloud.</desc>
+  <defs>
+    <marker id="mf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="af" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="mx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ax" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="mw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path class="aw" d="M0,0 L10,5 L0,10 z"/></marker>
+    <!-- 24 x 24 line icons -->
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-4 4v-4H4z M8 9h8 M8 12h5"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M7 9l3 3-3 3 M12.500 15h4.500"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2z M12 6v14"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.500"/><path d="M12 3v4 M12 17v4 M3 12h4 M17 12h4 M5.600 5.600l2.900 2.900 M15.500 15.500l2.900 2.900 M18.400 5.600l-2.900 2.900 M8.500 15.500l-2.900 2.900"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12c2.500-4.300 5.700-6.500 9.500-6.500s7 2.200 9.500 6.500c-2.500 4.300-5.700 6.500-9.500 6.500S5 16.300 2.500 12z"/><circle cx="12" cy="12" r="2.800"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19z M14 6.500l3.500 3.500"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5 M15 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17 M12 3.500c5 5 5 12 0 17 M12 3.500c-5 5-5 12 0 17"/></symbol>
+    <symbol id="i-tray" viewBox="0 0 24 24"><path d="M4 13v6h16v-6h-5c0 3-6 3-6 0z M12 3v7 M9 7.500l3 3 3-3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 3h10v18H7z M11 18h2"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><path d="M3 6h18v12H3z M3 7l9 6.500L21 7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2.500h10V19H3z"/></symbol>
+    <symbol id="i-talk" viewBox="0 0 24 24"><path d="M3 4h12v8H8l-3 3v-3H3z M18 9h3v8h-2v3l-3-3h-6v-2"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5.500C11 3 7.500 3 7 6 4.500 6.500 3.500 9 4.800 11 3 13 4 16 6.300 16.500 6.500 20 11 21 12 18z M12 5.500C13 3 16.500 3 17 6c2.500.5 3.500 3 2.200 5 1.800 2 .8 5-1.500 5.500C17.500 20 13 21 12 18 M7.500 11c1.500 0 2.500.8 2.500 2.300 M16.500 11c-1.500 0-2.500.8-2.500 2.300"/></symbol>
+    <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="12" cy="11" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19.500" cy="6" r="2"/><circle cx="5.500" cy="19" r="2"/><circle cx="17.500" cy="19.500" r="2"/><path d="M6.500 6.400l3.200 2.600 M17.700 6.900l-3 2.600 M6.800 17.500l3-4 M16.400 17.800l-2.600-4.200"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 19a4.500 4.500 0 0 1-.6-8.960A6 6 0 0 1 18 9.500a4.800 4.800 0 0 1-.5 9.500z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.8 5.500 3 8 9 9-6 1-8.200 3.500-9 9-.8-5.500-3-8-9-9 6-1 8.200-3.500 9-9z"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><path d="M5 9h14v10H5z M12 9V5 M9.500 13v2 M14.500 13v2 M2.500 13v3 M21.500 13v3"/><circle cx="12" cy="4" r="1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.500 3v5.500c0 4.500-3 7.500-7.500 9.500-4.500-2-7.500-5-7.500-9.500V6z M8.500 12l2.500 2.500 4.500-5"/></symbol>
+    <symbol id="i-rules" viewBox="0 0 24 24"><path d="M5 3h14v18H5z M8.500 8h7 M8.500 12h7 M8.500 16h4"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-4 2.500-6 6.500-6s6.500 2 6.500 6 M16 5a3.500 3.500 0 0 1 0 6.500 M18 14.500c2.300.8 3.500 2.600 3.500 5.500"/></symbol>
+    <symbol id="i-tool" viewBox="0 0 24 24"><path d="M20 7.500a5 5 0 0 1-6.500 5.800L7 20l-3-3 6.700-6.500A5 5 0 0 1 16.500 4l-2.800 2.800 3.500 3.500z"/></symbol>
+  </defs>
+
+  <rect class="sky" width="1344" height="940"/>
+
+  <!-- The Mac -->
+  <rect class="mac" x="24" y="24" width="1096" height="818" rx="22"/>
+  <text class="cap" x="64" y="51">ON YOUR MAC</text>
+  <text class="cap o" x="1148" y="51">OUTSIDE</text>
+
+  <!-- Garrick: everything it brings, around your record -->
+  <path class="frame" d="M392,80 H656 a14,14 0 0 1 14,14 V206 H950 a14,14 0 0 1 14,14 V676 a14,14 0 0 1 -14,14 H78 a14,14 0 0 1 -14,-14 V220 a14,14 0 0 1 14,-14 H378 V94 a14,14 0 0 1 14,-14 z"/>
+  <text class="brand" x="84" y="231">GARRICK</text>
+
+  <!-- Both places you work run the harness: round the left side -->
+  <path class="f" d="M844,94 V67 H44 V780 H62" marker-end="url(#mf)"/>
+  <path class="f" d="M194,94 V67"/>
+  <circle class="af" cx="194" cy="67" r="4"/>
+
+  <text class="l c" x="524" y="59">both run the harness</text>
+
+  <!-- Where you work -->
+  <rect class="box tool" x="64" y="94" width="260" height="84" rx="12"/>
+  <rect class="tool-t" x="78" y="116" width="40" height="40" rx="10"/><use class="g" href="#i-chat" x="86" y="124" width="24" height="24"/>
+  <text class="t" x="130" y="130">Claude or Codex app</text><text class="s" x="130" y="150">work here</text>
+
+  <rect class="box own" x="396" y="94" width="256" height="84" rx="12"/>
+  <svg x="410" y="116" width="40" height="40" viewBox="6 6 52 52"><path fill="#1E2833" d="M17.980 6.500H46.030C52.360 6.500 57.500 11.640 57.500 17.980V46.030C57.500 52.360 52.360 57.500 46.030 57.500H17.980C11.640 57.500 6.500 52.360 6.500 46.030V17.980C6.500 11.640 11.640 6.500 17.980 6.500Z"/><path fill="#F5F0E6" d="M26.560 16.700V47.300H18.170C17.360 47.300 16.700 46.640 16.700 45.830V18.170C16.700 17.360 17.360 16.700 18.170 16.700ZM28.910 32H47.300V45.830C47.300 46.640 46.640 47.300 45.830 47.300H28.910Z"/><path fill="#8EB1F5" d="M28.910 16.700H45.830C46.640 16.700 47.300 17.360 47.300 18.170V29.650H28.910Z"/></svg>
+  <text class="t" x="464" y="132">Garrick App</text><text class="s" x="464" y="153">see it all, steer it</text>
+
+  <rect class="box tool" x="724" y="94" width="240" height="84" rx="12"/>
+  <rect class="tool-t" x="738" y="116" width="40" height="40" rx="10"/><use class="g" href="#i-term" x="746" y="124" width="24" height="24"/>
+  <text class="t" x="790" y="130">cmux or a terminal</text><text class="s" x="790" y="150">or here</text>
+
+  <path class="f" d="M396,136 H327" marker-end="url(#mf)"/><text class="l c" x="351" y="127">opens</text>
+  <path class="f" d="M652,136 H721" marker-end="url(#mf)"/><text class="l c" x="697" y="127">opens</text>
+
+  <g transform="translate(12 20)">
+  <!-- Agent framework -->
+  <rect class="box own" x="72" y="222" width="200" height="428" rx="12"/>
+  <rect class="own-t" x="86" y="236" width="40" height="40" rx="10"/><use class="g" href="#i-book" x="94" y="244" width="24" height="24"/>
+  <text class="t" x="137" y="252">Agent</text><text class="t" x="137" y="272">framework</text>
+  <text class="s" x="86" y="304">every session loads it</text>
+  <g class="own"><rect class="in" x="86" y="320" width="172" height="54" rx="9"/><rect class="in" x="86" y="384" width="172" height="54" rx="9"/><rect class="in" x="86" y="448" width="172" height="54" rx="9"/><rect class="in" x="86" y="512" width="172" height="54" rx="9"/><rect class="in" x="86" y="576" width="172" height="54" rx="9"/></g>
+  <g class="g g-own"><use href="#i-rules" x="100" y="335" width="24" height="24"/><use href="#i-people" x="100" y="399" width="24" height="24"/><use href="#i-spark" x="100" y="463" width="24" height="24"/><use href="#i-tool" x="100" y="527" width="24" height="24"/><use href="#i-shield" x="100" y="591" width="24" height="24"/></g>
+  <text class="n" x="138" y="352">Rules</text><text class="n" x="138" y="416">Context</text><text class="n" x="138" y="480">Skills</text><text class="n" x="138" y="544">Tools</text><text class="n" x="138" y="608">Guards</text>
+
+  <!-- Garrick runtime -->
+  <rect class="box own" x="300" y="222" width="376" height="148" rx="12"/>
+  <rect class="own-t" x="314" y="234" width="32" height="32" rx="8"/><use class="g" href="#i-gear" x="320" y="240" width="20" height="20"/>
+  <text class="t" x="356" y="256">Garrick runtime</text>
+  <rect class="own in" x="314" y="280" width="168" height="76" rx="9"/>
+  <use class="g g-own" href="#i-eye" x="328" y="306" width="24" height="24"/><text class="n" x="364" y="314">Read path</text><text class="s" x="364" y="333">changes nothing</text>
+  <rect class="own in" x="494" y="280" width="168" height="76" rx="9"/>
+  <use class="g g-own" href="#i-pen" x="508" y="306" width="24" height="24"/><text class="n" x="544" y="314">Write path</text><text class="s" x="544" y="333">one for all</text>
+
+  <path class="f" d="M420,222 V161" marker-end="url(#mf)"/><text class="l e" x="410" y="208">shows</text>
+  <path class="w" d="M590,158 V276" marker-end="url(#mw)"/><text class="l wl" x="602" y="208">acts</text>
+
+  <!-- The record: its thick edge is the wall check -->
+  <rect class="wall" x="303" y="435" width="370" height="212" rx="12"/>
+  <rect class="content-t" x="320" y="450" width="32" height="32" rx="8"/><use class="g" href="#i-folder" x="326" y="456" width="20" height="20"/>
+  <text class="t" x="362" y="464">The record</text><text class="s" x="362" y="482">your files, Markdown in git</text>
+  <!-- Zones hold projects, projects hold threads: each a stack, because there can be many -->
+  <g class="content"><rect class="in" x="340" y="490" width="172" height="121" rx="9"/><rect class="in" x="330" y="498" width="172" height="121" rx="9"/><rect class="in" x="320" y="506" width="172" height="121" rx="9"/></g>
+  <text class="n" x="331" y="525">Zones</text><text class="s" x="383" y="525">walled or open</text>
+  <g class="content"><rect class="tint" x="345" y="534" width="138" height="76" rx="8"/><rect class="tint" x="338" y="539" width="138" height="76" rx="8"/><rect class="tint" x="331" y="544" width="138" height="75" rx="8"/></g>
+  <text class="n" x="341" y="562">Projects</text>
+  <g class="content"><rect class="in" x="353" y="570" width="108" height="36" rx="7"/><rect class="in" x="347" y="574" width="108" height="36" rx="7"/><rect class="in" x="341" y="578" width="108" height="35" rx="7"/></g>
+  <text class="n" x="351" y="601">Threads</text>
+  <use class="g g-content" href="#i-brain" x="528" y="485" width="18" height="18"/><text class="l" x="551" y="499">Second brain</text>
+  <g class="content"><rect class="in" x="524" y="508" width="134" height="56" rx="9"/><rect class="in" x="524" y="571" width="134" height="56" rx="9"/></g>
+  <use class="g g-content" href="#i-graph" x="530" y="524" width="24" height="24"/><text class="n" x="560" y="533">Meetings</text><text class="s" x="560" y="551">what was said</text>
+  <use class="g g-content" href="#i-graph" x="530" y="587" width="24" height="24"/><text class="n" x="560" y="596">Knowledge</text><text class="s" x="560" y="614">what you read</text>
+
+  <path class="f" d="M398,432 V359" marker-end="url(#mf)"/><text class="l e" x="388" y="406">reads</text>
+  <path class="w" d="M590,356 V414" marker-end="url(#mw)"/><text class="l wl e" x="578" y="406">one commit</text>
+
+  <!-- Services on the Mac -->
+  <rect class="box own" x="750" y="256" width="182" height="80" rx="12"/>
+  <rect class="own-t" x="762" y="280" width="32" height="32" rx="8"/><use class="g" href="#i-plug" x="768" y="286" width="20" height="20"/>
+  <text class="n" x="804" y="292">Remote access</text><text class="s" x="804" y="311">off until you say</text>
+  <path class="f" d="M750,276 H679" marker-end="url(#mf)"/><text class="l c" x="716" y="267">reads</text>
+  <path class="w" d="M750,316 H666" marker-end="url(#mw)"/><text class="l wl c" x="716" y="338">acts</text>
+
+  <rect class="box content" x="750" y="466" width="182" height="64" rx="12"/>
+  <rect class="content-t" x="762" y="482" width="32" height="32" rx="8"/><use class="g" href="#i-tray" x="768" y="488" width="20" height="20"/>
+  <text class="n" x="804" y="494">Inbox</text><text class="s" x="804" y="513">lands here first</text>
+  <path class="w" d="M750,498 H694" marker-end="url(#mw)"/><text class="l wl c" x="722" y="484">filed</text>
+
+  <rect class="box own" x="750" y="582" width="182" height="64" rx="12"/>
+  <rect class="own-t" x="762" y="598" width="32" height="32" rx="8"/><use class="g" href="#i-clock" x="768" y="604" width="20" height="20"/>
+  <text class="n" x="804" y="610">Scheduled jobs</text><text class="s" x="804" y="629">while you're away</text>
+
+  </g>
+
+  <!-- Tailscale: on the Mac, not Garrick's -->
+  <rect class="box tool" x="990" y="254" width="106" height="124" rx="12"/>
+  <rect class="tool-t" x="1023" y="268" width="40" height="40" rx="10"/><use class="g" href="#i-globe" x="1031" y="276" width="24" height="24"/>
+  <text class="n c" x="1043" y="332">Tailscale</text><text class="s c" x="1043" y="352">publishes it</text>
+  <path class="f" d="M990,316 H947" marker-end="url(#mf)"/>
+
+  <!-- The harness runs on the Mac and calls the model, which is in the cloud -->
+  <rect class="box tool" x="64" y="742" width="1032" height="76" rx="12"/>
+  <rect class="tool-t" x="312" y="760" width="40" height="40" rx="10"/><use class="g" href="#i-bot" x="320" y="768" width="24" height="24"/>
+  <text class="t" x="364" y="776">The harness</text><text class="s" x="364" y="796">Claude Code or Codex: does the work, calls the model</text>
+  <!-- Garrick's part of the harness -->
+  <rect class="box own" x="84" y="752" width="200" height="56" rx="10"/>
+  <svg x="96" y="764" width="32" height="32" viewBox="6 6 52 52"><path fill="#1E2833" d="M17.980 6.500H46.030C52.360 6.500 57.500 11.640 57.500 17.980V46.030C57.500 52.360 52.360 57.500 46.030 57.500H17.980C11.640 57.500 6.500 52.360 6.500 46.030V17.980C6.500 11.640 11.640 6.500 17.980 6.500Z"/><path fill="#F5F0E6" d="M26.560 16.700V47.300H18.170C17.360 47.300 16.700 46.640 16.700 45.830V18.170C16.700 17.360 17.360 16.700 18.170 16.700ZM28.910 32H47.300V45.830C47.300 46.640 46.640 47.300 45.830 47.300H28.910Z"/><path fill="#8EB1F5" d="M28.910 16.700H45.830C46.640 16.700 47.300 17.360 47.300 18.170V29.650H28.910Z"/></svg>
+  <text class="n" x="140" y="776">Agent framework</text><text class="s" x="140" y="795">Garrick's part of it</text>
+  <rect class="box ext" x="1148" y="738" width="180" height="84" rx="12"/>
+  <rect class="ext-t" x="1160" y="764" width="32" height="32" rx="8"/><use class="g" href="#i-cloud" x="1166" y="770" width="20" height="20"/>
+  <text class="n o" x="1201" y="776">The model</text><text class="s om" x="1201" y="795">in the cloud</text>
+  <path class="fx" d="M1099,780 H1145" marker-start="url(#mx)" marker-end="url(#mx)"/>
+
+  <g transform="translate(12 20)">
+  <path class="f" d="M172,650 V729" marker-end="url(#mf)"/><text class="l" x="184" y="699">loaded into</text>
+  <path class="f" d="M398,650 V719" marker-end="url(#mf)"/><text class="l e" x="388" y="699">reads</text>
+  <path class="w" d="M590,722 V669" marker-end="url(#mw)"/><text class="l wl e" x="578" y="699">writes</text>
+  <path class="f" d="M841,646 V719" marker-end="url(#mf)"/><text class="l" x="853" y="699">start it</text>
+
+  <!-- One gate where each write enters the record -->
+  <g><circle class="gate" cx="590" cy="435" r="16"/><use class="g" href="#i-shield" x="581" y="426" width="18" height="18"/>
+  <circle class="gate" cx="673" cy="498" r="16"/><use class="g" href="#i-shield" x="664" y="489" width="18" height="18"/>
+  <circle class="gate" cx="590" cy="647" r="16"/><use class="g" href="#i-shield" x="581" y="638" width="18" height="18"/></g>
+
+  </g>
+
+  <!-- Outside -->
+  <rect class="box ext" x="1148" y="274" width="180" height="84" rx="12"/>
+  <rect class="ext-t" x="1160" y="300" width="32" height="32" rx="8"/><use class="g" href="#i-phone" x="1166" y="306" width="20" height="20"/>
+  <text class="n o" x="1201" y="312">Your phone</text><text class="s om" x="1201" y="331">or a computer</text>
+  <path class="fx" d="M1148,316 H1099" marker-end="url(#mx)"/>
+  <rect class="box ext" x="1148" y="476" width="180" height="84" rx="12"/>
+  <rect class="ext-t" x="1160" y="502" width="32" height="32" rx="8"/><use class="g" href="#i-mail" x="1166" y="508" width="20" height="20"/>
+  <text class="n o" x="1201" y="514">What comes in</text><text class="s om" x="1201" y="533">mail, calls, files</text>
+  <path class="fx" d="M1148,518 H947" marker-end="url(#mx)"/>
+
+  <!-- Legend -->
+  <g transform="translate(64 904)">
+    <rect class="own box" y="-11" width="22" height="14" rx="4"/><text class="s o" x="30" y="1">Garrick</text>
+    <rect class="tool box" x="106" y="-11" width="22" height="14" rx="4"/><text class="s o" x="136" y="1">Third-party</text>
+    <rect class="content box" x="234" y="-11" width="22" height="14" rx="4"/><text class="s o" x="264" y="1">Yours</text>
+    <rect class="ext box" x="326" y="-11" width="22" height="14" rx="4"/><text class="s o" x="356" y="1">Outside</text>
+    <path class="fx" d="M466,-4 H494" marker-end="url(#mx)"/><text class="s o" x="504" y="1">read or call</text>
+    <path class="w" d="M604,-4 H630" marker-end="url(#mw)"/><text class="s o" x="642" y="1">write</text>
+    <circle class="gate" cx="704" cy="-4" r="11" style="stroke:none"/><use class="g" href="#i-shield" x="697" y="-11" width="14" height="14"/><text class="s o" x="722" y="1">wall check on the commit</text>
+  </g>
+</svg>
+</div>
+</main>
+<script>
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.get('embed') === '1') document.body.classList.add('embed');
+    const t = q.get('theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</body>
+</html>

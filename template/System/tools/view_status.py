@@ -311,8 +311,8 @@ def check_facts(root: Path, now: dt.datetime, store: Optional[Path] = None) -> O
 
 def yours(root: Path, facts: Optional[dict]) -> Optional[dict]:
     """The check's result with only what needs the user in its counts (#970): while Garrick tidies by itself, a finding that Context keeps in
-    its closed line, or that a tidy-up is for, is in no count that says so. A wall, and anything the core has no words for, counts; and with
-    the setting `tidy` on `ask`, or no list of findings, the counts are the check's own."""
+    its closed line, or that a tidy-up is for, is in no count that says so. A wall, a check that stopped before its end, and
+    anything the core has no words for, counts; and with the setting `tidy` on `ask`, or no list of findings, the counts are the check's own."""
     found = (facts or {}).get("findings")
     if not isinstance(found, list):
         return facts
@@ -322,7 +322,7 @@ def yours(root: Path, facts: Optional[dict]) -> Optional[dict]:
         table, less = _sibling("finding_kinds.py", "garrick_finding_kinds"), {"error": 0, "warning": 0}
         for f in found:
             item = dict(f, kind="judgment") if isinstance(f, dict) else {}
-            if item.get("severity") in less and table.known(item) and not table.asked(item):
+            if item.get("severity") in less and table.known(item) and not table.asked(item) and not table.said_of(item).startswith(table.STOPPED):
                 less[item["severity"]] += 1
         return dict(facts, errors=max(int(facts.get("errors") or 0) - less["error"], 0), warnings=max(int(facts.get("warnings") or 0) - less["warning"], 0))
     except Exception:

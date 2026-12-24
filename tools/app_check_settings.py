@@ -845,7 +845,9 @@ def case_settings_tidy_switch_reads_the_document_and_sends_one_choice(d, fx, bas
             view(d, "memory")
             items = ax_wait(d, "set-m-tidy")
             assert on(items, "set-m-tidy") is (value == "auto"), "%s shows %s" % (value, not (value == "auto"))
-            assert txt(items["set-m-tidy-limit"]) == "Each night Garrick may use your assistant for up to 10 pages, and up to 3 dollars."
+            assert txt(items["set-m-tidy-limit"]) == (
+                "Each night Garrick may use your assistant for up to 10 pages and up to 3 dollars; the rest waits for the next night." if value == "auto"
+                else "With this off, Garrick does not use your assistant for these at night; Context asks you instead."), value
             sent(d)
             press(d, "set-m-tidy")
             got = sent(d)

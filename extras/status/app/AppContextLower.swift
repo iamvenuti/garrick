@@ -129,7 +129,6 @@ struct ContextLowerView: View {
 		ForEach(Array((m.scopes.isEmpty ? [] : l.lines).enumerated()), id: \.offset) { _, line in      // counts and ages stand with a list only (#969)
 			Text(verbatim: line).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-line")
 		}
-		ContextClosedView(m: m)
 		if !l.kept.isEmpty {
 			VStack(alignment: .leading, spacing: 4) {
 				ForEach(l.kept) { k in
@@ -156,6 +155,7 @@ struct ContextLowerView: View {
 			.accessibilityIdentifier("ctx-tidied")
 			.padding(.top, 6)
 		}
+		ContextClosedView(m: m)          // last: an open list pushes neither Undo nor what the user kept out of reach
 	}
 }
 

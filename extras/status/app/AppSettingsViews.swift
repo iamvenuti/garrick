@@ -965,7 +965,8 @@ struct MemorySettingsView: View {
 				SRow("m-tidy", "Tidy small things by itself", help: "Garrick fixes what is only untidy and lists each fix in Context under Tidied for you, with Undo. Off, it asks you instead.", strong: true) {
 					Check(id: "m-tidy", label: "Tidy small things by itself", on: m.str(["tidy"]) == "auto") { m.setTidy($0) }
 				}
-				Text("Each night Garrick may use your assistant for up to 10 pages, and up to 3 dollars.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+				Text(m.str(["tidy"]) == "auto" ? "Each night Garrick may use your assistant for up to 10 pages and up to 3 dollars; the rest waits for the next night."
+				     : "With this off, Garrick does not use your assistant for these at night; Context asks you instead.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
 					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-m-tidy-limit")
 				Divider().padding(.top, 10).padding(.bottom, 8)
 			}

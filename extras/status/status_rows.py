@@ -376,6 +376,8 @@ def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: O
     """What needs attention, worst first: the attention list (level, line, link) and what the Overview's rows know of each line beyond its
     text (#559), by that text. Moved out of build() (0.96.0, P6a) so the read helper builds *Waiting on you now* with the page's own code:
     the page and the helper cannot give different rows."""
+    mine = getattr(status_reader(), "yours", None)
+    C = mine(ws, C) if mine is not None else C      # what stands in Context's closed line is in no count of what needs the user (#970)
     attn = []
     detail: Dict[str, dict] = {}               # what the Overview's rows know of a line beyond its text (#559), by that text
     check_age = kept_said(C, now)              # a kept result's counts say how old they are, wherever they show (#298)

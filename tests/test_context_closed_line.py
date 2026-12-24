@@ -74,7 +74,7 @@ class TestTheTabAsksForJudgment(ClosedLine):
     def test_the_rest_is_the_closed_line_with_what_where_and_why_not(self):
         doc = self.doc()
         said = {r["text"]: r["note"] for r in doc["small"]}
-        self.assertEqual("Garrick could not tell which one it is.", said["\u201cOne\u201d in Work does not say which thread or project it belongs to."])
+        self.assertEqual("Garrick cannot tell which one it is.", said["\u201cOne\u201d in Work does not say which thread or project it belongs to."])
         self.assertEqual(len(doc["small"]), len({r["key"] for r in doc["small"]}))
         self.assertTrue(any("to-do list, and a check found something in it" in t for t in said), said)      # a check nobody wrote words for
         for r in doc["small"]:

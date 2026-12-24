@@ -309,6 +309,26 @@ def check_facts(root: Path, now: dt.datetime, store: Optional[Path] = None) -> O
     return dict(result, at=at, kept=True)
 
 
+def yours(root: Path, facts: Optional[dict]) -> Optional[dict]:
+    """The check's result with only what needs the user in its counts (#970): while Garrick tidies by itself, a finding that Context keeps in
+    its closed line, or that a tidy-up is for, is in no count that says so. A wall, and anything the core has no words for, counts; and with
+    the setting `tidy` on `ask`, or no list of findings, the counts are the check's own."""
+    found = (facts or {}).get("findings")
+    if not isinstance(found, list):
+        return facts
+    try:
+        if _sibling("view_settings.py", "garrick_view_settings").tidy(Path(root)) != "auto":
+            return facts
+        table, less = _sibling("finding_kinds.py", "garrick_finding_kinds"), {"error": 0, "warning": 0}
+        for f in found:
+            item = dict(f, kind="judgment") if isinstance(f, dict) else {}
+            if item.get("severity") in less and table.known(item) and not table.asked(item):
+                less[item["severity"]] += 1
+        return dict(facts, errors=max(int(facts.get("errors") or 0) - less["error"], 0), warnings=max(int(facts.get("warnings") or 0) - less["warning"], 0))
+    except Exception:
+        return facts
+
+
 def refused_today(folder: Path, now: dt.datetime) -> int:
     """How many calls the assistant refused in the last day, from the effort ledger the jobs extra keeps in the jobs folder
     (`ledger.jsonl`). A line that does not read is passed over; none when there is no ledger."""
@@ -351,7 +371,7 @@ def verdict(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Op
     installed: the effort ledger is read only then, as the page's always was, so a ledger left behind by a removed extra gives no dot."""
     sched = launchd(Path(agents))
     rows = judged(Path(folder), now, sched, lambda lock, at: lock_held(lock, at, holder))
-    return warning(rows, check_facts(Path(root), now), refused_today(Path(folder), now) if ledger else 0)
+    return warning(rows, yours(root, check_facts(Path(root), now)), refused_today(Path(folder), now) if ledger else 0)
 
 
 # --------------------------------------------------------------------------- the Status document (0.93.1, T1)
@@ -829,6 +849,6 @@ def _document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: 
     check = check_card(root, now, explain)
     refused = refused_today(folder, now) if (agent is not None if ledger is None else ledger) else 0
     return {"api": API, "readable": True, "now": now.isoformat(timespec="seconds"),
-            "warning": warning(rows, check_facts(root, now), refused), "jobs": jobs_card(rows),
+            "warning": warning(rows, yours(root, check_facts(root, now)), refused), "jobs": jobs_card(rows),
             "calls": calls_card(agent, folder, now, sched) if agent is not None else None, "check": check,
             "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "drift": drift_rows(drifted), "left": list(LEFT)}

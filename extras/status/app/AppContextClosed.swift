@@ -31,6 +31,23 @@ func ctxSmallParse(_ doc: CtxJSON) -> [CtxSmall] {
 	}
 }
 
+// Rows next to each other that say the same of another page, for the same reason: the reason is said once, above them.
+struct CtxSmallRun: Identifiable {
+	var rows: [CtxSmall] = []
+	var id: String { rows[0].id }
+	var note: String { rows[0].note }
+	var said: String { rows.count > 1 ? "These \(rows.count): \(note)" : "" }
+}
+
+func ctxSmallSame(_ text: String) -> String { text.replacingOccurrences(of: "\u{201C}[^\u{201D}]*\u{201D}", with: "\u{201C}\u{201D}", options: .regularExpression) }
+
+func ctxSmallRuns(_ rows: [CtxSmall]) -> [CtxSmallRun] {
+	rows.reduce(into: [CtxSmallRun]()) { runs, r in
+		if let last = runs.last?.rows[0], last.note == r.note, last.scope == r.scope, ctxSmallSame(last.text) == ctxSmallSame(r.text) { runs[runs.count - 1].rows.append(r) }
+		else { runs.append(CtxSmallRun(rows: [r])) }
+	}
+}
+
 func ctxSmallTitle(_ n: Int) -> String { "\(n) small thing\(n == 1 ? "" : "s") Garrick could not tidy" }
 
 extension ContextModel {
@@ -88,8 +105,12 @@ struct ContextClosedView: View {
 		if !rows.isEmpty {
 			DisclosureGroup(isExpanded: m.lowerOpenBinding("small")) {
 				VStack(alignment: .leading, spacing: 0) {
-					ForEach(rows.prefix(m.smallMost)) { r in
-						ContextSmallRowView(m: m, r: r)
+					ForEach(ctxSmallRuns(Array(rows.prefix(m.smallMost)))) { run in
+						if !run.said.isEmpty {
+							Text(verbatim: run.said).font(.caption).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+								.padding(.top, 8).padding(.bottom, 2).accessibilityIdentifier("ctx-small-note")
+						}
+						ForEach(run.rows) { r in ContextSmallRowView(m: m, r: r, alone: run.said.isEmpty) }
 						Divider()
 					}
 					if rows.count > m.smallMost {
@@ -99,7 +120,7 @@ struct ContextClosedView: View {
 				}
 				.padding(.top, 4)
 			} label: {
-				Text(verbatim: ctxSmallTitle(rows.count)).font(.callout).foregroundColor(.secondary)
+				Text(verbatim: ctxSmallTitle(rows.count)).font(.callout).foregroundColor(PageMeasure.soft)
 			}
 			.accessibilityIdentifier("ctx-small")
 			.padding(.top, 6)
@@ -110,25 +131,30 @@ struct ContextClosedView: View {
 struct ContextSmallRowView: View {
 	@ObservedObject var m: ContextModel
 	var r: CtxSmall
+	var alone = true          // the reason stands under the sentence; in a run it stands once, above the rows
 	var body: some View {
 		let busy = m.smallBusy[r.id] != nil
-		VStack(alignment: .leading, spacing: 4) {
-			Text(verbatim: r.text).font(.callout).fixedSize(horizontal: false, vertical: true)
-			Text(verbatim: r.note).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-small-note")
-			if let said = m.smallSaid[r.id] {
-				Text(verbatim: said).font(.caption).foregroundColor(StInk.warning).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-small-said")
+		HStack(alignment: .top, spacing: 10) {
+			VStack(alignment: .leading, spacing: 2) {
+				Text(verbatim: r.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+				if alone { Text(verbatim: r.note).font(.caption).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-small-note") }
+				if let said = m.smallSaid[r.id] {
+					Text(verbatim: said).font(.caption).foregroundColor(StInk.warning).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-small-said")
+				}
 			}
+			Spacer(minLength: 0)
 			if !r.choices.isEmpty {
-				HStack(spacing: 8) {
+				HStack(spacing: 6) {
+					if busy { ProgressView().controlSize(.small).accessibilityIdentifier("ctx-small-progress") }
 					ForEach(r.choices) { c in
 						Button(c.label) { m.smallPress(r, c) }.controlSize(.small).disabled(busy).help(c.does).accessibilityIdentifier("ctx-small-" + c.id)
 					}
-					if busy { ProgressView().controlSize(.small).accessibilityIdentifier("ctx-small-progress") }
 				}
+				.fixedSize()
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.padding(.vertical, 6)
+		.padding(.vertical, 4)
 		.accessibilityElement(children: .contain)
 		.accessibilityIdentifier("ctx-small-row")
 	}

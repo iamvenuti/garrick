@@ -1707,6 +1707,9 @@ def case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere(d, f
         said = {i["value"] or i["label"] for i in d.ask("axtree")["items"]}
         for r in st["lower"]["small"]:
             assert r["text"] in said and r["note"] in said, "a row is not drawn whole: %s" % r
+        feed(d, small_doc(fq, vc, SMALL_ROWS + [("Zones/Work/Acme Review/Four.md",) + SMALL_ROWS[0][1:]]))       # two that say the same: the reason once, above them
+        notes = lambda: [i["value"] or i["label"] for i in d.ask("axtree")["items"] if i["ident"] == "ctx-small-note"]
+        d.wait(lambda: len(notes()) == 3 and any(n.startswith("These 2: ") for n in notes()), 10, "one reason for two rows")
         by = seeds.queues(fq)["Zones/Work"][:2]
         feed(d, small_doc(fq, vc, SMALL_ROWS, {"Zones/Work": by}))
         st = state(d)

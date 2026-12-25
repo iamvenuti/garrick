@@ -589,7 +589,7 @@
     "cli todo.py --today": "value",
     "cli todo.py --yes": "action='store_true'",
     "cli todo.py --zone": "required=True",
-    "cli todo.py command": "choices=('expire', 'archive', 'tidy', 'all', 'oldest', 'digest', 'distil', 'proposals', 'followup')",
+    "cli todo.py command": "choices=('expire', 'archive', 'tidy', 'all', 'oldest', 'finished', 'digest', 'distil', 'proposals', 'followup')",
     "cli todo_sweep.py": "command --workspace --zone",
     "cli todo_sweep.py --brief-lines": "default=8 type=int",
     "cli todo_sweep.py --digest": "action='store_true'",

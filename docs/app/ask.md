@@ -1,4 +1,4 @@
-# Ask
+# Ask, in detail
 
 The Ask box takes a question or a short request in your own words. It answers from your records, and opens, parks or adds things for you.
 

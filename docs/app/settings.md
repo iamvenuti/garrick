@@ -1,4 +1,4 @@
-# Settings and notifications
+# Settings and notifications, in detail
 
 Settings is where you choose how the App looks, what it tells you about and what Garrick may do by itself.
 

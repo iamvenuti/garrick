@@ -1,0 +1,23 @@
+# Keep your actions
+
+Everything you have to do is in one list for each side of your life, such as Work and Personal.
+
+## How actions get there
+
+- **You say it.** "Add call Dana to Acme for Friday."
+- **You type it.** Press *Add* on the Todo tab.
+- **Garrick finds it.** When you file a meeting or wrap a piece of work, the actions in it join the list.
+
+## Ask about them
+
+- "What do I owe Dana?"
+- "What's due this week?"
+- "What am I waiting on?"
+
+## Finish them
+
+Tick the box on the Todo tab, or say "tick the Dana line". If you tick the wrong one, untick it under *Done today*.
+
+Late actions also show on the Overview, so you see them without looking for them.
+
+More: [the Todo tab](../use/todo.md).

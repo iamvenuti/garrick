@@ -543,7 +543,7 @@ class WrapAsACommandTest(unittest.TestCase):
         self.assertEqual([], found)
 
     def test_the_commands_and_first_session_pages_and_concepts_say_one_command_carries_the_steps(self):
-        for page in ("docs/commands.md", "docs/first-session.md", "docs/concepts.md"):
+        for page in ("docs/commands.md", "docs/first-session-in-detail.md", "docs/concepts.md"):
             flat = " ".join((REPO / page).read_text(encoding="utf-8").split())
             self.assertIn("System/tools/wrap.py", flat, page)
         commands = " ".join((REPO / "docs" / "commands.md").read_text(encoding="utf-8").split())

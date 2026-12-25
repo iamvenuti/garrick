@@ -302,7 +302,7 @@ class FirstSessionTest(unittest.TestCase):
     """The page a beginner reads no longer teaches Garrick's vocabulary first."""
 
     def setUp(self):
-        self.text = (REPO / "docs" / "first-session.md").read_text(encoding="utf-8")
+        self.text = (REPO / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
 
     def test_the_old_request_is_gone(self):
         for gone in ("Create a project called Supplier Review in Work, for the party acme",

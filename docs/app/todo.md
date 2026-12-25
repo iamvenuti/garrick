@@ -1,4 +1,4 @@
-# Todo
+# Todo, in detail
 
 The Todo tab lists every open action in your zones. You can tick one, give it a date or add a new one here.
 

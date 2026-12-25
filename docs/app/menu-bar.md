@@ -1,4 +1,4 @@
-# Menu bar, panel and Finder
+# Menu bar, panel and Finder, in detail
 
 Garrick is also in the menu bar, in a small panel you can call from any app, and in the Finder.
 

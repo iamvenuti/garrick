@@ -1,4 +1,4 @@
-# Explore
+# Explore, in detail
 
 Explore draws your notes and the links between them, so you can look around and find a note by its name.
 

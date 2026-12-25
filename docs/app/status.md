@@ -1,4 +1,4 @@
-# Status
+# Status, in detail
 
 The Status tab shows whether Garrick itself is working: the check, your scheduled jobs and what they spend.
 

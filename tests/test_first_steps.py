@@ -239,10 +239,11 @@ class TheWords(unittest.TestCase):
         self.steps = re.findall(r'FirstStep\(title: "([^"]+)", say: (nil|"[^"]*"), line: "([^"]*)",\s*guide: "([^"]+)"\)', swift)
         self.assertEqual(4, len(self.steps), "the card lists four steps")
         self.page = (ROOT / "docs" / "first-session.md").read_text(encoding="utf-8")
+        self.detail = (ROOT / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
 
     def test_the_guide_gives_the_same_four_steps_in_the_same_words(self):
-        self.assertIn("\n## The four steps\n", self.page)
-        section = self.page.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("\n## The four steps\n", self.detail)
+        section = self.detail.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0]
         items = re.findall(r"^\d\. (.+)$", section, re.M)
         self.assertEqual(4, len(items))
         for (title, say, line, _), item in zip(self.steps, items):
@@ -256,7 +257,7 @@ class TheWords(unittest.TestCase):
         swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
         said = "Say these to your assistant."
         self.assertIn('Text("%s")' % said, swift)
-        self.assertIn(said, self.page.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0])
+        self.assertIn(said, self.detail.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0])
         self.assertEqual(["Ask for something you need", "Give Garrick one conversation", "Save where you stand", "Come back to it"], [s[0] for s in self.steps])
         self.assertEqual(("with your notes", "Press Resume on the row of the work you saved."), (self.steps[1][2], self.steps[3][2]))
 

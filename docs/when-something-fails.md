@@ -1,4 +1,4 @@
-# When something fails
+# When something fails, in detail
 
 Every failure the app can show has one plain sentence and one next step. The tool's own text, the command it ran and any failure count sit under *Details*, closed until you open it, and nothing is dropped. A failure this list does not name says *This did not finish.*, with *Details*. The page and the notification line say a change is saved only after the operation record, `operations.jsonl`, holds its commit.
 

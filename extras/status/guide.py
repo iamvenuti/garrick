@@ -57,14 +57,34 @@ PREFIX = "guide-"
 # does not list goes at the end of Add-ons when it is in docs/extras/, and at the end of How it works otherwise; the extras pages follow
 # docs/extras/index.md, in the order it links them.
 USE, ADVANCED = "Use Garrick", "Advanced"
-ADDONS, HOW = "Add-ons", "How it works"
-PARTS = ((USE, (("Start here", ("using-the-app", "first-session", "example")),
-                ("Everyday work", ("everyday/find", "everyday/correct")),
-                ("The Garrick App", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar")),
-                ("Your workspace", ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely")))),
-         (ADVANCED, ((ADDONS, ("extras/index",)),
-                     ("Set up and command line", ("first-steps", "terminal-setup", "guided-session", "app/setup", "commands", "machines", "harnesses")),
-                     (HOW, ("architecture", "enforced", "read-guard", "app/actions")))))
+MAP, ADDONS, HOW = "map.md", "Set up and add-ons", "The map"
+PARTS = ((USE, (("Start here", ("using-the-app", "use/arranged", "first-session")),
+                ("Everyday work", ("everyday/open-and-wrap", "everyday/actions", "everyday/calls-and-mail", "everyday/find", "everyday/correct")),
+                ("The app, screen by screen", ("use/overview", "use/todo", "use/context", "use/status", "use/ask", "use/explore", "use/settings", "use/menu-bar")),
+                ("Your workspace", ("use/words", "use/walls", "use/update", "use/when-wrong")))),
+         # The groups of *Advanced* are the parts of the picture on the map page, by the same names: each is a heading there.
+         (ADVANCED, ((HOW, ("map", "architecture")),
+                     ("The Garrick App", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar",
+                                          "when-something-fails", "app/setup")),
+                     ("Where you work", ("harnesses", "extras/cmux", "extras/obsidian", "extras/toolkit")),
+                     ("Agent framework", ("commands", "enforced", "read-guard")),
+                     ("Garrick runtime", ("app/actions",)),
+                     ("The record", ("concepts", "principles", "context")),
+                     ("Inbox", ("extras/ways-in", "extras/meeting-recorder")),
+                     ("Scheduled jobs", ("extras/scheduled-jobs",)),
+                     ("Remote access", ("extras/remote-access", "extras/telegram", "extras/channels", "extras/phone-access", "machines")),
+                     (ADDONS, ("first-steps", "terminal-setup", "guided-session", "first-session-in-detail", "example", "try-it-safely", "updating", "extras/index")))))
+# Where each part stands in docs/architecture/solution.png, as (left, top, width, height) on a picture of MAP_SIZE. The links over the picture
+# and the small map at the top of each page of *Advanced* are both drawn from this.
+MAP_SIZE = (2296, 1606)
+MAP_BOXES = {"The Garrick App": ((676, 160, 438, 144),),
+             "Where you work": ((109, 160, 445, 144), (1237, 160, 410, 144), (109, 1267, 1763, 130)),
+             "Agent framework": ((143, 413, 342, 732),),
+             "Garrick runtime": ((533, 413, 642, 253),),
+             "The record": ((533, 772, 642, 372),),
+             "Inbox": ((1302, 830, 311, 110), (1961, 813, 308, 144)),
+             "Scheduled jobs": ((1302, 1028, 311, 110),),
+             "Remote access": ((1302, 471, 311, 137), (1691, 434, 181, 212), (1961, 468, 308, 144))}
 SECTIONS = tuple(group for _, groups in PARTS for group in groups)
 POINTERS = ("getting-started.md", "extras/status-page.md")      # pages kept for old links, which only say where their text went: no line in the contents, and a link to one opens it
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
@@ -520,6 +540,25 @@ class Docs:
         return title, body, r.headings
 
 
+def small_map(part: str) -> str:
+    """The line at the top of a page of *Advanced*: the map in small with `part` lit, and its name. Both lead to that part on the map page."""
+    if part not in MAP_BOXES:
+        return ""
+    rects = "".join('<rect x="%d" y="%d" width="%d" height="%d" rx="24"%s/>' % (box + (' class="on"' if name == part else "",))
+                    for name, boxes in MAP_BOXES.items() for box in boxes)
+    return ('<p class="gd-where"><a href="#%s"><svg viewBox="80 130 2220 1300" aria-hidden="true">%s</svg><span>On the map: <b>%s</b></span></a></p>'
+            % (E(page_id(MAP, slug(part))), rects, E(part)))
+
+
+def map_links(body: str) -> str:
+    """The map page with a link over each part of its picture."""
+    w, h = MAP_SIZE
+    spots = "".join('<a class="gd-spot" href="#%s" title="%s" aria-label="%s" style="left:%.2f%%;top:%.2f%%;width:%.2f%%;height:%.2f%%"></a>'
+                    % (E(page_id(MAP, slug(name))), E(name), E(name), 100 * x / w, 100 * y / h, 100 * bw / w, 100 * bh / h)
+                    for name, boxes in MAP_BOXES.items() for x, y, bw, bh in boxes)
+    return re.sub(r'(<img src="[^"]*"[^>]*>)', lambda m: '<span class="gd-map">%s%s</span>' % (m.group(1), spots), body, count=1)
+
+
 def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
     """The Guide tab: (its body, what goes at the end of the page). The
     contents, a search field and each page are the text of a script element
@@ -534,6 +573,11 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
     toc, articles = [], []
     order = contents(docs, pages)
     line = [p for _, names in order for p in names]
+    if MAP in rendered:
+        for part, names in order:
+            for p in names:
+                name, body, heads = rendered[p]
+                rendered[p] = (name, map_links(body) if p == MAP else body.replace("</h1>", "</h1>" + small_map(part), 1), heads)
 
     def beside(p: str) -> str:
         """The links to the page before and the page after, at a page's foot. A pointer page has no place in the line, so it has none."""
@@ -608,6 +652,10 @@ GUIDE_CSS = r"""
 .gd-page code{font:var(--fs-meta)/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 .gd-page pre{background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow:auto}
 .gd-page pre code{border:0;padding:0;background:none;white-space:pre}
+.gd-where{margin:-4px 0 18px;font-size:var(--fs-meta)}.gd-where a{display:inline-flex;align-items:center;gap:12px;color:var(--ink2)}
+.gd-where svg{width:112px;height:66px;flex:none}.gd-where rect{fill:var(--raise);stroke:var(--muted);stroke-width:10}.gd-where rect.on{fill:var(--accent);stroke:var(--accent)}
+.gd-map{display:block;position:relative}.gd-map img{display:block;border:0!important}.gd-spot{position:absolute;border-radius:8px}
+.gd-spot:hover,.gd-spot:focus-visible{outline:3px solid var(--accent);outline-offset:2px;background:rgba(61,114,224,.12)}
 .gd-page img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--line)}
 .gd-page blockquote{margin:12px 0;padding:2px 16px;border-left:3px solid var(--accent);color:var(--ink2);background:var(--wash);border-radius:0 8px 8px 0}
 .gd-page ul,.gd-page ol{padding-left:22px}.gd-page li{margin:3px 0}

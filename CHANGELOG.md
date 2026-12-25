@@ -4,18 +4,18 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
-The nightly to-do sweep no longer brings back actions you finished. When you open a thread, Garrick tells you about work a session left without a wrap and offers to save it. The Guide now has a page for each screen of the app, and a handful of small faults are gone.
+The nightly to-do sweep no longer brings back actions you finished. When you open a thread, Garrick tells you about work a session left without a wrap and offers to save it. The Guide now starts with short pages for everyday use, and a handful of small faults are gone.
 
 ### Added
 
 - "Open X" notices work that nobody wrapped. If a session worked on that thread in the last seven days and ended with no wrap or checkpoint after its last change, Garrick says so in one sentence, with the day and the time, and asks if you want a checkpoint from it. Your assistant reads the session only after you say yes. What it takes goes into the thread as a checkpoint: unconfirmed, with the session named in each item, and never into *Resume here* or your to-do list. If you say no, that session is not offered again unless it goes on. This works at the Mac only, for Claude Code and Codex, while the assistant still keeps its record of the session. Your assistant has to look for it: in our tries a small model skipped that step in about half of the opens, and then you hear nothing (#932).
 - That offer stops at walls. A script decides before your assistant sees a word. If the session named another walled zone, or a party, a person or a meeting there, or could have read there, you hear once that a wall holds some material back. When in doubt it holds, so a harmless session can be held too. It says nothing about a session that is still running, one a job started, or one too large to look at in time. [Claude Code and Codex](docs/harnesses.md#what-has-been-tested) lists what it does not find.
-- Two pages in the Guide, under *Everyday work*: *Find something* and *Correct something* (#957).
-- The architecture page ends with a detailed picture of the whole system: what is Garrick, what is a third-party tool, what is yours, what runs outside your Mac, and where the wall check sits.
 
 ### Changed
 
-- The Guide has a page for each screen of the app: Overview, Todo, Context, Status, Ask, Explore, Settings, and the menu bar. They replace one page of 53,000 words. The text is the same, and old links and headings still lead to it. What only someone changing Garrick's code needs is now in `docs/decisions/` in the repository (#957).
+- The first part of the Guide, *Use Garrick*, is now short enough to read: 20 pages, each about a minute, with what you do on each screen and in a normal day, and pictures of how zones, projects and threads fit together. The long text is under *Advanced*, with a page for each screen in place of one page of 53,000 words. Old links and headings still lead to it.
+- *Advanced* opens on a map: a picture of the whole system. Click a part to read about it. Each detailed page about a part shows where it is on the map.
+- What only someone changing Garrick's code needs is now in `docs/decisions/` in the repository (#957).
 - The Context tab says when a question about one of your wikis changed since the last check: "2 questions changed since the last check." Until now such a question left the tab for up to an hour with no sign. *Check these now* runs the check, and the question comes back when it ends. The number does not count as something that needs you (#947).
 - The list of jobs in Status shows each job's title first, with its technical name in the small line below (#992).
 - *Leave it as it is* and *Leave it* were one answer with two names. It is *Leave it* everywhere now.

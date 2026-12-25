@@ -27,7 +27,7 @@ cd ~/Garrick-demo
 claude
 ```
 
-Or run `codex` in that folder. Say “what's open”, then try the [fictional wall exercise](first-session.md#try-the-wall-with-fictional-data).
+Or run `codex` in that folder. Say “what's open”, then try the [fictional wall exercise](first-session-in-detail.md#try-the-wall-with-fictional-data).
 
 Back in `~/garrick-source`, run:
 

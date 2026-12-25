@@ -1,0 +1,29 @@
+# Ask
+
+Press ⌘G in any app. A small box opens. Type, and press Return.
+
+## Ask a question
+
+- "Where does Pricing stand?"
+- "What did Dana say about the quote?"
+- "What do I owe Dana?"
+
+Garrick answers from your own notes, in a few sentences, and names the notes it used. Open one when the answer matters.
+
+## Get something done
+
+- "Open Pricing."
+- "Add call Dana to Acme for Friday."
+- "Note for Pricing: Dana can move to 450."
+- "Park the launch video."
+
+It does not send or delete anything unless you say yes.
+
+## Good to know
+
+- Escape hides the box, and your conversation stays in it.
+- *New conversation* starts again from nothing.
+- You can dictate into it. Choose how in Settings, under *Ask*.
+- If ⌘G is taken by another app, choose another key in the same place.
+
+More: [Ask in detail](../app/ask.md).

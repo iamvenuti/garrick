@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 GUIDE = REPO / "extras" / "status" / "guide.py"
 SCREENS = ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")     # the App, screen by screen (#957)
-EVERYDAY = ("find", "correct")                                                                      # the tasks of *Everyday work* that had no page (#957)
+EVERYDAY = ("open-and-wrap", "actions", "calls-and-mail", "find", "correct")
 SPLIT = "extras/status-page.md"                                                                     # the page the App's text was on, now a pointer
 
 
@@ -98,7 +98,8 @@ class TheGuidesOwnPage(unittest.TestCase):
         docs = self.ws.joinpath(*self.gd.DOCS)
         pages = self.gd.doc_pages(docs)
         order = self.gd.contents(docs, pages)
-        self.assertEqual(["app/%s.md" % n for n in SCREENS], dict(order)["The Garrick App"])
+        self.assertEqual(["app/%s.md" % n for n in SCREENS], dict(order)["The Garrick App"][:len(SCREENS)])
+        self.assertEqual(["use/%s.md" % n for n in SCREENS], dict(order)["The app, screen by screen"])
         listed = [p for _, names in order for p in names]
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(sorted(set(pages) - set(self.gd.POINTERS)), sorted(listed))
@@ -132,12 +133,46 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertIn('<div class="gd-part"><h2>Use Garrick</h2>', use)
         self.assertNotIn("<details", use)
         use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
-        self.assertEqual(["using-the-app", "first-session", "example"], use_pages[:3])          # the example is in Start here
-        for page in ["everyday-%s" % n for n in EVERYDAY] + ["app-%s" % n for n in SCREENS] + ["concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"]:
+        self.assertEqual(["using-the-app", "use-arranged", "first-session"], use_pages[:3])
+        for page in ["everyday-%s" % n for n in EVERYDAY] + ["use-%s" % n for n in SCREENS] + ["use-words", "use-walls", "use-update", "use-when-wrong"]:
             self.assertIn(page, use_pages)
-        for page in ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
+        for page in ["app-%s" % n for n in SCREENS]:
+            self.assertIn(page, adv_pages)
+        self.assertEqual("map", adv_pages[0])
+        for page in ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely", "example", "first-session-in-detail", "first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
                      "app-setup", "architecture", "enforced", "read-guard", "app-actions", "extras-index", "extras-cmux"):
             self.assertIn(page, adv_pages)
+
+    def test_the_map_leads_to_every_part_and_every_page_of_advanced(self):
+        """The picture's parts, the groups of *Advanced* and the headings of the map page are the same, and the map links each page once."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        text = (docs / self.gd.MAP).read_text(encoding="utf-8")
+        groups = [title for part, gs in self.gd.PARTS if part == self.gd.ADVANCED for title, _ in gs if title != self.gd.HOW]
+        self.assertEqual(groups, re.findall(r"(?m)^## (.+)$", text))
+        self.assertEqual(set(groups) - {self.gd.ADDONS}, set(self.gd.MAP_BOXES))
+        order = dict(self.gd.contents(docs, self.gd.doc_pages(docs)))
+        for title in groups:
+            under = text.split("\n## %s\n" % title, 1)[1].split("\n## ", 1)[0].split("\nRead: ", 1)[1]
+            linked = re.findall(r"\]\(([^)#]+)\)", under)
+            missing = set(order[title]) - set(linked)
+            self.assertEqual({"extras/every-extra.md"} if title == self.gd.ADDONS else set(), missing, title)
+
+    def test_a_page_of_advanced_says_where_it_is_on_the_map(self):
+        page = self.gd.page(self.ws)
+        ids = set(re.findall(r' id="([^"]+)"', page))
+        spots = re.findall(r'<a class="gd-spot" href="#([^"]+)"', page)
+        self.assertEqual(sum(len(b) for b in self.gd.MAP_BOXES.values()), len(spots))
+        self.assertLessEqual(set(spots), ids)
+        article = page.split('id="guide-concepts"', 1)[1].split("</article>", 1)[0]
+        self.assertIn('<a href="#guide-map--the-record">', article)
+        self.assertEqual(len(self.gd.MAP_BOXES["The record"]), article.count(' class="on"'))
+        self.assertNotIn("gd-where", page.split('id="guide-use-words"', 1)[1].split("</article>", 1)[0])
+
+    def test_the_picture_is_the_size_the_boxes_are_measured_on(self):
+        import struct
+        head = (REPO / "docs" / "architecture" / "solution.png").read_bytes()[:24]
+        w, h = struct.unpack(">II", head[16:24])
+        self.assertAlmostEqual(self.gd.MAP_SIZE[0] / self.gd.MAP_SIZE[1], w / h, places=2)
 
     def test_a_search_opens_the_folded_part(self):
         """The search reads both parts and, while it has words, opens *Advanced*; Use Garrick stays first in the page's order."""

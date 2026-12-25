@@ -1,4 +1,4 @@
-# Context
+# Context, in detail
 
 The Context tab is where Garrick asks you what only you can decide, one question at a time. It also lists what it tidied by itself, with Undo.
 

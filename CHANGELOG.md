@@ -13,7 +13,7 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 
 ### Changed
 
-- The first part of the Guide, *Use Garrick*, is now short enough to read: 20 pages, each about a minute, with what you do on each screen and in a normal day, and pictures of the main screens and of how zones, projects and threads fit together. The long text is under *Advanced*, with a page for each screen in place of one page of 53,000 words. Old links and headings still lead to it.
+- The first part of the Guide, *Use Garrick*, is now short enough to read: 20 pages, each about a minute, with what you do on each screen and in a normal day, and pictures of the main screens and of how zones, projects and threads fit together. The long text is under *Advanced*, with a page for each screen in place of one page of 53,000 words. An old link to a page still opens it. A link to a section of *Your first session* or *The Garrick App* can open the top of the short page, which leads to the detail.
 - *Advanced* opens on a map: a picture of the whole system. Click a part to read about it. Each detailed page about a part shows where it is on the map.
 - What only someone changing Garrick's code needs is now in `docs/decisions/` in the repository (#957).
 - The Context tab says when a question about one of your wikis changed since the last check: "2 questions changed since the last check." Until now such a question left the tab for up to an hour with no sign. *Check these now* runs the check, and the question comes back when it ends. The number does not count as something that needs you (#947).

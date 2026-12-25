@@ -330,6 +330,12 @@ for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", 
 for _key in ("template/System/tools/check.py", "template/System/tools/extra_manifest.py", "tests/test_check_extras.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_check_extras"]
 
+# 0.108.0 (recover-01080, #932): the offer at "open X" reads what recall_sessions.py parses and writes through scaffold.py; its step is in open.md.
+for _key in ("template/System/tools/recover.py", "template/System/tools/recall_sessions.py", "template/System/tools/scaffold.py",
+             "template/System/tools/wrap_lock.py", "template/System/skills/threads/reference/open.md", "tests/recover_fixture.py",
+             "tests/old_recall_sessions_01070.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recover"]
+
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",

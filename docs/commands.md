@@ -469,6 +469,17 @@ python3 System/tools/recall.py extract [--limit SECONDS] # write new Claude Code
 - **Past sessions.** Claude Code deletes its transcripts after 30 days unless `cleanupPeriodDays` says otherwise, and the `setup` skill offers to raise it. `recall.py extract` writes what the user said, what the assistant said and each command it ran, with its exit status as one short line after it, to `<YYMMDD> - <session id>.md` (it carries no project: what a session read can be known only from what it typed, and a command can reach another project in more ways than any reading of it can name; a workspace path that names no place drops the session) in the gitignored `.sessions/` folder of the zone the session was opened in. Tool output and everything loaded into the session (rules, context, memory index) are left out, and anything shaped like a key, a token or a password is masked. A session opened in a zone searches the past sessions of that zone and of open zones; one opened at the workspace root searches all of them; and a `project:` line in an older session file is not trusted. A session opened at the root or in `System/` goes to `System/.sessions/`. A session whose folder cannot be placed plainly goes nowhere. Each `.sessions/` folder keeps `index.json`, which says for each transcript the size and the time it had when its copy was written, and the copy's file name, and no text. The extract looks at every transcript's size and time first and reads only the ones that are new or have grown, newest first; a missing or unreadable index means it reads them all, as it did before. With `--limit SECONDS` a run that reaches the limit stops before it reads the next transcript: if it wrote any session it says `partial, N written, the rest next night` and exits 0, and if it wrote none it exits 124. With the [scheduled jobs](extras/scheduled-jobs.md#the-nightly-job) extra, the nightly job extracts new sessions and builds the indexes.
 - **The check** reports an index or a `.sessions/` file that is staged or committed.
 
+## Recover work from a session nobody wrapped
+
+"Open X" runs this by itself and asks you before it reads anything.
+
+```sh
+python3 System/tools/recover.py offer --zone Work --project Acme [--thread Pricing]              # one sentence, or nothing
+python3 System/tools/recover.py read --zone Work --project Acme [--thread Pricing] --session ID   # after a yes
+python3 System/tools/recover.py no --zone Work --project Acme [--thread Pricing] --session ID     # do not offer it again
+python3 System/tools/recover.py save < items.json   # the items, through scaffold.py checkpoint
+```
+
 ## The two memories
 
 `Wikis/Meetings/` and `Wikis/Knowledge/` are empty after install. Their schemas (what a page needs, where raw material goes, what must never cross between them) are in each folder's own `AGENTS.md`.

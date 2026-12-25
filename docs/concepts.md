@@ -50,7 +50,7 @@ The `### Checkpoint` block a session writes under [Resume here](#resume-here) as
 
 What a checkpoint does not cover, and nothing pretends otherwise:
 
-- work done after the last checkpoint and before the session ended. "Open X" says the time the checkpoint covers, so the gap is visible rather than claimed;
+- work done after the last checkpoint and before the session ended. "Open X" says the time the checkpoint covers, so the gap is visible rather than claimed. At the Mac, "open X" also offers a checkpoint from that session while its transcript is still there: see [Claude Code and Codex](harnesses.md#what-has-been-tested);
 - a session in which none of the three things happened: there is nothing to record and no block;
 - an assistant that does not load the rule. It is asked, not enforced: see [What is enforced, and what is asked](enforced.md), and [Claude Code and Codex](harnesses.md#what-has-been-tested) for what has been checked in each;
 - a workspace installed before the tool existed. The assistant says so once, and "wrap it" before you leave is what saves the place;

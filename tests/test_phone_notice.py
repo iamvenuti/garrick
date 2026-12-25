@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,21 @@ def _load(name, path):
     return mod
 
 
+def clean_away(tmp):
+    """Remove the test's folder. The message goes out in a process of its own, which may still write its record there when the
+    test has seen what it needs: try again until it has ended."""
+    until = time.time() + 15
+    while True:
+        try:
+            if os.path.isdir(tmp.name):          # an older Python's second cleanup() does nothing after a first one that failed
+                shutil.rmtree(tmp.name)
+            return tmp.cleanup()
+        except OSError:
+            if time.time() > until:
+                raise
+            time.sleep(0.1)
+
+
 def iso(t):
     return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -90,7 +106,7 @@ class FakeBot:
 class Case(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        self.addCleanup(clean_away, tmp)
         self.base = Path(tmp.name).resolve()
         self.ws = self.base / "Workspace"
         build_workspace(self.ws)

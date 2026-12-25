@@ -1236,12 +1236,12 @@ class TestTheDocsSayOneJob(unittest.TestCase):
         self.assertGreater(seen, 20)
 
     def test_the_pages_that_describe_the_switch_name_both_ways(self):
-        for rel in ("docs/commands.md", "docs/concepts.md", "docs/extras/status-page.md",
+        for rel in ("docs/commands.md", "docs/concepts.md", "docs/app/overview.md",
                     "template/System/skills/threads/reference/lifecycle.md"):
             text = (REPO / rel).read_text(encoding="utf-8")
             self.assertIn("separate jobs", text, rel)
             self.assertIn("one job", text, rel)
-        for rel in ("docs/commands.md", "docs/extras/status-page.md"):
+        for rel in ("docs/commands.md", "docs/app/overview.md"):
             text = (REPO / rel).read_text(encoding="utf-8")
             self.assertIn("Split into separate jobs…", text, rel)
             self.assertIn("Join into one job…", text, rel)

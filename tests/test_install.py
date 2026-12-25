@@ -287,7 +287,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("System/garrick-docs/concepts.md", git(self.root, "ls-files"))
         # The pages and the images they show; a file a page only links to stays on GitHub.
         self.assertIn("extras/status-page.md", shipped)
-        self.assertIn("assets/status-graph.png", shipped)                     # extras/status-page.md shows it
+        self.assertIn("assets/status-graph.png", shipped)                     # app/explore.md shows it
         self.assertIn("architecture/solution.png", shipped)                   # architecture.md shows it
         for left in ("architecture/overview.html", "architecture/overview.png", "architecture/solution.html",
                      "assets/social-preview.png",

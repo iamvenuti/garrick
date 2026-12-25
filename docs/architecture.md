@@ -27,7 +27,7 @@ Below that is **the full page**, in tabs, fewer when a tab has nothing to show:
 - **Context**: one card of what needs you, a line for each zone or wiki that holds something. Each line opens a queue where the questions your wikis and Nurture raise are answered one at a time.
 - **Guide**: these pages, as the release the workspace runs shipped them, in `System/garrick-docs/`.
 
-The Garrick App is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick App](extras/status-page.md).
+The Garrick App is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick App](app/overview.md).
 
 The layers below do not depend on it. Without the Garrick App, the same work is done by asking the assistant: "what's open", "park X", "process the inbox".
 
@@ -150,7 +150,7 @@ The cmux extra adds a tenth, `desk`, under [Where you work](#where-you-work).
 
 | Extra | Layer |
 |---|---|
-| [The Garrick App](extras/status-page.md), with its Mac app | Navigate and control |
+| [The Garrick App](app/overview.md), with its Mac app | Navigate and control |
 | [cmux](extras/cmux.md) and its `desk` skill, [the Garrick band](../extras/mods/README.md), [phone access](extras/phone-access.md) | Where you work |
 | [Obsidian](extras/obsidian.md), to browse the record as a linked vault; [ways in](extras/ways-in.md) and [a meeting recorder](extras/meeting-recorder.md), to feed it | The record |
 | [Scheduled jobs](extras/scheduled-jobs.md), which run the check, a script or an assistant on a schedule under a deny profile and spend caps; [the zone guard](../extras/hooks/README.md) | Underneath |

@@ -162,7 +162,7 @@ class TestNoLeftovers(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_page_says_the_app_draws_settings(self):
-        text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "app" / "settings.md").read_text(encoding="utf-8")
         self.assertIn("Settings window", text)
 
 

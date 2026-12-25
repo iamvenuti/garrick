@@ -687,6 +687,13 @@ TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
 for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_notes_mail"]
 
+# 0.108.0 (G1, #957): the App page, split by screen. Each page is read by the tests that read the old one.
+for _page in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar", "setup", "actions"):
+    TOUCH_MAP["docs/app/%s.md" % _page] = ["test_guide_page", "test_using_the_app", "test_wrap", "test_status_no_page"]
+for _page, _mods in (("overview", ["test_overview_review", "test_shell_native", "test_status_more", "test_layout"]), ("context", ["test_context_native"]),
+                     ("status", ["test_status_native"]), ("settings", ["test_settings_native"]), ("actions", ["test_page_action"])):
+    TOUCH_MAP["docs/app/%s.md" % _page] += _mods
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

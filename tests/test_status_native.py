@@ -205,7 +205,7 @@ class TestTheApp(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_page_of_the_status_docs_says_what_the_app_draws(self):
-        text = read(REPO / "docs" / "extras" / "status-page.md")
+        text = read(REPO / "docs" / "app" / "status.md")
         self.assertIn("Status tab", text)
         self.assertIn("the Status tab is drawn by the app too", text)
 

@@ -142,17 +142,23 @@ class KeptNames(unittest.TestCase):
             self.assertNotIn(flag, code)
 
 
+# What no page about the App says since 0.98.0: no page is built. Held against every page the App's text was split into (#957).
+APP_PAGE_GONE = ("on a page built with the graph", "The queue is built when the page is built",
+                 "rebuilds the page, which then draws the chosen colours",
+                 # L7's rest (0.98.0 confirmation)
+                 "The page is built into", "run as the page is built", "A rebuilt page",
+                 "when the page is built again", "which rebuilds the page")
+
+
 class NoPageBuildWords(unittest.TestCase):
     """L7 of the 0.98.0 review: the files a person opens to build the app, the status page's docs and the queue's own docstring
     no longer describe a page build."""
 
     GONE = {"extras/status/app/Garrick.swift": ("still writes status.html",),
             "extras/status/app/make-app.sh": ("rebuilds the page with them",),
-            "docs/extras/status-page.md": ("on a page built with the graph", "The queue is built when the page is built",
-                                           "rebuilds the page, which then draws the chosen colours",
-                                           # L7's rest (0.98.0 confirmation)
-                                           "The page is built into", "run as the page is built", "A rebuilt page",
-                                           "when the page is built again", "which rebuilds the page"),
+            **{"docs/app/%s.md" % n: APP_PAGE_GONE for n in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar", "setup", "actions")},
+            "docs/decisions/internals/app.md": APP_PAGE_GONE,
+            "docs/extras/status-page.md": APP_PAGE_GONE,
             "docs/extras/scheduled-jobs.md": ("`System/status/status.py`, the status extra's duties", "records effort and rebuilds the page"),
             "extras/status/finding_queue.py": ("status.py calls it first",)}
 

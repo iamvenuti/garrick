@@ -318,7 +318,7 @@ class WordsTest(unittest.TestCase):
 
     PAGES = ("README.md", "docs/commands.md", "docs/concepts.md", "docs/principles.md", "docs/architecture.md",
              "docs/decisions/internals/architecture.md",
-             "docs/extras/status-page.md", "docs/extras/cmux.md", "extras/mods/README.md", "extras/cmux/desk/SKILL.md",
+             "docs/app/overview.md", "docs/app/todo.md", "docs/app/context.md", "docs/app/status.md", "docs/app/ask.md", "docs/app/explore.md", "docs/app/settings.md", "docs/app/menu-bar.md", "docs/app/setup.md", "docs/app/actions.md", "docs/extras/status-page.md", "docs/extras/cmux.md", "extras/mods/README.md", "extras/cmux/desk/SKILL.md",
              "presentation/index.html", "docs/architecture/overview.html", "docs/architecture/solution.html")
 
     def test_no_page_mentions_a_stack_or_the_file_it_kept(self):
@@ -335,7 +335,7 @@ class WordsTest(unittest.TestCase):
             self.assertNotIn("thirty-second", text, page)
 
     def test_nothing_still_names_an_interrupt_or_an_interruption_as_a_verb(self):
-        for page in ("docs/concepts.md", "docs/extras/status-page.md"):
+        for page in ("docs/concepts.md", "docs/app/overview.md", "docs/app/todo.md", "docs/app/context.md", "docs/app/status.md", "docs/app/ask.md", "docs/app/explore.md", "docs/app/settings.md", "docs/app/menu-bar.md", "docs/app/setup.md", "docs/app/actions.md"):
             text = (REPO / page).read_text(encoding="utf-8")
             self.assertNotIn("or an interrupt confirms", text, page)
             self.assertNotIn("*Wake*, an interruption", text, page)

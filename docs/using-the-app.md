@@ -1,6 +1,6 @@
 # Using the Garrick App
 
-The Garrick App shows where your work stands and what waits for you. It is not where the work happens. It opens a piece of work in the app you work in, and you carry on there. This page is the short version. The [full reference](extras/status-page.md) has every detail.
+The Garrick App shows where your work stands and what waits for you. It is not where the work happens. It opens a piece of work in the app you work in, and you carry on there. This page is the short version. The [full reference](app/overview.md) has every detail.
 
 ## The Overview
 

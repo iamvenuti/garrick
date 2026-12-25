@@ -136,7 +136,7 @@ What "that's wrong, it's Y" does: `System/tools/correct.py` lists every live cop
 
 When an ingest or a lint finds something only you can answer, such as who decides, or which of two figures holds, it writes the question as a file in the wiki's `questions/` folder, `<YYMMDD> - <slug>.md`, and adds no line to the page. A question has the form of a short ask with one answer per option, plus `origin:`, the raw record that raised it, and `pages:`, the pages the answer would change. A Meetings question also carries the zone and parties of the pages it comes from, and the walls read it as they read a page. A Knowledge question carries neither, as nothing in Knowledge does. The schemas are in each wiki's `AGENTS.md`.
 
-You answer in your own words, in one line, and pick one of four outcomes. The **Context tab** in the Garrick App does it (see [the status page](extras/status-page.md#the-context-tab)), and so does the command line, with `page_action.py` in `System/status/`. Either way each write is one transaction: after it, `check.py` and the wiki lint are counted again, and if any count is worse every file goes back as it was, byte for byte, and a file the write made is removed:
+You answer in your own words, in one line, and pick one of four outcomes. The **Context tab** in the Garrick App does it (see [the status page](app/context.md#the-context-tab)), and so does the command line, with `page_action.py` in `System/status/`. Either way each write is one transaction: after it, `check.py` and the wiki lint are counted again, and if any count is worse every file goes back as it was, byte for byte, and a file the write made is removed:
 
 - **Answer** (`question-answer`) files your sentence first, word for word, with the question and the date, as `raw/answers/<YYMMDD> - <slug>.md` in the same wiki. Only then does the question say `status: answered` and `answer:` point at that record. A raw answer is never edited, and a name already taken is never written over: the next free one is used, or the action refuses. If the question cannot be updated after the record is filed, the record stays and the error is said.
 - **Later** (`question-later`) puts it off to a day you give, `status: later` and `later:`.
@@ -305,7 +305,7 @@ Optional tools the repository ships in `extras/` for a workspace to take on, suc
 
 ### The Garrick App
 
-The one frontend of a workspace: the control panel over your zones, projects and threads, shown in the Mac app, and not where the work happens, since it opens a piece of work in the app you work in. It is the Mac app, which draws every tab itself from the workspace's own files through its read helper; no page is built since 0.98.0. It opens on your work, with tabs for Overview, Todo, Status and the [Guide](#the-guide). Its buttons can also act, such as the state chip on a card that parks or wakes a thread, or the box that ticks a Todo line, each through one declared operation and committed in the zone; a button that only copies a phrase hands it to your assistant. Its code keeps the old name, the status page, in `extras/status/`. See [the Garrick App](extras/status-page.md).
+The one frontend of a workspace: the control panel over your zones, projects and threads, shown in the Mac app, and not where the work happens, since it opens a piece of work in the app you work in. It is the Mac app, which draws every tab itself from the workspace's own files through its read helper; no page is built since 0.98.0. It opens on your work, with tabs for Overview, Todo, Status and the [Guide](#the-guide). Its buttons can also act, such as the state chip on a card that parks or wakes a thread, or the box that ticks a Todo line, each through one declared operation and committed in the zone; a button that only copies a phrase hands it to your assistant. Its code keeps the old name, the status page, in `extras/status/`. See [the Garrick App](app/overview.md).
 
 ### View model
 
@@ -317,23 +317,23 @@ One small helper process that the Mac app starts to read your workspace, and the
 
 ### Usage counts
 
-The Mac app's count of which cards you open: a card's name, a day and a number, on this Mac only, with no path, name, zone or text, and no copy anywhere else. A setting turns it off, and `System/tools/usage.py` prints it. Decided in [#651](https://github.com/iamvenuti/garrick/issues/651). See [Counting which cards you open](extras/status-page.md#counting-which-cards-you-open).
+The Mac app's count of which cards you open: a card's name, a day and a number, on this Mac only, with no path, name, zone or text, and no copy anywhere else. A setting turns it off, and `System/tools/usage.py` prints it. Decided in [#651](https://github.com/iamvenuti/garrick/issues/651). See [Counting which cards you open](app/settings.md#counting-which-cards-you-open).
 
 ### The Mac app
 
-*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](extras/status-page.md#a-mac-app).
+*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](app/overview.md#a-mac-app).
 
 ### Your work
 
-The list the Garrick App's Overview opens on: every live piece of work, most recent first, each with its next action, who it waits on, its open actions, and the way to open it that you chose in Settings. See [Your work](extras/status-page.md#what-it-shows).
+The list the Garrick App's Overview opens on: every live piece of work, most recent first, each with its next action, who it waits on, its open actions, and the way to open it that you chose in Settings. See [Your work](app/overview.md#what-it-shows).
 
 ### Continue
 
-The request that asks Claude where a piece of work stands and opens Claude's desktop app on that session; since 0.80.0 no button sends it, and *Claude* opens a new session instead. It commits Garrick's own record of the work, asks Claude where the work stands without a window, and opens Claude's desktop app on that session with the answer already on screen. It needs the Claude Code command-line tool, signed in with the same account; in a browser it copies the words to say. See [Continue](extras/status-page.md#continue).
+The request that asks Claude where a piece of work stands and opens Claude's desktop app on that session; since 0.80.0 no button sends it, and *Claude* opens a new session instead. It commits Garrick's own record of the work, asks Claude where the work stands without a window, and opens Claude's desktop app on that session with the answer already on screen. It needs the Claude Code command-line tool, signed in with the same account; in a browser it copies the words to say. See [Continue](decisions/internals/app.md#continue).
 
 ### The Guide
 
-The Garrick App's fourth tab: these pages, as the release your workspace runs shipped them, in `System/garrick-docs/`, which each update replaces. A link between two pages stays in the tab, and a link into Garrick's own files opens on GitHub at that release. Your assistant answers "what is a wall" from the same copy. See [the Garrick App](extras/status-page.md#the-guide).
+The Garrick App's fourth tab: these pages, as the release your workspace runs shipped them, in `System/garrick-docs/`, which each update replaces. A link between two pages stays in the tab, and a link into Garrick's own files opens on GitHub at that release. Your assistant answers "what is a wall" from the same copy. See [the Garrick App](app/overview.md#the-guide).
 
 ### The worked example
 

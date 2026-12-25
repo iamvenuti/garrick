@@ -59,13 +59,13 @@ PREFIX = "guide-"
 USE, ADVANCED = "Use Garrick", "Advanced"
 ADDONS, HOW = "Add-ons", "How it works"
 PARTS = ((USE, (("Start here", ("using-the-app", "first-session", "example")),
-                ("The Garrick App", ("extras/status-page",)),
+                ("The Garrick App", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar")),
                 ("Your workspace", ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely")))),
          (ADVANCED, ((ADDONS, ("extras/index",)),
-                     ("Set up and command line", ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses")),
-                     (HOW, ("architecture", "enforced", "read-guard")))))
+                     ("Set up and command line", ("first-steps", "terminal-setup", "guided-session", "app/setup", "commands", "machines", "harnesses")),
+                     (HOW, ("architecture", "enforced", "read-guard", "app/actions")))))
 SECTIONS = tuple(group for _, groups in PARTS for group in groups)
-POINTERS = ("getting-started.md",)      # a page kept for old links, which only says where its text went: no line in the contents, and a link to it opens it
+POINTERS = ("getting-started.md", "extras/status-page.md")      # pages kept for old links, which only say where their text went: no line in the contents, and a link to one opens it
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".svg": "image/svg+xml"}
 OUTSIDE = ("http://", "https://", "mailto:")
@@ -419,7 +419,7 @@ def contents(docs: Path, pages: List[str]) -> List[Tuple[str, List[str]]]:
     elsewhere = {p for title, names in listed.items() if title != ADDONS for p in names}
     for m in LINK.finditer(text):
         target = posixpath.normpath(posixpath.join("extras", m.group(2).split("#", 1)[0]))
-        if target in pages and target.startswith("extras/") and target not in listed[ADDONS] and target not in elsewhere:
+        if target in pages and target.startswith("extras/") and target not in listed[ADDONS] and target not in elsewhere and target not in POINTERS:
             listed[ADDONS].append(target)
     placed = {p for names in listed.values() for p in names}
     for p in pages:
@@ -457,11 +457,33 @@ class Docs:
             return None
         target = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
         if target in self.pages:
+            if target in POINTERS and fragment:
+                moved = self.moved(target, fragment)
+                if moved:
+                    return moved
             return "#" + page_id(target, fragment)
         repo = posixpath.normpath(posixpath.join("docs", target))
         if repo == ".." or repo.startswith("../"):
             return None
         return self.github(repo, fragment)
+
+    def moved(self, pointer: str, fragment: str) -> Optional[str]:
+        """Where a heading of a pointer page says its text went: the first link under that heading, as an anchor in the Guide, or
+        None when there is none to follow."""
+        try:
+            lines = self.docs.joinpath(*pointer.split("/")).read_text(encoding="utf-8").split("\n")
+        except OSError:
+            return None
+        here = False
+        for line in lines:
+            m = HEADING.match(line)
+            if m:
+                here = slug((m.group(2) or "").strip()) == fragment
+                continue
+            found = LINK.search(line) if here else None
+            if found:
+                return self.resolve(pointer, found.group(2))
+        return None
 
     def image(self, page: str, src: str) -> Optional[str]:
         """An image beside the docs as a data: URI, or None for one that is not there."""

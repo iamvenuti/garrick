@@ -17,7 +17,7 @@ Claude and Codex make it easy to have many pieces of work open at once. Each one
 If you work on one thing at a time, your assistant's own project memory is probably enough. Garrick is for people who keep several going:
 
 - **Each piece of work has a written state.** Say “wrap it” when you stop. Your assistant writes down where the work stands, what comes next, who it's waiting on and what to keep in mind. It's a briefing, not a replay of the chat.
-- **You see them all before you open a chat.** The [Garrick app](docs/extras/status-page.md) lists every piece of work with its next action. Press *Resume* and a new session opens in Claude's or Codex's desktop app with the request typed in. You press Enter.
+- **You see them all before you open a chat.** The [Garrick app](docs/app/overview.md) lists every piece of work with its next action. Press *Resume* and a new session opens in Claude's or Codex's desktop app with the request typed in. You press Enter.
 - **You can correct it, and it's yours.** The state is a plain Markdown file on your Mac, and Claude and Codex can both read it. What the assistant reads still goes to its provider. Your own folders stay as they are, and updates keep your edits.
 
 If you hold other people's confidences, you can also keep each client in a [walled zone](#what-garrick-keeps-for-you).

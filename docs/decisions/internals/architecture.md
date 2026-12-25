@@ -127,7 +127,7 @@ The Mac app reads the menu's and the Todo tab's documents through one helper, `e
 
 #### What the App counts
 
-The App counts which cards are opened, in `System/garrick-usage.json`: a card id, a day and a count, written by the status extra (`status.py` owns the file, through `page_action.py`'s `count-card`) and never committed. `System/tools/usage.py` reads it, with the operations journal and the App's action log, and prints the report. The setting `usage-counts` in `System/garrick-settings.json` turns it off. See [Counting which cards you open](../../extras/status-page.md#counting-which-cards-you-open).
+The App counts which cards are opened, in `System/garrick-usage.json`: a card id, a day and a count, written by the status extra (`status.py` owns the file, through `page_action.py`'s `count-card`) and never committed. `System/tools/usage.py` reads it, with the operations journal and the App's action log, and prints the report. The setting `usage-counts` in `System/garrick-settings.json` turns it off. See [Counting which cards you open](../../app/settings.md#counting-which-cards-you-open).
 
 ### How an action is recorded and settled
 

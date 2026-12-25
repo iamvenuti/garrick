@@ -28,6 +28,7 @@ Both assistants read the same files, but that alone does not show they do the sa
 | Picks up a thread cold, in a fresh session | 2.1.284 answered "what's open" from the demo. Resuming a thread wrapped by the other assistant: not yet tested | Not yet tested |
 | Writes a checkpoint as the work happens | Not yet tested | Not yet tested |
 | Reads a checkpoint the other assistant wrote | Not yet tested | Not yet tested |
+| Keeps a record that a session with no wrap can be found from | 2.1.358: a session killed while a command ran was found, with the right time. The session was started by a script, not typed | 0.179.0-alpha.5.1: the same |
 | First-session approvals, on a clean account | Not yet tested | Not yet tested |
 | Unattended jobs | 2.1.287 and 2.1.288: the allow list, the deny profile, the settings sources and the permission mode, checked by hand | 0.160.0: a job that only reads ran read-only, writing nothing and with no connector, browser or web tools. Not yet run end to end through `job.py` |
 | Connectors in a job | Not yet tested live | Switched off for a job that only reads (0.160.0). With a job that writes: not yet tested |
@@ -37,6 +38,23 @@ Both assistants read the same files, but that alone does not show they do the sa
 [Scheduled jobs](extras/scheduled-jobs.md) gives the details of each check. Another assistant counts as supported once it passes the same rows; following `AGENTS.md` alone does not establish it.
 
 The two checkpoint rows are what no code can settle. A [checkpoint](concepts.md#checkpoint) is written by the assistant while the work happens, so whether one appears at all depends on the assistant following `System/rules.md` and the `threads` skill; the tool only refuses a badly made one. **No host close event is used, by either assistant.** Claude Code has session-end and stop hooks and Codex has a turn-end notification, and none of them is any use here: none fires when a session is killed, a terminal closed or a lid shut, which are the cases a checkpoint exists for, and none can hold a conversation, so none could supply the words a decision has to be recorded in. The checkpoint is written in the turn where the thing happened, while the assistant still has it. What that leaves uncovered is listed under [Checkpoint](concepts.md#checkpoint).
+
+**A session that ended with no wrap** can still be found from the transcript its assistant kept. "Open Acme pricing" looks for one, and says one sentence with the day and the time: "A session here ended on Tuesday 6 October at 18:40 with work nobody wrapped: want a checkpoint from it?" Nothing from the session is read to you, or by the assistant, before you say yes. Then what was made, decided or left half done goes in as an unconfirmed checkpoint, and each item names the session it came from. On a no, that session is not offered again unless it goes on.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Where the transcript is | `~/.claude/projects/` | `~/.codex/sessions/` |
+| What Garrick takes from it | What was said, the commands, and the files written, each with its time | The same |
+| How it knows a job from a person's session | The record says how the session was started | The same |
+| How it knows the session still runs | Claude Code lists its running sessions; a transcript that changed in the last 15 minutes counts as running too | The 15 minutes only |
+
+What it does not find:
+
+- **A transcript the assistant no longer keeps.** Both keep them on this Mac, and Garrick makes no copy for this. When the assistant deletes one, or you do, that session cannot be recovered. Claude Code deletes old ones by itself, after the number of days its `cleanupPeriodDays` setting gives.
+- **A session whose last change to the thread is more than seven days old**, or older than the last wrap or checkpoint.
+- **A session on another machine**, or one you ask about from the phone or over a remote connection. This works at the Mac only.
+- **A session whose record does not say that a person started it.** Garrick leaves it out and says nothing.
+- **A session that a wall holds.** If it named another walled zone, or a project, a party or a meeting there, you hear only that a wall holds some material back. A session opened outside the thread's zone is held on any doubt, so some harmless ones are held as well.
 
 One known difference bears on reading one: a Codex session opened inside a zone has read only that zone's `AGENTS.md` (0.162.0-alpha.2, in the row above), so a session that never reaches `System/rules.md` has not been told to write or read a checkpoint at all. Until that row is rechecked, treat a checkpoint as something the assistant you are using may not know about.
 

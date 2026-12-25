@@ -340,6 +340,31 @@ def counts(text: str) -> Optional[Tuple[int, int]]:
     return (int(found[-1][0]), int(found[-1][1])) if found else None
 
 
+def state_of(workspace: Path) -> Dict[str, str]:
+    """What git sees as not committed in the workspace's repositories, each file with a digest of it, and each repository's last commit: read before and after a
+    call, since the assistant can edit more than the list it was asked to. A file git ignores is not looked at."""
+    repos = [workspace] + [p for base in ("Zones", "Wikis") if (workspace / base).is_dir() for p in sorted((workspace / base).iterdir())]
+    out: Dict[str, str] = {}
+    for repo in repos:
+        if not (repo / ".git").exists():
+            continue
+        out[str(repo / ".git")] = git(repo, "rev-parse", "HEAD").stdout
+        for entry in git(repo, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames").stdout.split("\0"):
+            if len(entry) > 3:
+                path = repo / entry[3:]
+                try:
+                    said = hashlib.sha256(path.read_bytes()).hexdigest()
+                except OSError:
+                    said = "not read"
+                out[str(path)] = entry[:2] + said
+    return out
+
+
+def changed_outside(before: Dict[str, str], after: Dict[str, str], todo: Path) -> int:
+    """How many files other than the list differ between the two readings; a commit made in between counts as one."""
+    return len([k for k in set(before) | set(after) if before.get(k) != after.get(k) and k != str(todo)])
+
+
 def git(zone: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=str(zone), capture_output=True, text=True, timeout=300,
                           stdin=subprocess.DEVNULL, env=agent.own_repo_env())
@@ -475,13 +500,16 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
     added, folded, wrong, leave = 0, 0, 0, True
     left, cut = [], []
     unsaid, again = 0, 0                    # finished lines left out of the prompt; lines the call added that were finished
+    outside = 0                             # files other than the list that changed while the assistant was called
     if fresh:
         mark = secrets.token_hex(8)
         finished = getattr(mod, "finished", None)                     # an older todo skill has none
         done = finished(zone, datetime.date.fromisoformat(today)) if finished else []
         said_done, size, unsaid = done_block(done, mark)
         blocks, left, cut = batch(workspace, fresh, mark, CALL_LIMIT - size)
+        stood = state_of(workspace)
         code, text = agent.run(tier, prompt_for(zone.name, today, days, blocks, said_done), allow=["Read", "Edit"], cwd=workspace)
+        outside = changed_outside(stood, state_of(workspace), todo)
         found = counts(text) if code == 0 else None
         if found is None:
             wrong = code or EXIT_INCOMPLETE
@@ -516,6 +544,9 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
         said += "; %d the assistant added had been done, expired or retired, not kept" % again
     if unsaid:
         said += "; %d older finished line(s) left out of the request" % unsaid
+    if outside:             # a count only: another zone's names stay out of this zone's log. Nobody can tell who made the change, so nothing is put back.
+        said += ("; %d file(s) besides Todo.md changed while the assistant was called, by it or by another program: look with git status; nothing was put back"
+                 % outside)
     if cut:
         said += "; read only the first %d characters of %s" % (PAGE_LIMIT, ", ".join(Path(p).stem for p in cut))
     if wrong:                       # the list is still tidied; nothing is added, and every page stays new

@@ -394,6 +394,25 @@ class SweepJobTest(SweepBase, unittest.TestCase):
     """extras/jobs/todo_sweep.py with the assistant faked: one call per zone,
     then the script, then one commit."""
 
+    def test_a_change_outside_the_list_during_the_call_is_said_and_left(self):
+        self.page("261005-a.md")
+        note = self.zone / "Acme Review" / "Scratch.md"
+
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text("written during the call\n", encoding="utf-8")
+            return 0, "ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n"
+        with self.mock.patch.object(self.job.agent, "run", side_effect=run):
+            _, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-12")
+        self.assertIn("1 file(s) besides Todo.md changed while the assistant was called", said)
+        self.assertNotIn("Scratch", said)
+        self.assertEqual("written during the call\n", note.read_text(encoding="utf-8"))
+
+    def test_a_call_that_changes_only_the_list_says_nothing_of_other_files(self):
+        self.page("261005-a.md")
+        _, said, _ = self.sweep(answer="ADDED 1 FOLDED 0\n" + self.job.SENTINEL + "\n", edit=True)
+        self.assertNotIn("besides Todo.md", said)
+
     def test_a_sweep_adds_tidies_and_commits_in_one(self):
         self.page("261005-a.md")
         with self.fake("Done.\nADDED 1 FOLDED 2\n" + self.job.SENTINEL + "\n"):

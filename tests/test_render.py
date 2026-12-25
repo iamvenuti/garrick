@@ -200,10 +200,10 @@ class PipeTest(Base):
         self.assertEqual(list((self.tmp / "t").iterdir()), [])
 
     def test_a_silent_browser_times_out_and_is_killed(self):
-        exe = make_exe(self.tmp / "hang", "#!/bin/sh\nsleep 30\n")
+        exe = make_exe(self.tmp / "hang", "#!/bin/sh\nexec /bin/sleep 30\n")   # by its path: PATH holds only the test's own bin
         self.env["GARRICK_HEADLESS_SHELL"] = str(exe)
         self.env["TMPDIR"] = str(self.tmp)
-        with self.assertRaises(render.RenderError):
+        with self.assertRaisesRegex(render.RenderError, "Timed out"):
             render.render(["about:blank"], self.tmp / "o", env=self.env, timeout=1)
 
 

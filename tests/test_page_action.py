@@ -2747,12 +2747,12 @@ class TestChase(ActionCase):
 
 
 class VerbsTest(unittest.TestCase):
-    """The page may only ask for the verbs docs/extras/status-page.md lists:
+    """The page may only ask for the verbs docs/app/actions.md lists:
     a verb added to page_action.py fails here until it is documented, and so
     reviewed."""
 
     def test_the_verbs_are_the_documented_list(self):
-        text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "app" / "actions.md").read_text(encoding="utf-8")
         section = text.split("## What the actions keep", 1)[1].split("\n## ", 1)[0]
         documented = re.findall(r"^\| `([a-z-]+)` \|", section, re.M)
         self.assertEqual(len(documented), len(set(documented)), documented)

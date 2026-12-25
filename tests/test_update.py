@@ -199,6 +199,29 @@ class TestDocs(Case):
         self.apply()
         self.assertEqual((REPO / "docs" / "concepts.md").read_bytes(), (self.root / self.DOC).read_bytes())
 
+    def test_an_update_across_the_split_app_page_shows_the_new_contents(self):
+        """#957: a workspace whose docs are from before the split gets the App's pages and the pointer, and its Guide lists the screens."""
+        page = "System/garrick-docs/extras/status-page.md"
+        stamp = self.stamp()
+        stamp["files"] = {k: v for k, v in stamp["files"].items() if not k.startswith("System/garrick-docs/app/")}
+        shutil.rmtree(self.root / "System" / "garrick-docs" / "app", ignore_errors=True)
+        self.commit(self.root, "a Garrick from before the App page was split")
+        self.set_stamp(stamp)
+        self.as_if_older(page, "# The Garrick App in detail\n\nThe whole page, as an older release had it.\n")
+        actions = self.plan()["actions"]
+        self.assertIn(page, actions["replace"])
+        self.assertIn("System/garrick-docs/app/overview.md", actions["add"])
+        self.apply()
+        self.assertEqual((REPO / "docs" / "extras" / "status-page.md").read_bytes(), (self.root / page).read_bytes())
+        spec = importlib.util.spec_from_file_location("guide_after_update", str(REPO / "extras" / "status" / "guide.py"))
+        guide = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guide)
+        docs = self.root / "System" / "garrick-docs"
+        listed = dict(guide.contents(docs, guide.doc_pages(docs)))
+        self.assertEqual(["app/%s.md" % n for n in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")],
+                         listed["The Garrick App"])
+        self.assertNotIn("extras/status-page.md", [p for names in listed.values() for p in names])
+
     def test_install_update_and_the_release_hashes_ship_the_same_docs(self):
         expected = {"System/garrick-docs/" + rel for rel in update.install.docs_files()}
         self.assertIn("System/garrick-docs/assets/status-graph.png", expected)

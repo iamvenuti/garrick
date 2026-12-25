@@ -13,7 +13,7 @@ import app_source
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "extras" / "status" / "app"
 STATUS = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-DOC = (ROOT / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+DOC = (ROOT / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
 
 
 def src(name):

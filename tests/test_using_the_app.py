@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 REPO = Path(__file__).resolve().parent.parent
 PAGE = REPO / "docs" / "using-the-app.md"
-REFERENCE = "extras/status-page.md"
+REFERENCE = "app/overview.md"
 
 
 def prose():
@@ -51,7 +51,7 @@ class UsingTheApp(unittest.TestCase):
 
     def test_every_word_it_quotes_from_the_app_is_in_the_app(self):
         source = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        docs = "".join(p.read_text(encoding="utf-8") for p in sorted((REPO / "docs" / "app").glob("*.md")))
         for word in re.findall(r"\*([^*\n]+)\*", PAGE.read_text(encoding="utf-8")):
             self.assertTrue(word in source or word in docs, word)
 
@@ -78,8 +78,8 @@ class UsingTheApp(unittest.TestCase):
             self.assertEqual(guide.page_id("using-the-app.md"), first)
             toc = re.findall(r'<li class="gd-it" data-p="([^"]+)"', html)
             self.assertEqual([guide.page_id("using-the-app.md"), guide.page_id("first-session.md")], toc[:2])
-            # the long page is still there, as the reference
-            self.assertIn(guide.page_id("extras/status-page.md"), toc)
+            # the App's pages, screen by screen, are there as the reference
+            self.assertIn(guide.page_id("app/overview.md"), toc)
         finally:
             box.close()
 

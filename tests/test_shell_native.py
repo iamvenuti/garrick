@@ -173,7 +173,7 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         self.assertIn('Text("Updated \\(m.age)" + (m.old ? " \u00b7 may be old" : "")', head)
         self.assertNotIn('"Built \\(', head)
         self.assertIn('.accessibilityIdentifier("head-built")', head)          # the identifier the cases read stays
-        doc = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        doc = (REPO / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
         self.assertIn("and *Updated* with how long ago Garrick last read the workspace", doc)
         self.assertNotIn("*Built* says how long ago", doc)
 

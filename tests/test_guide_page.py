@@ -24,6 +24,8 @@ sys.dont_write_bytecode = True
 
 REPO = Path(__file__).resolve().parent.parent
 GUIDE = REPO / "extras" / "status" / "guide.py"
+SCREENS = ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")     # the App, screen by screen (#957)
+SPLIT = "extras/status-page.md"                                                                     # the page the App's text was on, now a pointer
 
 
 def load():
@@ -91,11 +93,11 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertEqual([], sorted({h for h in re.findall(r'href="#([^"]+)"', page) if h not in ids}))
 
     def test_the_contents_hold_every_page_once_and_no_pointer(self):
-        """The App's own page is under *The Garrick App*, not at the end of *Add-ons*; a page that only points to another has no line."""
+        """The App's pages, one for each screen, are under *The Garrick App*; a page that only points to another has no line."""
         docs = self.ws.joinpath(*self.gd.DOCS)
         pages = self.gd.doc_pages(docs)
         order = self.gd.contents(docs, pages)
-        self.assertIn("extras/status-page.md", dict(order)["The Garrick App"])
+        self.assertEqual(["app/%s.md" % n for n in SCREENS], dict(order)["The Garrick App"])
         listed = [p for _, names in order for p in names]
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(sorted(set(pages) - set(self.gd.POINTERS)), sorted(listed))
@@ -117,10 +119,10 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertNotIn("<details", use)
         use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
         self.assertEqual(["using-the-app", "first-session", "example"], use_pages[:3])          # the example is in Start here
-        for page in ("extras-status-page", "concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"):
+        for page in ["app-%s" % n for n in SCREENS] + ["concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"]:
             self.assertIn(page, use_pages)
         for page in ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
-                     "architecture", "enforced", "read-guard", "extras-index", "extras-cmux"):
+                     "app-setup", "architecture", "enforced", "read-guard", "app-actions", "extras-index", "extras-cmux"):
             self.assertIn(page, adv_pages)
 
     def test_a_search_opens_the_folded_part(self):
@@ -144,6 +146,26 @@ class TheGuidesOwnPage(unittest.TestCase):
             self.assertIn(pointer, self.gd.doc_pages(docs))
             self.assertIn('<article class="gd-page" id="%s"' % self.gd.page_id(pointer), page)
             self.assertEqual("#" + self.gd.page_id(pointer), self.gd.Docs(docs).resolve("commands.md", pointer))
+
+    def test_every_heading_of_the_split_page_leads_to_where_its_text_is(self):
+        """#957: the old App page keeps every heading with a line under it, and a link to one of them opens the new place in the window."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        d = self.gd.Docs(docs)
+        page = self.gd.page(self.ws)
+        ids = set(re.findall(r' id="([^"]+)"', page))
+        headings = [h for h in re.findall(r"(?m)^#{2,4} (.+)$", (docs / SPLIT).read_text(encoding="utf-8"))]
+        self.assertEqual(40 - 1, len(headings))
+        for heading in headings:
+            with self.subTest(heading):
+                to = d.resolve("commands.md", SPLIT + "#" + self.gd.slug(heading))
+                self.assertNotIn(self.gd.page_id(SPLIT), to)
+                if not to.startswith("https://"):                     # a text that moved to docs/decisions/ opens on GitHub
+                    self.assertIn(to[1:], ids)
+                else:
+                    self.assertIn("/docs/decisions/internals/app.md", to)
+                self.assertIn(' id="%s"' % self.gd.page_id(SPLIT, self.gd.slug(heading)), page)
+        self.assertEqual("#" + self.gd.page_id("app/settings.md", "settings"), d.resolve("commands.md", SPLIT + "#settings"))
+        self.assertEqual("#" + self.gd.page_id(SPLIT), d.resolve("commands.md", SPLIT))
 
     def test_next_and_previous_walk_the_whole_guide(self):
         page = self.gd.page(self.ws)

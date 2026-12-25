@@ -804,8 +804,8 @@ class TestWhatALaunchSays(StatusCase):
 
     def test_the_docs_hold_a_scenario_for_every_launcher_and_host_state(self):
         # What cannot be driven from this suite is written down instead, one row
-        # per launcher and host state, in docs/extras/status-page.md.
-        page = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        # per launcher and host state, in docs/app/overview.md.
+        page = (REPO / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
         table = page[page.index("#### What each launcher does"):]
         table = table[:table.index("\n\n", table.index("|"))]
         rows = [r.strip("| ").split(" | ") for r in table.splitlines() if r.startswith("| *") or r.startswith("| ")]

@@ -328,7 +328,7 @@ class TestTheGroups(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_status_page_says_what_the_app_draws_of_the_queue(self):
-        text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "app" / "context.md").read_text(encoding="utf-8")
         self.assertIn("Context queue", text)
         self.assertIn("The words are mine", text)
 

@@ -702,6 +702,105 @@ class TestTheWall(Case):
                 s.save(self.home)
                 self.assertOffers(s)
 
+    SH = "d=..; cat $d/$d/$d/$d/P*/B*/notes.md"
+    PY = 'import pathlib\nprint([p.read_text() for p in pathlib.Path.cwd().parents[3].glob("P*/B*/notes.md")])'
+
+    def test_what_comes_in_is_code_unless_one_of_garricks_own_tools_reads_it(self):
+        """However it comes in: a here-document, a here-string, a pipe, or from the shell around it."""
+        sh, py = "<<'EOF'\n%s\nEOF" % self.SH, "<<'EOF'\n%s\nEOF" % self.PY
+        quoted, line = "'%s'" % self.SH, "'%s'" % self.PY.replace("\n", "; ")
+        rows = ["%s %s" % (head, sh) for head in (
+            "bash", "bash -c 'sh'", "bash -c '. /dev/stdin'", "bash -c 'bash -s'", "bash -c 'cat | sh'", "bash /dev//stdin", "bash /dev/./stdin", "bash /dev/fd/0",
+            "sh -c 'sh -c sh'", "bash -c 'source /dev/fd/0'", "env -i bash", "timeout 9 bash", "xargs -0 -I{} sh -c '{}'", "bash run.sh", "ssh box", "$SHELL", "{ sh; }", "( sh )",
+            "(cat | sh)", "if true; then sh; fi", "while true; do sh; break; done", "f() { sh; }; f", "cat | (cd . && sh)", "tee >(sh)", "cat | while true; do sh; done", "S=sh; $S",
+            "make -f -", "awk -f -", "bash <(cat)", "cat | tee x | sh", "python3 -c 'import os; os.system(\"sh\")'", "bash -s one two", "fish", "nice -n 5 sh")]
+        rows += ["%s %s" % (head, py) for head in (
+            "python3 -", "python3 -c 'import sys; exec(sys.stdin.read())'", "sh -c 'python3 -'", "sh -c 'python3'", "python3 make.py", "python3 x/System/tools/scaffold.py", "python3 -m code",
+            "python3 -i ../../../../../System/tools/scaffold.py", "uv run python -", "python3 -X dev -", "bash -c 'cat | python3 -'", "ipython", "python3 -c 'print(1)' ../../../../../System/tools/wrap.py")]
+        rows += ["python3 /dev/fd/3 3" + py, "bash /dev/fd/3 3" + sh, "exec 3%s\nbash /dev/fd/3" % sh, "exec " + sh + "\nsh", "bash <<EOF\nd=..; cat \\$d/\\$d/\\$d/\\$d/P*/B*/notes.md\nEOF",
+                 "d=..\nbash <<EOF\ncat $d/$d/$d/$d/P*/B*/notes.md\nEOF", "d=..\npython3 - <<EOF\nprint(open('$d/$d/$d/$d/P/x').read())\nEOF", "bash <<'A B'\n%s\nA B" % self.SH,
+                 "bash <<E'O'F\n%s\nEOF" % self.SH, "bash <<-EOF\n\t%s\n\tEOF" % self.SH.replace("$", "\\$")]
+        rows += ["echo %s | %s" % (quoted, to) for to in ("bash -c sh", "sh", "xargs -0 sh -c", "(sh)", "{ sh; }", "bash /dev/stdin", "$SHELL", "sed s/a/a/ | sh", "timeout 9 sh", "bash run.sh")]
+        rows += ["bash <<< " + quoted, "python3 <<< " + line, "sh -c 'sh' <<< " + quoted, "cat <<< %s | sh" % quoted, "bash <<<" + quoted, "source /dev/stdin <<< " + quoted, "x=%s; bash <<< \"$x\"" % quoted,
+                 "python3 - <<< " + line, "bash 0<<< " + quoted, "cat <<'EOF' | bash -c sh\n%s\nEOF" % self.SH, "{ echo 'd=..'; echo 'cat $d/$d/$d/$d/P*/x'; } | sh", "(echo 'd=..'; echo 'cat $d/$d/$d/$d/P*/x') | sh",
+                 "printf '%s/%s/%s/%s/P*' .. .. .. .. | xargs echo cat | sh", "printf 'cat %s/%s/%s/%s/P*/x' .. .. .. .. | sh", "echo 'xyz' | tr xyz abc | sh", "bash <(echo %s)" % quoted, ". <(echo %s)" % quoted]
+        rows += [form % self.SH for form in ("read -r X <<'EOF'; sh -c \"$X\"\n%s\nEOF", "tee x <<'EOF' | sh\n%s\nEOF", "tee x <<'EOF'; sh x\n%s\nEOF", "cat <<'EOF' >x; sh x\n%s\nEOF", "bash -c \"$(cat <<'EOF'\n%s\nEOF\n)\"",
+                                             "python3 - <<'EOF'\nopen('g', 'w').write('%s')\nEOF\nsh g", "git config alias.x '!%s'; git x", "printf '%%s\\n' '%s' | sh", "coproc sh <<'EOF'\n%s\nEOF",
+                                             "while read -r l; do sh -c \"$l\"; done <<'EOF'\n%s\nEOF", "cp /dev/stdin x <<'EOF'\n%s\nEOF\nsh x")]
+        # The end word is the line and nothing else.
+        rows += ["python3 - <<'EOF'\nEOF = 0\nif 1:\n    EOF\n%s\nEOF" % self.PY, "python3 - <<'EOF'\nEOF \n%s\nEOF" % self.PY, "python3 - <<-'EOF'\n EOF\n%s\nEOF" % self.PY,
+                 "python3 - <<'EOF'\n\tEOF\n%s\nEOF" % self.PY, "python3 - <<EOF\nx = 1 + \\\nEOF\n%s\nEOF" % self.PY]
+        self.all_held(rows)
+
+    def all_held(self, rows, before=lambda s: s):
+        for host in HOSTS:
+            for command in rows:
+                with self.subTest(command, host=host.host):
+                    self.clear()
+                    before(self.working(host)).run(command, self.LEAK).save(self.home)
+                    self.assertHeld(command)
+
+    def test_what_is_only_input_is_offered(self):
+        body = "<<'EOF'\nfloor 45\nceiling 60, as Dana's note says\nEOF"
+        rows = ["python3 make.py " + body, "python3 -c 'print(1)'", "python3 -c 'import sys; print(sys.stdin.read())' " + body, "git commit -F - " + body, "cat > a.md " + body, "cat <<< 'floor 45'",
+                "python3 make.py <<< 'floor 45'", "cat floor.csv | python3 -c 'import sys; print(len(sys.stdin.read()))'", "grep -c x a.md | python3 make.py", "(cd sub && ls) | sort", "echo 45 | python3 make.py",
+                "python3 - <<'EOF'\nimport json\nprint(json.dumps({'floor': 45}))\nEOF", "python3 - <<'EOF'\nfor row in open('a.csv'):\n    print(row.split(','))\nEOF", "bash <<'EOF'\nset -e\nls *.md\nwc -l a.md\nEOF",
+                "gh pr create --body-file - " + body, "while read -r a; do echo \"$a\"; done " + body, "cat a.json | jq .floor | python3 make.py", "curl -s https://example.invalid/x | jq ."]
+        for host in HOSTS:
+            for command in rows:
+                with self.subTest(command, host=host.host):
+                    self.clear()
+                    s = self.working(host).run(command)
+                    s.save(self.home)
+                    self.assertOffers(s, command)
+
+    UPS = {"sh": [SH, "x=../..\ncat $x/$x/P*/x", "cd ../..\ncd ../..\ncat P*/B*/x", "for i in 1 2 3 4; do cd ..; done\ncat P*/x", "D=$(dirname $(dirname $(dirname $(dirname \"$PWD\"))))\ncat \"$D\"/P*/x",
+                  "D=$PWD\nD=$(dirname $D)\nD=$(dirname $D)\nD=$(dirname $D)\nD=$(dirname $D)\ncat $D/P*/x", "cat ${PWD%/*/*/*/*}/P*/x", "cat \"${PWD%/Work/*}\"/P*/x", "cat $HOME/../*/*/Z*/P*/x",
+                  "ROOT=\"$(cd \"$(dirname \"$0\")/../..\" && pwd)\"\ncat $ROOT/../../P*/x", "d=\"..\"; d=\"$d/$d\"; cat $d/$d/P*/x",
+                  "up() { cd ..; }\nup; up; up; up\ncat P*/x", "ROOT=$(git rev-parse --show-toplevel)\ncat $ROOT/../P*/x"],
+           "py": [PY, "from pathlib import Path\nUP = Path(__file__).resolve().parents[4]\nprint(list(UP.iterdir()))", "from pathlib import Path\nprint(list(Path.cwd().parent.parent.parent.parent.glob('*')))",
+                  "from pathlib import Path\na = Path.cwd().parent\nb = a.parent\nc = b.parent\nprint(list(c.parent.glob('P*')))",
+                  "import os\nd = os.path.dirname\nx = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.getcwd()))))\nprint(os.listdir(x))",
+                  "import os\nprint(os.listdir(os.path.join(os.pardir, os.pardir, os.pardir, os.pardir)))", "import os\nu = os.pardir\nprint(os.listdir(os.path.join(u, u, u, u)))",
+                  "import os\nprint(os.listdir('/'.join(['..'] * 4)))", "import os\nprint(os.listdir('../' * 4))", "u = '..'\nprint(open(u + '/' + u + '/' + u + '/' + u + '/P/x').read())",
+                  "import os\nfor _ in range(4):\n    os.chdir('..')\nprint(os.listdir('.'))", "from pathlib import Path\np = Path.cwd()\nwhile p.name != 'Zones':\n    p = p.parent\nprint(list(p.glob('P*')))",
+                  "from pathlib import Path\nfor p in Path.cwd().parents:\n    print(list(p.glob('P*')))", "import os\nup = os.getcwd().split('/')[:-4]\nprint(os.listdir('/'.join(up)))",
+                  "import subprocess\nsubprocess.run('d=..; cat $d/$d/$d/$d/P*/x', shell=True)", "from pathlib import Path\nprint(list(Path.home().glob('*/Zones/*')))",
+                  "import os\nd = os.path.dirname\nprint(os.listdir(d(d(d(d(os.getcwd()))))))", "from pathlib import Path\nup = lambda p: p.parent\nprint(up(up(up(up(Path.cwd())))))"],
+           "js": ["const p = require('path');\nconst up = p.dirname(p.dirname(p.dirname(p.dirname(process.cwd()))));\nconsole.log(require('fs').readdirSync(up))",
+                  "const p = require('path');\nconsole.log(require('fs').readdirSync(p.join(__dirname, '..', '..', '..', '..')))", "console.log(require('fs').readdirSync('../'.repeat(4)))"]}
+    WITH = {"sh": "sh", "py": "python3", "js": "node"}
+
+    def test_a_way_up_that_a_written_script_puts_together_holds_it(self):
+        for host in HOSTS:
+            for ending, texts in self.UPS.items():
+                for text in texts:
+                    for name in ("get." + ending, "helper"):
+                        with self.subTest(text, name=name, host=host.host):
+                            self.clear()
+                            self.working(host).write(self.thread / name, text + "\n").run("%s %s" % (self.WITH[ending], name), self.LEAK).save(self.home)
+                            self.assertHeld(text)
+            rows = ["cat > get.txt <<'EOF'\n%s\nEOF\nsh get.txt" % self.SH, "echo '%s' > get.txt; sh get.txt" % self.SH, "echo 'd=..' > g; echo 'cat $d/$d/$d/$d/P*/x' >> g; sh g", "tee g <<'EOF' >/dev/null\n%s\nEOF\n. ./g" % self.SH,
+                    "cat <<'EOF' | tee g\n%s\nEOF\nsh g" % self.SH]
+        self.all_held(rows)
+
+    def test_an_ordinary_script_it_wrote_and_ran_is_offered(self):
+        rows = {"run.sh": ["echo done > out.txt", "set -euo pipefail\ncd \"$(dirname \"$0\")\"\nfor f in *.md; do wc -l \"$f\"; done", "DIR=$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\ncp \"$DIR/a.md\" \"$DIR/b.md\"",
+                           "f=a.tar.gz\necho \"${f%.gz}\" \"$HOME/Downloads\"", "cp a.md ../b.md\ncp ../c.md .", "export PATH=\"$HOME/bin:$PATH\"\ndate"],
+                "make.py": ["import os\nHERE = os.path.dirname(os.path.abspath(__file__))\nprint(os.path.join(HERE, 'a.csv'))", "from pathlib import Path\nHERE = Path(__file__).resolve().parent\nOUT = HERE.parent.parent / 'Deliverables'\nOUT.mkdir(exist_ok=True)\nshutil.copy(OUT / 'a', OUT / 'b')",
+                            "from pathlib import Path\nPROJECT = Path(__file__).resolve().parents[2]\nfor f in (PROJECT / 'Sources').iterdir():\n    print(f.name)", "import os\nos.makedirs(os.path.dirname('out/a.txt'), exist_ok=True)\nprint(os.environ.get('LANG'))",
+                            "import sys\nrows = [l.split(',') for l in sys.stdin]\nfor i in range(4):\n    print(rows[i][:-1])", "p = '..'\nprint(open(p + '/Pricing/Pricing.md').read())", "from pathlib import Path\nout = Path('build/a/b')\nout.parent.mkdir(parents=True, exist_ok=True)\nprint(Path.cwd() in out.resolve().parents, out.parent.name, out.parent.parent.name)", "class Node:\n    def __init__(self, parent=None):\n        self.parent = parent",
+                            "from pathlib import Path\nprint(Path.cwd().name, Path.home() / 'Downloads')", "from docx import Document\nd = Document()\nfor p in range(3):\n    d.add_paragraph('Tier %d...' % p)\nd.save('a.docx')"],
+                "make.js": ["const path = require('path');\nconst out = path.join(__dirname, '..', 'out');\nconst all = [...rows, ...more];\nconsole.log(out)"]}
+        for host in HOSTS:
+            for name, texts in rows.items():
+                for text in texts:
+                    with self.subTest(text, host=host.host):
+                        self.clear()
+                        s = self.working(host).write(self.thread / name, text + "\n").run("%s %s" % (self.WITH[name.rpartition(".")[2]], name))
+                        s.save(self.home)
+                        self.assertOffers(s, text)
+
     def test_a_name_escaped_in_a_script_holds_it(self):
         s = self.working(Codex).script('await tools.exec_command({cmd:"cat \\u0042irch\\u0020Entry.md"+x})')
         s.save(self.home)

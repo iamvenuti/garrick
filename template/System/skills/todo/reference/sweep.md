@@ -22,7 +22,9 @@ Read `../SKILL.md` first: it says where things are, how to answer, and what may 
      gives none, or the days `todo-chase-days` in `System/garrick-checks.json`
      sets; `0` writes none, and the line waits for the user's own).
 5. **Fold repeats.** Before adding a line, compare it with every open line,
-   the lines ticked in the last 14 days and the rest of this batch, by the
+   the lines ticked, expired or retired in the last 14 days (most are no longer
+   in `Todo.md`: `python3 System/skills/todo/todo.py finished --zone <Zone>`
+   prints them, from the archives too) and the rest of this batch, by the
    test Distil uses (*One line, one commitment*, below): two lines are the
    same commitment when they share the thread, the person and the deliverable,
    whatever the wording. The sweep adds only what neither caller wrote: a
@@ -32,6 +34,14 @@ Read `../SKILL.md` first: it says where things are, how to answer, and what may 
    is the only change this skill makes to an existing line. A source is a
    relative link to the page's file, never an `obsidian:` link; one
    written before as `[[<slug>]]` or `obsidian:` stays as it is.
+   **An action that is one of the finished lines, whatever its wording, is not
+   added, and nothing is written on that line.** Only when a page dated after
+   the day it was finished asks for it again, add it, and start the action with
+   `again after <that day>: `, as Distil does. The nightly sweep hands the
+   assistant these lines itself, at most 20,000 bytes of them, the newest. Its
+   script also takes out a line the assistant adds that says the same action,
+   for the same thread, unless it starts with `again after`. The script cannot
+   tell a reworded action, so only the assistant leaves that one out.
 6. **Append only, and only under `## Inbox`** (and `## Waiting on` for step
    4's second kind), each line opening with its thread as the `meetings`
    skill's step 8 says. A line the user moved to another section is never

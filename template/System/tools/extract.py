@@ -109,6 +109,14 @@ def no_document_type(data: bytes) -> None:
         raise Unreadable("it is damaged, or not the kind of file its name says")
 
 
+def document_type(data: bytes) -> None:
+    """The one test a part of an Office file passes before anything parses it, here and in drift.py: no document type,
+    in any encoding, and no entity."""
+    if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
+        raise Unreadable(ODD_MARKUP)
+    no_document_type(data)
+
+
 def part(z: zipfile.ZipFile, name: str, needed: bool = True) -> Optional[ET.Element]:
     """One XML part of the file, parsed, or None when an optional part is absent."""
     try:
@@ -123,9 +131,7 @@ def part(z: zipfile.ZipFile, name: str, needed: bool = True) -> Optional[ET.Elem
         data = fh.read(PART_LIMIT + 1)
     if len(data) > PART_LIMIT:
         raise Unreadable("it is too large to read")
-    if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
-        raise Unreadable(ODD_MARKUP)
-    no_document_type(data)
+    document_type(data)
     return ET.fromstring(data)
 
 

@@ -295,6 +295,9 @@ def archive(zone: Path, today: datetime.date) -> int:
     if not gone:
         return 0
     n = len(gone)
+    for i in gone:
+        if not DONE.search(lines[i]):          # ticked by hand with no date: it gets the day it was put away, so `finished` still finds it
+            lines[i] = lines[i].rstrip() + " ✅ " + today.isoformat()
     by_year: Dict[int, List[str]] = {}
     for i in gone:
         m = DONE.search(lines[i])
@@ -308,14 +311,14 @@ def archive(zone: Path, today: datetime.date) -> int:
 
 LATELY = 14                                              # days a finished line is still compared with what is new
 MARKER = re.compile(r"^<!-- (\d{4}-\d{2}-\d{2})(?: retired)? -->\s*$")      # what the expired archive opens a day's lines with
-SUPERSEDED = re.compile(r"\s*·?\s*superseded by .*$")
+SUPERSEDED = re.compile(r"\s*·\s*superseded by .*$")          # as retire writes it: the same words inside an action are the action's
 THREAD_PREFIX = re.compile(r"^\[\[[^\]]*\]\]:\s*")
 AGAIN = re.compile(r"(?:[^:\[\]]{1,60}:\s*)?again after\b", re.I)
 
 
 def finished(zone: Path, today: datetime.date) -> List[Tuple[datetime.date, str]]:
     """The lines ticked, expired or retired in this zone in the last 14 days, newest first, each with its day. Ticked
-    lines come from Todo.md and archive/Todo-<year>.md (the `✅` date); expired and retired ones from
+    lines come from Todo.md and archive/Todo-<year>.md (the `✅` date; one in Todo.md ticked with none counts as today's); expired and retired ones from
     archive/Todo-expired-<year>.md (the date of the comment above them). Both years are read when the 14 days cross one."""
     since = today - datetime.timedelta(days=LATELY)
     years = sorted({since.year, today.year})
@@ -330,6 +333,8 @@ def finished(zone: Path, today: datetime.date) -> List[Tuple[datetime.date, str]
     for path in [zone / "Todo.md"] + [zone / "archive" / ("Todo-%d.md" % y) for y in years]:
         for line in text(path):
             when = done_on(line.rstrip())
+            if when is None and path.name == "Todo.md" and line.startswith("- [x] ") and not DONE.search(line):
+                when = today
             if when and when >= since:
                 found.append((when, line.rstrip()))
     for year in years:

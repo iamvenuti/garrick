@@ -947,7 +947,7 @@ def still_runs(f: Found, claude: Path) -> bool:
         return bool(subprocess.run(["lsof", "-t", "--", f.path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    timeout=5).stdout.strip())
     except (OSError, subprocess.SubprocessError):
-        return False
+        return True                                 # it could not be asked, so it counts as running
 
 
 def search(target: Target, claude: Path, codex: Path, env, now: Optional[float] = None, only: Iterable[str] = (),

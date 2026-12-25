@@ -37,7 +37,7 @@ Every failure the app can show has one plain sentence and one next step. The too
 | *The words are mine* was refused | The Context queue's wall question | The words were not marked as yours. | *Show why* |
 | *Commit these* was refused | Waiting on you now, a zone with files not committed | These files were not committed. | *Show why*; the button is ready again |
 | *Undo* after a commit did not undo it | Waiting on you now | The commit was not undone. | *Show why* |
-| *Undo* in the Context queue, after a change it made or after *Leave it as it is*, did not undo it | The Context queue, the line under the answers | The change was not undone. | *Show why*; a line that says *Undone* is never shown for an undo that failed or that the record cannot confirm |
+| *Undo* in the Context queue, after a change it made or after *Leave it*, did not undo it | The Context queue, the line under the answers | The change was not undone. | *Show why*; a line that says *Undone* is never shown for an undo that failed or that the record cannot confirm |
 | A follow-up could not be prepared | Waiting on you now, Follow-ups | The follow-up was not prepared, and nothing was sent. | *Show why*; the button is ready again |
 | The layout dialog could not show what would move | *Split into separate jobs* or *Join into one job*, the first step | Garrick could not show what would move. | *Try again*, which looks once more and writes nothing |
 | The layout change was refused | The same dialog, after *Move them* | Nothing was moved. | *Show why*; no second try is offered, since the change writes. A reply the record cannot confirm, a crash and a silence keep their own sentences instead, with *Refresh*, and never say that nothing moved |

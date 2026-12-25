@@ -806,7 +806,7 @@ class TestWhatALaunchSays(StatusCase):
         # What cannot be driven from this suite is written down instead, one row
         # per launcher and host state, in docs/app/overview.md.
         page = (REPO / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
-        table = page[page.index("#### What each launcher does"):]
+        table = page[page.index("### What each launcher does"):]
         table = table[:table.index("\n\n", table.index("|"))]
         rows = [r.strip("| ").split(" | ") for r in table.splitlines() if r.startswith("| *") or r.startswith("| ")]
         states = {(r[0].strip(), r[1].strip()) for r in rows if len(r) >= 3}

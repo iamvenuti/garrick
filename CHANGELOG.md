@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-25
+
 The nightly to-do sweep no longer brings back actions you finished. When you open a thread, Garrick tells you about work a session left without a wrap and offers to save it. The Guide now starts with short pages for everyday use, and a handful of small faults are gone.
 
 ### Added

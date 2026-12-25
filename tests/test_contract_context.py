@@ -40,10 +40,11 @@ import view_context  # noqa: E402
 
 FROZEN = {
     "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "small", "overrides", "wallgo",
-                "state", "missing", "look"),      # the closed line since 0.107.0 (#970); the card's lower part since 0.97.0 (P7c); why there is no list since 0.106.0 (#969)
+                "changed", "state", "missing", "look"),      # the places that wait for the check since 0.108.0 (#947); the closed line since 0.107.0 (#970); the card's lower part since 0.97.0 (P7c); why there is no list since 0.106.0 (#969)
     "small": ("key", "scope", "text", "note", "answers"),
     "choice": ("id", "label", "does", "send"),
     "kept": ("scope", "name", "rows"),
+    "changed": ("scope", "name", "count"),              # a number only (#947)
     "kepthelp": ("text", "details"),                    # Kept by you's help text and Details line (0.97.0 design gate)
     "row": ("where", "name", "text", "note", "button", "send"),
     "tidied": ("text", "note", "button", "send"),
@@ -389,7 +390,7 @@ class TheReader(unittest.TestCase):
         day = dt.date(2026, 11, 22)
         none = view_context.document("/w", day)
         self.assertEqual({"api": 1, "today": "2026-11-22", "readable": False, "scopes": [], "left": list(view_context.LEFT), "lines": [], "kept": [],
-                          "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "", "state": "fault", "missing": [], "look": ""}, none)
+                          "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "", "changed": [], "state": "fault", "missing": [], "look": ""}, none)
 
         def boom(root, today):
             raise OSError("no")

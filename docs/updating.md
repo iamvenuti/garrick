@@ -42,7 +42,7 @@ After an update, your assistant tells you once what changed for you. If a comman
 
 ## Being told a newer Garrick is out
 
-Off until you switch it on, because it is the only call Garrick makes on its own. The easiest way is *Settings* in the [Garrick App](extras/status-page.md#settings): under *About*, set *Check for updates* to *Daily* or *Weekly*. That writes two keys to `System/garrick-settings.json`; you can write them yourself and commit the file:
+Off until you switch it on, because it is the only call Garrick makes on its own. The easiest way is *Settings* in the [Garrick App](app/settings.md#settings): under *About*, set *Check for updates* to *Daily* or *Weekly*. That writes two keys to `System/garrick-settings.json`; you can write them yourself and commit the file:
 
 ```json
 {"release-notice": true, "release-notice-every": 7}
@@ -50,7 +50,7 @@ Off until you switch it on, because it is the only call Garrick makes on its own
 
 `release-notice-every` is the days between checks, 1 or 7. A file without it means one day, so a workspace that switched the notice on before this key existed sees no change. The `setup` skill also offers the notice once.
 
-Then the check runs when it is due, from two places. Each time the [Garrick App](extras/status-page.md) runs its duties, at its launch, at *Refresh* and once an hour, it starts `release.py latest --background` in a process of its own without waiting for it, and the nightly job of the [scheduled jobs](extras/scheduled-jobs.md) extra runs the same command, so a Mac where the app is not opened that week still checks. Either asks GitHub only when the last question is older than the cadence. When the answer names a newer release, the *Repositories* card says so from the next build on, and the Status tab carries a dot: "Garrick 0.16.0 is out; this workspace runs 0.15.2", with the command that updates, and the line links to that release's notes. The Mac also shows one notification, "Garrick 0.16.0 is out; this workspace runs 0.15.2", if *a newer Garrick is out* is ticked under *Notifications*. It is sent once for each release: the tag last notified is kept with the answer, so the same release does not notify again next week. Quiet hours hold it until the morning. `python3 System/tools/check.py --version` adds the same line. Neither asks GitHub itself: they read the last answer, kept in `System/generated/garrick-release.json`, which is never committed. Without the Garrick App, run `python3 System/tools/release.py latest` when you want to know; it asks at most once a day, or now with `--now`.
+Then the check runs when it is due, from two places. Each time the [Garrick App](app/overview.md) runs its duties, at its launch, at *Refresh* and once an hour, it starts `release.py latest --background` in a process of its own without waiting for it, and the nightly job of the [scheduled jobs](extras/scheduled-jobs.md) extra runs the same command, so a Mac where the app is not opened that week still checks. Either asks GitHub only when the last question is older than the cadence. When the answer names a newer release, the *Repositories* card says so from the next build on, and the Status tab carries a dot: "Garrick 0.16.0 is out; this workspace runs 0.15.2", with the command that updates, and the line links to that release's notes. The Mac also shows one notification, "Garrick 0.16.0 is out; this workspace runs 0.15.2", if *a newer Garrick is out* is ticked under *Notifications*. It is sent once for each release: the tag last notified is kept with the answer, so the same release does not notify again next week. Quiet hours hold it until the morning. `python3 System/tools/check.py --version` adds the same line. Neither asks GitHub itself: they read the last answer, kept in `System/generated/garrick-release.json`, which is never committed. Without the Garrick App, run `python3 System/tools/release.py latest` when you want to know; it asks at most once a day, or now with `--now`.
 
 **A scheduled check never updates.** It runs with nobody to ask, and an update runs downloaded code that can change the files every later session reads as instructions. So the check tells you, and only you update: with *Check for updates* in *Settings*, or by asking your assistant, or with `release.py update`.
 
@@ -178,7 +178,7 @@ The extras that live in your workspace are updated with the rest, when they are 
 
 | Extra | In your workspace |
 |---|---|
-| [The Garrick App](extras/status-page.md), its Mac app | `System/status/` |
+| [The Garrick App](app/overview.md), its Mac app | `System/status/` |
 | [Scheduled jobs](extras/scheduled-jobs.md) | `System/jobs/` |
 | [desk, for cmux](extras/cmux.md) | `System/cmux/`, and its skill in `System/skills/desk/` |
 

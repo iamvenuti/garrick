@@ -3,7 +3,7 @@
  "name": "status",
  "title": "The Garrick App",
  "summary": "The Mac app over your zones, projects and threads: what is open, what waits on you and what the check found, with actions that commit through the same checks as the scripts.",
- "page": "docs/extras/status-page.md",
+ "page": "docs/app/overview.md",
  "requires": {
   "extras": [],
   "tools": [

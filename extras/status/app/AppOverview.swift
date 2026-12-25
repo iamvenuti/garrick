@@ -85,7 +85,7 @@ struct FirstSteps: Equatable {
 }
 
 // A step's one line: its title, the words to say (none where the step is a button of Garrick's own), what stands after them or instead of them, and its
-// place in the Guide. docs/first-session.md says
+// place in the Guide. docs/first-session-in-detail.md says
 // the same words in *The four steps*; tests/test_first_steps.py holds them together.
 struct FirstStep {
 	let title: String, say: String?, line: String, guide: String

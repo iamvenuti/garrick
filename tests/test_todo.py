@@ -319,9 +319,8 @@ class SourceFormsTest(unittest.TestCase):
             self.assertEqual(todo_lines.same_action(self.LINES[0]).split(" · ")[0], todo_lines.same_action(line).split(" · ")[0])
 
 
-class SweepJobTest(unittest.TestCase):
-    """extras/jobs/todo_sweep.py with the assistant faked: one call per zone,
-    then the script, then one commit."""
+class SweepBase:
+    """A workspace with a Work zone in git and extras/jobs/todo_sweep.py, for the tests of the sweep."""
 
     def setUp(self):
         import os
@@ -352,6 +351,8 @@ class SweepJobTest(unittest.TestCase):
         skill = self.root / "System" / "skills" / "todo"
         skill.mkdir(parents=True)
         shutil.copy(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
+        (self.root / "System" / "tools").mkdir(exist_ok=True)
+        shutil.copy(REPO / "template" / "System" / "tools" / "garrick_lib.py", self.root / "System" / "tools" / "garrick_lib.py")
         sys.path.insert(0, str(REPO / "extras" / "jobs"))
         spec = importlib.util.spec_from_file_location("garrick_todo_sweep", str(REPO / "extras" / "jobs" / "todo_sweep.py"))
         self.job = importlib.util.module_from_spec(spec)
@@ -367,6 +368,50 @@ class SweepJobTest(unittest.TestCase):
             return 0, answer
         self.prompts = []
         return self.mock.patch.object(self.job.agent, "run", side_effect=run)
+
+    def next_rows(self, project, thread, action, status="active"):
+        note = self.zone / project / "Threads" / thread / (thread + ".md")
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("---\ntitle: %s\nstatus: %s\n---\n\n# %s\n\n### Resume here\n\n**Where it stands, 1 March 2026.** x.\n\n"
+                        "| | |\n|---|---|\n| Next action | %s |\n| Waiting on | nobody |\n\n### Checkpoint\n\n| Next action | not this one |\n"
+                        % (thread, status, thread, action), encoding="utf-8")
+
+    def page(self, name, zone="Work", day="2026-10-05", row="| Send the volumes | Dana | 2026-10-20 |", title="A"):
+        write(self.root / "Wikis" / "Meetings" / "wiki" / "sources" / name,
+              "---\ntitle: %s\ndate: %s\nzone: %s\n---\n\n# %s\n\n## Said\n\nOUTSIDE-THE-TABLE\n\n## Actions\n\n"
+              "| What | Who | By when |\n|---|---|---|\n%s\n\n## Open\n\nAFTER-THE-TABLE\n" % (title, day, zone, title, row))
+
+    def sweep(self, today="2026-10-12", answer=None, edit=False):
+        with self.fake(answer or "ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n", edit=edit):
+            code, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", today)
+        return code, said, len(self.prompts)
+
+    def text(self):
+        return (self.zone / "Todo.md").read_text()
+
+
+class SweepJobTest(SweepBase, unittest.TestCase):
+    """extras/jobs/todo_sweep.py with the assistant faked: one call per zone,
+    then the script, then one commit."""
+
+    def test_a_change_outside_the_list_during_the_call_is_said_and_left(self):
+        self.page("261005-a.md")
+        note = self.zone / "Acme Review" / "Scratch.md"
+
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text("written during the call\n", encoding="utf-8")
+            return 0, "ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n"
+        with self.mock.patch.object(self.job.agent, "run", side_effect=run):
+            _, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-12")
+        self.assertIn("1 file(s) besides Todo.md changed while the assistant was called", said)
+        self.assertNotIn("Scratch", said)
+        self.assertEqual("written during the call\n", note.read_text(encoding="utf-8"))
+
+    def test_a_call_that_changes_only_the_list_says_nothing_of_other_files(self):
+        self.page("261005-a.md")
+        _, said, _ = self.sweep(answer="ADDED 1 FOLDED 0\n" + self.job.SENTINEL + "\n", edit=True)
+        self.assertNotIn("besides Todo.md", said)
 
     def test_a_sweep_adds_tidies_and_commits_in_one(self):
         self.page("261005-a.md")
@@ -388,23 +433,6 @@ class SweepJobTest(unittest.TestCase):
         self.assertNotIn("call Dana back", self.text())
         self.assertIn("no line added", said)
         self.assertEqual("", self.git("status", "--porcelain").strip())
-
-    def next_rows(self, project, thread, action, status="active"):
-        note = self.zone / project / "Threads" / thread / (thread + ".md")
-        note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text("---\ntitle: %s\nstatus: %s\n---\n\n# %s\n\n### Resume here\n\n**Where it stands, 1 March 2026.** x.\n\n"
-                        "| | |\n|---|---|\n| Next action | %s |\n| Waiting on | nobody |\n\n### Checkpoint\n\n| Next action | not this one |\n"
-                        % (thread, status, thread, action), encoding="utf-8")
-
-    def page(self, name, zone="Work", day="2026-10-05", row="| Send the volumes | Dana | 2026-10-20 |", title="A"):
-        write(self.root / "Wikis" / "Meetings" / "wiki" / "sources" / name,
-              "---\ntitle: %s\ndate: %s\nzone: %s\n---\n\n# %s\n\n## Said\n\nOUTSIDE-THE-TABLE\n\n## Actions\n\n"
-              "| What | Who | By when |\n|---|---|---|\n%s\n\n## Open\n\nAFTER-THE-TABLE\n" % (title, day, zone, title, row))
-
-    def sweep(self, today="2026-10-12", answer=None, edit=False):
-        with self.fake(answer or "ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n", edit=edit):
-            code, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", today)
-        return code, said, len(self.prompts)
 
     def test_the_script_finds_the_meetings_pages_of_the_zone_alone(self):
         """#567: the listing is the script's; a page of another zone, or none, or an old one, is never listed."""
@@ -566,8 +594,286 @@ class SweepJobTest(unittest.TestCase):
         self.assertTrue(notice.startswith("digest|Work|%s|The sweep did not finish this morning" % self.zone.resolve()), notice)
         self.assertIn("Todo · Work", notice)
 
-    def text(self):
-        return (self.zone / "Todo.md").read_text()
+
+class DoneAlreadySweepTest(SweepBase, unittest.TestCase):
+    """#993: a line ticked, expired or retired in the last 14 days does not come back from the same page."""
+    TICKED = "- [ ] [[Pricing]]: send the volumes \u00b7 [A](../../Wikis/Meetings/wiki/sources/261005-a.md)"
+
+    def done(self, line=None, when="2026-10-11", archive="Todo-2026.md"):
+        """A line ticked (or, in the expired archive, expired) on `when` and filed away."""
+        line = line or self.TICKED
+        if archive.startswith("Todo-expired"):
+            body = "# Work: actions nobody triaged\n\n<!-- %s -->\n%s\n" % (when, line.replace("../../", "../../../"))
+        else:
+            body = "# Work: done\n\n%s \u2705 %s\n" % ("- [x]" + line[5:].replace("../../", "../../../"), when)
+        write(self.zone / "archive" / archive, body)
+
+    def adding(self, today="2026-10-13", action="[[Pricing]]: send the volumes", page="261005-a", answer_dropped=False):
+        """One sweep with a stand-in assistant that adds one line naming `page`. (exit, log line, prompt)."""
+        line = "- [ ] %s \u00b7 [A](../../Wikis/Meetings/wiki/sources/%s.md)" % (action, page)
+
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            self.prompts.append(prompt)
+            todo_md = self.zone / "Todo.md"
+            todo_md.write_text(todo_md.read_text().replace("## Inbox\n\n", "## Inbox\n\n%s\n" % line, 1))
+            return 0, "ADDED 1 FOLDED 0\n" + self.job.SENTINEL + "\n"
+        self.prompts = []
+        with self.mock.patch.object(self.job.agent, "run", side_effect=run):
+            code, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", today)
+        return code, said, self.prompts[0]
+
+    def added(self, action="send the volumes"):
+        return [l for l in self.text().splitlines() if l.startswith("- [ ] ") and action in l]
+
+    def test_a_ticked_and_archived_line_does_not_come_back_from_an_edited_page(self):
+        """Ticked day 1, archived day 2, the page edited on day 3, with a record of the pages read and without one."""
+        self.page("261005-a.md")
+        self.sweep("2026-10-11")
+        self.done()
+        archived = (self.zone / "archive" / "Todo-2026.md").read_bytes()
+        self.page("261005-a.md", row="| Send the volumes, Dana said | Dana | 2026-10-20 |")
+        code, said, prompt = self.adding()
+        self.assertEqual(0, code, said)
+        self.assertIn("2026-10-11 - [x] [[Pricing]]: send the volumes", prompt)
+        self.assertEqual([], self.added(), said)
+        self.assertIn("1 the assistant added had been done", said)
+        self.assertEqual(archived, (self.zone / "archive" / "Todo-2026.md").read_bytes())
+
+    def test_the_same_holds_when_no_record_of_read_pages_exists(self):
+        self.page("261005-a.md")
+        self.done()
+        _, said, _ = self.adding()
+        self.assertEqual([], self.added(), said)
+
+    def test_a_line_ticked_on_30_december_stays_done_on_2_january(self):
+        self.page("261228-a.md", day="2026-12-28")
+        self.done(when="2026-12-30", archive="Todo-2026.md")
+        _, said, prompt = self.adding(today="2027-01-02", page="261228-a")
+        self.assertIn("2026-12-30 - [x]", prompt)
+        self.assertEqual([], self.added(), said)
+
+    def test_an_expired_line_and_a_retired_one_do_not_come_back(self):
+        for kind in ("<!-- 2026-10-10 -->", "<!-- 2026-10-10 retired -->"):
+            write(self.zone / "archive" / "Todo-expired-2026.md", "# x\n\n%s\n- [ ] [[Pricing]]: send the volumes"
+                  " \u00b7 superseded by [B](../../../Wikis/Meetings/wiki/sources/261006-b.md)\n" % kind)
+            (self.zone / "Todo.md").write_text(LIST, encoding="utf-8")
+            (self.root / "System" / "generated" / "todo-sweep" / "Work.json").unlink(missing_ok=True)
+            self.page("261005-a.md")
+            _, said, prompt = self.adding()
+            self.assertIn("2026-10-10 - [ ] [[Pricing]]: send the volumes", prompt, kind)
+            self.assertEqual([], self.added(), "%s: %s" % (kind, said))
+
+    def test_asked_again_after_it_was_done_gives_one_line(self):
+        self.page("261012-b.md", day="2026-10-12")
+        self.done()
+        _, said, prompt = self.adding(action="[[Pricing]]: again after 2026-10-11: send the volumes", page="261012-b")
+        self.assertIn("again after <that day>", prompt)
+        self.assertEqual(1, len(self.added()), said)
+        self.assertIn("again after 2026-10-11", self.added()[0])
+
+    def test_a_line_ticked_15_days_ago_is_outside_the_rule(self):
+        self.page("261005-a.md")
+        self.done(when="2026-09-28")
+        _, said, prompt = self.adding(today="2026-10-13")
+        self.assertNotIn("2026-09-28 - [x]", prompt)
+        self.assertEqual(1, len(self.added()), said)
+
+    def test_a_reworded_line_is_left_to_the_assistant_and_a_line_of_no_page_is_not_touched(self):
+        self.page("261005-a.md")
+        self.done()
+        _, said, _ = self.adding(action="[[Pricing]]: get the volumes across")
+        self.assertEqual(1, len(self.added("volumes across")), said)
+        (self.zone / "Todo.md").write_text(LIST, encoding="utf-8")
+
+        def run(tier, prompt, allow=(), cwd=None, **kw):      # a line somebody else wrote meanwhile, naming no page
+            todo_md = self.zone / "Todo.md"
+            todo_md.write_text(todo_md.read_text().replace("## Inbox\n\n", "## Inbox\n\n- [ ] [[Pricing]]: send the volumes\n", 1))
+            return 0, "ADDED 0 FOLDED 0\n" + self.job.SENTINEL + "\n"
+        self.page("261005-a.md", row="| Send the volumes now | Dana | |")
+        with self.mock.patch.object(self.job.agent, "run", side_effect=run):
+            self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-13")
+        self.assertEqual(1, len(self.added()))
+
+    def test_the_prompt_holds_the_finished_lines_of_its_own_zone_only(self):
+        other = self.root / "Zones" / "Personal"
+        write(other / "Todo.md", "# Personal\n\n## Inbox\n\n- [x] [[Home]]: OTHERZONEWORD \u2705 2026-10-11\n")
+        write(other / "archive" / "Todo-2026.md", "- [x] [[Home]]: OTHERARCHIVEWORD \u2705 2026-10-11\n")
+        self.page("261005-a.md")
+        self.done()
+        _, _, prompt = self.adding()
+        self.assertNotIn("OTHERZONEWORD", prompt)
+        self.assertNotIn("OTHERARCHIVEWORD", prompt)
+
+    def test_when_there_are_more_than_fit_the_newest_stay_and_the_log_says_how_many(self):
+        rows = "".join("- [x] [[Pricing]]: OLDLINE%03d %s \u2705 2026-10-%02d\n" % (n, "x" * 500, 1 + n % 10) for n in range(100))
+        write(self.zone / "archive" / "Todo-2026.md", "# x\n\n" + rows)
+        self.page("261005-a.md")
+        _, said, prompt = self.adding()
+        block = prompt[prompt.index("<<<DONE"):prompt.index("\nDONE ")]
+        self.assertLess(len(block.encode("utf-8")), self.job.DONE_LIMIT + 100)
+        self.assertIn("2026-10-10 - [x]", block)
+        self.assertNotIn("2026-10-01 - [x]", block)
+        self.assertRegex(said, r"\d+ older finished line\(s\) left out")
+
+
+class DoneGuardTakesNothingOfTheUsersTest(SweepBase, unittest.TestCase):
+    """The release review of 0.108.0: the guard takes out only a line that is the call's own, keeps one a later page asks for, and never stops the sweep."""
+    SRC = " \u00b7 [%s](../../Wikis/Meetings/wiki/sources/%s.md)"
+    OPEN = "- [ ] [[Pricing]]: send the volumes"
+
+    def ticked(self, line="- [x] [[Pricing]]: send the volumes \u2705 2026-10-10"):
+        write(self.zone / "archive" / "Todo-2026.md", "# Work: done\n\n%s\n" % line)
+
+    def users(self, *lines):
+        (self.zone / "Todo.md").write_text(LIST.replace("## Inbox\n\n", "## Inbox\n\n%s\n" % "\n".join(lines), 1))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "written by hand")
+
+    def call(self, edit, today="2026-10-13"):
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            self.prompt = prompt
+            t = self.zone / "Todo.md"
+            t.write_text(edit(t.read_text()))
+            return 0, "ADDED 1 FOLDED 0\n" + self.job.SENTINEL + "\n"
+        with self.mock.patch.object(self.job.agent, "run", side_effect=run):
+            code, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", today)
+        self.assertEqual(0, code, said)
+        return said
+
+    def lines(self):
+        return [l for l in self.text().splitlines() if l.startswith("    ") or (l.startswith("- [ ] [[Pricing]]") and ("send the volumes" in l or "get the volumes" in l))]
+
+    def test_an_open_line_of_the_users_that_the_call_folds_a_source_onto_stays(self):
+        self.page("261012-b.md", day="2026-10-12")
+        self.ticked("- [x] [[Pricing]]: send the volumes \u2705 2026-10-13")
+        self.users(self.OPEN, "    - with the new prices")
+        also = " (also in [B](../../Wikis/Meetings/wiki/sources/261012-b.md))"
+        self.call(lambda t: t.replace(self.OPEN + "\n", self.OPEN + also + "\n"))
+        self.assertEqual([self.OPEN + also, "    - with the new prices"], self.lines())
+
+    def test_a_line_of_the_users_that_the_call_reworded_stays(self):
+        self.page("261005-a.md")
+        self.ticked()
+        self.users("- [ ] [[Pricing]]: get the volumes over to Dana")
+        reworded = self.OPEN + self.SRC % ("A", "261005-a")
+        self.call(lambda t: t.replace("- [ ] [[Pricing]]: get the volumes over to Dana", reworded))
+        self.assertEqual([reworded], self.lines())
+
+    def test_of_two_alike_where_there_was_one_only_the_new_one_goes_and_two_stay_two(self):
+        self.page("261005-a.md")
+        self.ticked()
+        added = self.OPEN + self.SRC % ("A", "261005-a")
+        also = " (also in [A](../../Wikis/Meetings/wiki/sources/261005-a.md))"
+        self.users(self.OPEN, "    - mine")
+        self.call(lambda t: t.replace(self.OPEN + "\n", added + "\n" + self.OPEN + also + "\n"))
+        self.assertEqual([self.OPEN + also, "    - mine"], self.lines())
+        self.users(self.OPEN, self.OPEN)
+        self.page("261005-a.md", row="| Send the volumes again | Dana | 2026-10-20 |")
+        self.call(lambda t: t.replace(self.OPEN + "\n" + self.OPEN, added + "\n" + added))
+        self.assertEqual([added, added], self.lines())
+
+    def test_a_sub_step_of_the_users_is_never_taken_with_a_new_line(self):
+        self.page("261005-a.md")
+        self.ticked()
+        other = "- [ ] [[Freight]]: book the lorry"
+        self.users(other, "    - ask Kim first")
+        added = self.OPEN + self.SRC % ("A", "261005-a")
+        self.call(lambda t: t.replace(other + "\n", other + "\n" + added + "\n"))       # the new line lands above the sub-step
+        self.assertIn("    - ask Kim first", self.text())
+
+    def test_a_later_page_that_asks_again_keeps_the_line_and_the_script_says_so(self):
+        self.page("261012-b.md", day="2026-10-12")
+        self.ticked()
+        said = self.call(lambda t: t.replace("## Inbox\n\n", "## Inbox\n\n" + self.OPEN + self.SRC % ("B", "261012-b") + "\n", 1))
+        self.assertEqual(["- [ ] [[Pricing]]: again after 2026-10-10: send the volumes" + self.SRC % ("B", "261012-b")], self.lines())
+        self.assertNotIn("not kept", said)
+
+    def test_a_line_ticked_with_no_date_does_not_come_back(self):
+        self.page("261005-a.md")
+        (self.zone / "Todo.md").write_text(LIST.replace("## Done\n", "## Done\n\n- [x] [[Pricing]]: send the volumes" + self.SRC % ("A", "261005-a") + "\n"))
+        self.git("commit", "-qam", "ticked by hand")
+        self.call(lambda t: t, today="2026-10-11")
+        filed = next((self.zone / "archive").glob("Todo-*.md")).read_text()
+        self.assertRegex(filed, "send the volumes.*\u2705 \\d{4}-\\d{2}-\\d{2}")
+        self.page("261005-a.md", row="| Send the volumes, Dana said | Dana | 2026-10-20 |")
+        self.call(lambda t: t.replace("## Inbox\n\n", "## Inbox\n\n" + self.OPEN + self.SRC % ("A", "261005-a") + "\n", 1))
+        self.assertIn("send the volumes", self.prompt[self.prompt.index("<<<DONE"):])
+        self.assertNotIn(self.OPEN, self.text())
+
+    def test_one_very_long_finished_line_does_not_hide_the_others(self):
+        self.page("261005-a.md")
+        self.ticked("- [x] [[Pricing]]: %s \u2705 2026-10-12\n- [x] [[Pricing]]: send the volumes \u2705 2026-10-10" % ("y" * 21000))
+        self.call(lambda t: t)
+        self.assertIn("send the volumes \u2705", self.prompt)
+
+    def test_superseded_by_inside_an_actions_own_words_is_not_cut(self):
+        todo = self.job.skill(self.root)
+        lib = todo.tools_lib(self.root)
+        of = lambda words: todo.action_of(lib, "- [ ] [[Pricing]]: " + words)
+        self.assertNotEqual(of("replace the clause superseded by the new terms"), of("replace the clause superseded by the old terms"))
+        self.assertEqual(of("send it"), of("send it \u00b7 superseded by [New](x.md)"))
+
+    def test_a_reading_that_fails_does_not_stop_the_sweep(self):
+        self.page("261005-a.md")
+        with self.mock.patch.object(self.job, "state_of", side_effect=MemoryError()):
+            said = self.call(lambda t: t)
+        self.assertNotIn("besides Todo.md", said)
+
+    def test_the_reading_leaves_every_index_alone(self):
+        os.utime(self.zone / ".gitignore", (1, 1))
+        index = (self.zone / ".git" / "index").stat().st_mtime_ns
+        self.job.state_of(self.root)
+        self.assertEqual(index, (self.zone / ".git" / "index").stat().st_mtime_ns)
+
+    def test_the_files_changed_beside_the_list_are_in_the_log_and_not_in_the_notice(self):
+        self.page("261005-a.md")
+        said = self.call(lambda t: (write(self.zone / "Acme Review" / "Scratch.md", "x\n"), t)[1])
+        self.assertIn("besides Todo.md", said)
+        sent = []
+        import job
+        with self.mock.patch.object(job, "notify", lambda *a, **k: sent.append(a[2])):
+            self.job.send_refreshed(self.zone, said)
+        self.assertNotIn("besides", sent[0])
+        self.assertNotIn("git status", sent[0])
+        self.assertIn("Work:", sent[0])
+
+
+class DoneAlreadyDistilTest(unittest.TestCase):
+    """#993: a wrap and a filed meeting add no line that was done, expired or retired in the last 14 days."""
+    setUp = TodoTest.setUp
+    text = TodoTest.text
+
+    def file_it(self, plan, today=dt.date(2026, 10, 13)):
+        return todo.distil(self.root, self.zone, plan, today)
+
+    def ticked(self, when="2026-10-12"):
+        write(self.zone / "archive" / "Todo-2026.md", "- [x] [[Pricing]]: send the volumes \u00b7 [A](x.md) \u2705 %s\n" % when)
+
+    def test_a_wrap_line_and_a_meetings_new_action_add_nothing(self):
+        self.ticked()
+        for plan in ({"thread": "Pricing", "new": [{"line": "[[Pricing]]: Send the volumes."}]},
+                     {"thread": "Pricing", "source": "[B](y.md)", "new": [{"text": "send the volumes"}]}):
+            out = self.file_it(plan)
+            self.assertEqual(0, out["counts"]["added"], out)
+            self.assertIn("2026-10-12", " ".join(out["notes"]))
+        self.assertNotIn("send the volumes", self.text().lower())
+
+    def test_asked_again_is_added_and_an_old_one_too(self):
+        self.ticked()
+        out = self.file_it({"thread": "Pricing", "new": [{"text": "again after 2026-10-12: send the volumes"}]})
+        self.assertEqual(1, out["counts"]["added"], out)
+        self.ticked("2026-09-20")
+        out = self.file_it({"thread": "Pricing", "new": [{"text": "send the volumes"}]})
+        self.assertEqual(1, out["counts"]["added"], out)
+
+    def test_another_threads_done_line_does_not_count(self):
+        self.ticked()
+        out = self.file_it({"thread": "Market Sizing", "new": [{"text": "send the volumes"}]})
+        self.assertEqual(1, out["counts"]["added"], out)
+
+    def test_finished_prints_the_lines_of_the_zone(self):
+        self.ticked()
+        self.assertIn("send the volumes", " ".join(l for _, l in todo.finished(self.zone, dt.date(2026, 10, 13))))
 
 
 class FollowUpTest(unittest.TestCase):

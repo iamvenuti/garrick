@@ -299,15 +299,16 @@ class CommandsTest(unittest.TestCase):
 
 
 class FirstSessionTest(unittest.TestCase):
-    """The page a beginner reads no longer teaches Garrick's vocabulary first."""
+    """The two pages of the first session, the short one a beginner reads and the one in detail, do not teach Garrick's vocabulary first."""
 
     def setUp(self):
-        self.text = (REPO / "docs" / "first-session.md").read_text(encoding="utf-8")
+        self.text = (REPO / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
 
     def test_the_old_request_is_gone(self):
         for gone in ("Create a project called Supplier Review in Work, for the party acme",
                      "for the party acme", "File these as notes of a conversation in Work for acme"):
             self.assertNotIn(gone, self.text, gone)
+            self.assertNotIn(gone, (REPO / "docs" / "first-session.md").read_text(encoding="utf-8"), gone)
 
     def test_the_first_request_is_an_ordinary_one(self):
         first = self.text.split("## 1. ", 1)[1].split("\n## ", 1)[0]

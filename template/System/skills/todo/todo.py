@@ -8,6 +8,7 @@ lines it can name; a commit is left to the caller.
     python3 System/skills/todo/todo.py tidy    --zone Work
     python3 System/skills/todo/todo.py all     --zone Work      the three, in that order
     python3 System/skills/todo/todo.py oldest  --zone Work [--count 3]
+    python3 System/skills/todo/todo.py finished --zone Work
     python3 System/skills/todo/todo.py digest  --zone Work
     python3 System/skills/todo/todo.py distil  --zone Work --changes <file or -> [--yes] [--dry-run]
     python3 System/skills/todo/todo.py proposals --zone Work [--drop <id>]
@@ -42,6 +43,11 @@ digest   Prints a morning summary of the list in plain text: what is
          overdue, due today and come due to chase, the Inbox (and its three
          oldest lines when it holds more than ten), what expired today, and
          how many lines carry no date. The nightly job can send it.
+
+finished Prints the lines ticked, expired or retired in the last 14 days, newest first, from Todo.md and the two
+         archives, over the turn of the year. The sweep's prompt and Distil use the same list, so what was done does not
+         come back. Distil does not add a line that says the same action as one of them for the same thread, unless its
+         words start with `again after`; a reworded one is for the assistant to see, which is why it can print the list.
 
 distil   Applies, or proposes, the changes one thread's material makes to its
          open lines (the Distil section of SKILL.md). The assistant gives it a
@@ -289,6 +295,9 @@ def archive(zone: Path, today: datetime.date) -> int:
     if not gone:
         return 0
     n = len(gone)
+    for i in gone:
+        if not DONE.search(lines[i]):          # ticked by hand with no date: it gets the day it was put away, so `finished` still finds it
+            lines[i] = lines[i].rstrip() + " ✅ " + today.isoformat()
     by_year: Dict[int, List[str]] = {}
     for i in gone:
         m = DONE.search(lines[i])
@@ -298,6 +307,79 @@ def archive(zone: Path, today: datetime.date) -> int:
         keep_out(zone, "Todo-%d.md" % year, "%s: done, %d" % (zone.name, year), moved)
     write(zone, [l for i, l in enumerate(lines) if i not in set(gone)])
     return n
+
+
+LATELY = 14                                              # days a finished line is still compared with what is new
+MARKER = re.compile(r"^<!-- (\d{4}-\d{2}-\d{2})(?: retired)? -->\s*$")      # what the expired archive opens a day's lines with
+SUPERSEDED = re.compile(r"\s*·\s*superseded by .*$")          # as retire writes it: the same words inside an action are the action's
+THREAD_PREFIX = re.compile(r"^\[\[[^\]]*\]\]:\s*")
+AGAIN = re.compile(r"(?:[^:\[\]]{1,60}:\s*)?again after\b", re.I)
+
+
+def finished(zone: Path, today: datetime.date) -> List[Tuple[datetime.date, str]]:
+    """The lines ticked, expired or retired in this zone in the last 14 days, newest first, each with its day. Ticked
+    lines come from Todo.md and archive/Todo-<year>.md (the `✅` date; one in Todo.md ticked with none counts as today's); expired and retired ones from
+    archive/Todo-expired-<year>.md (the date of the comment above them). Both years are read when the 14 days cross one."""
+    since = today - datetime.timedelta(days=LATELY)
+    years = sorted({since.year, today.year})
+    found: List[Tuple[datetime.date, str]] = []
+
+    def text(path: Path) -> List[str]:
+        try:
+            return path.read_text(encoding="utf-8", errors="replace").split("\n")
+        except OSError:
+            return []
+
+    for path in [zone / "Todo.md"] + [zone / "archive" / ("Todo-%d.md" % y) for y in years]:
+        for line in text(path):
+            when = done_on(line.rstrip())
+            if when is None and path.name == "Todo.md" and line.startswith("- [x] ") and not DONE.search(line):
+                when = today
+            if when and when >= since:
+                found.append((when, line.rstrip()))
+    for year in years:
+        when = None
+        for line in text(zone / "archive" / ("Todo-expired-%d.md" % year)):
+            m = MARKER.match(line)
+            if m:
+                try:
+                    when = datetime.date.fromisoformat(m.group(1))
+                except ValueError:
+                    when = None
+            elif when and when >= since and line.startswith(("- [ ] ", "- [x] ")):
+                found.append((when, line.rstrip()))
+    seen, out = set(), []
+    for when, line in sorted(found, key=lambda f: f[0], reverse=True):
+        if line not in seen:
+            seen.add(line)
+            out.append((when, line))
+    return out
+
+
+def action_of(lib, line: str) -> str:
+    """A line's action alone, by garrick_lib.same_action: no thread link, sources, `superseded by`, dates or case."""
+    body = THREAD_PREFIX.sub("", line[6:])
+    return lib.same_action("- [ ] " + ALSO.sub("", SOURCE.sub("", SUPERSEDED.sub("", body))))
+
+
+def asked_again(line: str) -> bool:
+    """A line that says it was asked for again after it was done: its action starts with `again after`."""
+    return bool(AGAIN.match(THREAD_PREFIX.sub("", line[6:])))
+
+
+def done_already(root: Path, line: str, done: List[Tuple[datetime.date, str]], names=None) -> Optional[datetime.date]:
+    """The day `line`'s action, for the same thread, was finished, or None: none, one asked for again, or no
+    garrick_lib to compare with."""
+    lib = tools_lib(root)
+    if lib is None or asked_again(line):
+        return None
+    want, mine = action_of(lib, line), thread_of(line, names)
+    if not want:
+        return None
+    for when, old in done:
+        if thread_of("- [ ] " + old[6:], names) == mine and action_of(lib, old) == want:
+            return when
+    return None
 
 
 TASK_LINK = re.compile(r"^- \[[ x]\] \[\[([^\]|#]+)")
@@ -790,6 +872,13 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
         adds = [a for a in adds if isinstance(a.get("line"), str)]
     cap = thread_cap(root, zone.name)
     pending: List[str] = []
+    done = finished(zone, today)
+
+    def already_done(line: str) -> bool:
+        when = done_already(root, line, done, names)
+        if when:
+            notes.append("A line was done, expired or retired on %s and was not added again: %s" % (when.isoformat(), line[6:86]))
+        return when is not None
     for a in adds:                                         # 3. what is new
         if isinstance(a.get("line"), str):                 # a line already written, as the wrap gives it
             line = a["line"].strip()
@@ -798,6 +887,8 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
                     or any(same_line(p, line) for p in pending):
                 counts["merged"] += 1
                 notes.append("A line was already on the list: %s" % line[6:86])
+            elif already_done(line):
+                pass
             else:
                 pending.append(line)
                 counts["added"] += 1
@@ -833,6 +924,8 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
             else:
                 propose("edit", i, text=re.sub(r"^\[\[[^\]]*\]\]:\s*", "", lines[i][6:].rstrip()) + " (also in %s)" % source,
                         merge=True)
+            continue
+        if already_done(line):
             continue
         pending.append(line)
         counts["added"] += 1
@@ -1251,7 +1344,7 @@ def zone_of(root: Path, name: str) -> Path:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Expire, archive and tidy a zone's Todo.md.")
-    ap.add_argument("command", choices=("expire", "archive", "tidy", "all", "oldest", "digest", "distil", "proposals", "followup"))
+    ap.add_argument("command", choices=("expire", "archive", "tidy", "all", "oldest", "finished", "digest", "distil", "proposals", "followup"))
     ap.add_argument("--answers", help="followup: the judgement's answers as JSON, or - for standard input")
     ap.add_argument("--changes", help="distil: the JSON file of changes, or - for standard input")
     ap.add_argument("--yes", action="store_true", help="distil: the user has seen the before and after of the lines they moved, and agreed")
@@ -1306,6 +1399,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             raise SystemExit("todo: cannot read the changes: %s" % e)
         out = distil(root, zone, plan, today, yes=a.yes, dry=a.dry_run)
         print(json.dumps(out, ensure_ascii=False) if a.json else "\n".join([out["say"]] + out["notes"]))
+        return 0
+    if a.command == "finished":
+        found = finished(zone, today)
+        if a.json:
+            print(json.dumps({"zone": zone.name, "finished": [[w.isoformat(), l] for w, l in found]}, ensure_ascii=False))
+        else:
+            print("\n".join("%s %s" % (w.isoformat(), l) for w, l in found) if found
+                  else "%s: nothing done, expired or retired in the last %d days." % (zone.name, LATELY))
         return 0
     if a.command == "oldest":
         found = oldest(zone, today, a.count)

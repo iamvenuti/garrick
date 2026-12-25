@@ -9,7 +9,7 @@ Garrick is a shell around Claude Code or Codex: you work through it, and the age
 
 The rules, the walls and the model act on the whole record, never on one box of it. The model reads across every zone and both wikis when a request needs it. The rules hold in every zone, project and wiki. The walls are declared once, in `System/context.md`, and hold wherever material is used. The commit check runs in each zone, and compares what is being committed with the files of every other walled zone, wherever they sit.
 
-[The solution architecture](#the-solution-architecture), at the end of this page, draws the parts inside these layers and what passes between them.
+[The map](map.md) draws the parts inside these layers and what passes between them.
 
 The words on this page are defined in [Concepts](concepts.md). [How Garrick keeps context](context.md) follows what the record holds through four stages, from the inbox to the archive.
 
@@ -27,7 +27,7 @@ Below that is **the full page**, in tabs, fewer when a tab has nothing to show:
 - **Context**: one card of what needs you, a line for each zone or wiki that holds something. Each line opens a queue where the questions your wikis and Nurture raise are answered one at a time.
 - **Guide**: these pages, as the release the workspace runs shipped them, in `System/garrick-docs/`.
 
-The Garrick App is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick App](extras/status-page.md).
+The Garrick App is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick App](app/overview.md).
 
 The layers below do not depend on it. Without the Garrick App, the same work is done by asking the assistant: "what's open", "park X", "process the inbox".
 
@@ -150,7 +150,7 @@ The cmux extra adds a tenth, `desk`, under [Where you work](#where-you-work).
 
 | Extra | Layer |
 |---|---|
-| [The Garrick App](extras/status-page.md), with its Mac app | Navigate and control |
+| [The Garrick App](app/overview.md), with its Mac app | Navigate and control |
 | [cmux](extras/cmux.md) and its `desk` skill, [the Garrick band](../extras/mods/README.md), [phone access](extras/phone-access.md) | Where you work |
 | [Obsidian](extras/obsidian.md), to browse the record as a linked vault; [ways in](extras/ways-in.md) and [a meeting recorder](extras/meeting-recorder.md), to feed it | The record |
 | [Scheduled jobs](extras/scheduled-jobs.md), which run the check, a script or an assistant on a schedule under a deny profile and spend caps; [the zone guard](../extras/hooks/README.md) | Underneath |
@@ -175,16 +175,4 @@ Garrick publishes a release. "Update Garrick", or `python3 System/tools/release.
 
 ## The solution architecture
 
-This is the detailed picture, for a reader who wants to know which part does what. Open [the diagram page](architecture/solution.html) in a browser for the same drawing, in dark mode too.
-
-![Garrick's solution architecture. On your Mac, a frame named Garrick holds the Garrick App, the agent framework, the Garrick runtime, the record, remote access, the inbox and scheduled jobs. Beside it on the Mac are the Claude or Codex app, cmux or a terminal, and Tailscale, and below it the harness. Outside the Mac are your phone or a computer, what comes in, and the model. The Garrick App opens sessions in the Claude or Codex app and in cmux, and both run the harness. The agent framework is loaded into the harness, which reads and writes the record and calls the model. The Garrick App and remote access read through one path and write through another, and each write is one commit. Three shields on the edge of the record mark the wall check.](architecture/solution.png)
-
-The colour of a box says who owns it: blue is Garrick, sand is a third-party tool, green is yours. The cream ground is your Mac, and everything on the dark ground is outside it. A magenta line is a write.
-
-- **The harness** is your assistant's own program, Claude Code or Codex. It runs on your Mac, whether you work in the desktop app, cmux or a terminal, and it calls the model, which runs in the cloud.
-- **The agent framework** is Garrick's part of the harness: the rules, the context, the skills, the tools and the guards. They are files in `System/`, and every session loads or runs them from there. The commit check is the exception: git runs it, not the harness.
-- **The Garrick runtime** is what the Garrick App and [remote access](extras/remote-access.md) go through. Reads change nothing. Each write is one commit, whether you press a button on the Mac or ask from your phone.
-- **The record** holds as many zones as you need, each with its projects and their threads, and the two wikis, Meetings and Knowledge.
-- **The shields** mark the wall check, which runs when a change is committed, whoever wrote it. It has [known gaps](enforced.md#the-wall-checks-known-gaps).
-
-The picture leaves out some detail. The Garrick App and remote access have a reader each, drawn here as one read path. A scheduled job can run a script and never start the harness. Remote access can also be reached at an address of your own, without Tailscale.
+The detailed picture, with what each part is and where to read about it, is on [the map](map.md).

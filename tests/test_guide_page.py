@@ -24,6 +24,9 @@ sys.dont_write_bytecode = True
 
 REPO = Path(__file__).resolve().parent.parent
 GUIDE = REPO / "extras" / "status" / "guide.py"
+SCREENS = ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")     # the App, screen by screen (#957)
+EVERYDAY = ("open-and-wrap", "actions", "calls-and-mail", "find", "correct")
+SPLIT = "extras/status-page.md"                                                                     # the page the App's text was on, now a pointer
 
 
 def load():
@@ -91,14 +94,28 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertEqual([], sorted({h for h in re.findall(r'href="#([^"]+)"', page) if h not in ids}))
 
     def test_the_contents_hold_every_page_once_and_no_pointer(self):
-        """The App's own page is under *The Garrick App*, not at the end of *Add-ons*; a page that only points to another has no line."""
+        """The App's pages, one for each screen, are under *The Garrick App*; a page that only points to another has no line."""
         docs = self.ws.joinpath(*self.gd.DOCS)
         pages = self.gd.doc_pages(docs)
         order = self.gd.contents(docs, pages)
-        self.assertIn("extras/status-page.md", dict(order)["The Garrick App"])
+        self.assertEqual(["app/%s.md" % n for n in SCREENS], dict(order)["The Garrick App"][:len(SCREENS)])
+        self.assertEqual(["use/%s.md" % n for n in SCREENS], dict(order)["The app, screen by screen"])
         listed = [p for _, names in order for p in names]
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(sorted(set(pages) - set(self.gd.POINTERS)), sorted(listed))
+
+    def test_the_everyday_tasks_with_no_page_have_one_in_use_garrick(self):
+        """#957: they are under *Everyday work*, after *Start here*, and hold no Terminal command and no code name."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        order = self.gd.contents(docs, self.gd.doc_pages(docs))
+        titles = [t for t, _ in order]
+        self.assertIn("Everyday work", titles)
+        self.assertEqual(titles.index("Start here") + 1, titles.index("Everyday work"))
+        self.assertEqual(["everyday/%s.md" % n for n in EVERYDAY], dict(order)["Everyday work"])
+        for name in EVERYDAY:
+            text = (docs / "everyday" / (name + ".md")).read_text(encoding="utf-8")
+            for code in ("```", "python3", ".py", "()"):
+                self.assertNotIn(code, text, name)
 
     def toc(self):
         _, held = self.gd.guide(self.ws.joinpath(*self.gd.DOCS), self.gd._ref(self.ws))
@@ -116,12 +133,50 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertIn('<div class="gd-part"><h2>Use Garrick</h2>', use)
         self.assertNotIn("<details", use)
         use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
-        self.assertEqual(["using-the-app", "first-session", "example"], use_pages[:3])          # the example is in Start here
-        for page in ("extras-status-page", "concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"):
+        self.assertEqual(["using-the-app", "use-arranged", "first-session"], use_pages[:3])
+        for page in ["everyday-%s" % n for n in EVERYDAY] + ["use-%s" % n for n in SCREENS] + ["use-words", "use-walls", "use-update", "use-when-wrong"]:
             self.assertIn(page, use_pages)
-        for page in ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
-                     "architecture", "enforced", "read-guard", "extras-index", "extras-cmux"):
+        for page in ["app-%s" % n for n in SCREENS]:
             self.assertIn(page, adv_pages)
+        self.assertEqual("map", adv_pages[0])
+        for page in ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely", "example", "first-session-in-detail", "first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
+                     "app-setup", "architecture", "enforced", "read-guard", "app-actions", "extras-index", "extras-cmux"):
+            self.assertIn(page, adv_pages)
+
+    def test_the_map_leads_to_every_part_and_every_page_of_advanced(self):
+        """The picture's parts, the groups of *Advanced* and the headings of the map page are the same, and the map links every page of them."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        text = (docs / self.gd.MAP).read_text(encoding="utf-8")
+        groups = [title for part, gs in self.gd.PARTS if part == self.gd.ADVANCED for title, _ in gs if title != self.gd.HOW]
+        self.assertEqual(groups, re.findall(r"(?m)^## (.+)$", text))
+        self.assertEqual(set(groups) - {self.gd.ADDONS}, set(self.gd.MAP_BOXES))
+        order = dict(self.gd.contents(docs, self.gd.doc_pages(docs)))
+        for title in groups:
+            under = text.split("\n## %s\n" % title, 1)[1].split("\n## ", 1)[0].split("\nRead: ", 1)[1]
+            linked = re.findall(r"\]\(([^)#]+)\)", under)
+            missing = set(order[title]) - set(linked)
+            self.assertEqual({"extras/every-extra.md"} if title == self.gd.ADDONS else set(), missing, title)
+
+    def test_a_page_of_advanced_says_where_it_is_on_the_map(self):
+        page = self.gd.page(self.ws)
+        ids = set(re.findall(r' id="([^"]+)"', page))
+        spots = re.findall(r'<a class="gd-spot" href="#([^"]+)"', page)
+        self.assertEqual(sum(len(b) for b in self.gd.MAP_BOXES.values()), len(spots))
+        self.assertLessEqual(set(spots), ids)
+        article = page.split('id="guide-concepts"', 1)[1].split("</article>", 1)[0]
+        self.assertIn('<a href="#guide-map--the-record">', article)
+        self.assertEqual(len(self.gd.MAP_BOXES["The record"]), article.count(' class="on"'))
+        self.assertNotIn("gd-where", page.split('id="guide-use-words"', 1)[1].split("</article>", 1)[0])
+
+    def test_the_picture_is_the_size_the_boxes_are_measured_on(self):
+        import hashlib
+        import struct
+        raw = (REPO / "docs" / "architecture" / "solution.png").read_bytes()
+        self.assertEqual("565abb8d5d5de62b5900573be6f72994d7f759dd85f148a16c3fdca6db824bfa", hashlib.sha256(raw).hexdigest(),
+                         "the picture was drawn again: measure MAP_BOXES on it, look at the map page, then put its new hash here")
+        head = raw[:24]
+        w, h = struct.unpack(">II", head[16:24])
+        self.assertAlmostEqual(self.gd.MAP_SIZE[0] / self.gd.MAP_SIZE[1], w / h, places=2)
 
     def test_a_search_opens_the_folded_part(self):
         """The search reads both parts and, while it has words, opens *Advanced*; Use Garrick stays first in the page's order."""
@@ -144,6 +199,26 @@ class TheGuidesOwnPage(unittest.TestCase):
             self.assertIn(pointer, self.gd.doc_pages(docs))
             self.assertIn('<article class="gd-page" id="%s"' % self.gd.page_id(pointer), page)
             self.assertEqual("#" + self.gd.page_id(pointer), self.gd.Docs(docs).resolve("commands.md", pointer))
+
+    def test_every_heading_of_the_split_page_leads_to_where_its_text_is(self):
+        """#957: the old App page keeps every heading with a line under it, and a link to one of them opens the new place in the window."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        d = self.gd.Docs(docs)
+        page = self.gd.page(self.ws)
+        ids = set(re.findall(r' id="([^"]+)"', page))
+        headings = [h for h in re.findall(r"(?m)^#{2,4} (.+)$", (docs / SPLIT).read_text(encoding="utf-8"))]
+        self.assertEqual(40 - 1, len(headings))
+        for heading in headings:
+            with self.subTest(heading):
+                to = d.resolve("commands.md", SPLIT + "#" + self.gd.slug(heading))
+                self.assertNotIn(self.gd.page_id(SPLIT), to)
+                if not to.startswith("https://"):                     # a text that moved to docs/decisions/ opens on GitHub
+                    self.assertIn(to[1:], ids)
+                else:
+                    self.assertIn("/docs/decisions/internals/app.md", to)
+                self.assertIn(' id="%s"' % self.gd.page_id(SPLIT, self.gd.slug(heading)), page)
+        self.assertEqual("#" + self.gd.page_id("app/settings.md", "settings"), d.resolve("commands.md", SPLIT + "#settings"))
+        self.assertEqual("#" + self.gd.page_id(SPLIT), d.resolve("commands.md", SPLIT))
 
     def test_next_and_previous_walk_the_whole_guide(self):
         page = self.gd.page(self.ws)

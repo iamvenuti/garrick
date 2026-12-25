@@ -373,6 +373,13 @@ extension StatusApp {
 		liveSend(["type": "duties", "run": run, "asked": tidy])
 	}
 
+	// *Check these now* (#947): the `check` duty alone, through the same request. No outbox run, release check or tidy-up with it.
+	func liveCheckNow() -> Bool {
+		guard helper.running else { return false }
+		liveDuties(check: true, only: ["check"], asked: true)
+		return true
+	}
+
 	// Refresh (0.97.0, P7a, decision 4): the head's button and View › Refresh. The helper reads everything again and the duties run, the tidy-ups
 	// with them where a person asked. No page is built. A helper that is not running starts afresh and its start asks for them.
 	func refresh(asked: Bool = false) {
@@ -444,13 +451,14 @@ extension StatusApp {
 			helper.dutiesAnswered += 1
 			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
 			nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])          // the Checks card says a check that did not run, in the page's words
+			if let check = (message["ran"] as? [String: Any])?["check"] as? [String: Any] { nativeTodo?.context.model.checkAnswered(finished: check["kept"] as? Bool == true) }
 		case "error":
 			// A helper's error that is not fatal says one thing the person must see: the disk allows no file locks, so no duty ran (M3). The rest stay with the helper.
 			if message["fatal"] as? Bool != true, message["code"] as? String == "bad-input", message["field"] as? String == "draws", !helper.olderDraws {
 				helper.olderDraws = true
 				liveSendInputs()
 			}
-			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
+			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? ""); nativeTodo?.context.model.checkAnswered(finished: false) }
 			// The Todo list could not be built: its pane says so and names the log, never "not read yet" for good.
 			if message["fatal"] as? Bool != true, message["code"] as? String == "build-failed", message["document"] as? String == "todo" { nativeTodo?.todoNotRead() }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {

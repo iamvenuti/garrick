@@ -6,7 +6,9 @@ checks, every time, that the destination is the paired private chat and that the
 refuses any other destination. The assistant has no tool that sends to Telegram, so it cannot choose one, and nothing in
 a message's text can: `deliver()` takes the chat from the pairing, never from the text.
 
-**Text only.** A reply opens with its thread's name, so a wrong guess about the thread is seen at once.
+**Text only.** A reply opens with its thread's name, so a wrong guess about the thread is seen at once. No `parse_mode` is
+set, so Telegram would show a markdown mark as it is: `plain()` takes out `**` and `__` pairs and a heading's `#` before
+the text goes (#928), and nothing else.
 
 **The token** is read from the macOS Keychain (`security find-generic-password -s garrick-telegram -a bot -w`, which prints
 the secret to this process's pipe and nowhere else): it is never an argument of a Garrick process, never written to a
@@ -172,6 +174,37 @@ class Bot:
         return int(got["message_id"]) if isinstance(got, dict) and "message_id" in got else 0
 
 
+# What plain() leaves alone: an address (with a scheme, `www.` or an @). A pair that closes right after one is not part of it.
+ADDRESS = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*://|\bwww\.)\S+?(?=(?:\*\*|__)?[.,;:!?)\]]*(?:\s|$))|[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+HEADING = re.compile(r"(?m)^[ \t]*#{1,6}[ \t]+(?=\S)")
+# A pair is two marks on one line, each against a word and not inside one, as markdown reads them; a slash beside a mark makes it part of a path.
+# The closing mark is the nearest one: a pair never holds its own mark, so `__init__.py` is not the start of a later pair.
+BOLD = re.compile(r"(?<![\w*/])\*\*(?=[^\s*/])((?:(?!\*\*)[^\n])*?(?!\*\*)[^\s*/])\*\*(?![\w*/])")
+UNDER = re.compile(r"(?<![\w/.\\-])__(?=[^\s_/])((?:(?!__)[^\n])*?[^\s_/])__(?![\w/\\-]|\.\w)")
+LONGEST = 8000          # a longer line goes as it is: the search for pairs grows with the square of its length
+
+
+def plain(text: str) -> str:
+    """`text` without the markdown marks Telegram would show: a heading's `#` (with a space after it, so `#1` stays), `**`
+    pairs and `__` pairs. `__init__` and other names of small letters stay, as do a name with marks inside a word, a path,
+    an address and a mark with no partner."""
+    return "\n".join(line if len(line) > LONGEST else _plain_line(line) for line in text.split("\n"))
+
+
+def _plain_line(text: str) -> str:
+    held: List[str] = []
+
+    def hold(m: "re.Match") -> str:
+        held.append(m.group(0))
+        return "\x00%d\x00" % (len(held) - 1)
+
+    out = ADDRESS.sub(hold, text.replace("\x00", ""))
+    out = HEADING.sub("", out)
+    out = BOLD.sub(r"\1", out)
+    out = UNDER.sub(lambda m: m.group(0) if re.fullmatch(r"[a-z0-9_]+", m.group(1)) else m.group(1), out)
+    return re.sub("\x00(\\d+)\x00", lambda m: held[int(m.group(1))], out)
+
+
 def chunks(text: str) -> List[str]:
     text = text.strip() or "Done."
     out = []
@@ -202,7 +235,7 @@ def deliver(bot: Bot, paired_chat: int, chat_id: int, exchange: Optional[dict], 
         raise Refused("that exchange does not belong to the paired chat")
     ids = []
     try:
-        for n, part in enumerate(chunks(opening(name, text))):
+        for n, part in enumerate(chunks(opening(name, plain(text)))):
             mid = bot.send(int(paired_chat), part, reply_to if n == 0 else None)
             ids.append(mid)
             if link and mid:

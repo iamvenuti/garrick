@@ -111,6 +111,14 @@ listening or the request arrived by voice; written form when they typed, or
 asked for the detail. Spoken: no paths, tables, addresses or hashes read
 aloud; a domain said as its name; dates as a day and a date.
 
+## A question about an item
+
+`intake.py` closes the open question about an item of a zone's `Needs you`
+folder when a command files, skips or moves it (`file-conversation`,
+`file-reading`, `file-to-project`, `file-note`, `skip`, `process-notes`), and
+writes `closed:` in the question's record. Commit that file with the zone. An item
+removed by hand keeps its question.
+
 ## What this skill does not do
 
 - **It never fetches.** It holds no credentials and never talks to a mail

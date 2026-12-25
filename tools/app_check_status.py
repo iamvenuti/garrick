@@ -188,11 +188,11 @@ def at_each_size(d, check, shot=None):
 
 
 def held_inside(m, got, width):
-    """No named view draws past the pane's sides, and no job name or schedule is taller than one line."""
+    """No named view draws past the pane's sides. A job's title takes one line, or two in a narrow window; a name in the calls table takes one."""
     out = [(i, round(v["left"]), round(v["width"])) for i, v in m.items() if v["width"] > 0 and (v["left"] < -1 or v["left"] + v["width"] > got["width"] + 1)]
     assert not out, "views outside the Status tab at %d: %s" % (width, out[:6])
-    wrapped = [(i, round(v["height"])) for i, v in m.items() if (i.startswith("job-") and not i.startswith(("job-pill-", "job-schedule-"))) and v["height"] > 26]
-    assert not wrapped, "a job name wraps at %d: %s" % (width, wrapped)
+    wrapped = [(i, round(v["height"])) for i, v in m.items() if (i.startswith("job-") and not i.startswith(("job-pill-", "job-schedule-"))) and v["height"] > (26 if width >= 1280 else 44)]
+    assert not wrapped, "a job title takes too many lines at %d: %s" % (width, wrapped)
     wrapped = [(i, round(v["height"])) for i, v in m.items() if i.startswith("calls-job-") and v["height"] > 26]
     assert not wrapped, "a job name in the calls table wraps at %d: %s" % (width, wrapped)
 
@@ -279,7 +279,7 @@ def case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request(d, fx, 
         def check(m, got):
             assert "job-acme-export" in m and "job-pill-acme-export" in m, "the failed job is not drawn: %s" % sorted(m)[:12]
             assert m["job-pill-acme-export"]["text"] == "Act now", m["job-pill-acme-export"]
-            assert m["job-acme-export"]["text"] == "acme-export"
+            assert m["job-acme-export"]["text"] == "Acme-Export"      # the title, not the name (#992)
         at_each_size(d, check)
         st = state(d)
         assert st["failed"] == 1 and st["late"] == 0, st
@@ -855,6 +855,51 @@ def case_status_the_attention_switch_is_kept_across_a_start(d, fx, base):
         subprocess.run(["defaults", "delete", "local.garrick.status.scratch", "status.only"], capture_output=True)
 
 
+def titled_jobs():
+    """One of Garrick's, one of the user's with a title of its own, one with no title (as an older core sends it) and one that failed."""
+    own = dict(job("gr-sessions", garrick=True), title="Session history")
+    mine = dict(job("backup-photos"), title="Photo backup to the home disk")
+    bare = job("acme-sync", run=False, schedule="hourly")
+    del bare["title"]
+    failed = dict(job("gr-fetch", ok=False, word="Act now", pill="act", say="failed (exit 1)", tip="Failed (exit 1) at 06:00", cells=("good", "critical", "critical")), title="Mail fetch")
+    return dict(doc(), jobs={"present": True, "failed": 1, "late": 0, "garrick": [own], "yours": [mine, bare, failed]})
+
+
+def case_status_the_list_of_jobs_shows_titles(d, fx, base):
+    """#992: each row shows the job's title and its technical name in a smaller line under it; a row with no title shows its name. *Run now*, the log link and the
+    panel still find the job by its technical name, and a screen reader reads the title."""
+    need_screen()
+    try:
+        feed(d, titled_jobs(), context_tab=False)
+
+        if SHOTS["dir"]:
+            folder = Path(SHOTS["dir"])
+            folder.mkdir(parents=True, exist_ok=True)
+            for width in SIZES:
+                for dark in (False, True):
+                    size(d, width, dark)
+                    assert d.ask("snapshot", path=str(folder / ("Status jobs - %s - %d.png" % ("dark" if dark else "light", width)))).get("ok")
+            size(d, 1280, False)
+
+        def check(m, got):
+            for name, title in (("gr-sessions", "Session history"), ("backup-photos", "Photo backup to the home disk"), ("gr-fetch", "Mail fetch"), ("acme-sync", "acme-sync")):
+                assert "job-" + name in m, "no row of %s; drawn: %s" % (name, sorted(k for k in m if k.startswith("job")))
+                assert m["job-" + name]["text"] == title, "the row of %s says %r" % (name, m["job-" + name]["text"])
+                under = m["job-schedule-" + name]["text"]
+                assert under.startswith(name + " \u00b7 ") if title != name else under == "hourly", "the line under %s is %r" % (name, under)
+        at_each_size(d, check)
+        c = controls(d)
+        assert "Photo backup to the home disk" in (c["status-job-backup-photos"].get("label") or ""), "a screen reader does not read the title: %s" % c["status-job-backup-photos"]
+        d.ask("bridge", clear=True)
+        press(d, "status-run-gr-fetch")
+        asked = acts(d, "run")
+        assert asked == [{"verb": "run", "job": "gr-fetch"}], "Run now did not send the technical name: %s" % asked
+        press(d, "status-job-gr-fetch")
+        assert "status-openlog-gr-fetch" in controls(d), "the panel has no log link"
+    finally:
+        clean(d)
+
+
 CASES = [
     ("Status is drawn by the app from the document", case_status_is_drawn_by_the_app_from_the_document),
     ("Status, a failed job says so and Run now sends the page's request", case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request),
@@ -872,4 +917,5 @@ CASES = [
     ("Status, a disk without locks is said in the helper's words", case_status_a_disk_without_locks_is_said_in_the_helpers_words),
     ("Status, a job panel opens its log, a wiki its log and page, and a repository copies its folder", case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_repository_copies_its_folder),
     ("Status, the attention switch is kept across a start", case_status_the_attention_switch_is_kept_across_a_start),
+    ("Status, the list of jobs shows titles and keeps the technical name under them", case_status_the_list_of_jobs_shows_titles),
 ]

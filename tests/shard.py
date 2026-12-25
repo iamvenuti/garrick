@@ -330,6 +330,12 @@ for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", 
 for _key in ("template/System/tools/check.py", "template/System/tools/extra_manifest.py", "tests/test_check_extras.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_check_extras"]
 
+# 0.108.0 (recover-01080, #932): the offer at "open X" reads what recall_sessions.py parses and writes through scaffold.py; its step is in open.md.
+for _key in ("template/System/tools/recover.py", "template/System/tools/recall_sessions.py", "template/System/tools/scaffold.py",
+             "template/System/tools/wrap_lock.py", "template/System/skills/threads/reference/open.md", "tests/recover_fixture.py",
+             "tests/old_recall_sessions_01070.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recover"]
+
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",
@@ -348,7 +354,7 @@ FULL_ONLY = {
 MACOS_ONLY = {
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
-    "test_make_app_sdk", "test_new_session", "test_page_action", "test_read_guard", "test_remote_app_agent",
+    "test_make_app_sdk", "test_new_session", "test_nurture_mac", "test_page_action", "test_read_guard", "test_remote_app_agent",
     "test_remote_context", "test_remote_settings", "test_settings_destinations", "test_skills", "test_status",
     "test_status_finder", "test_status_graph_flat", "test_status_graph_ignored", "test_status_more", "test_todo_identity",
     "test_update", "test_wall_runs", "test_walls_cases", "test_wrap", "test_zone_guard",
@@ -686,6 +692,21 @@ TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
 # 0.107.0 (jobs-01070-notes, #976): notes by mail, against the real intake skill.
 for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_notes_mail"]
+
+# 0.108.0 (G1, #957): the App page, split by screen. Each page is read by the tests that read the old one.
+for _page in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar", "setup", "actions"):
+    TOUCH_MAP["docs/app/%s.md" % _page] = ["test_guide_page", "test_using_the_app", "test_wrap", "test_status_no_page"]
+for _page, _mods in (("overview", ["test_overview_review", "test_shell_native", "test_status_more", "test_layout"]), ("context", ["test_context_native"]),
+                     ("status", ["test_status_native"]), ("settings", ["test_settings_native"]), ("actions", ["test_page_action"])):
+    TOUCH_MAP["docs/app/%s.md" % _page] += _mods
+TOUCH_MAP["docs/decisions/internals/app.md"] = TOUCH_MAP["docs/decisions/"] + ["test_status_no_page"]
+
+
+# 0.108.0 (G2, #957): the everyday pages.
+for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/solution.png", "docs/first-session.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
+TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
+TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
 
 
 def touched(files, names=None):

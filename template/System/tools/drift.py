@@ -51,7 +51,9 @@ in docProps/, which record who saved it when). A copy the provider keeps
 online only, with no bytes on this Mac, is never downloaded: it is reported
 as unchecked. An Office file saved with a password, or one a
 rights-management service encrypted in place (neither a zip nor a password
-file), is reported apart, as encrypted.
+file), is reported apart, as encrypted. A part of an Office file that declares a
+document type, in any encoding, is never parsed: the pair is reported as
+unchecked, "cannot be compared", by the same test extract.py uses.
 
 A `share` row whose copies differ is not drift: the ledger said colleagues
 edit it there, so the project's copy is a snapshot that falls behind on
@@ -110,7 +112,28 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import extract  # noqa: E402
 from garrick_lib import parse_frontmatter, workspace_root  # noqa: E402
+
+
+class CannotCompare(Exception):
+    """A part that is never parsed, with why: it declares a document type or an entity, since one can expand without end, or it is larger than extract.py reads."""
+
+
+def _refuse_document_type(data: bytes) -> None:
+    """extract.py's test. A part it cannot read for another reason is compared as before. An extract.py with no such test, one the user changed and an update
+    kept, is not trusted to say a part is fine."""
+    test = getattr(extract, "document_type", None) or getattr(extract, "no_document_type", None)
+    markup = getattr(extract, "ODD_MARKUP", None)
+    if test is None or markup is None:
+        raise CannotCompare("System/tools/extract.py cannot test its parts; update Garrick")
+    if b"<!ENTITY" in data or b"<!DOCTYPE" in data[:4096]:
+        raise CannotCompare("it holds markup an Office file never has")
+    try:
+        test(data)
+    except extract.Unreadable as exc:
+        if str(exc) == markup:
+            raise CannotCompare(markup)
 
 
 def machine_record() -> dict:
@@ -251,7 +274,12 @@ def office_form(data: bytes) -> Dict[str, object]:
         for name in z.namelist():
             if name.endswith("/") or PROVIDER.match(name):
                 continue
+            parsed = name.endswith((".rels", ".xml"))
+            if parsed and z.getinfo(name).file_size > getattr(extract, "PART_LIMIT", 64 * 1024 * 1024):
+                raise CannotCompare("it holds a part too large to read")
             raw = z.read(name)
+            if parsed:
+                _refuse_document_type(raw)
             if name.endswith(".rels"):
                 out[name] = _relationships(raw)
             elif name == "[Content_Types].xml":
@@ -288,10 +316,15 @@ def compare(ours: Path, theirs: Path, share: bool = False) -> Tuple[str, str]:
     if not (a.startswith(ZIP) and b.startswith(ZIP)):
         return "encrypted", ("the %s copy is not an Office file as Office saves one; a rights-management service may "
                              "have encrypted it in place" % ("shared" if a.startswith(ZIP) else "project's"))
-    try:
-        fa, fb = office_form(a), office_form(b)
-    except Exception as exc:      # a half-synced or damaged file: zip, zlib, EOF and parse errors alike
-        return "drifted", "one copy does not open as an Office file (%s)" % (str(exc)[:80] or type(exc).__name__)
+    forms = []
+    for whose, data in (("project's", a), ("shared", b)):
+        try:
+            forms.append(office_form(data))
+        except CannotCompare as exc:
+            return "unchecked", "the %s copy cannot be compared: %s" % (whose, exc)
+        except Exception as exc:      # a half-synced or damaged file: zip, zlib, EOF and parse errors alike
+            return "drifted", "one copy does not open as an Office file (%s)" % (str(exc)[:80] or type(exc).__name__)
+    fa, fb = forms
     if fa == fb:
         return "same", ""
     parts = sorted(set(fa) ^ set(fb)) + sorted(k for k in set(fa) & set(fb) if fa[k] != fb[k])

@@ -1,13 +1,14 @@
-"""#710: one short page on using the App, opened first in the Guide.
+"""The part of the Guide for a person (#710): short pages, in the App's own words, with the detail one link away.
 
     cd tests && python3 -m unittest test_using_the_app
 
-It reads docs/using-the-app.md, extras/status/status.py (for the App's own words) and a fixture
+It reads extras/status/guide.py for the contents, the pages under *Use Garrick*, extras/status/ (for the App's own words) and a fixture
 install's System/garrick-docs/, built by the installer into a temporary home.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import sys
 import unittest
@@ -17,69 +18,90 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 REPO = Path(__file__).resolve().parent.parent
-PAGE = REPO / "docs" / "using-the-app.md"
-REFERENCE = "extras/status-page.md"
+DOCS = REPO / "docs"
+PAGE_LIMIT, PART_LIMIT, SENTENCE_LIMIT = 300, 4000, 30         # words. A page that needs more belongs in *Advanced*
 
 
-def prose():
-    """The page without its one allowed link target."""
-    text = PAGE.read_text(encoding="utf-8")
-    return text.replace("](%s)" % REFERENCE, "](reference)")
+def load_guide():
+    spec = importlib.util.spec_from_file_location("garrick_guide", REPO / "extras" / "status" / "guide.py")
+    guide = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guide)
+    return guide
 
 
-class UsingTheApp(unittest.TestCase):
-    def test_the_page_is_about_six_hundred_words(self):
-        words = len(re.findall(r"[A-Za-z0-9'’*]+", PAGE.read_text(encoding="utf-8")))
-        self.assertTrue(450 <= words <= 750, words)
+GUIDE = load_guide()
+USE = [name + ".md" for part, groups in GUIDE.PARTS if part == GUIDE.USE for _, names in groups for name in names]
 
-    def test_it_names_no_file_command_or_issue_number(self):
-        text = prose()
-        self.assertNotIn("`", text)
-        self.assertEqual([], re.findall(r"\b[\w-]+\.(?:md|py|json|html|sh|plist|jsonl|swift)\b", text))
-        self.assertEqual([], re.findall(r"#\d+", text))
-        self.assertNotIn("python3", text)
-        self.assertEqual([], re.findall(r"[\w~.-]+/[\w~./-]+", text))
-        self.assertEqual([], re.findall(r"\b(?:git|claude|codex)\s+[a-z-]+\s+--", text))
 
-    def test_the_long_page_is_one_link_away(self):
-        self.assertEqual(1, PAGE.read_text(encoding="utf-8").count("](%s)" % REFERENCE))
+def text_of(page):
+    return (DOCS / page).read_text(encoding="utf-8")
 
-    def test_it_covers_the_five_things_the_issue_names(self):
-        text = PAGE.read_text(encoding="utf-8")
-        for heading in ("## The Overview", "## Resume a piece of work", "## What needs you", "## Todo", "## Settings"):
-            self.assertIn(heading, text)
 
-    def test_every_word_it_quotes_from_the_app_is_in_the_app(self):
-        source = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
-        for word in re.findall(r"\*([^*\n]+)\*", PAGE.read_text(encoding="utf-8")):
-            self.assertTrue(word in source or word in docs, word)
+def seen(page):
+    """The page as a reader sees it: no link targets, no picture, no anchors."""
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text_of(page))
+    text = re.sub(r"<a id=[^>]*></a>", "", text)
+    return re.sub(r"\]\([^)]*\)", "]", text)
+
+
+def words(text):
+    return len(re.findall(r"[A-Za-z0-9'’]+", text))
+
+
+class ThePagesForAPerson(unittest.TestCase):
+    def test_each_page_is_short_and_so_is_the_part(self):
+        self.assertGreater(len(USE), 15)
+        for page in USE:
+            with self.subTest(page):
+                self.assertLessEqual(words(seen(page)), PAGE_LIMIT)
+        self.assertLessEqual(sum(words(seen(page)) for page in USE), PART_LIMIT)
+
+    def test_no_sentence_is_long(self):
+        for page in USE:
+            for sentence in re.split(r"(?<=[.?!:])\s+|\n+|\|", seen(page)):
+                self.assertLessEqual(words(sentence), SENTENCE_LIMIT, "%s: %s" % (page, sentence))
+
+    def test_they_name_no_file_command_or_issue_number(self):
+        for page in USE:
+            text = seen(page)
+            with self.subTest(page):
+                self.assertNotIn("`", text)
+                self.assertEqual([], re.findall(r"\b[\w-]+\.(?:md|py|json|html|sh|plist|jsonl|swift)\b", text))
+                self.assertEqual([], re.findall(r"#\d+", text))
+                self.assertNotIn("python3", text)
+                self.assertEqual([], re.findall(r"[\w~.-]+/[\w~./-]+", text))
+
+    def test_each_word_in_italics_is_the_apps_own(self):
+        source = "".join(p.read_text(encoding="utf-8") for p in sorted((REPO / "extras" / "status").rglob("*")) if p.suffix in (".py", ".swift"))
+        docs = "".join(p.read_text(encoding="utf-8") for p in sorted((DOCS / "app").glob("*.md")))
+        for page in USE:
+            for word in re.findall(r"(?<!\*)\*([^*\n]+)\*(?!\*)", seen(page).replace("***", "*")):
+                with self.subTest(page=page, word=word):
+                    self.assertTrue(word in source or word in docs, word)
 
     def test_no_dash_is_used_as_punctuation(self):
-        text = prose()
-        self.assertNotRegex(text, r"[ \t][-\u2013\u2014][ \t]|[\u2013\u2014]")
+        for page in USE:
+            self.assertNotRegex(seen(page), r"[ \t][-\u2013\u2014][ \t]|[\u2013\u2014]", page)
+
+    def test_each_screen_leads_to_its_detail(self):
+        for page in USE:
+            if page.startswith("use/") and (DOCS / "app" / page[4:]).is_file():
+                self.assertIn("](../app/%s)" % page[4:], text_of(page))
 
     def test_the_guide_of_a_fresh_install_opens_on_it(self):
         import test_install
-        import tempfile
-        import importlib.util
         box = test_install.Sandbox()
         try:
             root, result = box.install("ws")
             self.assertEqual(0, result.returncode, result.stderr)
             docs = root / "System" / "garrick-docs"
             self.assertTrue((docs / "using-the-app.md").is_file())
-            spec = importlib.util.spec_from_file_location("garrick_guide", REPO / "extras" / "status" / "guide.py")
-            guide = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(guide)
-            body, end = guide.guide(docs)
-            html = body + end
+            self.assertTrue((docs / "architecture" / "solution.png").is_file())        # the map's picture
+            html = "".join(GUIDE.guide(docs))
             first = re.search(r'<article class="gd-page" id="([^"]+)"', html).group(1)
-            self.assertEqual(guide.page_id("using-the-app.md"), first)
+            self.assertEqual(GUIDE.page_id("using-the-app.md"), first)
             toc = re.findall(r'<li class="gd-it" data-p="([^"]+)"', html)
-            self.assertEqual([guide.page_id("using-the-app.md"), guide.page_id("first-session.md")], toc[:2])
-            # the long page is still there, as the reference
-            self.assertIn(guide.page_id("extras/status-page.md"), toc)
+            self.assertEqual([GUIDE.page_id(p) for p in USE], toc[:len(USE)])
         finally:
             box.close()
 

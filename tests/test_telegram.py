@@ -507,6 +507,37 @@ class TestDelivery(TelegramCase):
         self.assertEqual(mid, sent["reply_parameters"]["message_id"])
         self.assertEqual("Acme Review, Pricing: Fine.", sent["text"])
 
+    def test_no_markdown_mark_reaches_the_bot_api(self):
+        td = self.mods["telegram_delivery"]
+        text = ("# Where it stands\n## Next\n**Shortcuts:** ask **Acme** about __the price__.\n**ChatGPT on the web:** **https://example.org/a__b__c**\n"
+                "- see **www.example.org**, or write **kim_lee@example.org**.")
+        self.assertEqual("sent", td.deliver(self.rx.bot, PAIRED, PAIRED, None, text)["state"])
+        [sent] = self.api.sent
+        self.assertEqual("Where it stands\nNext\nShortcuts: ask Acme about the price.\nChatGPT on the web: https://example.org/a__b__c\n"
+                         "- see www.example.org, or write kim_lee@example.org.", sent["text"])
+        self.assertNotIn("parse_mode", sent)
+
+    def test_what_is_not_a_pair_stays_as_it_was_written(self):
+        td = self.mods["telegram_delivery"]
+        for kept in ("snake__case__name", "open __init__.py", "the __main__ block", "https://example.org/x__y__z?q=**a**", "item #1 and C# too",
+                     "#1 in the list", "#hashtag", "one ** alone", "a lone __ mark", "2**3 and 4**5", "src/**/*.py and lib/**/test", "** spaced **"):
+            self.assertEqual(kept, td.plain(kept), kept)
+        self.assertEqual("an odd ** of one", td.plain("an **odd** ** of **one**"))
+
+    def test_a_name_before_a_bold_pair_keeps_its_marks_and_a_very_long_line_is_left(self):
+        td = self.mods["telegram_delivery"]
+        self.assertEqual("__init__.py and Bold", td.plain("__init__.py and __Bold__"))
+        self.assertEqual("a **/b** and Bold", td.plain("a **/b** and **Bold**"))
+        long = "**x " * 20000
+        self.assertEqual(long + "\nshort", td.plain(long + "\n**short**"))
+
+    def test_a_long_answer_is_stripped_before_it_is_cut(self):
+        td = self.mods["telegram_delivery"]
+        text = "word " * 755 + "**a bold run that the limit would cut** " + "tail " * 100
+        self.assertEqual("sent", td.deliver(self.rx.bot, PAIRED, PAIRED, None, text)["state"])
+        self.assertEqual(2, len(self.api.sent))
+        self.assertNotIn("*", "".join(m["text"] for m in self.api.sent))
+
     def test_delivery_to_any_other_chat_is_refused(self):
         td = self.mods["telegram_delivery"]
         with self.assertRaises(td.Refused):

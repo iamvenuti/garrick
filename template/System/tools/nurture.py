@@ -1958,7 +1958,9 @@ def read_nofollow(root: Path, path: Path) -> str:
 
 def write_nofollow(root: Path, path: Path, expect: Optional[str], text: str) -> bytes:
     """Replace the plain file at `path` with `text`, opened as `open_nofollow` opens it, and give back the bytes it
-    held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read."""
+    held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read.
+    The file is written in place, so it keeps what belongs to it beside its text. When the write fails, as on a full
+    disk, the old bytes are written back and the OSError goes on."""
     fd = open_nofollow(root, path, os.O_RDWR)
     try:
         info = os.fstat(fd)
@@ -1966,16 +1968,30 @@ def write_nofollow(root: Path, path: Path, expect: Optional[str], text: str) -> 
             raise Held("the note is not a plain file")
         if info.st_nlink != 1:
             raise Held("the note is a hard link: another name holds the same file")
-        with os.fdopen(fd, "r+b", closefd=False) as f:
+        with os.fdopen(fd, "r+b", buffering=0, closefd=False) as f:
             before = f.read()
             if expect is not None and before != expect.encode("utf-8"):
                 raise Held("the note changed while it was being rewritten")
-            f.seek(0)
-            f.truncate()
-            f.write(text.encode("utf-8"))
+            try:
+                _overwrite(fd, text.encode("utf-8"))
+            except OSError:
+                try:
+                    _overwrite(fd, before)
+                except OSError:
+                    pass                     # nothing more can be done here; the old text is in the last commit
+                raise
         return before
     finally:
         os.close(fd)
+
+
+def _overwrite(fd: int, data: bytes) -> None:
+    """Make the open file hold `data` and nothing else. The old length is cut last, so its space is not given up first."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    left = memoryview(data)
+    while left:
+        left = left[os.write(fd, left):]
+    os.ftruncate(fd, len(data))
 
 
 def busy(ctx: Ctx, folder: Path) -> bool:

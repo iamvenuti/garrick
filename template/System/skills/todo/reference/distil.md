@@ -65,7 +65,18 @@ questions, in this order.
    parties, as the filing step says. When the material names no thread
    plainly, there is no thread: Distil writes as the append did, opening the
    line with `<Party>: `, and changes no other line.
-2. List the thread's open lines (`## Inbox` and the others, by its link).
+2. List the thread's open lines (`## Inbox` and the others, by its link), and
+   the lines finished lately:
+   ```sh
+   python3 System/skills/todo/todo.py finished --zone <Zone>
+   ```
+   It prints the lines ticked, expired or retired in the last 14 days, from
+   `Todo.md` and the archives. **An action among them is not new**, whatever its
+   wording, and nothing is written on that line. When the material asks for it
+   again, after it was finished, add it with `again after <that day>: ` at the
+   start of its words. The script does not add a line that says the same action
+   as one of these for the same thread unless it starts with `again after`; a
+   reworded one it cannot tell, so that is yours to leave out.
    Answer the four questions from the new material against them. Write the
    answers as JSON:
    ```json

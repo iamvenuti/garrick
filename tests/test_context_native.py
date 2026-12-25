@@ -78,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(46, len(cases.CASES))       # context-01070 (#970): three; todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(50, len(cases.CASES))       # faults-01080 (#947): four; context-01070 (#970): three; todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -328,7 +328,7 @@ class TestTheGroups(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_status_page_says_what_the_app_draws_of_the_queue(self):
-        text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "app" / "context.md").read_text(encoding="utf-8")
         self.assertIn("Context queue", text)
         self.assertIn("The words are mine", text)
 

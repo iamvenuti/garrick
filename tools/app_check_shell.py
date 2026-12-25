@@ -374,9 +374,9 @@ def case_every_page_of_the_guide_opens_from_its_contents(d, fx, base):
     assert -2 <= top < high / 2, "in one column the page opened out of view: %s of %s" % (top, high)
     js("(function(){var q=document.querySelector('.gd-q');q.value='zzqx no such words';q.dispatchEvent(new Event('input'))})()")
     assert js("document.querySelector('.gd-none').hidden") is False, "a search with no match says nothing"
-    # A word of a page's text that is in no title and no heading of the Guide.
+    # A word of the Guide's text that is in no title and no heading.
     word = js("(function(){var t=[].map.call(document.querySelectorAll('.gd-toc a'),function(a){return a.textContent}).join(' ').toLowerCase();"
-              "var p=document.querySelector('.gd-page p').textContent.toLowerCase().match(/[a-z]{7,}/g)||[];return p.filter(function(w){return t.indexOf(w)<0})[0]||''})()")
+              "var p=[].map.call(document.querySelectorAll('.gd-page p'),function(e){return e.textContent}).join(' ').toLowerCase().match(/[a-z]{7,}/g)||[];return p.filter(function(w){return t.indexOf(w)<0})[0]||''})()")
     assert word, "no word to search for"
     js("(function(){var q=document.querySelector('.gd-q');q.value='%s';q.dispatchEvent(new Event('input'))})()" % word)
     assert js("document.querySelector('.gd-none').hidden") is True, "the search did not read the text: %s" % word

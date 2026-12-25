@@ -2,7 +2,7 @@
 
 Use Garrick in a normal app window. Choose **the Code tab of Claude's desktop app** or **Codex in the ChatGPT desktop app**. After installation, you ask the assistant to manage the files and run Garrick's tools. You do not need Obsidian, cmux or a mail connection.
 
-Allow about 30 minutes to prepare the Mac, longer if downloads or account setup take time. Then follow [Your first useful session](first-session.md) to turn one conversation into a brief and a saved next action. A [guided session](guided-session.md) combines setup and that first piece of work in up to two hours.
+Allow about 30 minutes to prepare the Mac, longer if downloads or account setup take time. Then follow [Your first day](first-session.md) to turn one conversation into a brief and a saved next action. A [guided session](guided-session.md) combines setup and that first piece of work in up to two hours.
 
 Comfortable in Terminal? [Terminal setup](terminal-setup.md) gives you a route without a provider's desktop app.
 
@@ -51,7 +51,7 @@ macOS may ask whether Terminal may access files in your Downloads folder. Click 
 
 Accept `~/Garrick` as the workspace folder unless you have a reason to choose another. Start with the zones you need for your first project, and name who you work for or with, or press Enter to skip. You can add more later by asking the assistant; for a zone it runs the command in [Another zone](commands.md#another-zone). Walls are not asked here. A zone is walled or open, and each is marked in your first session. Work that must stay apart goes in separate walled zones: two folders in one zone do not create a wall. The last question offers to let the assistant run Garrick's own tools, and git's commands that look at or save history, without asking each time; [The commands it asks to approve](#the-commands-it-asks-to-approve) says exactly what that allows. The [command reference](commands.md#install) explains the questions.
 
-The installer also puts the [Garrick App](extras/status-page.md) in place, in `System/status/`, and runs its first check. There is nothing to copy or build by hand. When you say "Set up Garrick" in step 4, the assistant offers to make it an app on your Mac, so it opens from the Dock.
+The installer also puts the [Garrick App](app/overview.md) in place, in `System/status/`, and runs its first check. There is nothing to copy or build by hand. When you say "Set up Garrick" in step 4, the assistant offers to make it an app on your Mac, so it opens from the Dock.
 
 Three more parts come on by themselves, where your Mac has what they need: the Garrick band above the prompt in Claude Code, Garrick's sidebar in cmux, and, once the app is made, Garrick in Finder's right-click menu. The installer keeps a copy of Garrick outside your workspace for the first two to run from, and backs up any settings file it changes. To turn one off, ask your assistant, for example "turn the band off".
 
@@ -72,7 +72,7 @@ Open Claude and sign in. Under **Settings > Privacy**, review **Help improve Cla
 3. Above the box where you type, click the first button and choose **Local**. It runs Claude on your Mac with your own files. The other choices run somewhere else and don't see your workspace.
 4. Click the folder button beside it and choose your `Garrick` folder (Command, Shift and H jumps to your home folder). Choose the whole folder, not a zone inside it: the rules and skills live at its top. The button then reads **Garrick**, as in the picture.
 5. Below the box, next to the microphone, click the mode and choose **Accept edits**. The picture shows **Auto**; change it. With Accept edits, Claude writes and updates your notes without asking each time, and still asks before running anything else, such as saving to git. The app remembers this for the folder.
-6. Say “Set up Garrick.” The assistant checks which folder it has open and what your Mac has, asks two or three questions about how you work, and writes the answers down so every later session knows them. On a new workspace it then offers to set up just enough for one piece of work, or to interview you about your work first. Continue with [Your first useful session](first-session.md).
+6. Say “Set up Garrick.” The assistant checks which folder it has open and what your Mac has, asks two or three questions about how you work, and writes the answers down so every later session knows them. On a new workspace it then offers to set up just enough for one piece of work, or to interview you about your work first. Continue with [Your first day](first-session.md).
 
 Two things to leave alone. Don't turn on "Allow bypass permissions mode" in Settings, which lets Claude run anything without asking. And if the app suggests creating a `CLAUDE.md`, don't: Garrick's instructions live in `AGENTS.md`, and a `CLAUDE.md` in the folder makes Claude stop reading them.
 
@@ -90,7 +90,7 @@ Open the ChatGPT desktop app and sign in to the account and workspace you chose.
 3. Name it `Garrick`. Under **Source folders**, click **Add folder** and choose your `Garrick` folder, the whole folder, not a zone inside it. Leave **This computer** selected: it runs on your Mac with your own files.
 4. Click **Create project**.
 5. The setting below the box (**Approve for me** in the picture) decides what Codex does without asking you. Click it and choose the setting whose description says Codex works inside your workspace on its own but asks before it runs commands outside the workspace or reaches the internet. It is the closest match to Accept edits in Claude. The names of these settings change between versions, so go by the description. If none fits, choose the one that asks more often.
-6. Say “Set up Garrick.” The assistant checks which folder it has open and what your Mac has, asks two or three questions about how you work, and writes the answers down so every later session knows them. On a new workspace it then offers to set up just enough for one piece of work, or to interview you about your work first. Continue with [Your first useful session](first-session.md).
+6. Say “Set up Garrick.” The assistant checks which folder it has open and what your Mac has, asks two or three questions about how you work, and writes the answers down so every later session knows them. On a new workspace it then offers to set up just enough for one piece of work, or to interview you about your work first. Continue with [Your first day](first-session.md).
 
 ### The commands it asks to approve
 
@@ -126,7 +126,7 @@ The installer's last question offers to allow most of these once rather than eve
 
 ## 5. Do one useful piece of work
 
-Follow [Your first useful session](first-session.md). Create one project, file a short conversation and ask for a brief. Finish by saying “wrap it”, then open a fresh chat in the same folder and ask what comes next.
+Follow [Your first day](first-session.md). Create one project, file a short conversation and ask for a brief. Finish by saying “wrap it”, then open a fresh chat in the same folder and ask what comes next.
 
 A blank workspace will have nothing useful to say to “what's open” until you create that first project. A few typed call notes are enough; connecting your inbox can wait.
 

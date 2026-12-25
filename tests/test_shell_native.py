@@ -102,7 +102,7 @@ class NoPageCodeIsLeft(unittest.TestCase):
         panel = read(REPO / "extras" / "status" / "questions_panel.py")
         kept_help = re.search(r"KEPT_HELP = \((.*?)\)\n", panel, re.S).group(1)
         spans = re.findall(r"<i>(.*?)</i>", "".join(re.findall(r"'([^']*)'", kept_help)))
-        self.assertEqual(["The words are mine, keep them", "Leave it as it is"], spans)
+        self.assertEqual(["The words are mine, keep them", "Leave it"], spans)
         self.assertIn("let ctxKeptHelpItalic = %s" % ("[" + ", ".join('"%s"' % x for x in spans) + "]"), lower)
         fn = lower[lower.index("func ctxEmphasised("):lower.index("struct ContextKeptHelpView")]
         self.assertIn("if let r = out.range(of: name) { out[r].inlinePresentationIntent = .emphasized }", fn)   # not found: left plain
@@ -173,7 +173,7 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         self.assertIn('Text("Updated \\(m.age)" + (m.old ? " \u00b7 may be old" : "")', head)
         self.assertNotIn('"Built \\(', head)
         self.assertIn('.accessibilityIdentifier("head-built")', head)          # the identifier the cases read stays
-        doc = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        doc = (REPO / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
         self.assertIn("and *Updated* with how long ago Garrick last read the workspace", doc)
         self.assertNotIn("*Built* says how long ago", doc)
 

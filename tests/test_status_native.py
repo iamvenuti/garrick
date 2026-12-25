@@ -46,7 +46,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(16, len(self.cases.CASES))
+        self.assertEqual(17, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("failed job", "old check result", "Fix", "calls card", "from the document", "Show both", "Context tab"):      # 0.97.0: the page's own tab is gone
@@ -205,7 +205,7 @@ class TestTheApp(unittest.TestCase):
 
 class TestTheDocs(unittest.TestCase):
     def test_the_page_of_the_status_docs_says_what_the_app_draws(self):
-        text = read(REPO / "docs" / "extras" / "status-page.md")
+        text = read(REPO / "docs" / "app" / "status.md")
         self.assertIn("Status tab", text)
         self.assertIn("the Status tab is drawn by the app too", text)
 

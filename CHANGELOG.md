@@ -4,13 +4,33 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+The nightly to-do sweep no longer brings back actions you finished. When you open a thread, Garrick tells you about work a session left without a wrap and offers to save it. The Guide now starts with short pages for everyday use, and a handful of small faults are gone.
+
 ### Added
 
-- The architecture page ends with a detailed picture of the whole system: what is Garrick, what is a third-party tool, what is yours, what runs outside your Mac, and where the wall check sits.
+- "Open X" notices work that nobody wrapped. If a session worked on that thread in the last seven days and ended with no wrap or checkpoint after its last change, Garrick says so in one sentence, with the day and the time, and asks if you want a checkpoint from it. Your assistant reads the session only after you say yes. What it takes goes into the thread as a checkpoint: unconfirmed, with the session named in each item, and never into *Resume here* or your to-do list. If you say no, that session is not offered again unless it goes on. This works at the Mac only, for Claude Code and Codex, while the assistant still keeps its record of the session. Your assistant has to look for it: in our tries a small model skipped that step in about half of the opens, and then you hear nothing (#932).
+- That offer stops at walls. A script decides before your assistant sees a word. If the session named another walled zone, or a party, a person or a meeting there, or could have read there, you hear once that a wall holds some material back. When in doubt it holds, so a harmless session can be held too. It says nothing about a session that is still running, one a job started, or one too large to look at in time. [Claude Code and Codex](docs/harnesses.md#what-has-been-tested) lists what it does not find.
 
 ### Changed
 
+- The first part of the Guide, *Use Garrick*, is now short enough to read: 20 pages, each about a minute, with what you do on each screen and in a normal day, and pictures of the main screens and of how zones, projects and threads fit together. The long text is under *Advanced*, with a page for each screen in place of one page of 53,000 words. An old link to a page still opens it. A link to a section of *Your first session* or *The Garrick App* can open the top of the short page, which leads to the detail.
+- *Advanced* opens on a map: a picture of the whole system. Click a part to read about it. Each detailed page about a part shows where it is on the map.
+- What only someone changing Garrick's code needs is now in `docs/decisions/` in the repository (#957).
+- The Context tab says when a question about one of your wikis changed since the last check: "2 questions changed since the last check." Until now such a question left the tab for up to an hour with no sign. *Check these now* runs the check, and the question comes back when it ends. The number does not count as something that needs you (#947).
+- The list of jobs in Status shows each job's title first, with its technical name in the small line below (#992).
+- *Leave it as it is* and *Leave it* were one answer with two names. It is *Leave it* everywhere now.
+- The changed questions line, the job titles and *Leave it* are in this release's Mac app: build the app after the update to see them.
 - The README's video is new: 50 seconds, with the app as it is now. It shows one list of your work, the note a wrap writes, *Resume*, and an action ticked off.
+
+### Fixed
+
+- The nightly to-do sweep no longer puts back actions you ticked days ago. It now gets the lines ticked, expired or retired in the last 14 days, from the list and from its archive, and leaves out an action that matches one, even in other words. An action somebody asks for again after you did it still comes back, and its line starts with "again after" and the date. An action you ticked on the day of its own meeting can come back once this way. A line you ticked without a date gets the date when the nightly run files it, so it stays away too. This check only ever takes out a line the same run added, never one that was already in your list. A wrap and a filed meeting follow the same rule (#993).
+- A mail that you file, skip or move in a session closes the question *Process the Inbox* had asked about it. When your answer to such a question leads to another question, the card shows the new one (#991).
+- Telegram replies no longer show the `**`, `__` and `#` marks of bold text and headings (#928).
+- The drift check refuses a part of an Office file that declares a document type, says that this pair cannot be compared, and goes on with the others. It says the same of a file with a part over 64 MB (#990).
+- A full disk no longer cuts short a page that Garrick is rewriting. It puts the old text back if the disk still lets it.
+- The nightly sweep's log says how many files besides the to-do list changed while the assistant worked. It does not undo them, because it cannot tell who changed them.
+- Two pages of the docs said that only a session opened at the workspace root reads past sessions. A session opened in a zone reads those of its own zone and of open zones, as before.
 
 ## [0.107.0] - 2026-12-24
 

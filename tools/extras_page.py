@@ -11,6 +11,7 @@ the page on disk differs. Where a manifest points at a notice, the page names th
 
 import argparse
 import importlib.util
+import posixpath
 import sys
 from pathlib import Path
 
@@ -27,9 +28,9 @@ def loader():
 
 
 def link(page: str, text: str) -> str:
-    """A link from docs/extras/ to a manifest's page: a page under docs/ by its path from there, one under extras/ from the top."""
+    """A link from docs/extras/ to a manifest's page, relative from there: a page under docs/, or one under extras/."""
     path, _, anchor = page.partition("#")
-    target = path[len("docs/extras/"):] if path.startswith("docs/extras/") else "../../" + path
+    target = posixpath.relpath(path, "docs/extras")
     return "[%s](%s%s)" % (text, target, "#" + anchor if anchor else "")
 
 

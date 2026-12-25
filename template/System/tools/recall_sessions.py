@@ -174,6 +174,20 @@ class Session:
     turns: List[Tuple[str, str, Optional[str]]] = dataclasses.field(default_factory=list)   # (kind, text, exit)
     probe: List[str] = dataclasses.field(default_factory=list)   # every other tool call's input, serialized; scanned for places, never rendered
     root_only: bool = False                                       # set by `mentioned` when the session may have reached a sibling project
+    # What recover.py (#932) reads beside the rest. Recall writes none of it into a copy.
+    times: List[Optional[datetime.datetime]] = dataclasses.field(default_factory=list)    # when each turn came, one for one with `turns`
+    calls: List["Call"] = dataclasses.field(default_factory=list)                         # every tool call, a command included
+    writes: List[Tuple[Optional[datetime.datetime], str]] = dataclasses.field(default_factory=list)   # (when, the file's path), a refused one left out
+
+
+@dataclasses.dataclass
+class Call:
+    """One tool call: when, the tool's name, its input as the transcript holds it, and the folder it ran in."""
+    when: Optional[datetime.datetime]
+    name: str
+    input: object
+    cwd: str
+    id: str = ""
 
 
 REMINDER = re.compile(r"<(system-reminder|local-command-caveat|local-command-stdout|command-stdout|"
@@ -188,10 +202,11 @@ def clean_user(text: str) -> str:
     return "" if text.startswith(INJECTED_START) else text
 
 
-def add_turn(session: Session, kind: str, text: str) -> None:
+def add_turn(session: Session, kind: str, text: str, when: Optional[datetime.datetime] = None) -> None:
     text = text.strip()
     if text:
         session.turns.append((kind, text, None))
+        session.times.append(when)
 
 
 def parse_time(value) -> Optional[datetime.datetime]:
@@ -235,10 +250,22 @@ def exit_of(text: str, error: bool) -> str:
     return "exit 1" if error else "exit 0"
 
 
-def parse_claude(path: Path) -> Session:
+WRITERS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+# The files a patch of Codex's names. In a script it is one JSON string, so a line may end in an escaped newline.
+PATCHED = re.compile(r"\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)[ \t\r]*(?=\\r|\\n|[\r\n]|$)", re.M)
+
+
+def landed(path, cwd: str) -> str:
+    """A written file's path as an absolute one, from the folder the call ran in; links are left as they are."""
+    return os.path.normpath(os.path.join(cwd or os.sep, os.path.expanduser(str(path))))
+
+
+def parse_claude(path: Path, rows: Optional[Iterable[dict]] = None) -> Session:
+    """`rows` stands in for the file's records: recover.py reads each one as it goes by."""
     s = Session(path.stem, "claude-code")
     pending: Dict[str, int] = {}
-    for d in records(path):
+    wrote: Dict[str, Tuple[Optional[datetime.datetime], str]] = {}
+    for d in (records(path) if rows is None else rows):
         if d.get("isSidechain") or d.get("isMeta"):
             continue
         if d.get("cwd") and d["cwd"] not in s.cwds:
@@ -251,34 +278,44 @@ def parse_claude(path: Path) -> Session:
         if d.get("type") not in ("user", "assistant") or not isinstance(message, dict):
             continue
         content = message.get("content")
+        when = parse_time(d.get("timestamp"))
+        cwd = str(d.get("cwd") or (s.cwds[-1] if s.cwds else ""))
         if d["type"] == "user":
             if isinstance(content, str):
-                add_turn(s, "user", clean_user(content))
+                add_turn(s, "user", clean_user(content), when)
                 continue
             for b in content if isinstance(content, list) else []:
                 if not isinstance(b, dict):
                     continue
+                if b.get("type") == "tool_result" and b.get("is_error"):
+                    wrote.pop(str(b.get("tool_use_id")), None)      # a write that was refused wrote nothing
                 if b.get("type") == "text":
-                    add_turn(s, "user", clean_user(str(b.get("text") or "")))
+                    add_turn(s, "user", clean_user(str(b.get("text") or "")), when)
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in pending:
                     k = pending.pop(b["tool_use_id"])
                     kind, text, _ = s.turns[k]
                     s.turns[k] = (kind, text, exit_of(block_text(b.get("content")), bool(b.get("is_error"))))
         else:
             if isinstance(content, str):
-                add_turn(s, "assistant", content)
+                add_turn(s, "assistant", content, when)
                 continue
             for b in content if isinstance(content, list) else []:
                 if not isinstance(b, dict):
                     continue
                 if b.get("type") == "text":
-                    add_turn(s, "assistant", str(b.get("text") or ""))
+                    add_turn(s, "assistant", str(b.get("text") or ""), when)
                 elif b.get("type") == "tool_use":
+                    given = b.get("input")
+                    s.calls.append(Call(when, str(b.get("name")), given, cwd, str(b.get("id"))))
+                    target = (given.get("file_path") or given.get("notebook_path")) if isinstance(given, dict) else None
+                    if target and str(b.get("name")) in WRITERS:
+                        wrote[str(b.get("id"))] = (when, landed(target, cwd))
                     command = ""
                     if str(b.get("name")) == "Bash" and isinstance(b.get("input"), dict):
                         command = str(b["input"].get("command") or "").strip()
                     if command:
                         s.turns.append(("command", command, None))
+                        s.times.append(when)
                         pending[str(b.get("id"))] = len(s.turns) - 1
                     else:
                         # Read, Edit, Write, Grep, Glob and the rest: their inputs name places too
@@ -286,36 +323,70 @@ def parse_claude(path: Path) -> Session:
                             s.probe.append(json.dumps(b.get("input"), ensure_ascii=False))
                         except (TypeError, ValueError):
                             s.probe.append(str(b.get("input")))
+    s.writes = list(wrote.values())
     return s
 
 
-def parse_codex(path: Path) -> Session:
+def codex_event(s: Session, p: dict, when: Optional[datetime.datetime]) -> None:
+    """The files an event says were written, each by its whole path: a FileChange that completed, or the older
+    `patch_apply_end`."""
+    item = p.get("item") if isinstance(p.get("item"), dict) else {}
+    changes = None
+    if p.get("type") == "item_completed" and item.get("type") == "FileChange" and item.get("status") == "completed":
+        changes = item.get("changes")
+    elif p.get("type") == "patch_apply_end" and p.get("success"):
+        changes = p.get("changes")
+    for path, change in (changes.items() if isinstance(changes, dict) else ()):
+        moved = change.get("move_path") if isinstance(change, dict) else None
+        s.writes += [(when, landed(w, s.cwds[-1] if s.cwds else "")) for w in (path, moved) if w]
+
+
+def codex_call(s: Session, p: dict, given, when: Optional[datetime.datetime]) -> None:
+    """A tool call of Codex's, and the files a patch in it names, whichever way the patch was sent: the tool, the
+    shell, or a script. Codex writes its commands in scripts too (`custom_tool_call`), which `turns` never held."""
+    cwd = s.cwds[-1] if s.cwds else ""
+    if isinstance(given, dict) and given.get("workdir"):
+        cwd = landed(given["workdir"], cwd)
+    s.calls.append(Call(when, str(p.get("name")), given, cwd, str(p.get("call_id"))))
+    text = given if isinstance(given, str) else "\n".join(
+        "\n".join(str(c) for c in v) if isinstance(v, list) else str(v) for v in given.values()) if isinstance(given, dict) else ""
+    if "*** Begin Patch" in text:
+        s.writes += [(when, landed(f, cwd)) for f in PATCHED.findall(text)]
+
+
+def parse_codex(path: Path, rows: Optional[Iterable[dict]] = None) -> Session:
     s = Session(path.stem, "codex")
     pending: Dict[str, int] = {}
-    for d in records(path):
+    for d in (records(path) if rows is None else rows):
         p = d.get("payload")
         if not isinstance(p, dict):
             continue
+        when = parse_time(d.get("timestamp"))
         if s.started is None and d.get("timestamp"):
             s.started = parse_time(d["timestamp"])
         if d.get("type") == "session_meta":
             s.id = str(p.get("id") or p.get("session_id") or s.id)
         if d.get("type") in ("session_meta", "turn_context") and p.get("cwd") and str(p["cwd"]) not in s.cwds:
             s.cwds.append(str(p["cwd"]))
+        if d.get("type") == "event_msg":
+            codex_event(s, p, when)
         if d.get("type") != "response_item":
             continue
         kind = p.get("type")
         if kind == "message" and p.get("role") in ("user", "assistant"):
             text = block_text(p.get("content"))
             if p["role"] == "user":
-                add_turn(s, "user", clean_user(text))
+                add_turn(s, "user", clean_user(text), when)
             else:
-                add_turn(s, "assistant", text)
+                add_turn(s, "assistant", text, when)
+        elif kind == "custom_tool_call":
+            codex_call(s, p, p.get("input"), when)
         elif kind == "function_call":
             try:
                 args = json.loads(p.get("arguments") or "{}")
             except ValueError:
                 args = {}
+            codex_call(s, p, args if args else p.get("arguments"), when)
             command = args.get("command") if isinstance(args, dict) else None
             command = command if command else (args.get("cmd") if isinstance(args, dict) else None)
             if not command and isinstance(args, dict):
@@ -324,6 +395,7 @@ def parse_codex(path: Path) -> Session:
                 command = " ".join(str(c) for c in command)
             if command:
                 s.turns.append(("command", str(command).strip(), None))
+                s.times.append(when)
                 pending[str(p.get("call_id"))] = len(s.turns) - 1
         elif kind == "function_call_output" and str(p.get("call_id")) in pending:
             k = pending.pop(str(p["call_id"]))

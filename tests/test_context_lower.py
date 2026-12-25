@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html as htmllib
 import json
+import os
 import re
 import sys
 import unittest
@@ -137,6 +138,46 @@ class TheLowerPartIsThePagesOwn(CardCase):
             doc = self.doc()
         self.assertFalse(doc["readable"])
         self.assertEqual(2, len(doc["kept"]))
+
+
+class AQuestionThatWaitsForTheCheck(CardCase):
+    """#947: a question edited after the kept result adds one to its own place's count, and none of its words are in the document."""
+
+    def doc(self):
+        return view_context.normalise(json.loads(json.dumps(fq.build_document(self.root, status, NOW, C=self.C))), "2026-11-05")
+
+    def setUp(self):
+        super().setUp()
+        self.C = status.check(self.root)
+        later = self.C["at"] + 60 if isinstance(self.C.get("at"), (int, float)) else __import__("time").time() + 60
+        self.C["at"] = later - 60
+        self.later = later
+
+    def touch(self, path, words):
+        path.write_text(path.read_text().replace("**", "**%s " % words, 1), encoding="utf-8")
+        os.utime(path, (self.later, self.later))
+
+    def test_no_changed_question_no_line(self):
+        self.assertEqual([], self.doc()["changed"])
+
+    def test_each_place_has_its_own_number_and_no_word_of_the_question(self):
+        meetings = sorted((self.meetings / "questions").glob("*.md"))
+        self.touch(meetings[0], "ZEBRAWORD")
+        self.touch(self.knowledge_q, "QUOKKAWORD")
+        doc = self.doc()
+        got = {r["scope"]: r["count"] for r in doc["changed"]}
+        self.assertEqual(1, got.pop("Wikis/Knowledge"))
+        self.assertEqual([1], list(got.values()))
+        self.assertTrue(all(s.startswith("Zones/") for s in got))
+        for word in ("ZEBRAWORD", "QUOKKAWORD"):
+            self.assertNotIn(word, json.dumps(doc))
+        self.assertNotIn(self.knowledge_q.name, json.dumps(doc))
+
+    def test_a_failed_or_missing_check_result_says_nothing(self):
+        self.touch(self.knowledge_q, "QUOKKAWORD")
+        for C in (None, dict(self.C, failed=True), dict(self.C, pending=True)):
+            self.C = C
+            self.assertEqual([], fq.build_document(self.root, status, NOW, C=C).get("changed", []), C)
 
 
 class AnOlderExtra(unittest.TestCase):

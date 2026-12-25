@@ -177,6 +177,56 @@ class DriftTest(DriftBase):
         (self.share / "Acme" / "Terms.docx").write_bytes(damaged)
         self.assertEqual("drifted", self.one()["state"])
 
+    def typed(self, part, encoding):
+        """docx() with `part` declaring a small document type in `encoding`."""
+        body = '<?xml version="1.0" encoding="%s"?>\n<!DOCTYPE w [<!ENTITY x "TYPEMARK">]><w>&x;</w>' % encoding.upper()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(docx("Another text."))) as was, zipfile.ZipFile(buf, "w") as now:
+            for i in was.infolist():
+                now.writestr(i.filename, body.encode(encoding) if i.filename == part else was.read(i))
+        return buf.getvalue()
+
+    def test_a_part_with_a_document_type_cannot_be_compared_on_either_side(self):
+        parsed, real = [], drift.ET.fromstring
+        with mock.patch.object(drift.ET, "fromstring", lambda data: parsed.append(data) or real(data)):
+            for encoding in ("utf-8", "utf-16"):
+                for part in ("word/document.xml", "_rels/.rels", "[Content_Types].xml"):
+                    for side, path in (("shared", self.share / "Acme" / "Terms.docx"), ("project's", self.ours)):
+                        with self.subTest(encoding=encoding, part=part, side=side):
+                            self.ours.write_bytes(docx())
+                            (self.share / "Acme" / "Terms.docx").write_bytes(docx("Another text."))
+                            path.write_bytes(self.typed(part, encoding))
+                            found = self.one()
+                            self.assertEqual("unchecked", found["state"], found)
+                            self.assertIn("the %s copy cannot be compared" % side, found["say"])
+        self.assertFalse([d for d in parsed if b"TYPEMARK" in d.replace(b"\0", b"")])
+
+    def test_with_an_extract_that_has_no_such_test_the_pair_cannot_be_compared_rather_than_drifted(self):
+        self.ours.write_bytes(docx())
+        (self.share / "Acme" / "Terms.docx").write_bytes(docx("Another text."))
+        with mock.patch.object(drift.extract, "document_type", None):
+            self.assertNotEqual("unchecked", self.one()["state"])                  # no_document_type still tests the parts
+            with mock.patch.object(drift.extract, "no_document_type", None):
+                found = self.one()
+        self.assertEqual("unchecked", found["state"], found)
+        self.assertIn("cannot be compared", found["say"])
+
+    def test_a_part_larger_than_extract_reads_cannot_be_compared(self):
+        self.ours.write_bytes(docx())
+        (self.share / "Acme" / "Terms.docx").write_bytes(docx("Another text."))
+        with mock.patch.object(drift.extract, "PART_LIMIT", 10):
+            found = self.one()
+        self.assertEqual("unchecked", found["state"], found)
+        self.assertIn("too large", found["say"])
+
+    def test_the_check_goes_on_with_the_other_rows(self):
+        (self.share / "Acme" / "Terms.docx").write_bytes(self.typed("word/document.xml", "utf-16"))
+        ledger = self.acme / "Deliverables" / "published.md"
+        ledger.write_text(ledger.read_text() + "| 2026-10-01 | `260930 - Terms.docx` | `Other.docx` | Dana | share |\n")
+        (self.share / "Acme" / "Other.docx").write_bytes(docx())
+        states = {f["destination"]: f["state"] for f in drift.survey(self.root) if f["file"]}
+        self.assertEqual({"Terms.docx": "unchecked", "Other.docx": "same"}, states)
+
     def test_a_row_cannot_point_outside_its_folders(self):
         ledger = self.acme / "Deliverables" / "published.md"
         ledger.write_text(ledger.read_text().replace("`Terms.docx`", "`/etc/hosts`"))

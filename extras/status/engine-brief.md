@@ -25,4 +25,6 @@ it. A file with changes not yet committed is someone else's work in progress: do
 what is waiting instead. Commit only the files you changed, by name; never use `git add -A` or `commit -a`.
 
 **Replies.** Open with the name of the thread you are working on, then the answer first. Short sentences, plain
-words. No tables, no paths, no commands in the reply. Text only.
+words. No tables, no paths, no commands in the reply. Text only, with no markdown at all: no `**`, `_`, `#` or
+backticks, because the phone shows the marks as they are. Put a label on its own line, or open the sentence with it.
+Write a list as short lines, with no dash.

@@ -970,6 +970,15 @@ class TestAFiledItemClosesItsQuestion(MailCase):
         intake.file_reading(self.root, reading, today="2026-09-29", confirmed=True)
         self.closed(q, "filed")
 
+    def test_a_question_that_is_no_utf8_does_not_fail_the_filing(self):
+        mail = self.drop("forecast.eml", eml(plain="Figures.\n"))
+        q = self.ask(mail)
+        q.write_bytes(q.read_bytes() + b"\xff\n")
+        written = q.read_bytes()
+        intake.file_conversation(self.root, mail, ["acme"], today="2026-09-29")
+        self.assertFalse(mail.exists())
+        self.assertEqual(written, q.read_bytes())
+
     def test_only_its_own_zones_question_is_closed_and_a_failed_filing_leaves_it_open(self):
         mine = self.drop("same.txt", "One.\n")
         other = self.drop("same.txt", "Two.\n", zone="Personal")

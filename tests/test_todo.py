@@ -716,6 +716,128 @@ class DoneAlreadySweepTest(SweepBase, unittest.TestCase):
         self.assertRegex(said, r"\d+ older finished line\(s\) left out")
 
 
+class DoneGuardTakesNothingOfTheUsersTest(SweepBase, unittest.TestCase):
+    """The release review of 0.108.0: the guard takes out only a line that is the call's own, keeps one a later page asks for, and never stops the sweep."""
+    SRC = " \u00b7 [%s](../../Wikis/Meetings/wiki/sources/%s.md)"
+    OPEN = "- [ ] [[Pricing]]: send the volumes"
+
+    def ticked(self, line="- [x] [[Pricing]]: send the volumes \u2705 2026-10-10"):
+        write(self.zone / "archive" / "Todo-2026.md", "# Work: done\n\n%s\n" % line)
+
+    def users(self, *lines):
+        (self.zone / "Todo.md").write_text(LIST.replace("## Inbox\n\n", "## Inbox\n\n%s\n" % "\n".join(lines), 1))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "written by hand")
+
+    def call(self, edit, today="2026-10-13"):
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            self.prompt = prompt
+            t = self.zone / "Todo.md"
+            t.write_text(edit(t.read_text()))
+            return 0, "ADDED 1 FOLDED 0\n" + self.job.SENTINEL + "\n"
+        with self.mock.patch.object(self.job.agent, "run", side_effect=run):
+            code, _, said = self.job.sweep_zone(self.root, self.zone, "sonnet", today)
+        self.assertEqual(0, code, said)
+        return said
+
+    def lines(self):
+        return [l for l in self.text().splitlines() if l.startswith("    ") or (l.startswith("- [ ] [[Pricing]]") and ("send the volumes" in l or "get the volumes" in l))]
+
+    def test_an_open_line_of_the_users_that_the_call_folds_a_source_onto_stays(self):
+        self.page("261012-b.md", day="2026-10-12")
+        self.ticked("- [x] [[Pricing]]: send the volumes \u2705 2026-10-13")
+        self.users(self.OPEN, "    - with the new prices")
+        also = " (also in [B](../../Wikis/Meetings/wiki/sources/261012-b.md))"
+        self.call(lambda t: t.replace(self.OPEN + "\n", self.OPEN + also + "\n"))
+        self.assertEqual([self.OPEN + also, "    - with the new prices"], self.lines())
+
+    def test_a_line_of_the_users_that_the_call_reworded_stays(self):
+        self.page("261005-a.md")
+        self.ticked()
+        self.users("- [ ] [[Pricing]]: get the volumes over to Dana")
+        reworded = self.OPEN + self.SRC % ("A", "261005-a")
+        self.call(lambda t: t.replace("- [ ] [[Pricing]]: get the volumes over to Dana", reworded))
+        self.assertEqual([reworded], self.lines())
+
+    def test_of_two_alike_where_there_was_one_only_the_new_one_goes_and_two_stay_two(self):
+        self.page("261005-a.md")
+        self.ticked()
+        added = self.OPEN + self.SRC % ("A", "261005-a")
+        also = " (also in [A](../../Wikis/Meetings/wiki/sources/261005-a.md))"
+        self.users(self.OPEN, "    - mine")
+        self.call(lambda t: t.replace(self.OPEN + "\n", added + "\n" + self.OPEN + also + "\n"))
+        self.assertEqual([self.OPEN + also, "    - mine"], self.lines())
+        self.users(self.OPEN, self.OPEN)
+        self.page("261005-a.md", row="| Send the volumes again | Dana | 2026-10-20 |")
+        self.call(lambda t: t.replace(self.OPEN + "\n" + self.OPEN, added + "\n" + added))
+        self.assertEqual([added, added], self.lines())
+
+    def test_a_sub_step_of_the_users_is_never_taken_with_a_new_line(self):
+        self.page("261005-a.md")
+        self.ticked()
+        other = "- [ ] [[Freight]]: book the lorry"
+        self.users(other, "    - ask Kim first")
+        added = self.OPEN + self.SRC % ("A", "261005-a")
+        self.call(lambda t: t.replace(other + "\n", other + "\n" + added + "\n"))       # the new line lands above the sub-step
+        self.assertIn("    - ask Kim first", self.text())
+
+    def test_a_later_page_that_asks_again_keeps_the_line_and_the_script_says_so(self):
+        self.page("261012-b.md", day="2026-10-12")
+        self.ticked()
+        said = self.call(lambda t: t.replace("## Inbox\n\n", "## Inbox\n\n" + self.OPEN + self.SRC % ("B", "261012-b") + "\n", 1))
+        self.assertEqual(["- [ ] [[Pricing]]: again after 2026-10-10: send the volumes" + self.SRC % ("B", "261012-b")], self.lines())
+        self.assertNotIn("not kept", said)
+
+    def test_a_line_ticked_with_no_date_does_not_come_back(self):
+        self.page("261005-a.md")
+        (self.zone / "Todo.md").write_text(LIST.replace("## Done\n", "## Done\n\n- [x] [[Pricing]]: send the volumes" + self.SRC % ("A", "261005-a") + "\n"))
+        self.git("commit", "-qam", "ticked by hand")
+        self.call(lambda t: t, today="2026-10-11")
+        filed = next((self.zone / "archive").glob("Todo-*.md")).read_text()
+        self.assertRegex(filed, "send the volumes.*\u2705 \\d{4}-\\d{2}-\\d{2}")
+        self.page("261005-a.md", row="| Send the volumes, Dana said | Dana | 2026-10-20 |")
+        self.call(lambda t: t.replace("## Inbox\n\n", "## Inbox\n\n" + self.OPEN + self.SRC % ("A", "261005-a") + "\n", 1))
+        self.assertIn("send the volumes", self.prompt[self.prompt.index("<<<DONE"):])
+        self.assertNotIn(self.OPEN, self.text())
+
+    def test_one_very_long_finished_line_does_not_hide_the_others(self):
+        self.page("261005-a.md")
+        self.ticked("- [x] [[Pricing]]: %s \u2705 2026-10-12\n- [x] [[Pricing]]: send the volumes \u2705 2026-10-10" % ("y" * 21000))
+        self.call(lambda t: t)
+        self.assertIn("send the volumes \u2705", self.prompt)
+
+    def test_superseded_by_inside_an_actions_own_words_is_not_cut(self):
+        todo = self.job.skill(self.root)
+        lib = todo.tools_lib(self.root)
+        of = lambda words: todo.action_of(lib, "- [ ] [[Pricing]]: " + words)
+        self.assertNotEqual(of("replace the clause superseded by the new terms"), of("replace the clause superseded by the old terms"))
+        self.assertEqual(of("send it"), of("send it \u00b7 superseded by [New](x.md)"))
+
+    def test_a_reading_that_fails_does_not_stop_the_sweep(self):
+        self.page("261005-a.md")
+        with self.mock.patch.object(self.job, "state_of", side_effect=MemoryError()):
+            said = self.call(lambda t: t)
+        self.assertNotIn("besides Todo.md", said)
+
+    def test_the_reading_leaves_every_index_alone(self):
+        os.utime(self.zone / ".gitignore", (1, 1))
+        index = (self.zone / ".git" / "index").stat().st_mtime_ns
+        self.job.state_of(self.root)
+        self.assertEqual(index, (self.zone / ".git" / "index").stat().st_mtime_ns)
+
+    def test_the_files_changed_beside_the_list_are_in_the_log_and_not_in_the_notice(self):
+        self.page("261005-a.md")
+        said = self.call(lambda t: (write(self.zone / "Acme Review" / "Scratch.md", "x\n"), t)[1])
+        self.assertIn("besides Todo.md", said)
+        sent = []
+        import job
+        with self.mock.patch.object(job, "notify", lambda *a, **k: sent.append(a[2])):
+            self.job.send_refreshed(self.zone, said)
+        self.assertNotIn("besides", sent[0])
+        self.assertNotIn("git status", sent[0])
+        self.assertIn("Work:", sent[0])
+
+
 class DoneAlreadyDistilTest(unittest.TestCase):
     """#993: a wrap and a filed meeting add no line that was done, expired or retired in the last 14 days."""
     setUp = TodoTest.setUp

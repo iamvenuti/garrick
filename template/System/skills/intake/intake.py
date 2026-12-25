@@ -1693,7 +1693,7 @@ def close_questions(root: Path, zone: str, name: str, how: str, today: Optional[
             lines += ["closed: %s" % how]
             f.write_text("---\n" + "\n".join(lines) + "\n---\n" + text[m.end():], encoding="utf-8")
             done += 1
-        except OSError:
+        except (OSError, ValueError):          # ValueError: a question that is no UTF-8 stays as it is, and the command that filed goes on
             continue
     return done
 

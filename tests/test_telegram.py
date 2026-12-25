@@ -524,6 +524,13 @@ class TestDelivery(TelegramCase):
             self.assertEqual(kept, td.plain(kept), kept)
         self.assertEqual("an odd ** of one", td.plain("an **odd** ** of **one**"))
 
+    def test_a_name_before_a_bold_pair_keeps_its_marks_and_a_very_long_line_is_left(self):
+        td = self.mods["telegram_delivery"]
+        self.assertEqual("__init__.py and Bold", td.plain("__init__.py and __Bold__"))
+        self.assertEqual("a **/b** and Bold", td.plain("a **/b** and **Bold**"))
+        long = "**x " * 20000
+        self.assertEqual(long + "\nshort", td.plain(long + "\n**short**"))
+
     def test_a_long_answer_is_stripped_before_it_is_cut(self):
         td = self.mods["telegram_delivery"]
         text = "word " * 755 + "**a bold run that the limit would cut** " + "tail " * 100

@@ -76,6 +76,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import difflib
 import hashlib
 import importlib.util
 import json
@@ -217,6 +218,8 @@ def done_block(done: list, mark: str) -> Tuple[str, int, int]:
     for when, line in done:
         row = "%s %s" % (when.isoformat(), line)
         size_after = size + len(row.encode("utf-8")) + 1
+        if len(row.encode("utf-8")) >= DONE_LIMIT:
+            continue                                  # a line that alone does not fit does not hide the ones after it
         if size_after > DONE_LIMIT:
             break
         rows.append(row)
@@ -349,19 +352,33 @@ def state_of(workspace: Path) -> Dict[str, str]:
         if not (repo / ".git").exists():
             continue
         out[str(repo / ".git")] = git(repo, "rev-parse", "HEAD").stdout
-        for entry in git(repo, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames").stdout.split("\0"):
+        for entry in git(repo, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames").stdout.split("\0"):
             if len(entry) > 3:
                 path = repo / entry[3:]
                 try:
-                    said = hashlib.sha256(path.read_bytes()).hexdigest()
+                    read = hashlib.sha256()
+                    with open(str(path), "rb") as f:
+                        for piece in iter(lambda: f.read(1 << 20), b""):
+                            read.update(piece)
+                    said = read.hexdigest()
                 except OSError:
                     said = "not read"
                 out[str(path)] = entry[:2] + said
     return out
 
 
-def changed_outside(before: Dict[str, str], after: Dict[str, str], todo: Path) -> int:
+def reading(workspace: Path) -> Optional[Dict[str, str]]:
+    """`state_of`, or None when it could not be made: the sweep goes on without it."""
+    try:
+        return state_of(workspace)
+    except Exception:
+        return None
+
+
+def changed_outside(before: Optional[Dict[str, str]], after: Optional[Dict[str, str]], todo: Path) -> int:
     """How many files other than the list differ between the two readings; a commit made in between counts as one."""
+    if before is None or after is None:
+        return 0
     return len([k for k in set(before) | set(after) if before.get(k) != after.get(k) and k != str(todo)])
 
 
@@ -457,31 +474,69 @@ def send_brief(workspace: Path, zones: List[Path], failed: dict, lines: int) -> 
 
 
 def send_refreshed(zone: Path, said: str) -> None:
-    """The "Todo refreshed" notice: what the sweep did to the zone's list, in counts."""
+    """The "Todo refreshed" notice: what the sweep did to the zone's list, in counts. The files that changed beside the list are said in the job's log only:
+    another session may have written them, and there is nothing to do about it from a notice."""
+    said = re.sub(r"; \d+ file\(s\) besides Todo\.md changed[^;]*", "", said)
     import job
     job.notify("refreshed", "Todo refreshed", said, zone=zone, event="todo-refreshed")
 
 
+def added_lines(mod, had: List[str], lines: List[str]) -> Optional[List[int]]:
+    """The task lines of `lines` that are the call's own: no line of `had` is the same one by the skill's `same_line`, counted, so of two alike where there was
+    one, one is new. None when a line that was there is not found again: the call, or somebody, gave it other words, and nobody can tell which new line it is."""
+    old = [i for i, line in enumerate(had) if line.startswith(("- [ ] ", "- [x] "))]
+    new = [i for i, line in enumerate(lines) if line.startswith(("- [ ] ", "- [x] "))]
+    steps = lambda rows, i: [rows[k].strip() for k in mod.with_steps(rows, [i])[1:]]
+    unfound = []
+    for i in old:                                    # first the lines that stand as they were, the ones with their sub-steps first
+        twins = [j for j in new if lines[j] == had[i]]
+        if twins:
+            new.remove(max(twins, key=lambda j: steps(lines, j) == steps(had, i)))
+        else:
+            unfound.append(i)
+    for i in unfound:                                # then the ones the call added a source or a date to
+        twins = [j for j in new if mod.same_line(had[i], lines[j])]
+        if not twins:
+            return None
+        new.remove(max(twins, key=lambda j: (steps(lines, j) == steps(had, i), difflib.SequenceMatcher(None, had[i], lines[j]).ratio())))
+    return new
+
+
 def drop_done(mod, workspace: Path, zone: Path, before: bytes, done: list, pages: List[str]) -> int:
-    """Take out each line the call added that says the same action, for the same thread, as a finished one: the script's
-    second guard. A line is the call's only when it is new and links to one of the pages the call was handed, so a line
-    somebody else wrote meanwhile stays. A reworded action is not the same by the script, so it stays; the assistant, which
-    reads the list, is what catches it."""
+    """Take out each line the call added that says the same action, for the same thread, as a finished one: the script's second guard. A line, or a sub-step,
+    that was in the list before the call is never taken out, and where it cannot be told whether a line is new, it stays. A line is the call's only when it links
+    to one of the pages the call was handed. One whose page is dated on or after the day the action was finished is asked for again: it stays, and says so. A
+    reworded action is not the same by the script, so it stays; the assistant, which reads the list, is what catches it."""
     had = before.decode("utf-8", errors="replace").split("\n")
     lines = mod.read(zone)
-    stems = ["sources/%s.md" % Path(p).stem for p in pages]
+    new = added_lines(mod, had, lines)
+    if new is None:
+        return 0
+    kept_steps = {line.strip() for line in had if line.strip()}
+    linked = {"sources/%s.md" % Path(p).stem: p for p in pages}
     names = mod.thread_index(zone)
-    old: Dict[str, int] = {}
-    for line in had:
-        old[line] = old.get(line, 0) + 1
-    gone = []
-    for i, line in enumerate(lines):
-        if old.get(line):
-            old[line] -= 1
-        elif line.startswith("- [ ] ") and any(s in urllib.parse.unquote(line) for s in stems) \
-                and mod.done_already(workspace, line, done, names):
+    gone, marked = [], False
+    for i in new:
+        line = lines[i]
+        plain = urllib.parse.unquote(line)
+        of = [rel for stem, rel in linked.items() if stem in plain]
+        day = mod.done_already(workspace, line, done, names) if of and line.startswith("- [ ] ") else None
+        if day is None or any(lines[k].strip() in kept_steps for k in mod.with_steps(lines, [i])[1:]):
+            continue
+        dates = []
+        for rel in of:
+            try:
+                dates.append(datetime.date.fromisoformat(front(workspace / rel).get("date", "")[:10]))
+            except ValueError:
+                dates.append(day)
+        if max(dates) >= day:
+            thread = mod.THREAD_PREFIX.match(line[6:])
+            at = 6 + (thread.end() if thread else 0)
+            lines[i] = line[:at] + "again after %s: " % day.isoformat() + line[at:]
+            marked = True
+        else:
             gone.append(i)
-    if gone:
+    if gone or marked:
         drop = set(mod.with_steps(lines, gone))
         mod.write(zone, [l for i, l in enumerate(lines) if i not in drop])
     return len(gone)
@@ -507,9 +562,9 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
         done = finished(zone, datetime.date.fromisoformat(today)) if finished else []
         said_done, size, unsaid = done_block(done, mark)
         blocks, left, cut = batch(workspace, fresh, mark, CALL_LIMIT - size)
-        stood = state_of(workspace)
+        stood = reading(workspace)
         code, text = agent.run(tier, prompt_for(zone.name, today, days, blocks, said_done), allow=["Read", "Edit"], cwd=workspace)
-        outside = changed_outside(stood, state_of(workspace), todo)
+        outside = changed_outside(stood, reading(workspace), todo)
         found = counts(text) if code == 0 else None
         if found is None:
             wrong = code or EXIT_INCOMPLETE
@@ -545,7 +600,7 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
     if unsaid:
         said += "; %d older finished line(s) left out of the request" % unsaid
     if outside:             # a count only: another zone's names stay out of this zone's log. Nobody can tell who made the change, so nothing is put back.
-        said += ("; %d file(s) besides Todo.md changed while the assistant was called, by it or by another program: look with git status; nothing was put back"
+        said += ("; %d file(s) besides Todo.md changed while the assistant was called, by it or by another program: look with git status, nothing was put back"
                  % outside)
     if cut:
         said += "; read only the first %d characters of %s" % (PAGE_LIMIT, ", ".join(Path(p).stem for p in cut))

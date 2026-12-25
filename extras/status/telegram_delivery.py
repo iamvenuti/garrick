@@ -178,14 +178,20 @@ class Bot:
 ADDRESS = re.compile(r"(?:\b[a-zA-Z][a-zA-Z0-9+.-]*://|\bwww\.)\S+?(?=(?:\*\*|__)?[.,;:!?)\]]*(?:\s|$))|[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 HEADING = re.compile(r"(?m)^[ \t]*#{1,6}[ \t]+(?=\S)")
 # A pair is two marks on one line, each against a word and not inside one, as markdown reads them; a slash beside a mark makes it part of a path.
-BOLD = re.compile(r"(?<![\w*/])\*\*(?=[^\s*/])([^\n]*?[^\s*/])\*\*(?![\w*/])")
-UNDER = re.compile(r"(?<![\w/.\\-])__(?=[^\s_/])([^\n]*?[^\s_/])__(?![\w/\\-]|\.\w)")
+# The closing mark is the nearest one: a pair never holds its own mark, so `__init__.py` is not the start of a later pair.
+BOLD = re.compile(r"(?<![\w*/])\*\*(?=[^\s*/])((?:(?!\*\*)[^\n])*?(?!\*\*)[^\s*/])\*\*(?![\w*/])")
+UNDER = re.compile(r"(?<![\w/.\\-])__(?=[^\s_/])((?:(?!__)[^\n])*?[^\s_/])__(?![\w/\\-]|\.\w)")
+LONGEST = 8000          # a longer line goes as it is: the search for pairs grows with the square of its length
 
 
 def plain(text: str) -> str:
     """`text` without the markdown marks Telegram would show: a heading's `#` (with a space after it, so `#1` stays), `**`
     pairs and `__` pairs. `__init__` and other names of small letters stay, as do a name with marks inside a word, a path,
     an address and a mark with no partner."""
+    return "\n".join(line if len(line) > LONGEST else _plain_line(line) for line in text.split("\n"))
+
+
+def _plain_line(text: str) -> str:
     held: List[str] = []
 
     def hold(m: "re.Match") -> str:

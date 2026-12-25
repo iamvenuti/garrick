@@ -741,7 +741,7 @@ class TestTheWall(Case):
                 reach = rc.Reach(rc.Places(rc.Target(self.root, "Work", "Acme Review", "Pricing"), rc.Wall(rc.Target(self.root, "Work", "Acme Review", "Pricing"))), "")
                 began = time.process_time()
                 self.assertFalse(reach.shell(command, [str(self.thread)], {}))
-                self.assertLess(time.process_time() - began, 0.3)
+                self.assertLess(time.process_time() - began, 1.0)      # 0.1 s on a Mac, 0.3 s on a slow runner; more than 2 s before T2
 
     def test_a_file_the_session_put_there_is_not_garricks_own_tool(self):
         tools, py = str(self.root / "System" / "tools"), "<<'EOF'\n%s\nEOF" % self.PY

@@ -703,8 +703,10 @@ TOUCH_MAP["docs/decisions/internals/app.md"] = TOUCH_MAP["docs/decisions/"] + ["
 
 
 # 0.108.0 (G2, #957): the everyday pages.
-for _page in ("find", "correct"):
-    TOUCH_MAP["docs/everyday/%s.md" % _page] = ["test_guide_page", "test_using_the_app"]
+for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/solution.png", "docs/first-session.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
+TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
+TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
 
 
 def touched(files, names=None):

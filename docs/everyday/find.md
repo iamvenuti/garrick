@@ -20,6 +20,7 @@ To look around instead, use [Explore](../use/explore.md).
 
 - **Try another word**, or a person's name.
 - **It may be old.** Say "search the archive".
+- **It was said in a chat.** A past chat is found only after Garrick has saved it for search. The [Scheduled jobs](../extras/scheduled-jobs.md) add-on does this each night.
 - **It may be behind a wall.** From inside one piece of work, you can't see what belongs to another walled zone. See [Keep things apart](../use/walls.md).
 
 More: [how search works](../commands.md#recall).

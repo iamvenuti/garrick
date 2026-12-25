@@ -4,7 +4,7 @@ This picture shows every part of Garrick and how they work together. In the Guid
 
 ![Garrick's solution architecture. On your Mac, a frame named Garrick holds the Garrick App, the agent framework, the Garrick runtime, the record, remote access, the inbox and scheduled jobs. Beside it on the Mac are the Claude or Codex app, cmux or a terminal, and Tailscale, and below it the harness. Outside the Mac are your phone or a computer, what comes in, and the model. The Garrick App opens sessions in the Claude or Codex app and in cmux, and both run the harness. The agent framework is loaded into the harness, which reads and writes the record and calls the model. The Garrick App and remote access read through one path and write through another, and each write is one commit. Three shields on the edge of the record mark the wall check.](architecture/solution.png)
 
-The colour of a box says who owns it: blue is Garrick, sand is somebody else's program, green is yours. The light ground is your Mac, and everything on the dark ground is outside it. A magenta line is a write. The three shields are the wall check, which runs when a change is saved, whoever made it. It has [known gaps](enforced.md#the-wall-checks-known-gaps).
+The colour of a box says who owns it: blue is Garrick, sand is somebody else's program, green is yours. The light ground is your Mac, and everything on the dark ground is outside it. A magenta line is a write. The three shields are the wall check, which runs when a change is saved, whoever made it. It has [known gaps](enforced.md#the-wall-checks-known-gaps). The same drawing [opens in a browser](architecture/solution.html), in dark mode too.
 
 ## The Garrick App
 
@@ -26,7 +26,7 @@ Read: [every command](commands.md), [what is enforced and what is asked](enforce
 
 ## Garrick runtime
 
-What the App and remote access go through. A read changes nothing. Each write is one saved change, whether you press a button on the Mac or ask from your phone.
+What the App and remote access go through. A read changes nothing. Each write is one saved change, whether you press a button on the Mac or ask from your phone. The Garrick App and remote access have a reader each, drawn here as one read path.
 
 Read: [the actions an assistant can call](app/actions.md), [the architecture in layers](architecture.md).
 

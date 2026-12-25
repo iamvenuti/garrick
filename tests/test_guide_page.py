@@ -144,7 +144,7 @@ class TheGuidesOwnPage(unittest.TestCase):
             self.assertIn(page, adv_pages)
 
     def test_the_map_leads_to_every_part_and_every_page_of_advanced(self):
-        """The picture's parts, the groups of *Advanced* and the headings of the map page are the same, and the map links each page once."""
+        """The picture's parts, the groups of *Advanced* and the headings of the map page are the same, and the map links every page of them."""
         docs = self.ws.joinpath(*self.gd.DOCS)
         text = (docs / self.gd.MAP).read_text(encoding="utf-8")
         groups = [title for part, gs in self.gd.PARTS if part == self.gd.ADVANCED for title, _ in gs if title != self.gd.HOW]
@@ -169,8 +169,12 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertNotIn("gd-where", page.split('id="guide-use-words"', 1)[1].split("</article>", 1)[0])
 
     def test_the_picture_is_the_size_the_boxes_are_measured_on(self):
+        import hashlib
         import struct
-        head = (REPO / "docs" / "architecture" / "solution.png").read_bytes()[:24]
+        raw = (REPO / "docs" / "architecture" / "solution.png").read_bytes()
+        self.assertEqual("565abb8d5d5de62b5900573be6f72994d7f759dd85f148a16c3fdca6db824bfa", hashlib.sha256(raw).hexdigest(),
+                         "the picture was drawn again: measure MAP_BOXES on it, look at the map page, then put its new hash here")
+        head = raw[:24]
         w, h = struct.unpack(">II", head[16:24])
         self.assertAlmostEqual(self.gd.MAP_SIZE[0] / self.gd.MAP_SIZE[1], w / h, places=2)
 

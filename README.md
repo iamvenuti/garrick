@@ -36,7 +36,7 @@ At work, use the assistant and account your employer approves. Files stay on you
 
 ![Start small. Climb when you want to. Level 1, Organise: Claude or Codex in its desktop app, and the Garrick workspace and app, for one list of your work, a resume point for every piece of it, and walls around the zones you mark walled. Level 2, Feed it: mail, files and recorder transcripts in an inbox, so conversations and mail are filed when you ask. Level 3, Own the interface: Obsidian to browse and cmux for parallel sessions, so you work in the tools you choose, on the same files. Level 4, Work from anywhere: your assistant's remote features, or Garrick's remote access, so you can ask about your work from your phone. Add what you need.](docs/assets/adoption-ladder.png)
 
-1. **Organise:** [first steps](docs/first-steps.md), then [your first useful session](docs/first-session.md).
+1. **Organise:** [first steps](docs/first-steps.md), then [your first day](docs/first-session.md).
 2. **Feed it:** [ways in](docs/extras/ways-in.md) for mail and files, and [a meeting recorder](docs/extras/meeting-recorder.md).
 3. **Own the interface:** [terminal setup](docs/terminal-setup.md), [Obsidian](docs/extras/obsidian.md) and [cmux](docs/extras/cmux.md).
 4. **Work from anywhere:** [phone access](docs/extras/phone-access.md) through your assistant's own app, or Garrick's [remote access](docs/extras/remote-access.md).
@@ -50,7 +50,7 @@ Both routes use the same files, rules and skills. You can change routes later.
 | A normal app window, with help setting up if wanted | [Desktop first steps](docs/first-steps.md), or a [guided session](docs/guided-session.md) | Claude's desktop app in its Code tab, or Codex in the ChatGPT desktop app. Terminal is used for installation; daily work happens in the app. |
 | A terminal and tools you choose yourself | [Terminal setup](docs/terminal-setup.md) | Claude Code or Codex CLI. A provider's desktop app is optional. Add Obsidian for browsing or cmux for several sessions when useful. |
 
-Already set up? [Your first useful session](docs/first-session.md) takes one conversation through filing, a brief and a saved next action. Start with one project; add the rest as you need it.
+Already set up? [Your first day](docs/first-session.md) takes one conversation through filing, a brief and a saved next action. Start with one project; add the rest as you need it.
 
 [Phone access](docs/extras/phone-access.md) is optional for either route. For example, Codex remote voice on iPhone can answer from your Garrick workspace while your laptop is at home, awake and connected. That route needs the ChatGPT desktop host app even if you normally work in a terminal.
 
@@ -128,7 +128,7 @@ Garrick is the installer, workspace template, rules, skills and Python tools. It
 Early, for macOS, and built from one person's working week. See the [changelog](CHANGELOG.md).
 
 - [Desktop first steps](docs/first-steps.md) and [terminal setup](docs/terminal-setup.md).
-- [Your first useful session](docs/first-session.md) and [guided setup](docs/guided-session.md).
+- [Your first day](docs/first-session.md) and [guided setup](docs/guided-session.md).
 - [Command reference](docs/commands.md), [principles and limits](docs/principles.md), and [assistant compatibility](docs/harnesses.md).
 - [Concepts](docs/concepts.md), the words Garrick uses; [architecture](docs/architecture.md), how the parts fit together; [how Garrick keeps context](docs/context.md); and [what is enforced, and what is asked](docs/enforced.md).
 - [Updating to a newer Garrick](docs/updating.md), keeping what you changed.

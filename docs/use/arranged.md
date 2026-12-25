@@ -1,10 +1,10 @@
 # How your work is arranged
 
-Garrick has three levels. You can see all three on the *Threads* card, at the bottom of the Overview.
+Garrick has three levels. You can see all three on the *Threads* card, on the Overview, under *Your work*.
 
 ![The Threads card. Work and Birch are zones. Under Work is the project Birch Fence, and under it are its two threads, Quote and Survey.](../assets/status-threads.png)
 
-- **Zone: a side of your life.** Here, *Work* and *Birch*. What belongs to one zone stays apart from the others.
+- **Zone: a side of your life.** Here, *Work* and *Birch*. A zone can have a wall, so that what is in it [stays apart](walls.md) from the others.
 - **Project: one client or undertaking.** *Birch Fence* is a project in *Work*.
 - **Thread: one line of work.** *Birch Fence* has two: *Quote* and *Survey*. You can stop one and carry on with the other.
 
@@ -14,7 +14,7 @@ A small project needs no threads. *Harbour Terms* is one piece of work, so you o
 
 Each thread remembers its own place. Press *Resume* on *Quote*, and your assistant knows about the quote, what comes next and who you wait for.
 
-## The same work, as a map
+## The same work, as a graph
 
 *Explore* shows how things are connected. The orange dot is a project and the blue one is a thread. The grey ones are its notes.
 

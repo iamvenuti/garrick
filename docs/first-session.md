@@ -1,6 +1,6 @@
 # Your first day
 
-Do these steps with one real piece of work. You don't have to set anything up first. The *Start here* card in the app shows the same steps and ticks them for you.
+Do these steps with one real piece of work. You don't have to set anything up first. The *Start here* card in the app shows four of these steps, and ticks each one for you.
 
 ## 1. Say what you need to prepare
 

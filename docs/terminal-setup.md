@@ -35,7 +35,7 @@ Back in `~/garrick-source`, run:
 python3 install.py
 ```
 
-Start your assistant in the folder it creates (`~/Garrick` by default) and say “set up Garrick”: it checks what your Mac has and how you work, and writes it down for every later session. Then follow [Your first useful session](first-session.md). The [command reference](commands.md) documents config files, scaffold commands, adding a zone, repository boundaries and the checks.
+Start your assistant in the folder it creates (`~/Garrick` by default) and say “set up Garrick”: it checks what your Mac has and how you work, and writes it down for every later session. Then follow [Your first day](first-session.md). The [command reference](commands.md) documents config files, scaffold commands, adding a zone, repository boundaries and the checks.
 
 Where Claude Code is installed, the installer also loads the [Garrick band](../extras/mods/README.md#load-it) above the prompt, and where cmux is installed, [Garrick's sidebar](extras/cmux.md#a-sidebar). Each comes on by default; [Install](commands.md#install) says what it writes outside the workspace and how to turn each off.
 

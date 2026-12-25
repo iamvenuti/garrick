@@ -9,7 +9,7 @@ Garrick is a shell around Claude Code or Codex: you work through it, and the age
 
 The rules, the walls and the model act on the whole record, never on one box of it. The model reads across every zone and both wikis when a request needs it. The rules hold in every zone, project and wiki. The walls are declared once, in `System/context.md`, and hold wherever material is used. The commit check runs in each zone, and compares what is being committed with the files of every other walled zone, wherever they sit.
 
-[The solution architecture](#the-solution-architecture), at the end of this page, draws the parts inside these layers and what passes between them.
+[The map](map.md) draws the parts inside these layers and what passes between them.
 
 The words on this page are defined in [Concepts](concepts.md). [How Garrick keeps context](context.md) follows what the record holds through four stages, from the inbox to the archive.
 

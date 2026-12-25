@@ -16,12 +16,16 @@ Each conversation becomes a short page: who was there, the main points and the a
 
 You get what was decided last time, what is still open and what to ask. Check it against what you remember.
 
+## Keep something to read
+
+Give your assistant an article or a report, and say "add this to the library". You can ask about it later, from any piece of work.
+
 ## Ask later
 
 > What did Dana say about the pallet quote?
 
 ## When something looks wrong
 
-If a page has a mistake, say so: "that's wrong, it's Friday, not Thursday". See [Correct something](correct.md).
+If one page has a mistake, ask your assistant to fix that page. If a name or an address is wrong everywhere, see [Correct something](correct.md).
 
 Garrick can also fetch your mail and recordings for you. That is an add-on: see [Add-ons](../extras/index.md).

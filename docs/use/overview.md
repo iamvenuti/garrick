@@ -4,9 +4,9 @@ This is the first tab. It answers two questions: does anything need me, and wher
 
 ![The Overview: what waits for you at the top, and your work below it, each with its next step and a Resume button.](../assets/status-overview.png)
 
-## Waiting on you now
+## What needs you
 
-The worst comes first. Each row has a button that deals with it: a late action, files waiting in an inbox, an assistant that has a question for you.
+The first card says it in one line, such as "Two things need you". The worst comes first. Each row has a button that deals with it: a late action, files waiting in an inbox, an assistant that has a question for you.
 
 If it says nothing needs you, you can stop there.
 
@@ -14,9 +14,9 @@ If it says nothing needs you, you can stop there.
 
 One row for each piece of work, the latest first. Each row shows the next step. You see a word such as *Late* or *Waiting* only when something needs a look.
 
-- ***Resume*** opens your assistant on that work. Press Enter to start.
-- ***Open*** shows its note or its folder.
-- **The wrench** shows the other ways to open it.
+- *Resume* opens your assistant on that work. Press Enter to start.
+- *Open* shows its note or its folder.
+- The wrench button shows the other ways to open it.
 
 ## Threads
 

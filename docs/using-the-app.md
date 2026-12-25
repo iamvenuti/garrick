@@ -5,7 +5,7 @@ You work on many things at once. Garrick remembers where each one stands, so you
 It keeps three things for you:
 
 - **Where you stopped.** Each piece of work has a short note that says where it stands and what comes next.
-- **What you owe.** Your open actions are in one list, with their dates.
+- **What you owe.** Your open actions are in a list, with their dates.
 - **What was said.** Your calls and mail are filed, so you can ask about them later.
 
 You do the work itself with your assistant, Claude or Codex. The Garrick App shows you what to pick up, and opens it there.

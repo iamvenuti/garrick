@@ -19,9 +19,9 @@ Garrick answers from your own notes, in a few sentences, and names the notes it 
 - "Note for Pricing: Dana can move to 450."
 - "Park the launch video."
 
-It does not send or delete anything unless you say yes.
+It asks before it sends or deletes anything. Only *Full*, a choice in Settings, lets it send without asking.
 
-## Good to know
+## Other things
 
 - Escape hides the box, and your conversation stays in it.
 - *New conversation* starts again from nothing.

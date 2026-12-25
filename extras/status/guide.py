@@ -54,7 +54,7 @@ PROJECT = "https://github.com/iamvenuti/garrick"
 DOCS = ("System", "garrick-docs")
 PREFIX = "guide-"
 # The contents, in two parts (#957): *Use Garrick*, open, and *Advanced*, folded. Each part holds its groups in reading order. A page this
-# does not list goes at the end of Add-ons when it is in docs/extras/, and at the end of How it works otherwise; the extras pages follow
+# does not list goes at the end of Add-ons when it is in docs/extras/, and beside the map otherwise; the extras pages follow
 # docs/extras/index.md, in the order it links them.
 USE, ADVANCED = "Use Garrick", "Advanced"
 MAP, ADDONS, HOW = "map.md", "Set up and add-ons", "The map"
@@ -62,7 +62,7 @@ PARTS = ((USE, (("Start here", ("using-the-app", "use/arranged", "first-session"
                 ("Everyday work", ("everyday/open-and-wrap", "everyday/actions", "everyday/calls-and-mail", "everyday/find", "everyday/correct")),
                 ("The app, screen by screen", ("use/overview", "use/todo", "use/context", "use/status", "use/ask", "use/explore", "use/settings", "use/menu-bar")),
                 ("Your workspace", ("use/words", "use/walls", "use/update", "use/when-wrong")))),
-         # The groups of *Advanced* are the parts of the picture on the map page, by the same names: each is a heading there.
+         # The groups of *Advanced* are the parts of the picture on the map page (*Where you work* is its app, terminal and harness boxes): each is a heading there.
          (ADVANCED, ((HOW, ("map", "architecture")),
                      ("The Garrick App", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar",
                                           "when-something-fails", "app/setup")),
@@ -681,7 +681,7 @@ if(searching){if(shut===null)shut=!d.open;d.open=true}else if(shut!==null){if(sh
 function words(s){return s.toLowerCase().split(/\s+/).filter(Boolean)}
 function has(t,w){t=t.toLowerCase();return w.every(function(x){return t.indexOf(x)>=0})}
 function read(){if(texts)return texts;texts={};pages.forEach(function(p){var id=p.id;texts[id]='';
-[].forEach.call(p.children,function(el){if(el.tagName==='NAV')return;if(/^H[1-3]$/.test(el.tagName)&&el.id)id=el.tagName==='H1'?p.id:el.id;texts[id]=(texts[id]||'')+' '+el.textContent})});return texts}
+[].forEach.call(p.children,function(el){if(el.tagName==='NAV'||/gd-where/.test(el.className))return;if(/^H[1-3]$/.test(el.tagName)&&el.id)id=el.tagName==='H1'?p.id:el.id;texts[id]=(texts[id]||'')+' '+el.textContent})});return texts}
 function find(s){var w=words(s),toc=box.querySelector('.gd-toc'),any=false,t=w.length?read():{};toc.classList.toggle('q',w.length>0);fold(w.length>0);
 items.forEach(function(li){var n=0,own=!w.length||has(li.firstElementChild.textContent,w)||has(t[li.dataset.p]||'',w);
 li.querySelectorAll('.gd-hs>li').forEach(function(h){var a=h.firstElementChild,m=w.length>0&&(has(a.textContent,w)||has(t[a.getAttribute('href').slice(1)]||'',w));

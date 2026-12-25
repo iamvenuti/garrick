@@ -219,7 +219,7 @@ class TestDocs(Case):
         docs = self.root / "System" / "garrick-docs"
         listed = dict(guide.contents(docs, guide.doc_pages(docs)))
         self.assertEqual(["app/%s.md" % n for n in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")],
-                         listed["The Garrick App"])
+                         listed["The Garrick App"][:8])
         self.assertNotIn("extras/status-page.md", [p for names in listed.values() for p in names])
 
     def test_install_update_and_the_release_hashes_ship_the_same_docs(self):

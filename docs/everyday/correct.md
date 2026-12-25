@@ -1,13 +1,13 @@
 # Correct something
 
-When Garrick has something wrong, tell your assistant:
+When a name, an address or a number is written down wrong in many places, tell your assistant:
 
 > That's wrong, it's acmecorp.example.
 
 ## What happens
 
 1. It shows you every place where the wrong value is written.
-2. It asks once if it should fix them all.
+2. It asks once if it should fix them all. Read the list first: a common word can be right in some of those places.
 3. You say yes, and it fixes them.
 
 This matters because the same mistake is often in more than one note. If you fix only the one you see, the others come back later as facts.

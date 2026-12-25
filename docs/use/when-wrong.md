@@ -4,14 +4,15 @@ Garrick tells you what happened in one sentence, with a button beside it. Press 
 
 | What you see | What to do |
 |---|---|
-| It says something was not saved | Press *Try again* |
+| It says something was not saved | Press the button beside it: *Try again* or *Show why* |
 | It says a wall stopped the save | Take the private text or the link out, and save again |
 | It can't tell if something was saved | Press *Refresh*, then look before you do it again |
 | The top of the window says *may be old* | Press *Refresh* |
+| A button these pages name is not there | Say "build the Garrick App again" |
 | *Resume* opens the wrong app | Choose another in Settings, under *Opening work* |
 | Your assistant doesn't know where you were | Say "open" and the name of the work |
 
-## Still stuck
+## If that does not help
 
 Tell your assistant what you see. It can read these pages and check Garrick for you:
 

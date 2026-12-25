@@ -5,7 +5,7 @@ Everything you have to do is in one list for each side of your life, such as Wor
 ## How actions get there
 
 - **You say it.** "Add call Dana to Acme for Friday."
-- **You type it.** Press *Add* on the Todo tab.
+- **You type it.** Use the box above the list on the Todo tab, then press *Add*.
 - **Garrick finds it.** When you file a meeting or wrap a piece of work, the actions in it join the list.
 
 ## Ask about them

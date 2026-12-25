@@ -872,13 +872,6 @@ def case_status_the_list_of_jobs_shows_titles(d, fx, base):
     try:
         feed(d, titled_jobs(), context_tab=False)
 
-        def check(m, got):
-            for name, title in (("gr-sessions", "Session history"), ("backup-photos", "Photo backup to the home disk"), ("gr-fetch", "Mail fetch"), ("acme-sync", "acme-sync")):
-                assert "job-" + name in m, "no row of %s; drawn: %s" % (name, sorted(k for k in m if k.startswith("job")))
-                assert m["job-" + name]["text"] == title, "the row of %s says %r" % (name, m["job-" + name]["text"])
-                under = m["job-schedule-" + name]["text"]
-                assert under.startswith(name + " \u00b7 ") if title != name else under == "hourly", "the line under %s is %r" % (name, under)
-        at_each_size(d, check)
         if SHOTS["dir"]:
             folder = Path(SHOTS["dir"])
             folder.mkdir(parents=True, exist_ok=True)
@@ -887,6 +880,14 @@ def case_status_the_list_of_jobs_shows_titles(d, fx, base):
                     size(d, width, dark)
                     assert d.ask("snapshot", path=str(folder / ("Status jobs - %s - %d.png" % ("dark" if dark else "light", width)))).get("ok")
             size(d, 1280, False)
+
+        def check(m, got):
+            for name, title in (("gr-sessions", "Session history"), ("backup-photos", "Photo backup to the home disk"), ("gr-fetch", "Mail fetch"), ("acme-sync", "acme-sync")):
+                assert "job-" + name in m, "no row of %s; drawn: %s" % (name, sorted(k for k in m if k.startswith("job")))
+                assert m["job-" + name]["text"] == title, "the row of %s says %r" % (name, m["job-" + name]["text"])
+                under = m["job-schedule-" + name]["text"]
+                assert under.startswith(name + " \u00b7 ") if title != name else under == "hourly", "the line under %s is %r" % (name, under)
+        at_each_size(d, check)
         c = controls(d)
         assert "Photo backup to the home disk" in (c["status-job-backup-photos"].get("label") or ""), "a screen reader does not read the title: %s" % c["status-job-backup-photos"]
         d.ask("bridge", clear=True)

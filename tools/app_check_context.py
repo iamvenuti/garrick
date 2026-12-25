@@ -1829,6 +1829,7 @@ def case_with_no_changed_question_the_context_tab_has_no_line(d, fx, base):
     """#947: no changed question, no line and no button."""
     try:
         _on_changed(d, [])
+        shots(d, "context-changed-none")
         _changed_lines(d, {})
     finally:
         clean(d)

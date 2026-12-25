@@ -1092,6 +1092,7 @@ class Part:
         self.inner: List[str] = []
         self.bodies: List[str] = []                     # `$name` stands in one as a mark when the shell would fill it in
         self.piped = False
+        self.out: List[str] = []                        # where it writes to: `> name`
         self.takes = False                              # it has a here-document or a here-string
         self.fifo = False                               # it has a `<( )`, a file that is what another command says
         self.level = 0                                  # how many brackets are open around it
@@ -1147,16 +1148,18 @@ def dollar(text: str, i: int, part: Part) -> Tuple[str, int]:
 
 def shell(text: str) -> Optional[List[Part]]:
     """A shell text as its simple commands; None when a quote in it never closes."""
-    parts, part, word, begun, level, string = [], Part(), [], False, 0, False
+    parts, part, word, begun, level, string, out = [], Part(), [], False, 0, False, False
     waiting: List[Tuple[Part, str, bool, bool]] = []
     i, n = 0, len(text)
 
     def end_word():
-        nonlocal word, begun, string
+        nonlocal word, begun, string, out
         if begun and string:                            # `<<< word`: a body of one line
             part.bodies.append("".join(word).replace(STAR, "*").replace(OPEN, "{").replace(TILDE, "~"))
         elif begun:
             part.words.append("".join(word))
+            part.out += part.words[-1:] if out else []
+            out = False
         word, begun, string = [], False, string and not begun
 
     def end_part(piped=False):
@@ -1263,6 +1266,7 @@ def shell(text: str) -> Optional[List[Part]]:
             i += 1
             while text[i:i + 1] and text[i] in "<>&|":
                 i += 1
+            out = c == ">"
         elif c in ";|&\n()":
             piped = c == "|" and text[i + 1:i + 2] != "|" and text[i - 1:i] != "|"
             after = level + (c == "(") - (c == ")" and level > 0)
@@ -1299,6 +1303,7 @@ class Reach:
         self.read: Dict[str, bool] = {}
         self.busy: Set[str] = set()                     # texts being read as a shell's, so that one is not read in itself
         self.made: Set[str] = set()                     # the files the session wrote
+        self.put: Set[str] = set()                      # the names of those a command wrote, copied or moved
 
     # ------------------------------------------------------------- one place
 
@@ -1497,13 +1502,11 @@ class Reach:
                 if head == "printf" and "%" in line and len(says) > 3 or re.search(r"\\(?:x|u|0|\d{3})", line):
                     says.append((GAP, False))           # put together from pieces
                 said = said + says
-                if len(said) > len(says):
-                    said.append(("\n".join(t for t, _ in said if "\n" not in t), True))
             else:
                 says = [(v, False) for v in says] + [(GAP, False)] * (bool(head) and head not in FEEDS)
                 said += [(b, True) for b in part.bodies] + [(GAP, False)] * (bool(head) and head not in FEEDS | {"cd"})
             if part.piped:
-                pipe, first = (given + says + ([] if head else said), min(level, pipe[1]) if pipe else level), True
+                pipe, first = (given + says + ([] if head else said + [("\n".join(t for t, _ in said if "\n" not in t), True)]), min(level, pipe[1]) if pipe else level), True
         return False
 
     def simple(self, words: List[str], part: Part, cwds: List[str], env: Dict[str, List[str]], depth: int,
@@ -1564,7 +1567,7 @@ class Reach:
             for t, shown in given:
                 if alone and (self.coded(t, cwds, env, depth, given) if sh else self.program(t, cwds)):
                     return True
-                if not alone and shown and t not in self.busy and (self.program(t, cwds) or self.coded(t, cwds, env, depth, given)):
+                if not alone and shown and t not in self.busy and (self.program(t, cwds) or self.coded(t, cwds, env, depth, [])):     # not read inside itself
                     return True
             rest = [w for w in rest if w not in code]
         elif head in ("source", "."):
@@ -1575,7 +1578,7 @@ class Reach:
             if self.simple(words[wrapped:], part, cwds, env, depth, given, named):
                 return True
         elif head not in INERT or head in ("sed", "awk") and any(w.startswith(("-f", "--file")) for w in rest):
-            if any(shown and (self.script(t, cwds) or t not in self.busy and (self.program(t, cwds) or self.coded(t, cwds, env, depth, given))) for t, shown in given):
+            if any(shown and (self.script(t, cwds) or t not in self.busy and (self.program(t, cwds) or self.coded(t, cwds, env, depth, []))) for t, shown in given):
                 return True
         elif part.bodies and (head not in ("cat", "tee", "git", "apply_patch") or part.piped or any(map(SCRIPT_FILE.search, rest))) and any(
                 self.script(t, cwds) for t, _ in given[len(given) - len(part.bodies):]):
@@ -1624,10 +1627,10 @@ class Reach:
         if not name or MARKS.search(name):
             return False
         found = {os.path.realpath(os.path.join(c, name)) for c in cwds}
-        there = {p for p in found if os.path.isfile(p)}
+        found = {p for p in found if os.path.isfile(p)}
         base = os.path.realpath(self.places.base)
-        mine = {p for p in there or found if p.endswith(".py") and p.startswith((base + "/System/tools/", base + "/System/skills/"))}
-        return bool(mine) and (mine == there or not there) and not mine & self.made
+        mine = {p for p in found if p.endswith(".py") and p.startswith((base + "/System/tools/", base + "/System/skills/"))}
+        return bool(mine) and mine == found and not mine & self.made and not {os.path.basename(p) for p in mine} & self.put
 
     def to_the_top(self, folder: str) -> int:
         """How many folders up from here the zone's own folder is: where `git rev-parse --show-toplevel` leads."""
@@ -1661,7 +1664,7 @@ class Reach:
             up = [c.count(".parent") for c in PARENTS.findall(tail)] + [0]      # one after the other, they are two ways
             chains, ups = chains + up, len(UP.findall(tail)) - sum(up) + max(up)
             for n, which in UP_BY.findall(tail):
-                if which or not n and (name or re.search(r"\bfor\b|\blist\(|\btuple\(|\*", line)):
+                if which or len(n) > 3 or not n and (name or re.search(r"\bfor\b|\blist\(|\btuple\(|\*", line)):
                     return True                         # every folder above it, one after the other, or one nobody can tell
                 if not n:
                     continue                            # `if root in path.parents`
@@ -1674,9 +1677,10 @@ class Reach:
                     return True
             if (here or files or held) and re.search(r"split|parts|sep\b", tail):
                 for minus, n in SLICE.findall(tail):
-                    if (not minus or not n.isdigit()) and not (here or files):
+                    odd = not minus or not n.isdecimal() or len(n) > 3
+                    if odd and not (here or files):
                         continue
-                    if not minus or not n.isdigit():
+                    if odd:
                         return True
                     ups += int(n)
             if "show-toplevel" in tail:
@@ -1810,6 +1814,7 @@ class Reach:
                     if "/" in w or w in HANDS_ON:
                         for x in row if w in HANDS_ON else [w]:
                             names.setdefault(os.path.basename(x), set()).add(cwd)
+                self.put |= {os.path.basename(MARKS.split(w)[-1]) for w in (row if heads[:1] in (["cp"], ["mv"], ["ln"], ["install"], ["tee"]) else part.out)}
                 if heads[:1] in (["cp"], ["mv"], ["ln"], ["install"]):
                     moved.append({os.path.basename(w) for w in row[1:]})
             for w in words if runs else ():
@@ -1821,10 +1826,10 @@ class Reach:
                     names.setdefault(w, set()).update(where)
         return names, wrote, set().union(*moved)
 
-    def written(self, calls: list, ran: List[Tuple[str, str]]) -> bool:
+    def written(self, calls: list, files: tuple) -> bool:
         """A script the session wrote may have been run: a path in it that leads behind the wall counts. A file is one by
         its ending, or because a command ran it."""
-        names, wrote, moved = self.run_names(ran)
+        names, wrote, moved = files
         patterns = [(re.compile(".*".join(re.escape(x) for x in MARKS.split(re.sub("%s\\w*%s" % (VAR, END), GAP, n)))), at)
                     for n, at in names.items() if MARKS.search(n) and MARKS.sub("", re.sub("%s\\w*%s" % (VAR, END), "", n))]
         whole: Dict[str, Tuple[str, List[str]]] = {}    # what a file was given, piece by piece
@@ -1845,7 +1850,8 @@ class Reach:
         opened = list(f.s.cwds)
         self.made = {os.path.realpath(os.path.join(c.cwd or os.sep, name)) for c in calls for name, _ in self.files(c)}
         ran = [(c, cwd) for c, cwd, _ in commands(f, calls)] + [(t, opened[0]) for t in f.seen.typed if opened]
-        return any(self.call(c, opened) for c in calls) or self.written(calls, ran) \
+        files = self.run_names(ran)
+        return any(self.call(c, opened) for c in calls) or self.written(calls, files) \
             or any(self.shell(t, list(opened), {}) for t in f.seen.typed) \
             or any(self.script(t, opened) for t in f.seen.broken)
 

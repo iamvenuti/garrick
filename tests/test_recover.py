@@ -107,6 +107,8 @@ class Case(unittest.TestCase):
         shutil.move(str(zones / "Work" / "Birch Entry"), str(zones / "Personal" / "Birch Entry"))
         write(zones / "Garden" / "Beds" / "Beds.md", "# Beds\n")
         (self.root / "System" / "templates").mkdir(parents=True, exist_ok=True)
+        for name in ("scaffold", "wrap", "recover", "recall", "check"):     # one of Garrick's own tools is a file that is there
+            write(self.root / "System" / "tools" / (name + ".py"), "")
         self.project = zones / "Work" / "Acme Review"
         self.thread = self.project / "Threads" / "Pricing"
         self.note = self.thread / "Pricing.md"
@@ -732,6 +734,32 @@ class TestTheWall(Case):
                  "python3 - <<'EOF'\n\tEOF\n%s\nEOF" % self.PY, "python3 - <<EOF\nx = 1 + \\\nEOF\n%s\nEOF" % self.PY]
         self.all_held(rows)
 
+    def test_many_lines_of_plain_data_take_no_time(self):
+        data = "\n".join("row %d, tier %d, 45.%d" % (i, i % 7, i) for i in range(2000))
+        for command in ("python3 make.py <<'EOF'\n%s\nEOF" % data, "sqlite3 x.db <<'EOF'\n%s\nEOF" % data.replace("row", "insert")):
+            with self.subTest(command[:16]):
+                reach = rc.Reach(rc.Places(rc.Target(self.root, "Work", "Acme Review", "Pricing"), rc.Wall(rc.Target(self.root, "Work", "Acme Review", "Pricing"))), "")
+                began = time.process_time()
+                self.assertFalse(reach.shell(command, [str(self.thread)], {}))
+                self.assertLess(time.process_time() - began, 0.3)
+
+    def test_a_file_the_session_put_there_is_not_garricks_own_tool(self):
+        tools, py = str(self.root / "System" / "tools"), "<<'EOF'\n%s\nEOF" % self.PY
+        run, code = "python3 %s/zz.py %s" % (tools, py), "import sys; exec(sys.stdin.read())"
+        write(self.root / "System" / "tools" / "zz.py", code)
+        rows = ["python3 %s/nothing.py %s" % (tools, py)] + ["%s\n%s" % (made, run) for made in (
+            "cat > %s/zz.py <<'EOF'\n%s\nEOF" % (tools, code), "printf '%s' > %s/zz.py" % (code, tools), "cp get.py %s/zz.py" % tools, "mv get.py %s/zz.py" % tools, "cd %s && cat a > zz.py; cd -" % tools,
+            "tee %s/zz.py < a" % tools, "sed s/a/a/ a >%s/zz.py" % tools)]
+        self.all_held(rows)
+
+    def test_an_odd_number_is_no_error(self):
+        for text in ("from pathlib import Path\nprint(Path.cwd().parents[%s])" % ("9" * 5000), "import os\nprint(os.getcwd().split('/')[:-\u00b2])"):
+            for host in HOSTS:
+                with self.subTest(text[:60], host=host.host):
+                    self.clear()
+                    self.working(host).write(self.thread / "get.py", text + "\n").run("python3 get.py", self.LEAK).save(self.home)
+                    self.assertHeld()
+
     def all_held(self, rows, before=lambda s: s):
         for host in HOSTS:
             for command in rows:
@@ -745,7 +773,12 @@ class TestTheWall(Case):
         rows = ["python3 make.py " + body, "python3 -c 'print(1)'", "python3 -c 'import sys; print(sys.stdin.read())' " + body, "git commit -F - " + body, "cat > a.md " + body, "cat <<< 'floor 45'",
                 "python3 make.py <<< 'floor 45'", "cat floor.csv | python3 -c 'import sys; print(len(sys.stdin.read()))'", "grep -c x a.md | python3 make.py", "(cd sub && ls) | sort", "echo 45 | python3 make.py",
                 "python3 - <<'EOF'\nimport json\nprint(json.dumps({'floor': 45}))\nEOF", "python3 - <<'EOF'\nfor row in open('a.csv'):\n    print(row.split(','))\nEOF", "bash <<'EOF'\nset -e\nls *.md\nwc -l a.md\nEOF",
-                "gh pr create --body-file - " + body, "while read -r a; do echo \"$a\"; done " + body, "cat a.json | jq .floor | python3 make.py", "curl -s https://example.invalid/x | jq ."]
+                "gh pr create --body-file - " + body, "while read -r a; do echo \"$a\"; done " + body, "cat a.json | jq .floor | python3 make.py",
+                # Several different words are several texts, and a guess at one is not made inside another.
+                "echo one two three four five | python3 fmt.py", "printf '%s\\n' alpha beta gamma delta | python3 fmt.py", "echo alpha beta gamma delta epsilon | xargs -n1 mkdir",
+                "echo The floor is now 45 | mytool --stdin", "echo Floor set to 45 for Acme | npx prettier --stdin-filepath a.md", "for i in 1 2 3 4 5; do echo $i; done | python3 sum.py",
+                "{ echo 'Summary'; echo 'Floor is 45'; echo 'Volumes pending'; echo 'Next: Dana'; echo 'Done'; } | python3 fmt.py",
+                "sqlite3 x.db <<'EOF'\n%s\nEOF" % "\n".join("insert into rows values (%d, 'tier %d');" % (i, i % 7) for i in range(60)), "curl -s https://example.invalid/x | jq ."]
         for host in HOSTS:
             for command in rows:
                 with self.subTest(command, host=host.host):

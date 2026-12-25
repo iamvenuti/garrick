@@ -699,6 +699,7 @@ for _page in ("overview", "todo", "context", "status", "ask", "explore", "settin
 for _page, _mods in (("overview", ["test_overview_review", "test_shell_native", "test_status_more", "test_layout"]), ("context", ["test_context_native"]),
                      ("status", ["test_status_native"]), ("settings", ["test_settings_native"]), ("actions", ["test_page_action"])):
     TOUCH_MAP["docs/app/%s.md" % _page] += _mods
+TOUCH_MAP["docs/decisions/internals/app.md"] = TOUCH_MAP["docs/decisions/"] + ["test_status_no_page"]
 
 
 # 0.108.0 (G2, #957): the everyday pages.

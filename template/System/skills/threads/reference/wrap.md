@@ -308,7 +308,10 @@ focus, as under *No name given*). Then:
      `archive/` and `history/` files the wrap itself wrote, so commit Distil's
      `archive/` file by name before the call. Its four questions (what is done, what changed, what is
      new, what no longer holds) decide the lines; say its counts in the reply
-     ("Distilled Acme, pricing: one added, two merged, one retired."). A line
+     ("Distilled Acme, pricing: one added, two merged, one retired."). When
+     the tool notes that a line was not added again, say which one; if it is
+     asked for again, start its action with `again after <the day it was
+     done>: ` and it is added. A line
      the user moved to another section is changed only on their yes, shown as
      before and after; with nobody to ask it is proposed and left as it is.
      When the session names no thread plainly, Distil writes

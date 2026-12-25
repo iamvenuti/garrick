@@ -19,15 +19,16 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 - The Context tab says when a question about one of your wikis changed since the last check: "2 questions changed since the last check." Until now such a question left the tab for up to an hour with no sign. *Check these now* runs the check, and the question comes back when it ends. The number does not count as something that needs you (#947).
 - The list of jobs in Status shows each job's title first, with its technical name in the small line below (#992).
 - *Leave it as it is* and *Leave it* were one answer with two names. It is *Leave it* everywhere now.
+- The changed questions line, the job titles and *Leave it* are in this release's Mac app: build the app after the update to see them.
 - The README's video is new: 50 seconds, with the app as it is now. It shows one list of your work, the note a wrap writes, *Resume*, and an action ticked off.
 
 ### Fixed
 
-- The nightly to-do sweep no longer puts back actions you ticked days ago. It now gets the lines ticked, expired or retired in the last 14 days, from the list and from its archive, and leaves out an action that matches one, even in other words. An action somebody asks for again after you did it still comes back, and its line starts with "again after" and the date. A line you ticked without a date gets the date when the nightly run files it, so it stays away too. This check only ever takes out a line the same run added, never one that was already in your list. A wrap and a filed meeting follow the same rule (#993).
+- The nightly to-do sweep no longer puts back actions you ticked days ago. It now gets the lines ticked, expired or retired in the last 14 days, from the list and from its archive, and leaves out an action that matches one, even in other words. An action somebody asks for again after you did it still comes back, and its line starts with "again after" and the date. An action you ticked on the day of its own meeting can come back once this way. A line you ticked without a date gets the date when the nightly run files it, so it stays away too. This check only ever takes out a line the same run added, never one that was already in your list. A wrap and a filed meeting follow the same rule (#993).
 - A mail that you file, skip or move in a session closes the question *Process the Inbox* had asked about it. When your answer to such a question leads to another question, the card shows the new one (#991).
-- Telegram replies no longer show `**` and other formatting marks (#928).
-- The drift check refuses a part of an Office file that declares a document type, says that this pair cannot be compared, and goes on with the others (#990).
-- A full disk no longer cuts short a page that Garrick is rewriting. It puts the old text back.
+- Telegram replies no longer show the `**`, `__` and `#` marks of bold text and headings (#928).
+- The drift check refuses a part of an Office file that declares a document type, says that this pair cannot be compared, and goes on with the others. It says the same of a file with a part over 64 MB (#990).
+- A full disk no longer cuts short a page that Garrick is rewriting. It puts the old text back if the disk still lets it.
 - The nightly sweep's log says how many files besides the to-do list changed while the assistant worked. It does not undo them, because it cannot tell who changed them.
 - Two pages of the docs said that only a session opened at the workspace root reads past sessions. A session opened in a zone reads those of its own zone and of open zones, as before.
 

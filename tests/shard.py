@@ -354,7 +354,7 @@ FULL_ONLY = {
 MACOS_ONLY = {
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
-    "test_make_app_sdk", "test_new_session", "test_page_action", "test_read_guard", "test_remote_app_agent",
+    "test_make_app_sdk", "test_new_session", "test_nurture_mac", "test_page_action", "test_read_guard", "test_remote_app_agent",
     "test_remote_context", "test_remote_settings", "test_settings_destinations", "test_skills", "test_status",
     "test_status_finder", "test_status_graph_flat", "test_status_graph_ignored", "test_status_more", "test_todo_identity",
     "test_update", "test_wall_runs", "test_walls_cases", "test_wrap", "test_zone_guard",

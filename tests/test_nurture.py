@@ -884,19 +884,6 @@ class WriteNofollowTest(unittest.TestCase):
         self.assertEqual(before, self.page.read_bytes())
         self.assertEqual(["Page.md"], os.listdir(self.page.parent))
 
-    @unittest.skipUnless(sys.platform == "darwin", "extended attributes by the Mac's own command, and a creation date")
-    def test_the_page_keeps_its_tags_and_its_creation_date(self):
-        sys.path.insert(0, str(TOOLS))
-        self.addCleanup(sys.path.remove, str(TOOLS))
-        import nurture
-        tag = "com.apple.metadata:_kMDItemUserTags"
-        subprocess.run(["xattr", "-w", tag, "Red", str(self.page)], check=True)
-        os.utime(self.page, (1000000000, 1000000000))          # on APFS an earlier modified time moves the creation date back
-        born = self.page.stat().st_birthtime
-        nurture.write_nofollow(self.root, self.page, None, "new\n")
-        self.assertEqual(born, self.page.stat().st_birthtime)
-        self.assertIn(tag, subprocess.run(["xattr", str(self.page)], capture_output=True, text=True).stdout)
-
     def test_the_page_keeps_its_permissions_and_a_read_only_one_is_left_alone(self):
         sys.path.insert(0, str(TOOLS))
         self.addCleanup(sys.path.remove, str(TOOLS))

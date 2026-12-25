@@ -2,6 +2,8 @@
 
 Garrick tidies its own notes. When it can't tell what is right, it asks you here.
 
+![The Context tab, on the first of three questions about Work: "Who owns the renewal for Acme now?" Under it are the answers you can choose.](../assets/app-context.png)
+
 ## Answer the questions
 
 Each line says how many questions wait and about how long they take: "6 questions, about 10 minutes". Press *Go through them*. You get one question at a time, with buttons. When Garrick recommends an answer, it is marked.

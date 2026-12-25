@@ -2,6 +2,8 @@
 
 Press ⌘G in any app. A small box opens. Type, and press Return.
 
+![The Ask box. The question is "What did Cobalt quote for Birch?" The answer is two sentences, with links to the two notes it comes from.](../assets/app-ask.png)
+
 ## Ask a question
 
 - "Where does Pricing stand?"

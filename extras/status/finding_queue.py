@@ -66,7 +66,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 LATER_DAYS = 7
-KEEPABLE = ("note-long", "resume-long", "todo-long", "meeting-long", "other")      # the kinds with Leave it as it is (#535)
+KEEPABLE = ("note-long", "resume-long", "todo-long", "meeting-long", "other")      # the kinds with Leave it (#535)
 KEEP, UNKEEP = "keep", "unkeep"
 HOLDS = "decision-holds"      # *It still holds* on a decision to review (#542): the page's own press, through the verb `finding`
 LATER_FILE = ("System", "generated", "status-later.json")
@@ -139,9 +139,9 @@ def A(id_: str, label: str, does: str, action: str) -> dict:
     return {"id": id_, "label": label, "does": does, "action": action}
 
 
-# Leave it as it is (#535): the one answer that stops a finding for good, until the file changes. Never for a wall or a hook of
+# Leave it (#535): the one answer that stops a finding for good, until the file changes. Never for a wall or a hook of
 # the user's own, and undone from the card's *Kept by you* or from the queue's Undo.
-A_KEEP = A("keep", "Leave it as it is", "Garrick stops asking until the page changes. You can undo it.", "keep")
+A_KEEP = A("keep", "Leave it", "Garrick stops asking until the page changes. You can undo it.", "keep")
 
 # kind -> (tag, why, answers); the first answer is the recommended one.
 ANSWERS: Dict[str, List[dict]] = {
@@ -460,7 +460,7 @@ def later_put(ws, key: str, today: Optional[dt.date] = None) -> str:
     return until
 
 
-# ---- Leave it as it is (#535) -------------------------------------------------------------------------------------
+# ---- Leave it (#535) -------------------------------------------------------------------------------------
 # A keep is one record for a finding kind and a file: the finding's key (a hash of kind and path, as Not now's) and the
 # twelve hex digits of the file as it was. It holds while the file is exactly that, so any edit, however small, asks the
 # finding again: when in doubt the finding comes back. It is kept in the Not now file, which holds hashes only, never a

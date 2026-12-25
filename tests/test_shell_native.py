@@ -102,7 +102,7 @@ class NoPageCodeIsLeft(unittest.TestCase):
         panel = read(REPO / "extras" / "status" / "questions_panel.py")
         kept_help = re.search(r"KEPT_HELP = \((.*?)\)\n", panel, re.S).group(1)
         spans = re.findall(r"<i>(.*?)</i>", "".join(re.findall(r"'([^']*)'", kept_help)))
-        self.assertEqual(["The words are mine, keep them", "Leave it as it is"], spans)
+        self.assertEqual(["The words are mine, keep them", "Leave it"], spans)
         self.assertIn("let ctxKeptHelpItalic = %s" % ("[" + ", ".join('"%s"' % x for x in spans) + "]"), lower)
         fn = lower[lower.index("func ctxEmphasised("):lower.index("struct ContextKeptHelpView")]
         self.assertIn("if let r = out.range(of: name) { out[r].inlinePresentationIntent = .emphasized }", fn)   # not found: left plain

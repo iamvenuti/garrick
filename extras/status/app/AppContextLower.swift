@@ -212,7 +212,7 @@ struct ContextLowerView: View {
 
 // The answer names the page's help text set in italics (questions_panel.KEPT_HELP's <i> spans). The document carries plain text, so the app finds
 // them by their words; a name not found is left plain, and with none found the text is drawn as it came.
-let ctxKeptHelpItalic = ["The words are mine, keep them", "Leave it as it is"]
+let ctxKeptHelpItalic = ["The words are mine, keep them", "Leave it"]
 
 func ctxEmphasised(_ text: String, _ names: [String] = ctxKeptHelpItalic) -> AttributedString {
 	var out = AttributedString(text)

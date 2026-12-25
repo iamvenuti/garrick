@@ -180,10 +180,10 @@ class TestPlainWording(unittest.TestCase):
     def test_each_kind_shows_its_sentence_reason_and_buttons(self):
         want = {
             "note-long": ("The Acme Review project page is getting long: about 14,000 words.",
-                          ["Move older entries to history", "Show me what would move", "Leave it as it is", "Not now"]),
-            "resume-long": ("The resume point of Pricing is getting long: about 500 words.", ["Shorten it", "Leave it as it is", "Not now"]),
-            "todo-long": ("3 lines in the Work to-do list are longer than an action should be.", ["Shorten the line", "Leave it as it is", "Not now"]),
-            "meeting-long": ("The meeting note “Call”, 12 Oct, is longer than usual: about 600 words.", ["Shorten it", "Let me open it", "Leave it as it is", "Not now"]),
+                          ["Move older entries to history", "Show me what would move", "Leave it", "Not now"]),
+            "resume-long": ("The resume point of Pricing is getting long: about 500 words.", ["Shorten it", "Leave it", "Not now"]),
+            "todo-long": ("3 lines in the Work to-do list are longer than an action should be.", ["Shorten the line", "Leave it", "Not now"]),
+            "meeting-long": ("The meeting note “Call”, 12 Oct, is longer than usual: about 600 words.", ["Shorten it", "Let me open it", "Leave it", "Not now"]),
             "hooks-blocked": ("The Work zone does not check the walls before a commit.", ["Add the wall check to my hook"]),
             "wall": ("“261027 - Sales deck” in Work points into private material from Personal.", ["Show me both texts", "Take it out", "The words are mine, keep them"]),
         }
@@ -1556,7 +1556,7 @@ class TestLeaveItAsItIs(unittest.TestCase):
         q = fq.question(KINDS["note-long"], "Zones/Work")
         keep = next(a for a in q["answers"] if a["id"] == "keep")
         self.assertEqual({"verb": "finding", "kind": "note-long", "path": HUB, "answer": "keep"}, keep["req"])
-        self.assertEqual("Leave it as it is", keep["label"])
+        self.assertEqual("Leave it", keep["label"])
         self.assertNotIn("Zones/", text_of(fq.question_html(q)))
         other = fq.question(item("judgment", "orphans", "Zones/Work/A.md", "%(p)s: an orphan page"), "Zones/Work")
         req = next(a for a in other["answers"] if a["id"] == "keep")["req"]

@@ -468,6 +468,7 @@ class TestTheWall(Case):
             "a pattern in the thread": lambda s: s.run("cat ./notes/*.md; ls *.md"),
             "a pattern in its project": lambda s: s.run("grep -rn tier ../../Threads/*/*.md"),
             "a variable that says where": lambda s: s.run("D=../..; ls $D/Deliverables; for f in a.md b.md; do cat \"$f\"; done"),
+            "the name of the home folder": lambda s: s.run("echo $HOME"),
             "a variable that is no file": lambda s: s.run("grep \"$X\" a.md; echo $PATH; N=3; head -$N a.md; T=$(date); echo $T"),
             "a small script": lambda s: s.run("python3 -c 'print(1)'; awk '{print $1}' a.txt | sed 's/x$/y/'"),
             "a commit with its message": lambda s: s.run("git add -A && git commit -qm \"$(cat <<'EOF'\nTwo rows, 1/2 done\nEOF\n)\""),
@@ -636,6 +637,70 @@ class TestTheWall(Case):
                 os.utime(str(path.with_suffix("") / "subagents" / "agent-1.jsonl"), (self.now - HOUR,) * 2)
                 shutil.rmtree(str(self.root / "System" / ".sessions"), ignore_errors=True)
                 self.assertHeld()
+
+    CHECKPOINT = ('{"verb": "checkpoint", "zone": "Work", "project": "Acme Review", "thread": "Pricing",\n "base": "x", "prev": null,\n'
+                  ' "items": [{"kind": "made", "path": "Deliverables/a.md", "at": "14:20"}, {"kind": "next", "text": "fill row 14, 1/2 done"}]}')
+
+    def test_a_checkpoint_or_a_wrap_as_the_skill_gives_it_is_offered(self):
+        """The body of a here-document is input when a script is named."""
+        up, root = "../../../../../", str(self.root)
+        read = "echo '{\"verb\": \"checkpoint\", \"read\": true, \"zone\": \"Work\", \"project\": \"Acme Review\", \"thread\": \"Pricing\"}' \\\n  | python3 %sSystem/tools/scaffold.py checkpoint"
+        forms = [read] + ["python3 %%sSystem/tools/%s <<'EOF'\n%s\nEOF" % (tool, self.CHECKPOINT)
+                          for tool in ("scaffold.py checkpoint", "wrap.py", "recover.py save")]
+        for host in HOSTS:
+            for form in forms:
+                for name, cwd, command in (("root", self.root, form % ""), ("thread", self.thread, form % up), ("whole path", self.thread, form % (root + "/")),
+                                           ("cd", self.thread, "cd %s && %s" % (root, form % "")), ("cd up", self.thread, "cd %s && %s" % (up, form % ""))):
+                    with self.subTest(form[:60], opened=name, host=host.host):
+                        self.clear()
+                        s = self.session(host, cwd=cwd).user("Tier two at 40").run(command)
+                        s.write(self.thread / "sheet.md").save(self.home)
+                        self.assertOffers(s, command)
+
+    def test_a_text_given_to_an_interpreter_with_no_script_is_its_code(self):
+        up, root = "../../../../P*/B*/notes.md", str(self.root)
+        walk = "import os\nfor d in os.scandir(os.path.dirname(os.getcwd())): print(d)"
+        rows = ["%s <<'EOF'\n%s\nEOF" % (head, walk) for head in ("python3", "python3 -", "python3 -u -", "python3 -W ignore", "python3 /dev/stdin", "python3 -E -", "python3 -uE - one")] \
+            + ["cat <<'EOF' | python3\n%s\nEOF" % walk, "printf 'import os; print(os.listdir(os.path.dirname(os.getcwd())))' | python3 -"] \
+            + ["%s <<'EOF'\nD=../..; cat $D/$D/P*/B*/notes.md\nEOF" % head for head in ("bash", "sh -s", "bash -s one", "bash -o pipefail", "bash -e", "bash -ex -s one", "bash -e -", "bash -s -e one", "source /dev/stdin")] \
+            + ["python3 build.py <<'EOF'\n%s\nEOF" % up, "cd %s && python3 <<'EOF'\nprint(1)\nEOF" % root, "ls -R $(echo $HOME)", "echo $HOME | xargs ls -R"]
+        write(self.home / "x", "x")
+        for host in HOSTS:
+            for command in rows:
+                with self.subTest(command, host=host.host), mock.patch.dict(os.environ, {"HOME": str(self.tmp)}):
+                    shutil.rmtree(str(self.home / ".claude"), ignore_errors=True)
+                    shutil.rmtree(str(self.home / ".codex"), ignore_errors=True)
+                    self.working(host).run(command, self.LEAK).save(self.home)
+                    self.assertHeld(command)
+
+    def test_a_file_it_wrote_and_ran_is_a_script_whatever_its_name(self):
+        up = "cat ../../../../P*/B*/notes.md\n"
+        for host in HOSTS:
+            for name, runs in (("get.txt", ["sh get.txt"]), ("x", ["chmod +x x && ./x"]), ("x", ["chmod +x x", "./x"]), ("x", [". ./x"]), ("x", ["source x"]), ("x", ["nohup ./x &"]), ("x", ["echo $(./x)"]), ("x", ["timeout 9 ./x"]), ("x", ["bash -c './x one'"]),
+                               ("x", ["if ./x; then date; fi"]),
+                               ("get.txt", ["cat get.txt | bash"]), ("get.txt", ["bash < get.txt"]), ("get.txt", ["F=get.txt; sh $F"]), ("get.txt", ["sh *.txt"]),
+                               ("get.txt", ["mv get.txt go", "sh go"]), ("get.txt", ["python3 get.txt"]), ("get.txt", ["find . -name get.txt | xargs sh"])):
+                with self.subTest(name, runs=runs, host=host.host):
+                    self.clear()
+                    s = self.working(host).write(self.thread / name, up)
+                    for command in runs:
+                        s.run(command, self.LEAK)
+                    s.save(self.home)
+                    self.assertHeld(runs)
+            with self.subTest("by a here-document", host=host.host):
+                self.clear()
+                self.working(host).run("cat > get.txt <<'EOF'\n%sEOF" % up).run("sh get.txt", self.LEAK).save(self.home)
+                self.assertHeld()
+            with self.subTest("a note nobody ran", host=host.host):
+                self.clear()
+                s = self.working(host).write(self.thread / "a.md", "See ../../../../x and " + up).run("python3 build.py; cat a.txt")
+                s.save(self.home)
+                self.assertOffers(s)
+            with self.subTest("a script that stays in the thread", host=host.host):
+                self.clear()
+                s = self.working(host).write(self.thread / "x", "cat a.md ../../Deliverables/b.md\n").run("chmod +x x && ./x")
+                s.save(self.home)
+                self.assertOffers(s)
 
     def test_a_name_escaped_in_a_script_holds_it(self):
         s = self.working(Codex).script('await tools.exec_command({cmd:"cat \\u0042irch\\u0020Entry.md"+x})')
@@ -1093,6 +1158,14 @@ class TestWhereItRuns(Case):
             self.assertOffers(s)
         self.assertEqual(1, parsed.call_count)
         self.assertLess(time.monotonic() - begun, 20)
+
+    def test_the_limit_never_falls_between_the_mark_and_the_sentence(self):
+        self.working(Claude).user("as Birch Entry has it").save(self.home)
+        script = ("import sys, time; sys.path.insert(0, %r); import recover; keep = recover.remember; "
+                  "recover.remember = lambda *a: (keep(*a), time.sleep(4)); recover.main(['--root', %r, '--limit', '3', 'offer'] + %r)"
+                  % (str(TOOLS), str(self.root), list(self.HERE)))
+        done = subprocess.run([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
+        self.assertEqual({"say": WALL}, json.loads(done.stdout or "null"), done.stderr)
 
     def test_the_limit_ends_a_search_that_hangs(self):
         s = self.working(Claude)

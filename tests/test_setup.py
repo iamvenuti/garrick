@@ -54,8 +54,9 @@ class Installed(unittest.TestCase):
         base = Path(self.tmp.name).resolve()
         (base / "home").mkdir()
         gitconfig = base / "gitconfig"
+        # maintenance.auto off: a new workspace has enough files for git to pack them in the background, still writing at tearDown.
         gitconfig.write_text("[user]\n\tname = Test Runner\n\temail = test@example.invalid\n"
-                             "[commit]\n\tgpgsign = false\n")
+                             "[commit]\n\tgpgsign = false\n[maintenance]\n\tauto = false\n")
         # GARRICK_INSTALL_NO_PAGE: the status page is put in place, not built (#208);
         # GARRICK_CALLER_BUILDS_PAGE: scaffold.py starts no build of it in the background (#243).
         self.env = dict(os.environ, HOME=str(base / "home"), GIT_CONFIG_GLOBAL=str(gitconfig),

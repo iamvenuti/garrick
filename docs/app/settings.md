@@ -1,5 +1,7 @@
 # Settings and notifications
 
+Settings is where you choose how the App looks, what it tells you about and what Garrick may do by itself.
+
 ## Settings
 
 The cog beside the page's name opens *Settings*. In the Mac app, *Settings…* in the app menu (⌘,) opens it too.

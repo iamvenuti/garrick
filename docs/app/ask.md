@@ -1,8 +1,8 @@
 # Ask
 
-## A Mac app
+The Ask box takes a question or a short request in your own words. It answers from your records, and opens, parks or adds things for you.
 
-### Ask
+## Ask
 
 The Ask box answers you. It is the one place that asks: the fields of the menu and the panel only find. Type "open Pricing in Claude", "park the launch video", "add call Dana to Acme for Friday", "note for Acme pricing: Dana hinted the floor could move to 450" or "what's open", and press Return. A note is filed at once, under the thread it names, and the reply is one line: *Noted in Acme, Pricing.* When the place does not settle to one thread, the box asks which, and the answer files it. See [notes to yourself](../extras/ways-in.md#notes-to-yourself). The answer shows under the field, one sentence and what was done, and the box stays open for a follow-up such as "no, the other one". A follow-up that acts on the last answer, such as "send me an email with this", is given that answer and the records it cited, as long as the answer was given in the same zone; a new conversation, *Stop* or a change of zone clears it. When the request opened something, the box hides and that app comes forward.
 
@@ -10,7 +10,7 @@ A request that asks for work in your records ("file the inbox", "tick the Dana l
 
 The [Ask hotkey](menu-bar.md#in-the-menu-bar), ⌘G until you set another, opens the Ask box from any app, and *File › Ask Garrick…* does in the window, showing the same key. Held this way, the key stops reaching other apps while Ask is on, so with ⌘G their *Find Next* needs *Edit › Find* instead; the first time Garrick holds it, it says so once. Set another key, clear it, or switch Ask off in Settings under Menu bar, and ⌘G is theirs again, with no restart. A key another app already holds the same way is left to it.
 
-#### The Ask box
+### The Ask box
 
 The Ask box is one window, kept for as long as the app runs. Pressing the hotkey again brings the same window forward with the cursor in its field; it never opens a second. Return sends what you typed, and Shift-Return starts a new line. Escape hides the window and keeps what is in it; under Settings › Menu bar › *Close the Ask box with* you can add a click outside it, or use only that. Drag its edges to resize it: the exchange takes the height the window has. ⌘+ and ⌘− make the text larger or smaller, the exchange, the reply and the field together, the sources under an answer and their numbers included, and ⌘0 returns it to the default, 15 points; they work with the cursor in the field or in the exchange. The window's size and the text size are kept by the app, not the workspace, across hiding the window and quitting the app.
 
@@ -23,7 +23,7 @@ The Ask box is one window, kept for as long as the app runs. Pressing the hotkey
 
 The exchange stays in the window until you click *New conversation* or quit the app, however long the window is hidden. *New conversation* clears it and starts the assistant on a fresh session. While a request runs the button reads *Stop and start new*: it stops the request, then starts the new conversation, and the box takes no new request until that has started. If the request had already done what it was asked, its reply stays on screen and the new conversation starts under it. When the assistant has to start afresh because a question crossed a wall, the window keeps the earlier exchange on screen, under a line that says the assistant started afresh there. Nothing above that line reaches the new session.
 
-#### Dictating into the Ask box
+### Dictating into the Ask box
 
 Settings › Ask › *Then start dictation* lets the Ask hotkey start dictation as well. Once the box has opened with the cursor in its field, Garrick starts the dictation you pick, so the words land in the box:
 
@@ -49,7 +49,7 @@ It does nothing else. It does not tick lines, run jobs, change settings, add a p
 
 - **Asked again, it asks first.** The box's actions keep the same record as the page's buttons, so asking for the same thing again is recognised, as the page's [*A record that outlives the page*](actions.md#what-the-actions-keep) describes. Within two minutes you get the first one's answer. After that, and for as long as any client could have been waiting on it, the box says what was done and when, and asks whether you want it done a second time. Say yes and it is done again; say anything else and nothing happens. A line worded differently the second time is a different request to the record, so the Todo list's own check is what refuses it: a line already open in the list is never added twice.
 
-#### Answers from your records
+### Answers from your records
 
 This is the fixed pipeline: how Ask answers with Codex. With Claude, Ask is [one session that reads with tools](#one-session-that-reads-with-tools).
 
@@ -66,7 +66,7 @@ The box also answers a question about what your records hold: "what did Dana say
 - **The walls.** One session never holds records from two walled zones. Each passage read adds its zone to what the answer session holds: a meeting its `zone:`, a project or a thread the zone its folder is in, and the Knowledge wiki and Garrick's docs none, since published material crosses every wall. An open zone adds nothing that can cross. Each request adds the zones it names, to the command session, which hears every request, and to the answer session when it answers one; and an action adds the zone of the project or thread it names. What a session holds goes only with that session, so one started again, stopped or replaced on its own leaves the other holding what it was told. What the last actions did, and a question waiting for your yes, go with the command session they were said to. When a request names a walled zone other than the one either session holds, both sessions stop before the request is sent and before anything is read. Everything they were told is cleared, a question waiting for your yes among it, and new sessions start with your new request and nothing before it. When the request is your answer to the box's question and that answer is what crossed the wall ("Where does Pricing stand?", then "The Birch one."), or the records it leads to are, nothing of your answer or of the question it answered is sent to the new sessions, and nothing is read: no test of your own words can be sure they name nothing on the other side of the wall. The box says "Started afresh at a wall. Your question is back in the box: check it, then send it." and puts your question back in the field with the option your answer chose, in brackets, as the question offered it: "Where does Pricing stand? (Pricing in Work)". It never sends it by itself. Read it, change it if you like, and send it: it is a new request like any other, its names settled and its walls checked as for every request, and the brackets settle the name as your answer did, so the question is not asked again. The reply says so (`"reset": "wall"`, with the question in `refill`), and `ask.log` holds none of it. A question with no names ("what did I discuss this week?") reads the zone it is answered in, and starts afresh first when the sessions hold a walled zone other than it. When a wall held records back, the answer ends with the sentence the [rules](../../template/System/rules.md#zones-and-walls) give for it, word for word, and says nothing about what it held.
 - **Codex** keeps the commands, and the list of what you owe, which Garrick writes itself. A question about what your records hold gets the reply that answers need Claude: a Codex run in a read-only sandbox can still read files on its own, so it is never given records. What Codex is sent again with each request, the last six exchanges, goes at every point the Claude sessions start afresh: a wall, another zone, *New conversation* and *Stop*.
 
-#### One session that reads with tools
+### One session that reads with tools
 
 With Claude as the assistant, this is how Ask works: nothing to switch on: Ask is on unless you switch it off in Settings. The fixed shapes go: no command session turns a request into an action, a find or an actions list before anything is read, and no second session answers from one search. Every request of a conversation goes to one session, which has six read tools that Garrick serves and checks, and nothing else: no workspace instructions, no file tools, no shell, no other MCP server. So a follow-up ("tell me more about the second one"), a remark ("I just updated the note from the 20th"), a question about Ask itself ("what can you do?") and a question that needs two kinds of record ("is the pricing thread waiting on anyone, and what did they last say?") all find the session holding the whole conversation. With Codex, Ask runs the fixed pipeline of the sections above, chosen by the assistant and not by a setting.
 

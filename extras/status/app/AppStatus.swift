@@ -370,9 +370,9 @@ struct StJobRow: View {
 				StStateIcon(state: stText(job, "state")).stMark("job-icon-" + name, stText(job, "state")).frame(width: StatusMeasure.icon, alignment: .leading)
 				VStack(alignment: .leading, spacing: 0) {
 					Button(action: { m.toggle(name) }) {
-						HStack(spacing: 6) {
+						HStack(alignment: .firstTextBaseline, spacing: 6) {
 							Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .bold)).foregroundColor(PageMeasure.muted).frame(width: 12)
-							Text(title).font(PageMeasure.font(PageMeasure.body, .medium)).lineLimit(1).truncationMode(.tail)
+							Text(title).font(PageMeasure.font(PageMeasure.body, .medium)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
 						}
 						.contentShape(Rectangle())
 					}

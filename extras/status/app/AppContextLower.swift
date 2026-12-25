@@ -156,10 +156,10 @@ struct ContextChangedView: View {
 	var body: some View {
 		ForEach(m.lowerShown.changed.filter { scope.isEmpty || $0.scope == scope }) { c in
 			HStack(spacing: 8) {
-				if m.checkState == "running" { ProgressView().controlSize(.small).accessibilityIdentifier("ctx-changed-progress") }
-				if m.checkState == "failed" { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(StInk.warning).accessibilityLabel("Warning") }
 				Text(verbatim: (scope.isEmpty ? c.name + " \u{00B7} " : "") + ctxChangedLine(c.count, m.checkState)).font(.callout).foregroundColor(PageMeasure.soft)
 					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-changed-" + c.scope)
+				if m.checkState == "running" { ProgressView().controlSize(.small).accessibilityIdentifier("ctx-changed-progress") }
+				if m.checkState == "failed" { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(StInk.warning).accessibilityLabel("Warning") }
 				Spacer(minLength: 8)
 				Button("Check these now") { m.checkPressed() }.controlSize(.small).disabled(m.checkState == "running")
 					.accessibilityIdentifier("ctx-check-now-" + c.scope)

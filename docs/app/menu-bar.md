@@ -1,8 +1,8 @@
 # Menu bar, panel and Finder
 
-## A Mac app
+Garrick is also in the menu bar, in a small panel you can call from any app, and in the Finder.
 
-### In the menu bar
+## In the menu bar
 
 The menu's settings are rows of Settings › *Opening work*, after the cards' rows, and the Ask box's are the first rows of Settings › *Ask* (#682). They are in the app only, and the app keeps them itself:
 
@@ -20,7 +20,7 @@ A field at the top of the menu finds a project or thread: it takes your typing a
 
 **Process the Inbox** opens the menu and the panel. With nothing waiting it reads *Inbox empty*, in grey, and does nothing. With items waiting it reads *Process the Inbox · 3 waiting*, counting the inboxes as the page does, each zone's and the Meetings inbox, and it is a button: in the panel it lights up under the pointer, which becomes a pointing hand. Clicking it closes the menu or the panel and starts the background run described next; no session opens. It opens the default assistant for clicking a thread at the workspace root with "process the inbox" only when the run cannot be had: Ask is set to *Read*, the assistant is not Claude, or the background assistant fails the checks [Channels](../extras/channels.md) describes. Then, if that default is the note or Finder, it uses the first of Claude, Codex and cmux that is switched on; with none of them switched on, the row says so and does nothing. Claude gets the phrase typed in, so you press Send; Codex and cmux get it on the clipboard, and are told so. Everything the app opens goes through the one route the cards' buttons use, so a Claude that is not running is started and waited for here too, and what opened is said in the same words ([the table above](overview.md#what-each-launcher-does-and-what-it-tells-you)). With the [cmux extra](../extras/cmux.md)'s desk ready, that fallback is a tab at the workspace root, in the *System* workspace, whose session starts on "process the inbox".
 
-### Process the Inbox in the background
+## Process the Inbox in the background
 
 The run is one call of the `intake` skill at the workspace root, made through `agent.py`'s `run_prepared()` under the jobs extra's `headless-settings.json`, so it cannot send, share or delete, and it counts in the same ledger as every call, under the name `inbox`. You can go on using the page while it runs, and a second press while it runs says so and starts nothing. The nightly run never processes the inbox: what arrives waits for your press.
 
@@ -34,11 +34,11 @@ The limits are checked, not only asked for. Before the call every repository (ea
 
 *While an Agent Is Working* checks once a minute whether Claude Code or Codex is in the middle of a turn, and keeps the Mac awake only then. It reads their transcripts on this Mac, through `agents_working.py` beside `status.py`, and calls no model. A transcript not written for 30 minutes no longer counts, so a session that crashed mid-turn lets the Mac sleep, and so does a single command that runs longer than that without output. Run `python3 System/status/agents_working.py --verbose` to see what it sees. This choice is the only one remembered when the app restarts. A forgotten *Until Turned Off* should not come back at login.
 
-#### Waiting on you now
+### Waiting on you now
 
 The app holds the Mac awake itself, so quitting it, or a crash, lets the Mac sleep again. Taking the icon out of the menu bar, or the panel off its edge, turns Keep awake off. A MacBook with its lid closed and no external display sleeps anyway: only an administrator's `pmset` setting can change that, and Garrick doesn't try.
 
-#### As a panel
+### As a panel
 
 With *Shows as* set to a panel, the icon leaves the menu bar and the same list lives in a panel at the edge you picked. Rest the pointer against that edge for a quarter of a second and the panel slides out; move away and it slides back. The hotkey opens it too, with the cursor in its field: type part of a name and Return opens the first thread that matches, or the first project; with nothing matching, Return does nothing.
 
@@ -54,7 +54,7 @@ Seeing where the pointer is needs no permission in macOS; only reading keys type
 
 The menu and the panel are filled from the read helper, so they follow your notes, the jobs and the check within a second or two, with the window closed. Until the helper has sent its first rows, and when it is missing, too old or too new for the app, they show the last rows the app kept and say they may be old. When the helper stops, the menu and the panel keep the last rows and say that live view has stopped and they may be old. The app starts it again at most once a minute, three times in a row, and then waits for Refresh or the next launch; a helper that has stayed up for five minutes has its three tries back, and one that sends rows and stops at once has not. The zone the graph shows, the way a thread opens by default and the apps that are switched on are kept in the app itself, so the menu has them when the page is not there. An app built before needs a rebuild to get the icon; the flag alone does not add it. An update that changes the app's code rebuilds it for you, with the flags it was built with.
 
-### Finder
+## Finder
 
 With the Finder extension on, right-click a project folder or a thread folder in the workspace's `Zones/` folder, or any folder inside one, and Finder offers *Garrick*, then one item for each app, named for what it opens: *Open Pricing in Claude*, *Open Pricing in cmux*, *Open Pricing in Codex*. It opens that project or thread as its button on the page does. Only the apps switched on under Settings › *Opening work*, and installed, are offered. Switch one off and it leaves the menu at once, with no rebuild.
 

@@ -859,6 +859,43 @@ class ReviewRecordTest(Base):
         self.assertFalse(self.run_tool("import-review")[1]["read"])
 
 
+@unittest.skipUnless(hasattr(os, "O_NOFOLLOW") and sys.platform != "win32", "needs open without following a link")
+class WriteNofollowTest(unittest.TestCase):
+    """A page rewritten on a disk that fills up stays as it was, never cut short."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.page = self.root / "Zones" / "Page.md"
+        self.page.parent.mkdir()
+        self.page.write_text("old words\n" * 100, encoding="utf-8")
+
+    def write(self, body: str) -> subprocess.CompletedProcess:
+        # RLIMIT_FSIZE stands for the full disk: a file cannot grow past it, and the write fails part way.
+        code = ("import resource, signal, sys\nfrom pathlib import Path\nsys.path.insert(0, sys.argv[1])\nimport nurture\n"
+                "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\nresource.setrlimit(resource.RLIMIT_FSIZE, (2000, 2000))\n" + body)
+        return subprocess.run([sys.executable, "-B", "-c", code, str(TOOLS), str(self.root), str(self.page)], capture_output=True, text=True, timeout=60)
+
+    def test_a_full_disk_leaves_the_page_whole_and_nothing_beside_it(self):
+        before = self.page.read_bytes()
+        r = self.write("try:\n    nurture.write_nofollow(Path(sys.argv[2]), Path(sys.argv[3]), None, 'new words\\n' * 1000)\n"
+                       "except OSError:\n    print('refused')\n")
+        self.assertEqual("refused\n", r.stdout, r.stderr)
+        self.assertEqual(before, self.page.read_bytes())
+        self.assertEqual(["Page.md"], os.listdir(self.page.parent))
+
+    def test_the_page_keeps_its_permissions_and_a_read_only_one_is_left_alone(self):
+        sys.path.insert(0, str(TOOLS))
+        self.addCleanup(sys.path.remove, str(TOOLS))
+        import nurture
+        os.chmod(self.page, 0o640)
+        nurture.write_nofollow(self.root, self.page, None, "new\n")
+        self.assertEqual((0o640, "new\n"), (self.page.stat().st_mode & 0o777, self.page.read_text(encoding="utf-8")))
+        os.chmod(self.page, 0o440)
+        with self.assertRaises(nurture.Held):
+            nurture.write_nofollow(self.root, self.page, None, "again\n")
+
+
 class NightlyTest(Base):
     def setUp(self):
         super().setUp()

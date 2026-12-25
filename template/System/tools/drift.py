@@ -116,17 +116,24 @@ import extract  # noqa: E402
 from garrick_lib import parse_frontmatter, workspace_root  # noqa: E402
 
 
-class DocumentType(Exception):
-    """A part that declares a document type or an entity: never parsed, since one can expand without end."""
+class CannotCompare(Exception):
+    """A part that is never parsed, with why: it declares a document type or an entity, since one can expand without end, or it is larger than extract.py reads."""
 
 
 def _refuse_document_type(data: bytes) -> None:
-    """extract.py's test. A part it cannot read for another reason is compared as before."""
+    """extract.py's test. A part it cannot read for another reason is compared as before. An extract.py with no such test, one the user changed and an update
+    kept, is not trusted to say a part is fine."""
+    test = getattr(extract, "document_type", None) or getattr(extract, "no_document_type", None)
+    markup = getattr(extract, "ODD_MARKUP", None)
+    if test is None or markup is None:
+        raise CannotCompare("System/tools/extract.py cannot test its parts; update Garrick")
+    if b"<!ENTITY" in data or b"<!DOCTYPE" in data[:4096]:
+        raise CannotCompare("it holds markup an Office file never has")
     try:
-        extract.document_type(data)
+        test(data)
     except extract.Unreadable as exc:
-        if str(exc) == extract.ODD_MARKUP:
-            raise DocumentType()
+        if str(exc) == markup:
+            raise CannotCompare(markup)
 
 
 def machine_record() -> dict:
@@ -267,8 +274,11 @@ def office_form(data: bytes) -> Dict[str, object]:
         for name in z.namelist():
             if name.endswith("/") or PROVIDER.match(name):
                 continue
+            parsed = name.endswith((".rels", ".xml"))
+            if parsed and z.getinfo(name).file_size > getattr(extract, "PART_LIMIT", 64 * 1024 * 1024):
+                raise CannotCompare("it holds a part too large to read")
             raw = z.read(name)
-            if name.endswith((".rels", ".xml")):
+            if parsed:
                 _refuse_document_type(raw)
             if name.endswith(".rels"):
                 out[name] = _relationships(raw)
@@ -310,8 +320,8 @@ def compare(ours: Path, theirs: Path, share: bool = False) -> Tuple[str, str]:
     for whose, data in (("project's", a), ("shared", b)):
         try:
             forms.append(office_form(data))
-        except DocumentType:
-            return "unchecked", "the %s copy cannot be compared: it holds markup an Office file never has" % whose
+        except CannotCompare as exc:
+            return "unchecked", "the %s copy cannot be compared: %s" % (whose, exc)
         except Exception as exc:      # a half-synced or damaged file: zip, zlib, EOF and parse errors alike
             return "drifted", "one copy does not open as an Office file (%s)" % (str(exc)[:80] or type(exc).__name__)
     fa, fb = forms

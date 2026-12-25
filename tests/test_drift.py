@@ -201,6 +201,24 @@ class DriftTest(DriftBase):
                             self.assertIn("the %s copy cannot be compared" % side, found["say"])
         self.assertFalse([d for d in parsed if b"TYPEMARK" in d.replace(b"\0", b"")])
 
+    def test_with_an_extract_that_has_no_such_test_the_pair_cannot_be_compared_rather_than_drifted(self):
+        self.ours.write_bytes(docx())
+        (self.share / "Acme" / "Terms.docx").write_bytes(docx("Another text."))
+        with mock.patch.object(drift.extract, "document_type", None):
+            self.assertNotEqual("unchecked", self.one()["state"])                  # no_document_type still tests the parts
+            with mock.patch.object(drift.extract, "no_document_type", None):
+                found = self.one()
+        self.assertEqual("unchecked", found["state"], found)
+        self.assertIn("cannot be compared", found["say"])
+
+    def test_a_part_larger_than_extract_reads_cannot_be_compared(self):
+        self.ours.write_bytes(docx())
+        (self.share / "Acme" / "Terms.docx").write_bytes(docx("Another text."))
+        with mock.patch.object(drift.extract, "PART_LIMIT", 10):
+            found = self.one()
+        self.assertEqual("unchecked", found["state"], found)
+        self.assertIn("too large", found["say"])
+
     def test_the_check_goes_on_with_the_other_rows(self):
         (self.share / "Acme" / "Terms.docx").write_bytes(self.typed("word/document.xml", "utf-16"))
         ledger = self.acme / "Deliverables" / "published.md"

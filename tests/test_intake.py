@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import contextlib
 import unittest
 from unittest import mock
 from email import policy
@@ -935,6 +936,101 @@ class TestFileToProject(MailCase):
                        "--parties", "acme")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual("Zones/Work/Acme Review/Sources/Rates.csv", r.stdout.strip())
+
+
+class TestAFiledItemClosesItsQuestion(MailCase):
+    """#991: a command that files, skips or moves an item closes the open question about it, and says so in its record."""
+
+    def ask(self, item, question="Acme Review or Birch Entry?", options=(("Acme Review", "File it in Acme Review"),)):
+        q, _ = intake.ask_question(self.root, item, question, list(options), "2026-09-29")
+        return q
+
+    def closed(self, q, how):
+        fm = lib.parse_frontmatter(q)
+        self.assertEqual(("answered", how), (fm.get("status"), fm.get("closed")), q.read_text())
+        self.assertEqual(intake.CLOSED_BY[how], fm.get("answer"))
+        for word in ("Acme Review/Sources", "Wikis/"):
+            self.assertNotIn(word, q.read_text().split("---")[1])
+
+    def test_every_command_that_ends_an_item_closes_its_question(self):
+        mail = self.drop("forecast.eml", eml(plain="Figures.\n"))
+        q = self.ask(mail)
+        intake.file_conversation(self.root, mail, ["acme"], today="2026-09-29")
+        self.closed(q, "filed")
+        material = self.drop("notes.txt", "Some numbers.\n")
+        q = self.ask(material)
+        intake.file_to_project(self.root, material, "Zones/Work/Acme Review", [])
+        self.closed(q, "filed")
+        thin = self.drop("promo.txt", "Sale.\n")
+        q = self.ask(thin)
+        intake.skip(self.root, thin, "thin", "2026-09-29")
+        self.closed(q, "skipped")
+        reading = self.drop("paper.txt", "A published paper.\n")
+        q = self.ask(reading)
+        intake.file_reading(self.root, reading, today="2026-09-29", confirmed=True)
+        self.closed(q, "filed")
+
+    def test_only_its_own_zones_question_is_closed_and_a_failed_filing_leaves_it_open(self):
+        mine = self.drop("same.txt", "One.\n")
+        other = self.drop("same.txt", "Two.\n", zone="Personal")
+        q, q2 = self.ask(mine), self.ask(other, "Which one?", [("Home", "File it at home")])
+        with self.assertRaises(intake.Refusal):
+            intake.file_to_project(self.root, mine, "Zones/Work/No Such Project", [])
+        self.assertEqual("open", lib.parse_frontmatter(q)["status"])
+        intake.skip(self.root, mine, "thin", "2026-09-29")
+        self.closed(q, "skipped")
+        self.assertEqual("open", lib.parse_frontmatter(q2)["status"])
+
+    def test_an_item_removed_by_hand_leaves_the_question_and_a_later_item_of_its_name_gets_its_own(self):
+        item = self.drop("same.txt", "One.\n")
+        q = self.ask(item)
+        item.unlink()
+        self.assertEqual("open", lib.parse_frontmatter(q)["status"])
+        item = self.drop("same.txt", "One.\n")
+        intake.skip(self.root, item, "thin", "2026-09-29")
+        item = self.drop("same.txt", "Another.\n")
+        fresh = self.ask(item)
+        self.assertNotEqual(q, fresh)
+
+    def answer_and_file(self, item, q, env=True):
+        """What the answered run does: the question is marked answered, then filing is asked from the command line."""
+        q.write_text(q.read_text().replace("status: open", "status: answered\nanswer: \"Acme Review\""), encoding="utf-8")
+        said = {"GARRICK_BACKGROUND": "1"} if env else {}
+        with mock.patch.dict(os.environ, said), contextlib.redirect_stderr(io.StringIO()):
+            return intake.main(["--root", str(self.root), "file-conversation", "--file", str(item), "--parties", "acme"])
+
+    def test_a_further_question_shows_on_the_card_with_its_own_words(self):
+        item = self.drop("plain.eml", eml(sender="Someone <someone@nowhere.example>", plain="Hello.\n"))
+        q = self.ask(item)
+        self.assertEqual(1, intake.main(["--root", str(self.root), "file-conversation", "--file", str(item)]))     # no run: as before
+        self.assertIn("**Acme Review or Birch Entry?**", q.read_text())
+        q.write_text(q.read_text().replace("status: open", "status: answered\nanswer: x"), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"GARRICK_BACKGROUND": "1"}), contextlib.redirect_stderr(io.StringIO()):
+            intake.main(["--root", str(self.root), "file-conversation", "--file", str(item)])
+        text = q.read_text()
+        self.assertNotIn("Acme Review or Birch Entry", text)
+        self.assertNotIn("- [", text)
+        self.assertIn("in a session", text)
+        self.assertIn("status: open", text)
+
+    def test_a_further_question_names_no_other_walled_zone(self):
+        from fixtures import CONTEXT
+        write(self.root / "System" / "context.md", CONTEXT.replace("| Work | `birch` |", "| Personal | `birch` |"))
+        item = self.drop("offer.eml", eml(sender="Theo Marsh <theo@birchco.example>", plain="A word.\n"))
+        q = self.ask(item, "Which zone files this?")
+        self.answer_and_file(item, q)
+        low = q.read_text().casefold()
+        for name in ("personal", "birch", "theo"):
+            self.assertNotIn(name, low)
+        self.assertIn("say 'file this mail' in a session", low)
+
+    def test_asking_again_in_the_answered_run_replaces_the_question(self):
+        item = self.drop("a.txt", "x\n")
+        q = self.ask(item)
+        q.write_text(q.read_text().replace("status: open", "status: answered\nanswer: x"), encoding="utf-8")
+        again, fresh = intake.ask_question(self.root, item, "Which thread?", [("Pricing", "File it under Pricing")], "2026-09-30")
+        self.assertEqual((q, True), (again, fresh))
+        self.assertIn("**Which thread?**", q.read_text())
 
 
 class TestMailAsMaterial(MailCase):

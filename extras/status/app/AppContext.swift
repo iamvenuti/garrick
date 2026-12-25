@@ -199,6 +199,9 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	var small: [CtxSmall] = [], smallGone: Set<String> = [], smallBusy: [String: CtxJob] = [:], smallSaid: [String: String] = [:], smallMost = ctxSmallPage
 	var overSeen: Date?
 	var overSeenChanged: ((Date) -> Void)?
+	// *Check these now* (#947): "" at rest, "running" while the helper's check duty runs, "failed" when it did not finish.
+	var checkState = ""
+	var checkNow: () -> Bool = { false }      // asks the helper for the check duty alone; false where no helper runs
 
 	init() { resetTally() }
 
@@ -210,6 +213,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		field = [:]; free = [:]; day = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil; cant = []; cleared = []; stands = []
 		listOpen = []; picked = nil; batch = [:]; batches = 0; quiet = 0; quietKeys = [:]
+		checkState = ""
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
 		small = []; smallGone = []; smallBusy = [:]; smallSaid = [:]; smallMost = ctxSmallPage
@@ -271,6 +275,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		lower = ctxLowerParse(doc)
 		smallApply(doc)
 		lowerSent = []
+		if lower.changed.isEmpty { checkState = "" }
 		if overSeen == nil { overSeen = Date(); overSeenChanged?(overSeen!) }          // the first read sees every override: none is new, as on the page
 		// One unreadable document does not end an open queue, with its tally and its place: a second one in a row does.
 		if parsed.readable { unreadable = 0; passTimer?.cancel(); passTimer = nil }
@@ -1101,6 +1106,7 @@ struct ContextPlaces: View {
 			Divider()
 		}
 		if listed { ContextWhyView(m: m) }
+		ContextChangedView(m: m)
 		ContextLowerView(m: m)          // the card's lower part, under the places (P7c)
 	}
 }
@@ -1149,6 +1155,7 @@ struct ContextSession: View {
 			.accessibilityIdentifier("ctx-last")
 		}
 		if let q { ContextQuestionView(m: m, q: q) } else { ContextDone(m: m, name: name) }
+		ContextChangedView(m: m, scope: m.current ?? "-")
 	}
 }
 
@@ -1343,6 +1350,7 @@ final class NativeContext {
 	var forcedOff = false           // the drive's switch: an app that does not draw the queue, as a test has it
 	var heldToasts = 0              // how often the note "Nothing was sent" was said for held words
 	
+	var driveRealCheck = false      // the drive's switch: *Check these now* asks the running helper, as it does with no drive
 	var driveNoAssistant = false    // the drive's switch: an app with no assistant switched on, as a case has it
 	var frozen = false              // the drive's switch: a document of the helper's is passed over, so a case's own document stays
 	var onTab = false
@@ -1369,6 +1377,11 @@ final class NativeContext {
 			self.app?.liveSend(["type": "reread", "documents": ["context"]])
 		}
 		model.boundedOK = { askOn() }
+		model.checkNow = { [weak self] in
+			guard let self else { return false }
+			if driving && !self.driveRealCheck && !CommandLine.arguments.contains("--worklive") { self.model.sent.append(["duties": "check"]); return true }
+			return self.app?.liveCheckNow() ?? false
+		}
 		// A hidden pane takes no key (Settings can sit over an open queue); a text field and the day picker of Later keep the keys typed in them.
 		model.typing = { [weak self] in
 			guard let self, !self.pane.isHidden else { return true }
@@ -1467,6 +1480,7 @@ final class NativeContext {
 	func gone() {
 	if frozen { return }
 	let before = model.held, told = heldToasts
+	model.checkState = ""
 	model.withdraw()
 	notReadTimer?.cancel(); notReadTimer = nil; model.overdue = false
 	// Words held just now: the pane may be hidden at once (the helper's going hides it), so the note is said whatever the pane shows.

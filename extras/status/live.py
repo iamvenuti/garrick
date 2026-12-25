@@ -100,7 +100,7 @@ again at the next trigger.
 | `launchers` | Which apps a row can be opened in, and why one cannot (0.90.0): `api`, `installed`, `launchers` | `view_launchers.document(inputs.launchers, inputs.why)` |
 | `inbox` | The inbox rows (0.90.0): `api`, `count`, `places`, `text`, `zones`, `act`, `button`, `phrase`, `said`, `run` | `view_inbox.document(root, now, jobs)` |
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
-| `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`, and since 0.97.0 the card's lower part, `lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo` (`left` is then empty), and since 0.106.0 `state`, `missing` and `look` (#969), and since 0.107.0 `small`, the closed line's rows (#970); each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
+| `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`, and since 0.97.0 the card's lower part, `lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo` (`left` is then empty), and since 0.106.0 `state`, `missing` and `look` (#969), and since 0.107.0 `small`, the closed line's rows (#970), and since 0.108.0 `changed`, the places with a question that waits for the check (#947); each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`, and since 0.107.0 `tidy` (#970). Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
 | `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the app draws its Todo once the `todo` document says `outboxRead`), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions, in `status_reads.py` since 0.98.0 (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
 | `outbox` | The zones' outbox folders (0.97.0): `api`, `requests` (each `[zone, file, size, mtime_ns]`, at most 500). Built only when the app names it in `draws`. The app asks for the outbox duty when it changes, since it builds no page that would run it | the folders `Zones/<Zone>/Inbox/.outbox/`, listed |
@@ -680,7 +680,7 @@ class Builder:
         reader = self.readers.context
         if reader is None:
             return {"api": 1, "today": self.clock.today().isoformat(), "readable": False, "scopes": [], "left": [], "lines": [], "kept": [],
-                    "kepthelp": {"text": "", "details": ""}, "tidied": [], "overrides": [], "wallgo": ""}
+                    "kepthelp": {"text": "", "details": ""}, "tidied": [], "overrides": [], "wallgo": "", "changed": []}
         return reader.document(self.ws, self.clock.today(), source=self.context_source)
 
     def _settings(self) -> dict:
@@ -836,7 +836,11 @@ class Builder:
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
-        return fq.build_document(root, self.reads(), self.clock.now(), plans=self.plans)
+        doc = fq.build_document(root, self.reads(), self.clock.now(), plans=self.plans)
+        # A core of before 0.108.0 beside this extra reads an exact set of fields: it is not handed the one it does not name (#947).
+        if "changed" not in getattr(self.readers.context, "FIELDS", {}).get("context", ()):
+            doc.pop("changed", None)
+        return doc
 
     def reads(self):
         """What the status extra reads, as one namespace (0.98.0, P7i): `status_reads.py`, the Context card's lines (`context_lines.py`,

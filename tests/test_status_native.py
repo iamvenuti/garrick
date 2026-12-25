@@ -46,7 +46,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(16, len(self.cases.CASES))
+        self.assertEqual(17, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("failed job", "old check result", "Fix", "calls card", "from the document", "Show both", "Context tab"):      # 0.97.0: the page's own tab is gone

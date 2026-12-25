@@ -392,7 +392,7 @@ def keep_row(r: dict) -> str:
 # Kept by you's help text and its Details line: the page's card draws them under each place, and the `context` document carries them as
 # `kepthelp` (0.97.0, P7c), so the app draws the same words. One source for both.
 KEPT_HELP = ('You kept these once, each for the file as it was. An allowance comes from <i>The words are mine, keep them</i> '
-             'in the queue, or from the command line; <i>Leave it as it is</i> in the queue leaves a finding alone. Editing the file ends it.')
+             'in the queue, or from the command line; <i>Leave it</i> in the queue leaves a finding alone. Editing the file ends it.')
 KEPT_DETAILS = 'From the command line, <code>python3 System/tools/check.py allow</code> adds one.'
 
 

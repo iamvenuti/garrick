@@ -541,6 +541,7 @@ def finish(root: Path, state: dict, it: dict, today: str) -> str:
         return "held"
     try:
         it["path"].unlink()
+        intake.close_questions(root, it["inbox"], it["path"].name, "filed", today)
     except OSError:
         pass
     rec.update({"state": "done", "why": ""})
@@ -569,6 +570,7 @@ def run(root: Path, assess: Optional[Callable[[str, str], tuple]] = None, state_
     for it in p["clean"]:                         # committed earlier, the inbox file was left behind
         try:
             it["path"].unlink()
+            intake.close_questions(root, it["inbox"], it["path"].name, "filed", today)
         except OSError:
             pass
     for it, question in p["asked"]:

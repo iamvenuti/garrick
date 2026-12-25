@@ -829,6 +829,38 @@ class TestAnswering(RunCase):
         self.assertIn("status: open", q.read_text())
         self.assertTrue((self.work / "Inbox" / "e.eml").exists())
 
+    def asked(self, name):
+        self.drop("Work", name)
+        q, _ = intake.ask_question(self.root, self.work / "Inbox" / name, "Acme Review or Birch Entry?",
+                                   [("Acme Review", "File it in Acme Review")], "2026-11-02")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "a question")
+        return q
+
+    def test_a_run_that_files_an_item_closes_its_question_and_commits_it(self):
+        q = self.asked("maple.example.eml")            # the item's name is not the question's words
+
+        def act():
+            intake.file_to_project(self.root, self.work / "Inbox" / "maple.example.eml", "Zones/Work/Acme Review", [], as_material=True)
+        out = self.run_with(act)
+        self.assertEqual("done", out["state"], out)
+        self.assertIn("closed: filed", q.read_text())
+        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
+
+    def test_a_run_that_fails_after_filing_leaves_the_question_open(self):
+        q = self.asked("e.eml")
+
+        def act():
+            intake.file_to_project(self.root, self.work / "Inbox" / "e.eml", "Zones/Work/Acme Review", [], as_material=True)
+        with mock.patch.object(ir, "_after_backup", wraps=ir._after_backup):
+            def runner(cmd, tier, cwd, env):
+                act()
+                return 1, {}
+            ir.run(self.root, None, runner=runner, cap=self.cap, jobs=self.jobs)
+        self.assertTrue((self.work / "Inbox" / "e.eml").exists())
+        self.assertIn("status: open", q.read_text())
+        self.assertNotIn("closed:", q.read_text())
+
     def test_the_verb_reads_the_question_from_its_file_and_refuses_a_label_it_does_not_hold(self):
         self.drop("Work", "e.eml")
         q, _ = intake.ask_question(self.root, self.work / "Inbox" / "e.eml", "Acme Review or Birch Entry?",

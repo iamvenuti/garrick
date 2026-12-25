@@ -1917,6 +1917,17 @@ def open_nofollow(root: Path, path: Path, flags: int) -> int:
     """A file descriptor for the file at `path`, below `root`, opened without following a link at any part of the path
     between `root` and the file: each folder is opened from the one before it, and the file itself with O_NOFOLLOW, so
     a link swapped in after a check is not followed either. Held when there is a link, or the system cannot do this."""
+    folder, name = folder_nofollow(root, path)
+    try:
+        return os.open(name, flags | os.O_NOFOLLOW, dir_fd=folder)
+    except OSError:
+        raise Held("a note that is a link, or is in a folder that is one, is never rewritten")
+    finally:
+        os.close(folder)
+
+
+def folder_nofollow(root: Path, path: Path) -> Tuple[int, str]:
+    """A descriptor for the folder that holds `path`, below `root`, opened as `open_nofollow` opens it, and the file's name."""
     if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd):
         raise Held("this system cannot open a note without following a link")
     try:
@@ -1931,12 +1942,10 @@ def open_nofollow(root: Path, path: Path, flags: int) -> int:
             nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = nxt
-        last = os.open(parts[-1], flags | os.O_NOFOLLOW, dir_fd=fd)
     except OSError:
-        raise Held("a note that is a link, or is in a folder that is one, is never rewritten")
-    finally:
         os.close(fd)
-    return last
+        raise Held("a note that is a link, or is in a folder that is one, is never rewritten")
+    return fd, parts[-1]
 
 
 def read_nofollow(root: Path, path: Path) -> str:
@@ -1958,24 +1967,51 @@ def read_nofollow(root: Path, path: Path) -> str:
 
 def write_nofollow(root: Path, path: Path, expect: Optional[str], text: str) -> bytes:
     """Replace the plain file at `path` with `text`, opened as `open_nofollow` opens it, and give back the bytes it
-    held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read."""
-    fd = open_nofollow(root, path, os.O_RDWR)
+    held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read.
+    The new text is written beside the page and takes its place only when it is whole, so a full disk leaves the page
+    as it was (an OSError), never cut short."""
+    fd = open_nofollow(root, path, os.O_RDWR)          # it must be writable: a page set read-only is left alone
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise Held("the note is not a plain file")
         if info.st_nlink != 1:
             raise Held("the note is a hard link: another name holds the same file")
-        with os.fdopen(fd, "r+b", closefd=False) as f:
+        with os.fdopen(fd, "rb", closefd=False) as f:
             before = f.read()
-            if expect is not None and before != expect.encode("utf-8"):
-                raise Held("the note changed while it was being rewritten")
-            f.seek(0)
-            f.truncate()
-            f.write(text.encode("utf-8"))
+        if expect is not None and before != expect.encode("utf-8"):
+            raise Held("the note changed while it was being rewritten")
+        _take_place(root, path, info, text.encode("utf-8"))
         return before
     finally:
         os.close(fd)
+
+
+def _take_place(root: Path, path: Path, info: os.stat_result, data: bytes) -> None:
+    """Write `data` to a new file beside the page, with the page's permissions, and rename it over the page if the page
+    is still the file that was read. Nothing of the page changes before the rename."""
+    folder, name = folder_nofollow(root, path)
+    temp = ".%s.%d.garrick-new" % (name[:100], os.getpid())
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+        try:
+            with os.fdopen(fd, "wb", closefd=False) as f:
+                f.write(data)
+                f.flush()
+                os.fsync(fd)
+            os.fchmod(fd, stat.S_IMODE(info.st_mode))
+        finally:
+            os.close(fd)
+        now = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        if (now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, now.st_nlink) != (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, 1):
+            raise Held("the note changed while it was being rewritten")
+        os.rename(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=folder)          # gone already after the rename
+        except OSError:
+            pass
+        os.close(folder)
 
 
 def busy(ctx: Ctx, folder: Path) -> bool:

@@ -1797,6 +1797,89 @@ def case_what_the_night_tidied_is_listed_with_undo_and_a_long_page_says_its_new_
         clean(d)
 
 
+# ---- questions that changed since the last check (#947) -----------------------------------------------------------
+
+def changed_doc(vc, seeds, fq, changed):
+    """A queue of every seed with the places that wait for the check, as the core's reader hands them on."""
+    return vc.normalise(dict(whole_queue(fq, seeds, vc), state="whole", changed=changed), TODAY)
+
+
+TWO_PLACES = [{"scope": "Zones/Work", "name": "Work", "count": 2}, {"scope": "Wikis/Knowledge", "name": "Knowledge", "count": 1}]
+
+
+def _changed_lines(d, want):
+    """The lines and their buttons as an assistive client finds them drawn: `want` is {scope: sentence}."""
+    items = [i for i in d.ask("axtree")["items"] if i["w"] > 0 and i["h"] > 0]
+    said = {i["ident"][len("ctx-changed-"):]: i["value"] or i["label"] for i in items if i["ident"].startswith("ctx-changed-") and i["role"] == "AXStaticText"}
+    assert said == want, "on screen the changed lines are %s, not %s" % (said, want)
+    buttons = [i for i in items if i["ident"].startswith("ctx-check-now-")]
+    assert sorted(i["ident"][len("ctx-check-now-"):] for i in buttons) == sorted(want) and all(i["label"] == "Check these now" for i in buttons), \
+        "the buttons are %s" % [(i["ident"], i["label"]) for i in buttons]
+
+
+def _on_changed(d, changed):
+    fq, seeds, vc = modules()
+    A.native_ready(d)
+    feed(d, changed_doc(vc, seeds, fq, changed))
+    d.ask("todoact", do="tab", tab="questions")
+    d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+
+
+def case_with_no_changed_question_the_context_tab_has_no_line(d, fx, base):
+    """#947: no changed question, no line and no button."""
+    try:
+        _on_changed(d, [])
+        shots(d, "context-changed-none")
+        _changed_lines(d, {})
+    finally:
+        clean(d)
+
+
+def case_each_place_says_its_own_number_of_changed_questions(d, fx, base):
+    """#947: each zone and Knowledge have their own line and number, never added together; inside a place only its own line stands."""
+    try:
+        _on_changed(d, TWO_PLACES)
+        shots(d, "context-changed-some")
+        _changed_lines(d, {"Zones/Work": "Work \u00b7 2 questions changed since the last check.",
+                           "Wikis/Knowledge": "Knowledge \u00b7 1 question changed since the last check."})
+        open_scope(d, "Zones/Work")
+        _changed_lines(d, {"Zones/Work": "2 questions changed since the last check."})
+    finally:
+        clean(d)
+
+
+def case_check_these_now_says_it_is_checking_and_a_run_that_does_not_finish_keeps_the_line(d, fx, base):
+    """#947: while the check runs the line says so and the button is off; a run that did not finish keeps the line and says so."""
+    try:
+        _on_changed(d, TWO_PLACES[:1])
+        assert d.ask("axtree", press={"role": "AXButton", "label": "Check these now"}).get("pressed") == 0, "Check these now cannot be pressed"
+        d.wait(lambda: {"duties": "check"} in state(d).get("sent", []), 10, "the request")
+        assert state(d)["sent"].count({"duties": "check"}) == 1, "the check is asked for more than once: %s" % state(d)["sent"]
+        d.ask("contextact", do="checkAnswer", finished=False)
+        shots(d, "context-changed-failed")
+        _changed_lines(d, {"Zones/Work": "Work \u00b7 2 questions changed since the last check. The check did not finish."})
+        d.ask("contextact", do="checkNow")
+        shots(d, "context-changed-checking")
+        _changed_lines(d, {"Zones/Work": "Work \u00b7 2 questions changed since the last check. Checking now\u2026"})
+    finally:
+        time.sleep(3)                      # the check the presses asked the helper for ends before the case does
+        clean(d)
+
+
+def case_check_these_now_runs_the_check_alone_and_its_end_clears_the_checking_words(d, fx, base):
+    """#947: the press asks the running helper for the check duty alone, and its answer ends the checking words."""
+    try:
+        _on_changed(d, TWO_PLACES[:1])
+        before = d.ask("live")
+        d.ask("contextact", do="checkNow", real=True)
+        d.wait(lambda: state(d)["lower"]["checkState"] != "running", 90, "the check's answer")
+        assert state(d)["lower"]["checkState"] == "", "the check did not finish: %s" % state(d)["lower"]
+        after = d.ask("live")
+        assert after.get("dutiesRan") == ["check"], "the duties that ran are %s (before: %s)" % (after.get("dutiesRan"), before.get("dutiesRan"))
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1842,4 +1925,8 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("C3: Not now on a group puts off the findings that are there and no later one", case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one),
          ("X2: what Garrick could not tidy is one closed line that counts nowhere", case_what_garrick_could_not_tidy_is_one_closed_line_that_counts_nowhere),
          ("X2: a row of the closed line sends its answer and keeps what a refusal said", case_a_row_of_the_closed_line_sends_its_answer_and_keeps_what_a_refusal_said),
-         ("X2: what the night tidied is listed with Undo and a long page says its new page goes", case_what_the_night_tidied_is_listed_with_undo_and_a_long_page_says_its_new_page_goes)]
+         ("X2: what the night tidied is listed with Undo and a long page says its new page goes", case_what_the_night_tidied_is_listed_with_undo_and_a_long_page_says_its_new_page_goes),
+         ("#947: no changed question, no line on the Context tab", case_with_no_changed_question_the_context_tab_has_no_line),
+         ("#947: each place says its own number of changed questions", case_each_place_says_its_own_number_of_changed_questions),
+         ("#947: Check these now says it is checking and a run that does not finish keeps the line", case_check_these_now_says_it_is_checking_and_a_run_that_does_not_finish_keeps_the_line),
+         ("#947: Check these now runs the check alone and its end clears the checking words", case_check_these_now_runs_the_check_alone_and_its_end_clears_the_checking_words)]

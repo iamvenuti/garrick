@@ -43,6 +43,8 @@ afterwards, and a change outside the paths below is left as it is, reported, and
 - **An item that is in the Meetings inbox or the workspace's own `Inbox/`, and whose zone the rules do not settle, gets no
   question file**, because no zone may hold it. Leave it where it is and go on; the page then says it needs the user.
 - **An item that already has an open question** is not asked again: `ask` says "already asked". Go on to the next.
+- **A further question.** When filing an answered item stops with `Needs your answer first`, the script writes the new
+  question on the item's card itself. Leave the item and go on.
 - **Answered.** A request that says the user answered a question names the item and the answer: file that one item as the
   answer says, and nothing else.
 - End with one line, "Done", and nothing about the content.

@@ -701,16 +701,44 @@ def question_names_another_zone(ws: Path, zone: str, text: str) -> bool:
     return any(re.search(r"(?<![\w])%s(?![\w])" % re.escape(n.casefold()), low) for n in names)
 
 
-def _without_item_line(ws: Path, zone: str, text: str) -> str:
-    """The question's text without its `intake:` line, when that line's value is a file name in the zone's own Inbox (the item's
-    name is not the question's words). Any other value is screened like the rest."""
+def _without_item_line(ws: Path, zone: str, text: str, before: List[str] = ()) -> str:
+    """The question's text without its `intake:` line, when that line's value is a file name in the zone's own Inbox, or was one
+    when the run began, as for a question the filing closed (the item's name is not the question's words). Any other value is
+    screened like the rest."""
     value = item_of(text)
-    if value and "/" not in value and (ws / "Zones" / zone / "Inbox" / value).is_file():
+    if value and "/" not in value and (value in before or (ws / "Zones" / zone / "Inbox" / value).is_file()):
         return re.sub(r"(?m)^intake:.*$", "", text)
     return text
 
 
-def question_problems(ws: Path, moved: Dict[Path, List[str]]) -> List[str]:
+def closed_questions(ws: Path, zone: str, name: str) -> List[str]:
+    """The names of the zone's question files about this item that a command closed."""
+    box = ws / "Zones" / zone / NEEDS
+    found = []
+    for f in sorted(box.glob("*.md")) if box.is_dir() else []:
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if item_of(text) == name and re.search(r"(?m)^closed:\s*\S", text):
+            found.append(f.name)
+    return found
+
+
+def reopen_unfiled(ws: Path, folders: Dict[str, Path], fate: Dict[Path, str], before: set) -> None:
+    """A question a command closed for an item that is back in its inbox is open again: the item was not filed after all.
+    A question closed before this run began is left closed."""
+    for orig, what in fate.items():
+        if what not in ("waiting", "back"):
+            continue
+        for zone, folder in folders.items():
+            if zone not in ("Meetings", "Inbox") and orig.parent == folder:
+                for name in closed_questions(ws, zone, orig.name):
+                    if (zone, name) not in before:
+                        set_question(ws, zone, name, reopen=True)
+
+
+def question_problems(ws: Path, moved: Dict[Path, List[str]], before: Optional[Dict[str, List[str]]] = None) -> List[str]:
     """The question files the call wrote or changed whose words reach into another walled zone."""
     bad = []
     for repo, paths in moved.items():
@@ -721,7 +749,7 @@ def question_problems(ws: Path, moved: Dict[Path, List[str]]) -> List[str]:
                     text = (repo / p).read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     text = ""
-                if question_names_another_zone(ws, parts[1], _without_item_line(ws, parts[1], text)):
+                if question_names_another_zone(ws, parts[1], _without_item_line(ws, parts[1], text, (before or {}).get(parts[1], []))):
                     bad.append("/".join(parts))
     return bad
 
@@ -736,7 +764,7 @@ def set_question(ws: Path, zone: str, name: str, reopen: bool = False, label: st
     m = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
     if not m:
         return
-    lines = [l for l in m.group(1).split("\n") if not re.match(r"(?:status|answer|answered):", l)]
+    lines = [l for l in m.group(1).split("\n") if not re.match(r"(?:status|answer|answered|closed):", l)]
     lines += ["status: open"] if reopen else ["status: answered", "answer: %s" % json.dumps(label, ensure_ascii=False),
                                               "answered: %s" % dt.date.today().isoformat()]
     f.write_text("---\n" + "\n".join(lines) + "\n---\n" + text[m.end():], encoding="utf-8")
@@ -917,6 +945,8 @@ def run(ws: Path, answer: Optional[dict] = None, runner: Optional[Callable] = No
 def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_items, before_questions, system_before, logged,
                   state, finish, committed) -> dict:
     cmd, env = build(ws, prompt_for(answer, item, zone), zone)
+    before_closed = {(z, n) for z in folders if z not in ("Meetings", "Inbox")
+                     for i in before_items.get(z, []) for n in closed_questions(ws, z, i)}
     try:
         code, got = (runner or default_runner)(cmd, TIER, ws, env)
     except Exception:
@@ -926,7 +956,7 @@ def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_
     active = active_zones(ws, folders, before_items, before_questions, zone if answer else "")
     keep = kept_repos(ws, snap, moved, active)
     bad = {r for r in moved if r not in keep and any(
-        True for _ in question_problems(ws, {r: moved[r]}))}
+        True for _ in question_problems(ws, {r: moved[r]}, before_items))}
     failed = bool(got.get("refused") or code != 0)
 
     def undo(repos) -> None:
@@ -937,6 +967,7 @@ def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_
     if failed or changed_system:
         undo({r for r in snap.repos if r not in keep})
         fate = settle(ws, snap, backup, [], keep, moved, set(), failed=True)
+        reopen_unfiled(ws, folders, fate, before_closed)
         note = close_backup(backup, fate)
         if answer:
             set_question(ws, zone, answer["file"], reopen=True)
@@ -970,6 +1001,7 @@ def _after_backup(ws, answer, item, zone, runner, snap, backup, folders, before_
         else:
             refused.append(repo)
     fate = settle(ws, snap, backup, committed, keep, moved, new_skips(logged, folders), failed=False)
+    reopen_unfiled(ws, folders, fate, before_closed)
     after_items = {p: waiting(f) for p, f in folders.items()}
     now_q = question_files(ws)
 

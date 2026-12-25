@@ -360,6 +360,10 @@ struct StJobRow: View {
 	var body: some View {
 		let name = stText(job, "name")
 		let open = m.open.contains(name)
+		// The job's plain title, as the failure notice says it (#992); its technical name, which *Run now*, the log and the panel use, under it.
+		// A row with no title, as an older core sends it, shows the name.
+		let title = stText(job, "title").isEmpty ? name : stText(job, "title")
+		let under = title == name ? "" : name + " \u{00B7} "
 		VStack(alignment: .leading, spacing: 4) {
 			// The page's grid, column by column: name (the rest), strip, age, pill, *Run now*. Each of the last four has one width, whatever the word or the button.
 			HStack(spacing: StatusMeasure.gap) {
@@ -368,16 +372,18 @@ struct StJobRow: View {
 					Button(action: { m.toggle(name) }) {
 						HStack(spacing: 6) {
 							Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .bold)).foregroundColor(PageMeasure.muted).frame(width: 12)
-							Text(name).font(PageMeasure.font(PageMeasure.body, .medium)).lineLimit(1)
+							Text(title).font(PageMeasure.font(PageMeasure.body, .medium)).lineLimit(1).truncationMode(.tail)
 						}
 						.contentShape(Rectangle())
 					}
 					.buttonStyle(.plain)
 					.accessibilityIdentifier("status-job-" + name)
 					.accessibilityValue(open ? "1" : "0")
-					.stMark("job-" + name, name)
-					Text(stText(job, "schedule")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).lineLimit(1).truncationMode(.tail)
-						.padding(.leading, 18).stMark("job-schedule-" + name, stText(job, "schedule"))
+					.help(title)
+					.stMark("job-" + name, title)
+					Text("\(Text(verbatim: under).foregroundColor(PageMeasure.soft))\(Text(verbatim: stText(job, "schedule")).foregroundColor(PageMeasure.muted))")
+						.font(PageMeasure.font(PageMeasure.meta)).lineLimit(1).truncationMode(.tail).help(under + stText(job, "schedule"))
+						.padding(.leading, 18).stMark("job-schedule-" + name, under + stText(job, "schedule"))
 				}
 				.frame(minWidth: StatusMeasure.nameLeast, maxWidth: .infinity, alignment: .leading)
 				HStack(spacing: StatusMeasure.cellGap) {

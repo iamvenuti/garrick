@@ -148,6 +148,8 @@ If the connector can't give you the raw message, ask for a `.md` file per mail i
 - `you+garrick@example.com` takes everything you forward or redirect to be captured: conversations, project material, the odd article someone sends you. Intake sorts it into Meetings, a project's `Sources/` or Knowledge, settling the zone and the parties first.
 - `you+knowledge@example.com`, optional, is only for subscribing to newsletters and analyst lists, fetched with `"reading": true`, which go straight to Knowledge. It skips the party question, so only published material belongs there: never forward a private mail to it.
 
+When *Process the Inbox* cannot settle an item it asks you on the Context tab. Filing, skipping or moving that item later, in a session or by another run, closes the question. If an answer leads to a further question, the card shows the new one.
+
 The trade-off: the zone is chosen when the mail is filed, not when it is forwarded, so mail from personal webmail will nearly always prompt a question. Zone inboxes keep working beside it, for anyone who wants the address to decide.
 
 3. **Run it**:

@@ -1418,6 +1418,8 @@ class Reach:
         if not words:
             return False
         head = os.path.basename(words[0])
+        if any(self.goes(v, c) for v in self.values(words[0], cwds, env) if "/" in v and GAP not in v for c in cwds):
+            return True
         if head == "git" and "commit" in words:         # its message is no place
             words = [w for i, w in enumerate(words) if not (i and re.fullmatch(r"-[a-z]*m|--message", words[i - 1])) and not w.startswith("--message=")]
         rest = [v for w in words[1:] for v in self.values(w, cwds, env)]
@@ -1435,12 +1437,12 @@ class Reach:
         if head in EVERYWHERE:
             return True
         if SHELL.match(head) or RUNS.match(head):
-            code = [w for i, w in enumerate(rest) if i and re.fullmatch(r"-\w*[ceE]|--eval|-", rest[i - 1])] + part.bodies
+            code = [w for i, w in enumerate(rest) if i and re.fullmatch(r"-\w*[cepE]|--eval|--print|-", rest[i - 1])] + part.bodies
             read = self.shell if SHELL.match(head) else None
             if any(read(t, cwds, env, depth + 1) if read else self.program(t, cwds) for t in code) or any(GAP in t for t in code):
                 return True
             rest = [w for w in rest if w not in code]
-        elif part.bodies and head not in ("cat", "tee", "git", "apply_patch") and any(self.script(b, cwds) for b in part.bodies):
+        elif part.bodies and (head not in ("cat", "tee", "git", "apply_patch") or part.piped or any(map(SCRIPT_FILE.search, rest))) and any(self.script(b, cwds) for b in part.bodies):
             return True
         script = next((w for w in rest if not w.startswith("-")), "")
         if RUNS.match(head) and any(OWN_TOOL.search(os.path.realpath(os.path.join(c, script))) and self.places.inside(os.path.join(c, script)) for c in cwds):
@@ -1469,7 +1471,7 @@ class Reach:
         """`cd`: the new folder joins the ones the text may be in. True when it leads behind the wall or cannot be known."""
         if to in ("-", "+1", "-1"):
             return False
-        if GAP in to or VAR in to:
+        if GAP in to or VAR in to or to.startswith((TILDE + "+", TILDE + "-")):
             return True
         for c in list(cwds):
             if self.shut(to, c, listed=True):

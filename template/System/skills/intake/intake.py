@@ -189,6 +189,7 @@ def skip(root: Path, path: Path, reason: str, today: Optional[str] = None) -> st
     with log.open("a", encoding="utf-8") as f:
         f.write("%s\t%s\t%s\t%s\t%s\n" % (today, path.name, sender, subject, reason[:200]))
     path.unlink()
+    close_questions(root, zone, path.name, "skipped", today)
     return "Skipped %s (%s)." % (subject or path.name, reason)
 
 
@@ -733,6 +734,7 @@ def file_conversation(root: Path, path: Path, parties: List[str], title: str = "
     with filing(root):
         landing(root, meetings, dest)
         _page_then(root, meetings, page, text, lambda: move_new(root, meetings, path, dest))
+    close_questions(root, zone, path.name, "filed", today)
     return slug, dest, page
 
 
@@ -847,6 +849,8 @@ def file_reading(root: Path, path: Path, title: str = "", slug: str = "",
         dest.parent.mkdir(parents=True, exist_ok=True)
         landing(root, kroot, dest)
         _page_then(root, kroot, page, text, freeze)
+    if where == "zone":
+        close_questions(root, zone, path.name, "filed", today)
     return slug, dest, page
 
 
@@ -937,6 +941,7 @@ def file_to_project(root: Path, path: Path, project: Optional[str], parties: Lis
             path.unlink()
         else:
             move_new(root, folder, path, dest)
+    close_questions(root, zone, path.name, "filed")
     return dest
 
 
@@ -1525,6 +1530,8 @@ def file_note(root: Path, path: Path, destination: str = "", title: str = "", to
                       "inbox first if that is where it belongs." % (path.name, zone, place["zone"], place["zone"]))
     done = add_note(root, place, info["text"], title or info["title"], info["via"], info["date"], today)
     path.unlink()
+    if where == "zone":
+        close_questions(root, zone, path.name, "filed", today)
     return done, place
 
 
@@ -1645,6 +1652,87 @@ MOST_ASK = 200
 MOST_LABEL = 40
 
 
+OPEN_QUESTION = ("open", "later", "answered")
+CLOSED_BY = {"filed": "Closed: the item was filed", "skipped": "Closed: the item was skipped", "moved": "Closed: the item was moved"}
+
+
+def _questions_about(box: Path, name: str) -> List[Tuple[Path, dict]]:
+    """The questions in one zone's `Needs you` folder about an inbox item of this name that no command has closed."""
+    if box.is_symlink() or not box.is_dir():
+        return []
+    found = []
+    for f in sorted(box.glob("*.md")):
+        if f.is_symlink() or not f.is_file():
+            continue
+        fm = parse_frontmatter(f)
+        if (str(fm.get("intake") or "") == name and not str(fm.get("closed") or "").strip()
+                and str(fm.get("status") or "open").lower() in OPEN_QUESTION):
+            found.append((f, fm))
+    return found
+
+
+def close_questions(root: Path, zone: str, name: str, how: str, today: Optional[str] = None) -> int:
+    """A command that filed, skipped or moved an item of a zone's Inbox closes the question about it, and the question's
+    record says so: `closed:`, and, where the user had not answered, an `answer:` that says why. The words name nothing but
+    the fact. An item somebody removed by hand is left as it is. A question that cannot be written stays open."""
+    if not zone:
+        return 0
+    stamp = today or datetime.date.today().isoformat()
+    done = 0
+    for f, fm in _questions_about(root / "Zones" / zone / QUESTION_BOX, name):
+        try:
+            text = f.read_text(encoding="utf-8")
+            m = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
+            if not m:
+                continue
+            answered = str(fm.get("status") or "").lower() == "answered" and str(fm.get("answer") or "").strip()
+            drop = r"(?:closed|later):" if answered else r"(?:status|answer|answered|closed|later):"
+            lines = [l for l in m.group(1).split("\n") if not re.match(drop, l)]
+            if not answered:
+                lines += ["status: answered", "answer: %s" % _yaml(CLOSED_BY[how]), "answered: %s" % stamp]
+            lines += ["closed: %s" % how]
+            f.write_text("---\n" + "\n".join(lines) + "\n---\n" + text[m.end():], encoding="utf-8")
+            done += 1
+        except OSError:
+            continue
+    return done
+
+
+def _question_text(stamp: str, item: str, question: str, options: List[Tuple[str, str]]) -> str:
+    body = ["---", "type: question", "status: open", "asked: %s" % stamp, "intake: %s" % _yaml(item), "---", "", "**%s**" % question, ""]
+    body += ["- [%s] %s" % (l, d) for l, d in options]
+    return "\n".join(body) + "\n"
+
+
+SESSION_QUESTION = "This %s needs you to say where it goes: say 'file this %s' in a session."
+
+
+def further_question(root: Path, item: Path, said: str, today: Optional[str] = None) -> bool:
+    """An answered question whose filing asked something more: the question's card shows the new question, in its own words,
+    with no buttons, since no background run may confirm it. The words are filing's own only where they name no other zone,
+    party or person; otherwise they say to file it in a session. True when a card was rewritten."""
+    where, zone = place_of(root, item)
+    if where != "zone":
+        return False
+    found = [(f, fm) for f, fm in _questions_about(root / "Zones" / zone / QUESTION_BOX, item.name)
+             if str(fm.get("status") or "").lower() == "answered"]
+    if not found:
+        return False
+    what = "mail" if item.suffix.lower() == ".eml" else "item"
+    text = said.replace(ASK_FIRST, "").replace(NOT_FILED, "").strip()
+    text = text[:1].upper() + text[1:]
+    ask = "%s Say 'file this %s' in a session." % (text, what)
+    ctx = load_context(root)
+    names = _foreign_names(ctx, zone) + [z.name for z in _zones(root) if z.name != zone and walled(ctx, z.name)]
+    low = ask.casefold()
+    if len(ask) > MOST_ASK or "**" in ask or any(re.search(r"(?<![\w])%s(?![\w])" % re.escape(n.casefold()), low) for n in names):
+        ask = SESSION_QUESTION % (what, what)
+    for f, fm in found:
+        f.write_text(_question_text(str(fm.get("asked") or today or datetime.date.today().isoformat()), item.name, ask, []),
+                     encoding="utf-8")
+    return True
+
+
 def _foreign_names(ctx: dict, zone: str) -> List[str]:
     """Every name the Parties and People tables give to a walled zone other than `zone`: its parties, their tags and
     domains, and the people of those parties. A question may name none of them."""
@@ -1691,21 +1779,21 @@ def ask_question(root: Path, item: Path, question: str, options: List[Tuple[str,
     if box.is_symlink():
         raise Refusal("%s is a link." % box.name)
     stamp = (today or datetime.date.today().isoformat())
-    for f in sorted(box.glob("*.md")) if box.is_dir() else []:
-        fm = parse_frontmatter(f)
-        if str(fm.get("intake") or "") == item.name and str(fm.get("status") or "open").lower() in ("open", "later", "answered"):
-            return f, False
+    for f, fm in _questions_about(box, item.name):
+        if str(fm.get("status") or "").lower() == "answered":
+            # the answer led to a further question: the card shows that one
+            f.write_text(_question_text(str(fm.get("asked") or stamp), item.name, question, clean), encoding="utf-8")
+            return f, True
+        return f, False
     slug = re.sub(r"[^a-z0-9]+", "-", item.stem.casefold()).strip("-")[:40] or "item"
     name = "%s - ask %s.md" % (stamp.replace("-", "")[2:], slug)
-    body = ["---", "type: question", "status: open", "asked: %s" % stamp, "intake: %s" % _yaml(item.name), "---", "", "**%s**" % question, ""]
-    body += ["- [%s] %s" % (l, d) for l, d in clean]
     box.mkdir(exist_ok=True)
     out = box / name
     n = 2
     while out.exists():
         out = box / ("%s %d.md" % (name[:-3], n))
         n += 1
-    write_new(root, root / "Zones" / zone, out, ("\n".join(body) + "\n").encode("utf-8"))
+    write_new(root, root / "Zones" / zone, out, _question_text(stamp, item.name, question, clean).encode("utf-8"))
     return out, True
 
 
@@ -1839,6 +1927,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("%s\t%s\t%s" % (learn(root, args.domain, args.party), args.domain.strip().lower(), strip_tag(args.party)))
     except Refusal as exc:
         print(exc, file=sys.stderr)
+        if (isinstance(exc, Confirm) and not isinstance(exc, NoPlace) and os.environ.get("GARRICK_BACKGROUND")
+                and args.command in ("file-conversation", "file-reading", "file-to-project")):
+            try:
+                made = further_question(root, (root / args.file) if not Path(args.file).is_absolute() else Path(args.file), str(exc))
+            except (OSError, Refusal):
+                made = False
+            if made:
+                print("Its question now asks this. Leave the item where it is and go on.", file=sys.stderr)
         return 1
     return 0
 

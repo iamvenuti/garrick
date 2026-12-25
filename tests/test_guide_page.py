@@ -25,6 +25,7 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 GUIDE = REPO / "extras" / "status" / "guide.py"
 SCREENS = ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")     # the App, screen by screen (#957)
+EVERYDAY = ("find", "correct")                                                                      # the tasks of *Everyday work* that had no page (#957)
 SPLIT = "extras/status-page.md"                                                                     # the page the App's text was on, now a pointer
 
 
@@ -102,6 +103,19 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)))
         self.assertEqual(sorted(set(pages) - set(self.gd.POINTERS)), sorted(listed))
 
+    def test_the_everyday_tasks_with_no_page_have_one_in_use_garrick(self):
+        """#957: they are under *Everyday work*, after *Start here*, and hold no Terminal command and no code name."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        order = self.gd.contents(docs, self.gd.doc_pages(docs))
+        titles = [t for t, _ in order]
+        self.assertIn("Everyday work", titles)
+        self.assertEqual(titles.index("Start here") + 1, titles.index("Everyday work"))
+        self.assertEqual(["everyday/%s.md" % n for n in EVERYDAY], dict(order)["Everyday work"])
+        for name in EVERYDAY:
+            text = (docs / "everyday" / (name + ".md")).read_text(encoding="utf-8")
+            for code in ("```", "python3", ".py", "()"):
+                self.assertNotIn(code, text, name)
+
     def toc(self):
         _, held = self.gd.guide(self.ws.joinpath(*self.gd.DOCS), self.gd._ref(self.ws))
         return re.search(r'<div class="gd-toc"[^>]*>(.*?)<p class="gd-none', held, re.S).group(1)
@@ -119,7 +133,7 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertNotIn("<details", use)
         use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
         self.assertEqual(["using-the-app", "first-session", "example"], use_pages[:3])          # the example is in Start here
-        for page in ["app-%s" % n for n in SCREENS] + ["concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"]:
+        for page in ["everyday-%s" % n for n in EVERYDAY] + ["app-%s" % n for n in SCREENS] + ["concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely"]:
             self.assertIn(page, use_pages)
         for page in ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
                      "app-setup", "architecture", "enforced", "read-guard", "app-actions", "extras-index", "extras-cmux"):

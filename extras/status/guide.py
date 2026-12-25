@@ -59,6 +59,7 @@ PREFIX = "guide-"
 USE, ADVANCED = "Use Garrick", "Advanced"
 ADDONS, HOW = "Add-ons", "How it works"
 PARTS = ((USE, (("Start here", ("using-the-app", "first-session", "example")),
+                ("Everyday work", ("everyday/find", "everyday/correct")),
                 ("The Garrick App", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar")),
                 ("Your workspace", ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely")))),
          (ADVANCED, ((ADDONS, ("extras/index",)),

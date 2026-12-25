@@ -118,7 +118,7 @@ The Garrick App's [Ask box](../app/ask.md#ask) has limits of its own. Its reques
 | `GARRICK_CAP_ASK_DAY` | 300 | requests in the last 24 hours |
 | `GARRICK_CAP_ASK_COST_DAY` | 20 | dollars in the last 24 hours |
 
-From a script, `agent.caps("jobs")` and `agent.caps("ask")` read each set, and `agent.cap_reached(entries, now, limits, budget)` says which limit stops the next call and when it clears. A call counts against the budget of its job (`agent.budget_of(job)`): `ask` for the Ask box, `jobs` for any other. So `ask`, like `agent`, is not a name a scheduled job can take: `job.py` refuses it.
+For people who change Garrick's code, this text is in [What it spends](../decisions/internals/scheduled-jobs.md#what-it-spends).
 
 The ledger line also names the model the call used, which the tier alone does not say. The cost is Claude Code's own estimate at list prices, so on a subscription it measures how much you use rather than what you pay. A call stopped at its `--timeout` never reports its cost, so its line carries an estimate from its seconds, at the tier's rate and never above the call's own budget, and says `estimated: true`; the daily cost cap counts it. The Assistant calls card shows a job's estimate with a tilde and a call with no cost at all (Codex reports neither turns nor cost; its lines leave them empty, and only the call limits hold it) as `unknown`, never as `$0.00`.
 
@@ -282,16 +282,7 @@ Every setting is an environment variable, set in the job's plist under `Environm
 
 Everything a job leaves is in the jobs folder, named after the job. `python3 System/jobs/job.py status` prints it all as JSON, or for the jobs you name.
 
-| File | What it holds |
-|---|---|
-| `<job>.heartbeat.json` | The last run: `job`, `started`, `finished`, `finished_ts`, `exit`, `seconds`, `ok` (exit 0 or quiet), `quiet`, `reason` (the words for a failure, or empty), `items`, `idle_days`, `idle`, `agent` (whether it ran with `--agent`), `no_call` (an `--agent` run that exited 0 and added no line to the ledger), `failing_since`, `renamed_from` and `renamed_at` for a job of Garrick's whose plist sets `GARRICK_RENAMED_FROM` (the old name, and the first run under the new one), and `steps` for a job made of several, as the nightly job is: each step's `step`, `exit`, `seconds` and last lines (`tail`), or `skipped` and why. A script reports its steps with `agent.report_steps()`, which writes them to `GARRICK_STEPS_FILE` |
-| `<job>.lock/` | Present while a run holds it. Its `until` file reads `<until> <pid> <started>`, then `<group> <group started>` once the command runs, in seconds since 1970. The lock is held while `job.py` lives, past its `until` too. Once `job.py` has gone, it is held while the command's process group still runs, until its `until`; the next fire then stops the group and takes the lock. A lock whose `job.py` and command have both gone is held by nobody |
-| `<job>.alert.json` | Present while the job is failing: `exit`, `since` (the first failed run) and `alerted` (the last notice) |
-| `<job>.idle-alert` | When the last idle notice went |
-| `<job>.log` | One line a run, `===== <finished>  <job>  exit <code>  (<seconds>s) =====`, with `  quiet` before the closing `=====` when the exit was quiet, or `skipped` in place of the exit |
-| `agent.lock/` | The lock all assistant jobs share, written the same way |
-
-`job.py status` gives each job `running`, `lock` (its `pid`, `started` and `until`), `heartbeat`, `failing` (`exit`, `since`, `notified`), `idle_notified` and `log`, and the shared lock as `assistant_lock`. A job of Garrick's renamed in 0.49.0 is listed under its new name once a run under it has recorded the rename (its plist sets `GARRICK_RENAMED_FROM`, and the heartbeat keeps `renamed_from` and `renamed_at`, its first run under the new name), with `renamed_from`, the old name, and the newer of the two heartbeats. An old heartbeat from after that first run is not Garrick's, and stays listed under the old name.
+For people who change Garrick's code, this text is in [What the Garrick App reads](../decisions/internals/scheduled-jobs.md#what-the-garrick-app-reads).
 
 ### Limits
 

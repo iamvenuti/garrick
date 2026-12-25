@@ -695,6 +695,11 @@ for _page, _mods in (("overview", ["test_overview_review", "test_shell_native", 
     TOUCH_MAP["docs/app/%s.md" % _page] += _mods
 
 
+# 0.108.0 (G2, #957): the everyday pages.
+for _page in ("find", "correct"):
+    TOUCH_MAP["docs/everyday/%s.md" % _page] = ["test_guide_page", "test_using_the_app"]
+
+
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
     names = modules() if names is None else list(names)

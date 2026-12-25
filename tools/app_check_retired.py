@@ -126,6 +126,7 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 ADDED = ["a stale Explore waits until Explore is next seen",      # check-01070 (#938)
+         "Status, the list of jobs shows titles and keeps the technical name under them",      # faults-01080 (#992)
          "#947: no changed question, no line on the Context tab",      # faults-01080 (#947)
          "#947: each place says its own number of changed questions",      # faults-01080 (#947)
          "#947: Check these now says it is checking and a run that does not finish keeps the line",      # faults-01080 (#947)

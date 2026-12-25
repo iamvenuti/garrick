@@ -2166,7 +2166,8 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
 
 # The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
 # same functions the page's card is built from, in the same order; nothing is a second reading.
-LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": ""}
+LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "",
+               "changed": []}
 _BLOCK = re.compile(r'<(p|div)\b([^>]*)>(.*?)</\1>', re.S)
 
 
@@ -2229,6 +2230,18 @@ def tidied_document(ws) -> List[dict]:
             for r in reversed(rows)]
 
 
+def changed_document(S, C, qdata, said) -> List[dict]:
+    """Where a wiki question changed since the last check (#947): each zone's own count and Knowledge's own, as numbers only, never a title, a path or a
+    party, and never one sum. A question that waits because no check result was ever kept is not "changed", so with no result, or one that is pending or
+    failed, nothing is said: the card says that already."""
+    if not qdata or not C or C.get("failed") or C.get("pending"):
+        return []
+    out = [{"scope": "Zones/" + zone, "name": S.scope_title("Zones/" + zone, said), "count": int(bucket.get("waiting") or 0)}
+           for zone, bucket in sorted((qdata.get("buckets") or {}).items())]
+    out.append({"scope": "Wikis/Knowledge", "name": "Knowledge", "count": int(qdata.get("knowledge_waiting") or 0)})
+    return [r for r in out if r["count"] > 0]
+
+
 def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, keeps, failed: bool) -> dict:
     """The lower part of the Context card for the document: its lines, Kept by you, Tidied for you, and the wall overrides' times with the place
     whose queue their line opens (the app says the ones it has not shown). Any part that fails is empty, never made up."""
@@ -2258,6 +2271,10 @@ def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, kee
             out["kepthelp"] = qp.kept_help()          # the help text and Details line the page's card draws under Kept by you, from its own source
     except Exception:
         out["kept"], out["kepthelp"] = [], dict(LOWER_EMPTY["kepthelp"])
+    try:
+        out["changed"] = changed_document(S, C, qdata, said)
+    except Exception:
+        out["changed"] = []
     try:
         out["tidied"] = tidied_document(ws)
     except Exception:

@@ -37,6 +37,11 @@ extension StatusApp {
 			let text = command["text"] as? String ?? ""
 			switch command["do"] as? String ?? "" {
 			case "open": m.open(command["scope"] as? String ?? "")
+			case "checkNow":
+				n.driveRealCheck = command["real"] as? Bool == true
+				m.checkPressed()
+				n.driveRealCheck = false
+			case "checkAnswer": m.checkAnswered(finished: command["finished"] as? Bool == true)
 			case "close": m.close()
 			case "focus":
 				// The keyboard goes to the question's own field (`field`), the free line (`free`) or the queue itself (`pane`), as a click or Tab would put it.

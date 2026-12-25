@@ -18,7 +18,15 @@ struct CtxKept: Identifiable {
 	var rows: [CtxLowerRow] = []
 }
 
+// A place with a wiki question that changed since the last check (#947): a number, never a word of it. `scope` is "Zones/Work" or "Wikis/Knowledge".
+struct CtxChanged: Identifiable {
+	var id: String { scope }
+	var scope = "", name = ""
+	var count = 0
+}
+
 struct CtxLower {
+	var changed: [CtxChanged] = []
 	var lines: [String] = []
 	var kept: [CtxKept] = []
 	var keptHelp = "", keptDetails = ""       // the help text and Details line under each Kept by you, as the page's card drew them (`kepthelp`)
@@ -51,6 +59,10 @@ func ctxLowerParse(_ doc: CtxJSON) -> CtxLower {
 	}
 	if let h = doc["kepthelp"] as? CtxJSON { out.keptHelp = ctxText(h, "text"); out.keptDetails = ctxText(h, "details") }
 	out.tidied = (doc["tidied"] as? [Any] ?? []).compactMap(ctxLowerRow)
+	out.changed = (doc["changed"] as? [CtxJSON] ?? []).compactMap { r in
+		guard let n = r["count"] as? Int, n > 0, !ctxText(r, "scope").isEmpty else { return nil }
+		return CtxChanged(scope: ctxText(r, "scope"), name: ctxText(r, "name"), count: n)
+	}
 	out.overrides = (doc["overrides"] as? [Any] ?? []).compactMap { ($0 as? String).flatMap { ctxOverTime.date(from: String($0.prefix(19))) } }
 	out.wallgo = doc["wallgo"] as? String ?? ""
 	return out
@@ -81,7 +93,25 @@ func ctxOverLine(_ times: [Date], seen: Date?, now: Date = Date()) -> String {
 	return "\(n) wall override\(n == 1 ? "" : "s") since \(when)"
 }
 
+func ctxChangedLine(_ count: Int, _ state: String) -> String {
+	let said = "\(count) question\(count == 1 ? "" : "s") changed since the last check."
+	return state == "running" ? said + " Checking now\u{2026}" : state == "failed" ? said + " The check did not finish." : said
+}
+
 extension ContextModel {
+	// *Check these now* (#947): the helper is asked for the `check` duty alone. While it runs the line says so; a run that did not finish keeps the line.
+	func checkPressed() {
+		if checkState == "running" { return }
+		checkState = checkNow() ? "running" : "failed"
+		redraw()
+	}
+
+	func checkAnswered(finished: Bool) {
+		guard checkState == "running" else { return }
+		checkState = finished ? "" : "failed"
+		redraw()
+	}
+
 	var lowerShown: CtxLower {
 		var l = lower
 		l.kept = l.kept.map { k in var k = k; k.rows = k.rows.filter { !lowerSent.contains($0.id) }; return k }.filter { !$0.rows.isEmpty }
@@ -114,8 +144,28 @@ extension ContextModel {
 
 	func lowerState() -> [String: Any] {
 		let l = lowerShown
-		return ["checkCount": checkCount, "lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
+		return ["checkCount": checkCount, "changed": l.changed.map { ["scope": $0.scope, "name": $0.name, "text": ctxChangedLine($0.count, checkState)] }, "checkState": checkState, "lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
 		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count, "small": smallState(), "smallTitle": smallShown.isEmpty ? "" : ctxSmallTitle(smallShown.count)]
+	}
+}
+
+// One line for each place that has a changed question, each with its own number, never added together. `scope` "" is every place.
+struct ContextChangedView: View {
+	@ObservedObject var m: ContextModel
+	var scope = ""
+	var body: some View {
+		ForEach(m.lowerShown.changed.filter { scope.isEmpty || $0.scope == scope }) { c in
+			HStack(spacing: 8) {
+				if m.checkState == "running" { ProgressView().controlSize(.small).accessibilityIdentifier("ctx-changed-progress") }
+				if m.checkState == "failed" { Image(systemName: "exclamationmark.triangle.fill").foregroundColor(StInk.warning).accessibilityLabel("Warning") }
+				Text(verbatim: (scope.isEmpty ? c.name + " \u{00B7} " : "") + ctxChangedLine(c.count, m.checkState)).font(.callout).foregroundColor(PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-changed-" + c.scope)
+				Spacer(minLength: 8)
+				Button("Check these now") { m.checkPressed() }.controlSize(.small).disabled(m.checkState == "running")
+					.accessibilityIdentifier("ctx-check-now-" + c.scope)
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+		}
 	}
 }
 

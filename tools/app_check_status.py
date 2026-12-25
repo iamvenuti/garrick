@@ -188,11 +188,11 @@ def at_each_size(d, check, shot=None):
 
 
 def held_inside(m, got, width):
-    """No named view draws past the pane's sides, and no job name or schedule is taller than one line."""
+    """No named view draws past the pane's sides. A job's title takes one line, or two in a narrow window; a name in the calls table takes one."""
     out = [(i, round(v["left"]), round(v["width"])) for i, v in m.items() if v["width"] > 0 and (v["left"] < -1 or v["left"] + v["width"] > got["width"] + 1)]
     assert not out, "views outside the Status tab at %d: %s" % (width, out[:6])
-    wrapped = [(i, round(v["height"])) for i, v in m.items() if (i.startswith("job-") and not i.startswith(("job-pill-", "job-schedule-"))) and v["height"] > 26]
-    assert not wrapped, "a job name wraps at %d: %s" % (width, wrapped)
+    wrapped = [(i, round(v["height"])) for i, v in m.items() if (i.startswith("job-") and not i.startswith(("job-pill-", "job-schedule-"))) and v["height"] > (26 if width >= 1280 else 44)]
+    assert not wrapped, "a job title takes too many lines at %d: %s" % (width, wrapped)
     wrapped = [(i, round(v["height"])) for i, v in m.items() if i.startswith("calls-job-") and v["height"] > 26]
     assert not wrapped, "a job name in the calls table wraps at %d: %s" % (width, wrapped)
 

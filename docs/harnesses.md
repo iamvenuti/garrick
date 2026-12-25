@@ -50,6 +50,7 @@ The two checkpoint rows are what no code can settle. A [checkpoint](concepts.md#
 
 What it does not find:
 
+- **A session your assistant did not look for.** The search is a step of the `threads` skill, so it runs only when the assistant reads that skill's page on opening a thread. In scripted tries before 0.108.0, a small model skipped the page in about half of the opens, and then nothing was said.
 - **A transcript the assistant no longer keeps.** Both keep them on this Mac, and Garrick makes no copy for this. When the assistant deletes one, or you do, that session cannot be recovered. Claude Code deletes old ones by itself, after the number of days its `cleanupPeriodDays` setting gives.
 - **A session whose last change to the thread is more than seven days old**, or older than the last wrap or checkpoint.
 - **A session on another machine**, or one you ask about from the phone or over a remote connection. This works at the Mac only.

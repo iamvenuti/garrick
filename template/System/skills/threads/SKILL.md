@@ -66,9 +66,6 @@ find Zones -mindepth 5 -maxdepth 5 -path 'Zones/*/*/Threads/*/*.md' | while IFS=
 done | sort -r
 ```
 
-It runs the same in zsh and bash, prints nothing when there are no threads
-yet, and keeps the spaces in a name.
-
 A zone's own `AGENTS.md` adds to this skill and wins where it says so.
 
 Where the `desk` skill is installed (the cmux extra), "open X", "close X" and
@@ -87,7 +84,9 @@ here, word for word. The commands below carry them out.
 ## Which reference to read
 
 Read this file, then only the one reference that carries out the request. Each
-reference stands alone for its requests and is named here once.
+reference stands alone for its requests and is named here once. **Read it
+every time, before you answer**, "open X" too: only its steps find a checkpoint,
+a new note or work nobody wrapped.
 
 | Request | Reference |
 |---|---|

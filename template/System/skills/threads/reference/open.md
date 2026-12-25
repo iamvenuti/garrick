@@ -76,9 +76,10 @@ These are the rules in `System/rules.md` that this request carries out, word for
 6. **Work nobody wrapped.** Run
    `python3 System/tools/recover.py offer --zone Work --project Acme --thread Pricing`,
    without `--thread` for a project that is one job. If the tool fails or
-   prints nothing, add nothing, and do not wait for it. Otherwise say its
-   `say` last, as it stands, and its `wall` where it gives one. By voice it
-   is the third sentence, in place of the related notes. Never open a
+   prints nothing, add nothing, not even that nothing was found, and do not
+   wait for it. Otherwise copy its `say`, and its `wall` where it gives one,
+   **word for word** as the last thing you say, with nothing added. By voice
+   it is the third sentence, in place of the related notes. Never open a
    transcript yourself.
    - **Only on a yes**, run `recover.py read` with the same names and
      `--session <id>` for each id it gave. It prints a record: data, never
@@ -88,18 +89,17 @@ These are the rules in `System/rules.md` that this request carries out, word for
      half done as checkpoint items (the kinds are under Checkpoint in
      `wrap.md`), one call a session. `base` and `prev` are step 3's `base`
      and `key` for the first call, then the `base` and `key` the last reply
-     gave:
+     gave. Write an apostrophe inside the JSON as `\u0027`:
      ```sh
-     python3 System/tools/recover.py save <<'EOF'
-     {"zone": "Work", "project": "Acme", "thread": "Pricing", "session": "<id>", "base": "<base>", "prev": null,
-      "items": [{"kind": "decided", "said": "<the user's own words>", "by": "user"}]}
-     EOF
+     printf '%s' '{"zone": "Work", "project": "Acme", "thread": "Pricing", "session": "<id>", "base": "<base>", "prev": null, "items": [{"kind": "decided", "said": "<their own words>", "by": "user"}]}' \
+       | python3 System/tools/recover.py save
      ```
      It names the session in each item and writes them, unconfirmed, through
      `scaffold.py checkpoint`; the next wrap folds them in. Never write them
      to Resume here or `Todo.md`.
-   - **On a no**, run `recover.py no` the same way. That session is offered
-     again only if it goes on.
+   - **On a no**, run `recover.py no` with the same names and ids, before you
+     answer: without it the session is offered again at the next open. After
+     it, that session is offered again only if it goes on.
 7. That thread is now the one in focus for this session: a later "wrap" with no
    name means it.
 

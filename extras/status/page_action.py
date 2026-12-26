@@ -1309,12 +1309,14 @@ def copies_note(nc, zone: Path, rel, most=None):
 
 def write_texts(ws: Path, zone: Path, changes: list, message: str, *, wall: Optional[str]) -> str:
     """Write, make and delete notes as one commit through the zone's hook: (path from the zone, the bytes before or None, the bytes after or
-    None) each. When the commit is refused every file goes back, if each still holds what this wrote. Returns the commit."""
+    None) each. When the commit is refused each file goes back that still holds what this wrote. Returns the commit."""
     with tools_path(ws):
         from garrick_lib import OffCourse, write_new, write_over
     done = []
 
     def back():
+        """Each file on its own: one edited meanwhile stays as it is, and a draft this deleted comes back all the same."""
+        all_ours = True
         for rel, before, after in reversed(done):
             path = zone / rel
             try:
@@ -1322,15 +1324,14 @@ def write_texts(ws: Path, zone: Path, changes: list, message: str, *, wall: Opti
             except OSError:
                 now = None
             if now != after:
-                return False
-        for rel, before, after in reversed(done):
-            if before is None:
+                all_ours = False
+            elif before is None:
                 (zone / rel).unlink()
             elif after is None:
                 write_new(ws, zone, zone / rel, before)
             else:
                 write_over(ws, zone, zone / rel, before)
-        return True
+        return all_ours
     try:
         for rel, before, after in changes:
             if before is not None and (zone / rel).read_bytes() != before:          # an editor at the desk saved it since it was read
@@ -6360,7 +6361,9 @@ def note_read(ws: Path, req: dict) -> dict:
         raise Refused("%s could not be read: it is not text Garrick can read (UTF-8)" % p.stem)
     G, m = guide_lib(), NOTE_FM.match(text)
     # a draft copy (#994): the original in words, and no fingerprint of its text, which only Garrick reads
-    props = [("draft of" if k == "revises" else k, v) for k, v in (note_props(m.group(1)) if m else []) if k != "revises_text"]
+    props = note_props(m.group(1)) if m else []
+    if any(k == "revises_text" for k, v in props):
+        props = [("draft of" if k == "revises" else k, v) for k, v in props if k != "revises_text"]
     title = next((v for k, v in props if k == "title"), "") or p.stem
     shown = "".join("<div><dt>%s</dt><dd>%s</dd></div>" % (html.escape(k), G.inline(v)) for k, v in props if k != "title")
     body = G.blocks(text[m.end():] if m else text)

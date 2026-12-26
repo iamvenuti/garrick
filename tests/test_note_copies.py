@@ -129,6 +129,12 @@ class TestThePreview(CopyCase):
             self.assertNotIn(word, got["html"])
 
 
+    def test_a_note_that_is_no_draft_copy_keeps_its_own_words(self):
+        write(self.first, "---\nkind: note\nrevises: the 2024 price list\n---\n\nText.\n")
+        got = pa.perform(self.root, {"verb": "note-read", "path": "Zones/Work/" + FIRST}, pa.ops_lib(self.root), via="page")[0]
+        self.assertIn("<dt>revises</dt>", got["html"])
+
+
 class TestReplace(CopyCase):
     def test_one_note_is_left_under_the_originals_name_in_one_commit(self):
         n = len(git(self.work, "log", "--format=%H").split())
@@ -221,6 +227,18 @@ class TestReplace(CopyCase):
         self.assertFalse(got["ok"], got)
         self.assertNotIn("Secret", got["say"])
         self.assertIn(pa.wall_refusal(self.root), got["say"])
+
+    def test_a_refused_commit_brings_the_draft_back_when_only_the_original_was_edited_meanwhile(self):
+        look, kept = self.look(), self.draft.read_bytes()
+
+        def held(zone, rels, message):
+            self.first.write_text("edited at the desk")
+            return 1, "no"
+        with base.mock.patch.object(pa, "committing", held):
+            got = self.replace(look)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual("edited at the desk", self.first.read_text())
+        self.assertEqual(kept, self.draft.read_bytes())
 
     def test_no_other_caller_may(self):
         before = self.state()

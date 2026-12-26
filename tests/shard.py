@@ -670,6 +670,11 @@ TOUCH_MAP["extras/status/app/make-app.sh"] = TOUCH_MAP.get("extras/status/app/ma
 TOUCH_MAP["template/System/tools/app_hash.py"] = TOUCH_MAP.get("template/System/tools/app_hash.py", []) + ["test_make_app_sdk"]
 TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
 
+# revise-01090 (N1, #994): a note's draft copy: what may be copied, edited and replaced, in one module that four files read.
+for _key in ("extras/status/note_copies.py", "extras/status/page_action.py", "tests/test_note_copies.py", "tests/test_page_action.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_note_copies"]
+TOUCH_MAP["extras/status/note_copies.py"] += ["test_page_action"]
+
 # docs-01050 (D3, #957): the architecture page's internals, with the JSON examples two modules read.
 for _key in ("docs/decisions/internals/architecture.md",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_model", "test_view_rest", "test_wrap", "test_docs"]

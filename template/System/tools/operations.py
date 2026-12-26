@@ -263,6 +263,14 @@ DECLARED: Dict[str, Op] = {
     # A second run writes a second note, so a retry is not safe.
     "note-add": _op(("zone", "project", "thread", "destination", "text", "title", "confirm"),
                     ("project", "thread", "destination", "text"), "zone", True),
+    # A note's draft copy (#994). The first two only from a remote connection, through the extra that keeps who made what: `seen` is the text
+    # it last read and `made` the commit of its record. The others are the settle screen's, only from the app's bridge.
+    "note-copy": _op(("zone", "file"), ("file",), "zone", True),
+    "note-edit": _op(("zone", "file", "passage", "text", "seen", "made"), ("file", "passage", "text", "seen"), "zone", True),
+    "copy-look": _op(("zone", "file"), ("file",), "none", retry="safe"),
+    "copy-replace": _op(("zone", "file", "seen", "original_seen", "confirm"), ("file", "seen", "original_seen"), "zone", True),
+    "copy-discard": _op(("zone", "file", "seen"), ("file", "seen"), "zone", True),
+    "copy-undo": _op(("zone", "commit"), ("commit",), "zone", True),
     # Declared, and nothing else: each of these keeps the validation it has.
     # They are here so that one table answers what a verb accepts, and so the
     # test that enumerates what the page sends has something to check against.

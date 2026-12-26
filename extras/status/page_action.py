@@ -386,7 +386,8 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "count-card",
          "first-steps",
          "remote",
-         "wrap", "session-url", "look-now")
+         "wrap", "session-url", "look-now",
+         "note-copy", "note-edit", "copy-look", "copy-replace", "copy-discard", "copy-undo")
 SKIP = {"archive", "_template", ".git", ".obsidian", ".trash"}
 # The ways to open a thread Settings lists: the note's own link, Explore's Preview (#219),
 # which is switched on and off with them but opens nothing, then status.py's LAUNCHERS.
@@ -632,7 +633,7 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
             parts.append("%s=%s" % (k, json.dumps(req[k], ensure_ascii=False)[:120]))
     for k in ("text", "prompt"):
         text = req.get(k)
-        if isinstance(text, str) and req.get("verb") != "note-add":     # a note is the owner's own words: never logged
+        if isinstance(text, str) and req.get("verb") not in ("note-add",) + REMOTE_ONLY:     # a note is the owner's own words: never logged
             parts.append("%s=%s" % (k, json.dumps(text[:LOGGED_TEXT] + ("…" if len(text) > LOGGED_TEXT else ""), ensure_ascii=False)))
     said = say.replace("\n", " ")
     said = said[:LOGGED_SAY] + ("…" if len(said) > LOGGED_SAY else "")
@@ -1262,6 +1263,243 @@ def filed_actions(it, zone: Path, place: dict, added: list) -> str:
     words = [said_text(a, FILED_TEXT) for a in added[:5]]       # the line's own words, with no thread in front: `line` matches them
     more = len(added) - len(words)
     return " Filed in the Inbox, for %s: %s%s." % (said_text("[[%s]]" % label), "; ".join(words), " and %d more" % more if more > 0 else "")
+
+
+# ---- a note's draft copy (#994) ----------------------------------------------------------------------------------------
+# A remote connection makes one and changes it (note-copy, note-edit); the owner settles it on the Context tab (copy-look, copy-replace,
+# copy-discard, copy-undo). What may be copied, edited or written over is note_copies.note()'s one answer, asked again here under the zone's lock.
+
+_COPIES = None
+COPY_MOVED = "The note or the draft is not the text you were shown. Nothing was changed. Look at the differences again."
+COPY_CHANGED = "The original changed after this draft was made. Look at both before you replace it."
+COPY_OPEN = "That note has an open draft already: %s."
+NOT_SAVED_YET = "That note has changes that are not saved to its history yet. They may be open at the desk. Nothing was changed."
+EDIT_STALE = "The note is not the text this connection last read. Nothing was changed. Read it again, then send the change."
+EDIT_NOT_OWN = "This connection did not make that note, so it cannot edit it. Nothing was changed."
+UNDO_COPY = "That can no longer be undone here: the notes changed since. The history of the zone still holds both."
+
+
+def note_copies():
+    """note_copies.py beside this file, loaded once."""
+    global _COPIES
+    if _COPIES is None:
+        spec = importlib.util.spec_from_file_location("garrick_note_copies", str(HERE / "note_copies.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["garrick_note_copies"] = mod
+        spec.loader.exec_module(mod)
+        _COPIES = mod
+    return _COPIES
+
+
+def zone_bytes(zone: Path, *args) -> Optional[bytes]:
+    """What one git command of the zone prints, as it prints it, or None when it fails."""
+    return note_copies().git(zone, *args, env=own_repo_env(zone))
+
+
+def copies_note(nc, zone: Path, rel, most=None):
+    """note_copies.note(), tracked and with nothing unsaved. Raises Refused."""
+    try:
+        n = nc.note(zone, rel, most)
+    except nc.No as e:
+        raise Refused(str(e))
+    if not nc.saved(zone, rel, own_repo_env(zone)):
+        raise Refused(NOT_SAVED_YET)
+    return n
+
+
+def write_texts(ws: Path, zone: Path, changes: list, message: str) -> str:
+    """Write, make and delete notes as one commit through the zone's hook: (path from the zone, the bytes before or None, the bytes after or
+    None) each. When the commit is refused every file goes back, if each still holds what this wrote. Returns the commit."""
+    with tools_path(ws):
+        from garrick_lib import OffCourse, write_new, write_over
+    done = []
+
+    def back():
+        for rel, before, after in reversed(done):
+            path = zone / rel
+            try:
+                now = path.read_bytes()
+            except OSError:
+                now = None
+            if now != after:
+                return False
+        for rel, before, after in reversed(done):
+            if before is None:
+                (zone / rel).unlink()
+            elif after is None:
+                write_new(ws, zone, zone / rel, before)
+            else:
+                write_over(ws, zone, zone / rel, before)
+        return True
+    try:
+        for rel, before, after in changes:
+            if after is None:
+                (zone / rel).unlink()
+            elif before is None:
+                write_new(ws, zone, zone / rel, after)
+            else:
+                write_over(ws, zone, zone / rel, after)
+            done.append((rel, before, after))
+    except (OffCourse, OSError):
+        back()
+        raise Refused("the note could not be written, so nothing was changed")
+    rels = [c[0] for c in changes]
+    code, why = committing(zone, rels, message[:200])
+    if code == 0:
+        return (zone_bytes(zone, "rev-parse", "HEAD") or b"").decode("ascii", "replace").strip()
+    ours = back()
+    unstage_after_lock(zone, *rels)
+    if not ours:
+        raise Refused("not committed: %s. A note was edited meanwhile, so it was left as it is" % why)
+    wall = wall_refusal(ws)
+    if wall and WALL_LINE.match(why):
+        raise Refused(wall)
+    raise Refused("not committed, so nothing changed: %s" % why)
+
+
+def text_field(req: dict, key: str, most: int, required: bool = True) -> Optional[str]:
+    value = req.get(key)
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value or len(value) > most:
+        raise Refused("not a request")
+    return value
+
+
+def note_copy(ws: Path, req: dict) -> dict:
+    """A draft copy of a note, beside it, for the connection that asked: `<name>-v2.md`, or the next free number. One open copy a note."""
+    nc, zone = note_copies(), zone_dir(ws, req.get("zone"))
+    rel = text_field(req, "file", 1000)
+    with zone_lock(zone):
+        of = copies_note(nc, zone, rel, nc.MOST)
+        if nc.revises(of.front):
+            raise Refused("That note is a draft copy already. note-edit changes it, for the connection that made it.")
+        there = nc.copy_of(of.path)
+        if there:
+            raise Refused(COPY_OPEN % there[:-3])
+        via, mark = remote_origin()
+        name = nc.free_name(of.path)
+        new = rel.rsplit("/", 1)[0] + "/" + name
+        stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        commit_id = write_texts(ws, zone, [(new, None, nc.draft(of, via, stamp, mark).encode("utf-8"))], "%s: draft copy, %s" % (zone.name, name[:-3]))
+    return {"say": "Made a draft copy: %s. The original is as it was. The owner settles the draft at the Mac." % name[:-3], "commit": commit_id, "logged": "a draft copy"}
+
+
+def note_edit(ws: Path, req: dict) -> dict:
+    """Change the words of a note the connection made. `made` is the commit the remote extra's record holds for this note and connection, and
+    `seen` the text it last read: both are held against the zone as it is now, under its lock."""
+    nc, zone = note_copies(), zone_dir(ws, req.get("zone"))
+    rel, text = text_field(req, "file", 1000), text_field(req, "text", nc.MOST)
+    passage, seen, made = text_field(req, "passage", nc.MOST, False), text_field(req, "seen", 64), text_field(req, "made", 64)
+    with zone_lock(zone):
+        n = copies_note(nc, zone, rel)
+        if not re.fullmatch(r"[0-9a-f]{40,64}", made) or nc.added_by(zone, rel, own_repo_env(zone)) != made or not nc.keys(n.front).get("via", "").startswith("remote:"):
+            raise Refused(EDIT_NOT_OWN)
+        if n.sha != seen:
+            raise Refused(EDIT_STALE)
+        try:
+            new = nc.edited(n, text, passage, remote_origin()[1])
+        except nc.No as e:
+            raise Refused("%s Nothing was changed." % e)
+        commit_id = write_texts(ws, zone, [(rel, n.data, new.encode("utf-8"))], "%s: note changed, %s" % (zone.name, n.path.stem))
+    return {"say": "Changed %s." % n.path.stem, "commit": commit_id, "logged": "a note was changed"}
+
+
+def copy_links(zone: Path, name: str) -> int:
+    """How many notes of the zone link to the draft by its name: those links open nothing once it is gone."""
+    stem = name[:-3]
+    said = zone_bytes(zone, "grep", "-l", "-z", "-F", "-e", "[[" + stem + "]]", "-e", "[[" + stem + "|", "-e", "[[" + stem + "#", "-e", "/" + stem + "]]",
+                      "-e", "/" + stem + "|")
+    return len([x for x in (said or b"").split(b"\0") if x])
+
+
+def copy_look(ws: Path, req: dict) -> dict:
+    """The two texts of an open copy, as the settle screen shows them, and what identifies each. It reads only."""
+    nc, zone = note_copies(), zone_dir(ws, req.get("zone"))
+    rel = text_field(req, "file", 1000)
+    try:
+        got = nc.look(zone, rel)
+    except nc.No as e:
+        raise Refused(str(e))
+    copy, of = got["copy"], got["original"]
+    if max(len(copy.body), len(of.body) if of else 0) > nc.MOST_SHOWN:
+        raise Refused("these notes are too long to compare here; open both and settle them by hand")
+    said = nc.differences(of.body if of else copy.body, copy.body)
+    return {"say": "", "logged": "looked at a draft copy", "look": {
+        "zone": zone.name, "file": rel, "name": copy.path.stem, "original": got["to"], "original_name": Path(got["to"]).stem,
+        "seen": copy.sha, "original_seen": of.sha if of else "", "state": "gone" if of is None else "changed" if got["changed"] else "same",
+        "why": got["why"], "by": nc.keys(copy.front).get("via", "")[len("remote:"):].strip(), "links": copy_links(zone, copy.path.name),
+        "rows": said["rows"], "more": said["more"], "out": said["out"], "in": said["in"], "spacing": said["spacing"]}}
+
+
+def copy_settle(ws: Path, req: dict, today: dt.date) -> dict:
+    """*Replace the original* or *Discard the copy*: one commit through the zone's hook. The request carries what the screen showed, so a text
+    that changed between the look and the press is refused. An original that changed after the draft was made takes a second press, which says
+    so (`confirm`)."""
+    nc, zone = note_copies(), zone_dir(ws, req.get("zone"))
+    rel, seen = text_field(req, "file", 1000), text_field(req, "seen", 64)
+    replace = req["verb"] == "copy-replace"
+    with zone_lock(zone):
+        copy = copies_note(nc, zone, rel)
+        try:
+            got = nc.look(zone, rel)
+        except nc.No as e:
+            raise Refused(str(e))
+        if copy.sha != seen or got["copy"].sha != seen:
+            raise Refused(COPY_MOVED)
+        name, of = copy.path.stem, got["original"]
+        if replace:
+            if of is None:
+                raise Refused("The original is not where it was, so there is nothing to replace. %s" % got["why"])
+            if of.sha != text_field(req, "original_seen", 64):
+                raise Refused(COPY_MOVED)
+            if got["changed"] and req.get("confirm") != "changed":
+                raise Refused(COPY_CHANGED)
+            copies_note(nc, zone, got["to"])
+            text = nc.settled(of, copy, today.isoformat()).encode("utf-8")
+            changes = [(got["to"], of.data, text), (rel, copy.data, None)]
+            message, said = "%s: replaced %s with its draft copy" % (zone.name, of.path.stem), "Replaced %s with the draft." % of.path.stem
+        else:
+            changes = [(rel, copy.data, None)]
+            message, said = "%s: discarded the draft copy %s" % (zone.name, name), "Discarded the draft %s. The original is as it was." % name
+        commit_id = write_texts(ws, zone, changes, message)
+    return {"say": said, "commit": commit_id, "undo": {"verb": "copy-undo", "zone": zone.name, "commit": commit_id}}
+
+
+def copy_undo(ws: Path, req: dict) -> dict:
+    """Take one of those two back, as one commit: only a commit of that shape, and only while the notes are as it left them."""
+    nc, zone = note_copies(), zone_dir(ws, req.get("zone"))
+    commit_id = text_field(req, "commit", 64)
+    if not re.fullmatch(r"[0-9a-f]{40,64}", commit_id):
+        raise Refused("not a change to undo")
+    with zone_lock(zone):
+        said = zone_bytes(zone, "diff-tree", "--no-commit-id", "--no-renames", "--name-status", "-r", "-z", commit_id)
+        cells = [x.decode("utf-8", "replace") for x in (said or b"").split(b"\0") if x]
+        files = dict(zip(cells[1::2], cells[0::2]))
+        gone, kept = [f for f, how in files.items() if how == "D"], [f for f, how in files.items() if how == "M"]
+        if len(gone) != 1 or len(kept) > 1 or len(files) != len(gone) + len(kept) or zone_bytes(zone, "merge-base", "--is-ancestor", commit_id, "HEAD") is None:
+            raise Refused("not a change to undo")
+        copy = zone_bytes(zone, "cat-file", "blob", "%s^:%s" % (commit_id, gone[0]))
+        try:
+            nc.placed(gone[0])
+            of = nc.revises(nc.split((copy or b"").decode("utf-8", "replace"))[0])
+        except nc.No:
+            of = ""
+        folder = gone[0].rsplit("/", 1)[0]
+        if not of or not nc.COPY_NAME.match(gone[0].rsplit("/", 1)[-1]) or kept not in ([], [folder + "/" + of]):
+            raise Refused("not a change to undo")
+        if os.path.lexists(str(zone / gone[0])) or nc.fold(gone[0].rsplit("/", 1)[-1]) in {nc.fold(x) for x in (os.listdir(str(zone / folder)) if (zone / folder).is_dir() else [])} \
+                or not (zone / folder).is_dir() or any(o == of for _, o in nc.copies_in(zone / folder)):
+            raise Refused(UNDO_COPY)
+        changes = [(gone[0], None, copy)]
+        for rel in kept:
+            then, before = zone_bytes(zone, "cat-file", "blob", "%s:%s" % (commit_id, rel)), zone_bytes(zone, "cat-file", "blob", "%s^:%s" % (commit_id, rel))
+            now = copies_note(nc, zone, rel)
+            if then is None or before is None or now.data != then:
+                raise Refused(UNDO_COPY)
+            changes.append((rel, now.data, before))
+        made = write_texts(ws, zone, changes, "%s: brought back the draft copy %s" % (zone.name, Path(gone[0]).stem))
+    return {"say": "Put back. The draft is open again.", "commit": made}
 
 
 def park(ws: Path, req: dict, today: dt.date) -> str:
@@ -6935,6 +7173,16 @@ def act(ws: Path, req, today=None, now=None):
         return todo_change(ws, req, today or dt.date.today())
     if req["verb"] == "note-add":
         return note_add(ws, req)
+    if req["verb"] == "note-copy":
+        return note_copy(ws, req)
+    if req["verb"] == "note-edit":
+        return note_edit(ws, req)
+    if req["verb"] == "copy-look":
+        return copy_look(ws, req)
+    if req["verb"] in ("copy-replace", "copy-discard"):
+        return copy_settle(ws, req, today or dt.date.today())
+    if req["verb"] == "copy-undo":
+        return copy_undo(ws, req)
     if req["verb"] == "answer":
         return answer_question(ws, req, today or dt.date.today())
     if req["verb"] == "later":
@@ -7014,7 +7262,10 @@ PAGE_ONLY = ("walls-look", "walls-allow",
              "first-steps",
              "session-url",
              "band-update", "hooks-refresh",
-             "remote", "look-now")
+             "remote", "look-now",
+             "copy-look", "copy-replace", "copy-discard", "copy-undo")
+# And the two that only a remote connection asks for, through the remote extra, which holds the record of who made what (#994).
+REMOTE_ONLY = ("note-copy", "note-edit")
 
 
 # What a remote assistant is refused (#701), on top of everything `via != "page"` is refused already (PAGE_ONLY, a party,
@@ -7355,6 +7606,8 @@ def check_request(ws: Path, req, ops, via: str):
         # A party decides which side of a wall material lands on: only the dialog, on the user's own
         # choice, adds one. The ask box and a session never do (#522).
         raise Refused("a party is added only from the New project dialog on the page")
+    if isinstance(req, dict) and req.get("verb") in REMOTE_ONLY and via != "remote":
+        raise Refused("this is for a remote assistant; at the Mac, edit the note itself")
     if isinstance(req, dict) and req.get("verb") in PAGE_ONLY and via != "page":
         # The page's own button, pressed by the user after the page showed both texts. The ask box and a session
         # never reach it, and the command line has no verb for it.

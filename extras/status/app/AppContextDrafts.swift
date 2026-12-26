@@ -183,6 +183,9 @@ extension ContextModel {
 			drafts.said = say; drafts.bad = false
 			drafts.undo = verb == "copy-undo" ? nil : res["undo"] as? CtxJSON
 			if let file = q["file"] as? String { drafts.rows.removeAll { $0.file == file && $0.zone == q["zone"] as? String } }       // the next document says the same
+			// The row went here, on the reply. An Undo that came before the helper looked again leaves its document as it was, and a document that did not
+			// change is not sent: asked for by name it always is, so the draft is back in the list.
+			if verb == "copy-undo" { reread() }
 		} else {
 			drafts.said = say; drafts.bad = true
 			drafts.asking = false; drafts.stale = drafts.open != nil

@@ -2081,6 +2081,16 @@ def case_an_original_that_changed_is_replaced_only_on_a_second_press(d, fx, base
         d.ask("contextact", do="draftpress", text="replace-all-the-same")
         sent = acts(d)
         assert sent == [{"verb": "copy-replace", "zone": "Work", "file": file, "seen": look["seen"], "original_seen": look["original_seen"], "confirm": "changed"}], sent
+        # The reply takes the row away. After Undo the list is asked for by name: a helper that saw neither change has nothing new to send by itself.
+        undo = {"verb": "copy-undo", "zone": "Work", "commit": "0" * 40}
+        reply(d, sent[0], ok=True, say="Replaced.", undo=undo)
+        assert drafts(d)["rows"] == [] and drafts(d)["undo"], drafts(d)
+        asked = state(d)["sent"].count({"reread": "context"})
+        d.ask("contextact", do="draftundo")
+        sent = acts(d)
+        assert sent == [undo], sent
+        reply(d, undo, ok=True, say="Undone.")
+        assert state(d)["sent"].count({"reread": "context"}) == asked + 1, "after Undo the list is not asked for again: %s" % state(d)["sent"]
     finally:
         clean(d)
         made.end()

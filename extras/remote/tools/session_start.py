@@ -28,6 +28,16 @@ stops it too when the connection is no longer there, however it was revoked. Sho
 the time that process started, never by the id alone, so an id used again is never taken for ours. If a prompt shows before Remote Control is on (trust in the folder, or
 Remote Control itself), the holder stops the session: that yes is the owner's, at the Mac.
 
+**What an end goes by.** A process of a record is signalled only when the record carries `mark`, a keyed digest over all its other fields, and the
+process is the one that started at the time of the record. The key is `session.key`, 32 random bytes in the service's own folder, mode 0600, beside
+`sessions/` and not in it. Only this file reads it: the service, a session's holder and Settings' own end. A program that can write in `sessions/` and
+not read that key can point an end at nothing. One that runs as the owner and reads the owner's files can read the key too, and could signal the
+process itself. A record with no such mark, as v0.108.0 wrote them, ends nothing: its holder still stops the session when it is told to, and with
+its holder gone the record is dropped.
+
+**When a process cannot be identified.** `ps` says when it started, and macOS is asked itself when `ps` does not run. With neither, nothing is signalled:
+the record counts for UNTOLD seconds at most, and an end from Settings or the chat drops it and says that the session may still be open.
+
 The records are in the service's own folder, `sessions/`, mode 0600. The link is in none of them and in no log: it is read again for each answer.
 
 Standard library only: it runs on the Python macOS ships.
@@ -35,6 +45,7 @@ Standard library only: it runs on the Python macOS ships.
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import fcntl
 import hashlib
@@ -69,7 +80,9 @@ READY = 40                          # seconds for Remote Control to come on; a s
 ENDING = 12                         # seconds an end waits for the session to be gone
 STOPPING = 8                        # seconds between asking the session to stop and stopping it
 LOOK = 2                            # seconds between two looks at whether the connection is still there
+UNTOLD = 3600                       # seconds a record counts while nothing can say whether its process still runs
 MOST_NAME = 80
+KEY_FILE = "session.key"            # beside sessions/, in the service's own folder
 STARTS, ENDS = ("session_preview", "session_start"), ("session_list", "session_end")
 MODES = ("manual", "default")        # the permission mode that asks, by the names Claude Code has given it
 GRANTS = "auth.json"                # the service's list of connections, store.AUTH_FILE
@@ -96,6 +109,8 @@ NEEDS_YES = ("Nothing was started. A start needs the confirmation value that cam
 NOT_THIS = "That is not the confirmation value of a preview of this session as it stands now. Nothing was started. Preview it again."
 NO_SESSION = "There is no such session. session_list gives the ones that are open."
 ENDED_SAY = "The session is ended."
+UNTOLD_SAY = ("The program that held this session is gone, and this Mac could not say whether the session still runs, so nothing was stopped. It is off the "
+              "list. Look in the Claude app, under Code, and end it there if it is open.")
 ENDING_SAY = "The session was told to end and has not ended yet. Ask for the list in a moment."
 
 
@@ -129,6 +144,64 @@ def read(path: Path):
     return data if isinstance(data, dict) else None
 
 
+def key(base: Path, make=False):
+    """The key of the marks for the records in `base`, or None. Made once, by the service, when it starts a first session: never by who only checks."""
+    path = Path(base).parent / KEY_FILE
+    for _ in range(2):
+        try:
+            fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            fd = None
+        except OSError:
+            return None
+        if fd is not None:
+            with os.fdopen(fd, "rb") as f:
+                raw = f.read(33)
+            if len(raw) == 32:
+                return raw
+            if not make:
+                return None
+            path.unlink()                                          # cut short: the marks made with it are worth nothing any more
+        if not make:
+            return None
+        tmp = path.with_name("%s.tmp-%d" % (KEY_FILE, os.getpid()))
+        with os.fdopen(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(secrets.token_bytes(32))
+        try:
+            os.link(str(tmp), str(path))                           # the first one made stays
+        except FileExistsError:
+            pass
+        finally:
+            tmp.unlink()
+    return None
+
+
+def digest(rec, raw) -> str:
+    return hmac.new(raw, json.dumps({k: v for k, v in rec.items() if k != "mark"}, sort_keys=True).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def marked(rec, base) -> bool:
+    """Whether the service wrote this record as it stands: any field changed, or a record of another id, has no good mark."""
+    raw = key(base)
+    return bool(raw) and hmac.compare_digest(str(rec.get("mark") or "").encode("utf-8"), digest(rec, raw).encode("ascii"))
+
+
+def keep(path: Path, rec: dict) -> dict:
+    """Write a session's record with its mark, and give it back."""
+    raw = key(path.parent, make=True)
+    if raw is None:
+        raise OSError("no key for the record")
+    rec = dict(rec, mark=digest(rec, raw))
+    write(path, rec)
+    return rec
+
+
+def load(path: Path):
+    """A session's record, under the id of its own file, or None."""
+    rec = read(path) if ID.fullmatch(path.stem) else None
+    return dict(rec, id=path.stem) if rec else None
+
+
 @contextmanager
 def locked(root=None):
     fd = os.open(str(folder(root) / "sessions.lock"), os.O_RDWR | os.O_CREAT, 0o600)
@@ -155,9 +228,9 @@ def allow(grant_id, on: bool, root=None, end=False) -> None:
             data[me] = True
         write(base / "allowed.json", data)
         for p in base.glob("*.json") if end else ():
-            rec = read(p) if ID.fullmatch(p.stem) else None
+            rec = load(p)
             if rec and rec.get("grant") == me:
-                tell_end(dict(rec, id=p.stem), root)
+                tell_end(rec, root)
 
 
 def cannot(kind: str, classes) -> str:
@@ -225,11 +298,16 @@ def named(zone, project, thread) -> str:
     return ", ".join(x for x in (zone, thread or project) if x)
 
 
+def quoted(name) -> str:
+    """A name inside a sentence, in quotes that the name itself cannot close: one that reads as a sentence is still a name."""
+    return "\u201c%s\u201d" % re.sub("[\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02\u275d\u275e\u301d\u301e\u301f]", "'", str(name))
+
+
 def first_words(plan) -> str:
     """What the owner can say first."""
     if plan["thread"]:
-        return "Open %s in %s" % (plan["thread"], plan["project"])
-    return "Open %s" % plan["project"] if plan["project"] else "Where do I stand?"
+        return "Open %s in %s" % (quoted(plan["thread"]), quoted(plan["project"]))
+    return "Open %s" % quoted(plan["project"]) if plan["project"] else "Where do I stand?"
 
 
 def accepted(where: Path) -> str:
@@ -342,22 +420,51 @@ def alive(op, root=None) -> bool:
         os.close(fd)
 
 
+def by_the_kernel(pid):
+    """What `began` says, asked of macOS itself (libproc's proc_pidinfo, PROC_PIDTBSDINFO), for when `ps` does not run. None anywhere else."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+        buf = ctypes.create_string_buffer(136)                     # struct proc_bsdinfo: the status at 4, the pid at 12, the second it started at 120
+        got = lib.proc_pidinfo(pid, 3, 0, buf, 136)
+    except (OSError, AttributeError, ValueError):
+        return None
+    if got != 136:
+        return "" if ctypes.get_errno() == errno.ESRCH else None
+    status, mine, when = struct.unpack_from("I", buf, 4)[0], struct.unpack_from("I", buf, 12)[0], struct.unpack_from("Q", buf, 120)[0]
+    if mine != pid or not when:
+        return None
+    t = time.gmtime(when)
+    return "" if status == 5 else "%s %s %d %02d:%02d:%02d %d" % ("Mon Tue Wed Thu Fri Sat Sun".split()[t.tm_wday],
+        "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[t.tm_mon - 1], t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, t.tm_year)
+
+
 def began(pid):
-    """When a process started, to the second and in UTC, as `ps` says it. "" when there is no such process, None when that cannot be told."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 2:
+    """When a process started, to the second and in UTC, as `ps` says it, or macOS itself when `ps` does not run. "" when there is no such process of the
+    owner's, None when that cannot be told."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or not 1 < pid < 2 ** 31:
+        return ""
+    try:
+        os.kill(pid, 0)
+    except OSError:                                                # nobody has the id, or a process of somebody else
         return ""
     try:
         got = subprocess.run(["/bin/ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL,
                              env={"TZ": "UTC", "LC_ALL": "C"})
     except (OSError, subprocess.SubprocessError):
-        return None
+        return by_the_kernel(pid)
     stat, _, when = got.stdout.strip().partition(" ")
-    return "" if stat.startswith("Z") else " ".join(when.split())
+    if stat.startswith("Z"):
+        return ""
+    return " ".join(when.split()) or by_the_kernel(pid)            # `ps` said nothing of a process that was there a moment ago
 
 
-def left(rec):
-    """Whether a session whose holder is gone still runs: the process of its record, with the start time of its record. None when it cannot be told."""
-    if not rec.get("pid") or not rec.get("began"):
+def left(rec, root=None):
+    """Whether a session whose holder is gone still runs: the process of its record, with the start time of its record. None when it cannot be told. A
+    record that the service did not write says nothing of any process."""
+    if not rec.get("pid") or not rec.get("began") or not marked(rec, folder(root)):
         return False
     now = began(rec["pid"])
     return None if now is None else now == rec["began"]
@@ -365,7 +472,12 @@ def left(rec):
 
 def there(rec, root=None) -> bool:
     """Whether a session still runs, held or not. What cannot be told counts as running: it is never forgotten for that."""
-    return alive(rec["id"], root) or left(rec) is not False
+    return alive(rec["id"], root) or left(rec, root) is not False
+
+
+def untold(rec, root=None) -> bool:
+    """Whether the holder of a session is gone and nothing can say if its process still runs."""
+    return not alive(rec["id"], root) and left(rec, root) is None
 
 
 def live(grant, root) -> bool:
@@ -376,12 +488,13 @@ def live(grant, root) -> bool:
 
 
 def tell_end(rec, root=None) -> None:
-    """Tell a session to end. Its holder does it; one with no holder is asked here, and stopped when it does not go."""
+    """Tell a session to end. Its holder does it; one with no holder is asked here, and stopped when it does not go. Only a process of a record that the
+    service wrote, and that started when the record says, is signalled (`left`)."""
     path = folder(root) / (rec["id"] + ".end")
     asked = path.stat().st_mtime if path.exists() else 0
     if not asked:
         path.touch()
-    if alive(rec["id"], root) or left(rec) is not True:
+    if alive(rec["id"], root) or left(rec, root) is not True:
         return
     try:
         if asked and time.time() - asked > STOPPING:
@@ -393,20 +506,20 @@ def tell_end(rec, root=None) -> None:
 
 
 def finish(recs, root=None) -> list:
-    """Tell these sessions to end, wait a little, and give back the ones that are not gone yet."""
+    """Tell these sessions to end, wait a little, and give back the ones that are not gone yet. One that nothing can identify is not waited for."""
     until = time.time() + ENDING
     while True:
         for rec in recs:
             tell_end(rec, root)
         recs = [r for r in recs if there(r, root)]
-        if not recs or time.time() > until:
+        if time.time() > until or all(untold(r, root) for r in recs):
             return recs
         time.sleep(0.3)
 
 
 def open_of(grant_id, root) -> list:
     """The records of a connection's sessions that run, for Settings. Reads; writes nothing."""
-    recs = [read(p) for p in sorted((Path(root) / "sessions").glob("*.json")) if ID.fullmatch(p.stem)]
+    recs = [load(p) for p in sorted((Path(root) / "sessions").glob("*.json"))]
     return [r for r in recs if r and r.get("grant") == who(grant_id) and r.get("state") != "preview" and there(r, root)]
 
 
@@ -422,32 +535,73 @@ def unlisted(grant_id, root) -> tuple:
 
 
 def forget(op, root=None) -> None:
-    for end in (".json", ".run", ".end"):
+    for end in (".json", ".run", ".end", ".untold"):
         try:
             (folder(root) / (op + end)).unlink()
         except OSError:
             pass
 
 
-def running() -> list:
-    """The records of the sessions that live, oldest first. What is left of one that ended by itself, and of a preview an hour old, is removed."""
-    out = []
-    for p in sorted(folder().glob("*.json")):
-        rec = read(p) if ID.fullmatch(p.stem) else None
+def counts(rec, root=None) -> bool:
+    """Whether a session nobody holds still counts. One whose process can be told does; one that nothing can tell of does for UNTOLD seconds from the first
+    look that could not, and no more."""
+    path, told = folder(root) / (rec["id"] + ".untold"), left(rec, root)
+    if told is not None:
+        if path.exists():
+            path.unlink()
+        return told
+    if not path.exists():
+        path.touch(0o600)
+    return 0 <= time.time() - path.stat().st_mtime <= UNTOLD
+
+
+def running(root=None) -> list:
+    """The records of the sessions that live, oldest first. What is left of one that ended by itself, and of a preview an hour old, is removed. A session
+    whose holder died is told to end when it is no session to use: its connection is gone, it was told to end, or it never came on."""
+    out, base = [], folder(root)
+    for p in sorted(base.glob("*.json")):
+        rec = load(p)
         if rec is None:
             continue
         if rec.get("state") == "preview":
             if not 0 <= time.time() - float(rec.get("created") or 0) <= PREVIEW_KEEP:
-                forget(p.stem)
-        elif alive(p.stem):
+                forget(p.stem, root)
+        elif alive(p.stem, root):
             out.append(rec)
-        elif left(rec) is not False:                               # its holder died: it counts, and is ended when it is no session to use
+        elif counts(rec, root):                                    # its holder died: it counts, and is ended when it is no session to use
             out.append(rec)
-            if rec.get("state") != "on" or (folder() / (p.stem + ".end")).exists() or not live(rec.get("grant"), folder()):
-                tell_end(rec)
+            if rec.get("state") != "on" or (base / (p.stem + ".end")).exists() or not live(rec.get("grant"), base):
+                tell_end(rec, root)
         elif rec.get("state") != "starting" or time.time() - float(rec.get("created") or 0) > PREVIEW_KEEP:      # one that is just being started has no holder yet
-            forget(p.stem)
+            forget(p.stem, root)
     return sorted(out, key=lambda r: float(r.get("created") or 0))
+
+
+def due(root=None) -> list:
+    """The sessions that nobody holds and that are told to end, after a look that told them."""
+    base = folder(root)
+    return [r for r in running(root) if not alive(r["id"], root) and (base / (r["id"] + ".end")).exists()]
+
+
+def sweep(root=None) -> None:
+    """End what is left of the sessions whose holder died and whose connection is gone: at the service's start, and when Settings opens. It waits for them,
+    so it runs beside what asked for it."""
+    if root and not (Path(root) / "sessions").is_dir():
+        return
+    recs = due(root)
+    left_over = {r["id"] for r in finish(recs, root)} if recs else set()
+    for rec in recs:
+        if rec["id"] not in left_over:
+            forget(rec["id"], root)
+
+
+def sweep_beside(root) -> bool:
+    """The same from Settings, in a process of its own and only when there is something to end. It says whether it started one."""
+    if not (Path(root) / "sessions").is_dir() or not due(root):
+        return False
+    subprocess.Popen([PYTHON if os.access(PYTHON, os.X_OK) else sys.executable, str(Path(__file__).resolve()), "sweep", str(root)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(environment(), PYTHONDONTWRITEBYTECODE="1"), cwd="/", start_new_session=True)
+    return True
 
 
 def answer(rec) -> dict:
@@ -482,7 +636,7 @@ def preview(s, zone, project=None, thread=None) -> dict:
     return {"state": "preview", "zone": plan["zone"], "folder": where, "mac": plan["mac"], "name": plan["name"], "confirmation": token(rec),
             "say": "This would start a Claude Code session named %s, in %s, on %s. It waits in the Claude app, and no thread is read until the owner writes to it. "
                    "It can then run commands, also outside its zone, and what the owner's Claude Code settings allow runs without asking. Garrick cannot "
-                   "check that the owner answered this preview. Nothing is started yet." % (plan["name"], where, plan["mac"])}
+                   "check that the owner answered this preview. Nothing is started yet." % (quoted(plan["name"]), where, plan["mac"])}
 
 
 def asking_here():
@@ -521,7 +675,10 @@ def start(s, zone, project=None, thread=None, confirmation=None) -> dict:
         forget(good["id"])                                         # once: it is spent before anything starts
         rec = {"id": op, "state": "starting", "grant": grant, "zone": plan["zone"], "project": plan["project"], "thread": plan["thread"],
                "name": plan["name"], "created": time.time()}
-        write(folder() / (op + ".json"), rec)
+        try:
+            rec = keep(folder() / (op + ".json"), rec)
+        except OSError:
+            return common.refusal("not_started", FAILED_SAY % shown(plan["folder"]))
         os.close(os.open(str(folder() / (op + ".run")), os.O_RDWR | os.O_CREAT, 0o600))
         try:                                                       # it answers once its holder has the lock, so the next start counts this one
             subprocess.run([PYTHON if os.access(PYTHON, os.X_OK) else sys.executable, str(Path(__file__).resolve()), "hold", str(folder()), op, exe, mode],
@@ -532,10 +689,10 @@ def start(s, zone, project=None, thread=None, confirmation=None) -> dict:
             return common.refusal("not_started", FAILED_SAY % shown(plan["folder"]))
     end = time.time() + READY + STOPPING + 5
     while time.time() < end:
-        rec = read(folder() / (op + ".json")) or rec
+        rec = load(folder() / (op + ".json")) or rec
         if rec.get("state") == "on":
             return dict(answer(rec), state="started", first=first_words(plan),
-                        say="The session %s is open and has read no thread. Find it in the Claude app, under Code, and say first: %s." % (rec["name"], first_words(plan)))
+                        say="The session %s is open and has read no thread. Find it in the Claude app, under Code, and say first: %s." % (quoted(rec["name"]), first_words(plan)))
         if rec.get("state") in ("prompt", "failed") or not alive(op):
             break
         time.sleep(0.2)
@@ -556,6 +713,9 @@ def end(s, session) -> dict:
     if rec is None:
         return common.refusal("no_session", NO_SESSION)
     if finish([rec]):
+        if untold(rec):
+            forget(session)
+            return {"state": "not_known", "session": session, "name": rec["name"], "say": UNTOLD_SAY}
         return {"state": "ending", "session": session, "name": rec["name"], "say": ENDING_SAY}
     forget(session)
     return {"state": "ended", "session": session, "name": rec["name"], "say": ENDED_SAY}
@@ -579,8 +739,8 @@ def hold(root: Path, op: str, exe: str, mode: str) -> int:
     """Start the session, in the folder this was started in, and hold it until it ends. The command is made here from the names in the record, which are
     checked again: no file in the folder of the records is a command. The first process answers once the lock is held; the second is nobody's child."""
     path, ending = root / (op + ".json"), root / (op + ".end")
-    rec = read(path)
-    if not ID.fullmatch(op) or not rec or rec.get("state") != "starting" or mode not in MODES:
+    rec = load(path)
+    if not ID.fullmatch(op) or not rec or rec.get("state") != "starting" or mode not in MODES or not marked(rec, root):
         return 2
     names = [rec.get(k) for k in ("zone", "project", "thread")]
     if not names[0] or not all(safe(x) for x in names if x) or any(instructions(x) for x in names[1:]):
@@ -601,8 +761,7 @@ def hold(root: Path, op: str, exe: str, mode: str) -> int:
         finally:
             os._exit(127)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-    rec = dict(rec, pid=pid, began=began(pid) or "")
-    write(path, rec)
+    rec = keep(path, dict(rec, pid=pid, began=began(pid) or ""))
     os.write(tell, b"1")
     os.close(tell)
     since, looked, gone, stopped, screen = time.time(), 0.0, 0, 0.0, b""
@@ -610,8 +769,7 @@ def hold(root: Path, op: str, exe: str, mode: str) -> int:
     def stop(state="", why=""):
         nonlocal stopped, rec
         if state:
-            rec = dict(rec, state=state, why=why)
-            write(path, rec)
+            rec = keep(path, dict(rec, state=state, why=why))
         if not stopped:
             stopped = time.time()
             os.kill(pid, signal.SIGTERM)                   # our own child, not waited for yet: its id cannot be another's
@@ -632,8 +790,7 @@ def hold(root: Path, op: str, exe: str, mode: str) -> int:
             if why:
                 stop("prompt", why)
             elif bridge(pid, rec["created"]):
-                rec, screen = dict(rec, state="on"), b""
-                write(path, rec)
+                rec, screen = keep(path, dict(rec, state="on")), b""
             elif time.time() - since > READY:
                 stop("failed")
         if ending.exists():
@@ -657,4 +814,7 @@ def hold(root: Path, op: str, exe: str, mode: str) -> int:
 if __name__ == "__main__":
     if len(sys.argv) == 6 and sys.argv[1] == "hold":
         sys.exit(hold(Path(sys.argv[2]), *sys.argv[3:]))
+    if len(sys.argv) == 3 and sys.argv[1] == "sweep":
+        sweep(Path(sys.argv[2]))
+        sys.exit(0)
     sys.exit(2)

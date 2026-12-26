@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_update as tu  # noqa: E402
+from test_update import tearDownModule  # noqa: E402,F401  M1: checks and removes the shared master on Python 3.9 too
 
 TOOL = "System/tools/notifications.py"
 WORDS = "A new hook asks for a checkpoint after Claude Code compacts"

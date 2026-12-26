@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.109.0] - 2026-12-26
+
 You can now correct a note from your phone. Scheduled jobs have readable names in macOS's Login Items, an update restarts the Telegram service, and Claude Code is asked to save the work of a long session after it compacts the conversation.
 
 ### Added

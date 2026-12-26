@@ -356,7 +356,8 @@ folder, or refuse it, and the lines under "To go back" undo the change. Go on
 only on their yes in this session, one plist at a time, with the lines exactly
 as the report gives them. Then ask the user to run that job once and see that it
 still works; if it does not, run the lines to go back. Never change a plist the
-report says stays as it is.
+report says stays as it is. Run the lines only while the job is not running: the
+first one stops it at once.
 
 ## People and Aliases
 

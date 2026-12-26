@@ -114,8 +114,8 @@ class TestTheOffer(Case):
                 want = before[job].replace(b"<string>/usr/bin/python3</string>",
                                            ("<string>%s</string>" % self.launcher(job)).encode(), 1)
                 self.assertEqual(want, path.read_bytes())
-                self.assertEqual(["bootout gui/%d/garrick.%s" % (os.getuid(), job), "bootstrap gui/%d %s" % (os.getuid(), path)],
-                                 self.calls())
+                self.assertEqual(["bootout gui/%d/garrick.%s" % (os.getuid(), job), "bootstrap gui/%d %s" % (os.getuid(), path),
+                                  "print gui/%d/garrick.%s" % (os.getuid(), job)], self.calls())
                 self.run_lines(o["back"])
                 self.assertEqual(before[job], path.read_bytes())
 
@@ -139,8 +139,42 @@ class TestTheOffer(Case):
         self.assertIn("To go back:", report)
         result = update.apply(self.root, p)
         self.assertIn(update.LOGIN_WARNING, update.say_applied(p, result))
-        needs = [n["say"] for n in update.short_report(p, result)["needs"]]
-        self.assertIn("1 scheduled job still shows as python3 in Login Items. Ask your assistant to give it Garrick's name.", needs)
+
+    NEED = "1 scheduled job still shows as python3 in Login Items. Ask your assistant to give it Garrick's name."
+
+    def test_the_need_is_only_in_the_update_that_brings_the_launchers(self):
+        """M3: a user who says no, or takes the change back, is not asked again at every update; the full report keeps the offer."""
+        shutil.rmtree(self.root / "System" / "jobs" / "launchers")
+        self.commit(self.root, "a jobs extra from before the launchers")
+        self.put("gr-backup")
+        p = self.plan()
+        self.assertIn(self.NEED, [n["say"] for n in update.short_report(p, update.apply(self.root, p))["needs"]])
+        p = self.plan()
+        result = update.apply(self.root, p)
+        short = update.short_report(p, result)
+        self.assertNotIn(self.NEED, [n["say"] for n in short["needs"]])
+        self.assertIn("launchctl bootout", update.say_applied(p, result))
+
+    def test_the_lines_are_for_a_job_that_is_not_running_and_end_by_showing_it(self):
+        """L10."""
+        self.put("gr-backup")
+        [o] = self.logins()["offers"]
+        for lines in (o["commands"], o["back"]):
+            self.assertEqual("launchctl print gui/$(id -u)/garrick.gr-backup", lines[-1])
+        self.assertIn("while the job is not running", update.report(self.plan()))
+        skill = (REPO / "template" / "System" / "skills" / "update" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("while the job is not running", " ".join(skill.split()))
+
+    def test_no_issue_number_reaches_the_report(self):
+        """L11."""
+        self.put("gr-backup")
+        self.assertNotIn("#995", update.report(self.plan()))
+
+    def test_the_page_says_which_jobs_are_offered_and_which_are_named(self):
+        """L11, L14."""
+        page = " ".join((REPO / "docs" / "extras" / "scheduled-jobs.md").read_text(encoding="utf-8").split())
+        self.assertIn("the report names the first two", page)
+        self.assertIn("under the job name Garrick ships", page)
 
     def test_the_update_edits_no_plist_and_runs_no_line(self):
         path = self.put("gr-backup")
@@ -168,6 +202,13 @@ class TestWhatStaysAsItIs(Case):
         self.assertEqual(1, len(logins["stay"]), logins["stay"])
         for word in words:
             self.assertIn(word, logins["stay"][0])
+
+    def test_what_stays_is_said_under_its_own_heading(self):
+        """L11: with nothing to offer, the sentence still says what it is about."""
+        self.put("gr-backup", self.text("gr-backup", "/opt/homebrew/bin/python3"))
+        said = update.say_logins(self.logins())
+        self.assertIn("Login Items", said[1])
+        self.assertIn("/opt/homebrew/bin/python3", said[2])
 
     def test_another_python(self):
         self.put("gr-backup", self.text("gr-backup", "/opt/homebrew/bin/python3"))
@@ -236,6 +277,15 @@ class TestTheTelegramService(Case):
         args = plistlib.loads(path.read_bytes())["ProgramArguments"]
         self.assertEqual(str(download / "extras" / "jobs" / "launchers" / "Garrick Telegram"), args[0])
         self.assertEqual(plistlib.loads(before)["ProgramArguments"][1:], args[1:])
+
+    def test_a_garrick_with_no_shipped_plists_does_not_stop_the_update(self):
+        """L9."""
+        self.put_telegram()
+        with mock.patch.object(update, "shipped_jobs", lambda: {}):
+            p = self.plan()
+            result = update.apply(self.root, p)
+            self.assertEqual([], self.logins(p)["offers"])
+            self.assertTrue(update.short_report(p, result)["line"])
 
     def test_a_download_with_no_launcher_stays(self):
         self.put_telegram(launchers=False)

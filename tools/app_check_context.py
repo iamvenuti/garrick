@@ -2025,7 +2025,7 @@ def case_compare_says_in_words_what_a_draft_takes_out_and_puts_in(d, fx, base):
         feed(d, made.doc(vc, small, long))
         got = compare(d, made, small)
         assert got["choices"] == ["replace", "discard"] and got["summary"] == "The draft takes out 1 line of the original and puts in 1.", got
-        assert got["undoLine"] == "Either one can be undone.", got
+        assert got.get("undoLine") == "Either one can be undone.", got
         draw(d, "Either one can be undone.", "that both buttons can be undone, before a press")
         assert got["diff"] == ["Taken out: 40. The whole line: The pallet price is 40.", "Put in: 42. The whole line: The pallet price is 42.",
                                "Not changed: Dana sends the sheet on Friday."], got["diff"]
@@ -2073,7 +2073,7 @@ def case_an_original_that_changed_is_replaced_only_on_a_second_press(d, fx, base
         draw(d, "The original changed after this draft was made.", "the warning")
         shots(d, "settle-changed")
         d.ask("contextact", do="draftpress", text="replace")
-        assert acts(d) == [] and drafts(d)["choices"] == ["replace-all-the-same", "cancel"] and drafts(d)["undoLine"] == "", "one press on a changed original did %s" % drafts(d)
+        assert acts(d) == [] and drafts(d)["choices"] == ["replace-all-the-same", "cancel"] and drafts(d).get("undoLine") == "", "one press on a changed original did %s" % drafts(d)
         shots(d, "settle-changed-question")
         d.ask("contextact", do="draftpress", text="cancel")
         assert acts(d) == [] and drafts(d)["choices"] == ["replace", "discard"], drafts(d)
@@ -2097,7 +2097,7 @@ def case_a_draft_whose_original_is_gone_can_only_be_discarded(d, fx, base):
         d.ask("todoact", do="tab", tab="questions")
         feed(d, made.doc(vc, file))
         got = compare(d, made, file)
-        assert (got["state"], got["choices"], got["summary"], got["undoLine"]) == ("gone", ["discard"], "", "This can be undone."), got
+        assert (got["state"], got["choices"], got["summary"], got.get("undoLine")) == ("gone", ["discard"], "", "This can be undone."), got
         assert "error" in d.ask("contextact", do="draftpress", text="replace"), "Replace can be pressed with no original"
         draw(d, "so the copy can only be discarded", "the warning")
         labels = [i["label"] for i in d.ask("axtree")["items"] if i["role"] == "AXButton"]

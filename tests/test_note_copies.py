@@ -206,13 +206,13 @@ class TestReplace(CopyCase):
 
 class TestTheDayAndTheWords(CopyCase):
     def test_a_row_says_the_day_the_draft_records_or_none(self):
-        self.assertEqual("2026-12-21", self.nc.row(self.work, DRAFT)["created"])
+        self.assertEqual("2026-12-21", self.nc.row(self.work, DRAFT).get("created"))
         whole = self.draft.read_text()
         for line, day in (("created: 2026-12-04", "2026-12-04"), ('created: "2026-02-30T10:00:00"', ""), ("created: soon", ""), ("created:", ""), ("", ""),
                           ("created: 2026-12-04\ncreated: 2026-12-05", "")):
             with self.subTest(line=line):
                 self.draft.write_text(re.sub(r"(?m)^created: .*\n", (line + "\n") if line else "", whole))
-                self.assertEqual(day, self.nc.row(self.work, DRAFT)["created"])
+                self.assertEqual(day, self.nc.row(self.work, DRAFT).get("created"))
 
     def test_discard_names_the_original_and_says_nothing_of_one_that_is_gone(self):
         got = self.discard()

@@ -8,6 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -121,7 +122,8 @@ class CommandTest(Case):
         self.script(s, "text(await tools.web_search({q:'searchword'}))")
         self.script(s, "await tools.exec_command({cmd:`p ${x}`});await tools.write_stdin({session_id:1,chars:\"typedword\\n\"})")
         text = self.copy_of(s)
-        self.assertIn("loopword", text)
+        self.assertIn("tools.exec_command({cmd})", text)
+        self.assertNotIn("loopword", text)                   # a command built in a variable is not there to find
         self.assertIn("brokenword", text)
         self.assertNotIn("searchword", text)
         self.assertNotIn("typedword", text)
@@ -166,6 +168,68 @@ class SecretTest(Case):
                     self.assertNotIn(secret, copy)
 
 
+class UnwoundTest(Case):
+    """The unwound form of a command is tested for secrets and never shown (release review, M1)."""
+
+    HASH = "0123456789abcdef0123456789abcdef01234567"
+
+    def shown(self, command):
+        shutil.rmtree(str(self.home), ignore_errors=True)
+        shutil.rmtree(str(self.root / "Zones" / "Work" / ".sessions"), ignore_errors=True)
+        return self.copy_of(self.script(self.session(), "text(await tools.exec_command({cmd:%s}))" % q(command)))
+
+    def test_a_quoted_value_split_by_an_escape_beside_a_hash_is_not_shown(self):
+        for command, secret in (('export PASSWORD="hunter\\nxyz2" && git checkout %s' % self.HASH, "xyz2"),
+                                ("export API_KEY=abc\\tdef9 && git checkout %s" % self.HASH, "def9"),
+                                ("curl -d '{\"password\": \"hun\\nter2\"}' x && git checkout %s" % self.HASH, "ter2")):
+            with self.subTest(command):
+                copy = self.shown(command)
+                self.assertIn("### Command", copy)
+                self.assertNotIn(secret, copy)
+
+    def test_a_command_with_escapes_and_no_secret_stays_as_written(self):
+        command = "printf 'a\\nb\\\\c' && grep -E '\\bfoo\\w+' x.txt && echo \"it's\" + \"x\""
+        for beside in ("", " && git checkout %s" % self.HASH):
+            with self.subTest(beside):
+                copy = self.shown(command + beside)
+                self.assertIn(command, copy)
+
+    def test_a_secret_only_the_unwound_form_shows_drops_the_command(self):
+        copy = self.shown("echo sk-live12''34567890abcdef && echo keepword")
+        self.assertIn(recall_sessions.HIDDEN, copy)
+        self.assertNotIn("34567890abcdef", copy)
+        self.assertNotIn("keepword", copy)
+
+
+class VariableTest(Case):
+    """A script kept whole shows no string but the command written in place (release review, M2)."""
+
+    def test_a_string_that_reaches_a_command_through_a_name_is_masked(self):
+        cases = {
+            "template": ('const k = "abc123def456"; await tools.exec_command({cmd: `curl -u admin:${k} https://acme.example/api`})',
+                         ("abc123def456",), "curl -u admin:"),
+            "plus": ('const p = "correcthorse9"; await tools.exec_command({cmd: "mysql -u root -p" + p + " acme"})', ("correcthorse9",), " acme"),
+            "join": ("await tools.exec_command({cmd: 'run ' + ['sk-live','1234567890abcdef'].join('')})", ("sk-live", "1234567890abcdef"), "run "),
+            "name": ('let s = "plainword77"; await tools.exec_command({cmd: s})', ("plainword77",), "cmd: s"),
+            "object": ('const o = {pin: "objword88"}; await tools.exec_command({cmd: o.pin})', ("objword88",), "cmd: o.pin"),
+            "inside a template": ('await tools.exec_command({cmd: `echo ${"inner" + "word99"}`})', ("inner", "word99"), "echo "),
+            "a comment": ('// hidecomment55\nawait tools.exec_command({cmd: v})', ("hidecomment55",), "cmd: v"),
+        }
+        for name, (script, secrets, kept) in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(str(self.home), ignore_errors=True)
+                shutil.rmtree(str(self.root / "Zones" / "Work" / ".sessions"), ignore_errors=True)
+                copy = self.copy_of(self.script(self.session(), script))
+                self.assertIn(kept, copy)
+                for secret in secrets:
+                    self.assertNotIn(secret, copy)
+
+    def test_a_script_that_cannot_be_read_surely_keeps_one_line(self):
+        copy = self.copy_of(self.script(self.session(), "const q = v.replace(/'/g, ''); const s = 'regexword44'; await tools.exec_command({cmd: s + q})"))
+        self.assertIn(recall_sessions.UNREAD, copy)
+        self.assertNotIn("regexword44", copy)
+
+
 class WallTest(Case):
     def refused(self, text, cwd=None, **more):
         shutil.rmtree(str(self.home), ignore_errors=True)
@@ -199,6 +263,31 @@ class WallTest(Case):
         nowhere = "cat Zones/Work/NoSuchProject/x.md"
         self.assertTrue(self.refused("text(await tools.exec_command({cmd:%s}))" % q(nowhere)))
         self.assertTrue(self.refused("const c=%s; await tools.exec_command({cmd:c})" % q(nowhere)))
+
+
+class ProjectNameTest(Case):
+    def test_a_folder_that_shares_a_walled_project_s_name_drops_nothing(self):
+        (self.root / "Zones" / "Personal" / "Docs").mkdir()
+        cases = (("ls docs/ && cat ./docs/readme.md", False), ("cd Zones && cat Personal/Docs/x.md", True),
+                 ("cat ../../Docs/x.md", True), ("cat ../Docs/x.md", True))
+        for command, out in cases:
+            with self.subTest(command):
+                shutil.rmtree(str(self.home), ignore_errors=True)
+                shutil.rmtree(str(self.root / "Zones" / "Work" / ".sessions"), ignore_errors=True)
+                self.script(self.session(), "text(await tools.exec_command({cmd:%s}))" % q(command), result(0)).save(self.home)
+                self.extract()
+                self.assertEqual(out, not self.copies())
+
+
+class OlderRecallSessionsTest(Case):
+    def test_recover_works_beside_an_older_recall_sessions(self):
+        import recover
+        path = self.script(self.session(), "text(await tools.exec_command({cmd:'ls'}))", result(0)).save(self.home)
+        real = recall_sessions.parse_codex
+        with mock.patch.dict(recall_sessions.__dict__, parse_codex=lambda path, rows=None: real(path, rows)):
+            del recall_sessions.__dict__["SCRIPT_MARK"]
+            found = recover.load_one("codex", str(path), path.read_bytes())
+        self.assertTrue(found.s.turns)
 
 
 class RereadTest(Case):

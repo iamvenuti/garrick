@@ -883,19 +883,33 @@ def _named(text: str) -> str:
     return json.dumps(" ".join("".join(c if c.isprintable() else " " for c in text).split())[:80], ensure_ascii=False)
 
 
-def _threads_of(ws: Path, session, recover) -> List[tuple]:
-    """(zone, project, thread) of every thread this session started in or wrote a file in, the latest write first."""
-    root = os.path.realpath(str(ws))
+def _zone_of(ws: Path, path: str, recover) -> Optional[tuple]:
+    """The parts of `path` under the workspace's Zones/, or None where it is not in a zone."""
+    root, real = os.path.realpath(str(ws)), os.path.realpath(path)
+    if not recover.inside(recover.fold(real), recover.fold(root)):
+        return None
+    parts = Path(os.path.relpath(real, root)).parts
+    return parts[1:] if len(parts) > 1 and parts[0] == "Zones" else None
+
+
+def _threads_of(ws: Path, session, folder: str, recover) -> Tuple[List[tuple], bool]:
+    """((zone, project, thread) of the threads this session may be told of, the latest written first; whether only the
+    first that is a thread counts). A session in a zone is told of that zone's threads alone, those it started in or wrote
+    a file in. One at the root is told of the thread it wrote in last, and only when all it wrote in one zone."""
+    own = _zone_of(ws, folder, recover)
+    written = [w for w in (_zone_of(ws, p, recover) for _, p in reversed(session.writes)) if w]
+    if own is None:
+        if len({w[0].casefold() for w in written}) != 1:
+            return [], True
+    else:
+        started = _zone_of(ws, session.cwds[0], recover) if session.cwds else None
+        written = [w for w in written + ([started] if started else []) if w[0].casefold() == own[0].casefold()]
     seen: Dict[tuple, None] = {}
-    for path in [p for _, p in reversed(session.writes)] + list(session.cwds[:1]):
-        real = os.path.realpath(path)
-        if not recover.inside(recover.fold(real), recover.fold(root)):
-            continue
-        parts = Path(os.path.relpath(real, root)).parts
-        if len(parts) > 2 and parts[0] == "Zones":
-            inside_thread = len(parts) > 4 and parts[3] == "Threads"
-            seen[(parts[1], parts[2], parts[4] if inside_thread else "")] = None
-    return list(seen)[:8]
+    for parts in written:
+        if len(parts) > 1:
+            inside_thread = len(parts) > 3 and parts[2] == "Threads"
+            seen[(parts[0], parts[1], parts[3] if inside_thread else "")] = None
+    return list(seen)[:8], own is None
 
 
 def after_compaction(payload: dict, ws: Optional[Path] = None, env=None) -> str:
@@ -917,11 +931,17 @@ def after_compaction(payload: dict, ws: Optional[Path] = None, env=None) -> str:
     session = rs.parse_claude(path, (recover.brief(d) for d in rs.records(path)))
     found = recover.Found("claude-code", str(path), session, None)
     best = None
-    for zone, project, thread in _threads_of(ws, session, recover):
+    threads, last_only = _threads_of(ws, session, str(payload.get("cwd") or os.getcwd()), recover)
+    for zone, project, thread in threads:
         try:
             target = recover.Target(ws, zone, project, thread)
             if not target.takes_one():
                 continue
+            if last_only:
+                changed = recover.last_change(found, target)
+                if changed and changed > target.confirmed():
+                    best = (changed, target)
+                break
             changed = recover.last_change(found, target)
             if changed and changed > target.confirmed() and (best is None or changed > best[0]):
                 best = (changed, target)
@@ -979,14 +999,14 @@ def offer_compaction(ws: Path, home: Optional[Path] = None) -> bool:
     """True where Claude Code has this workspace's other hooks and not the one after a compaction: the update offers it,
     and never adds it."""
     home = Path(home) if home is not None else Path.home()
-    mine = str(ws / "System" / "tools" / "notifications.py")
+    mine = os.path.realpath(str(Path(ws) / "System" / "tools" / "notifications.py"))
     try:
         table = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8")).get("hooks")
     except (OSError, ValueError, AttributeError):
         return False
     if not isinstance(table, dict):
         return False
-    has = lambda event: any(_ours(e) == mine for e in (table.get(event) if isinstance(table.get(event), list) else []))
+    has = lambda event: any(_ours(e) and os.path.realpath(_ours(e)) == mine for e in (table.get(event) if isinstance(table.get(event), list) else []))
     return all(has(e) for e in CLAUDE_HOOKS) and not has(AFTER_COMPACTION)
 
 

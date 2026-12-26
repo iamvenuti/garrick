@@ -411,7 +411,77 @@ class FilesThatDoHarm(Files):
         fine = {"ppt/media/image1.png": b"\x89PNG\r\n\x1a\n<!DOCTYPE in a comment", "ppt/media/image2.svg": b'<svg xmlns="http://www.w3.org/2000/svg"/>', "ppt/embeddings/a.bin": b"", "b.emf": b"\1\0\0\0l\0", "c.bin": bytes(5000)}
         out = one_slide(self.root, made.with_parts(deck, **fine), 1)[0]
         with zipfile.ZipFile(io.BytesIO(out)) as z:
+            fine["ppt/media/image2.svg"] = b"<?xml version='1.0' encoding='utf-8'?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" />"      # made again (0.109.0)
             self.assertEqual(fine, {n: z.read(n) for n in fine})
+
+    TYPED = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n'
+    REFUSED = "No picture of that slide could be made here. Its text can still be read."
+
+    def with_types(self, defaults, **parts):
+        """The deck with these parts, and the list of content types that names their endings."""
+        import io
+        import zipfile
+        deck = made.deck()
+        types = zipfile.ZipFile(io.BytesIO(deck)).read("[Content_Types].xml").decode("utf-8")
+        more = "".join('<Default Extension="%s" ContentType="%s"/>' % d for d in defaults.items())
+        return made.with_parts(deck, **dict({n: b if isinstance(b, bytes) else b.encode("utf-8") for n, b in parts.items()},
+                                            **{"[Content_Types].xml": types.replace("<Default", more + "<Default", 1)}))
+
+    def drawn(self, data):
+        import io
+        import zipfile
+        out = one_slide(self.root, data, 1)[0]
+        return out if isinstance(out, str) else {n: zipfile.ZipFile(io.BytesIO(out)).read(n) for n in zipfile.ZipFile(io.BytesIO(out)).namelist()}
+
+    def svg(self, body, typed=None, name="ppt/media/image1.svg"):
+        text = (self.TYPED if typed is None else typed) + '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 9 9">%s</svg>' % body
+        got = self.drawn(self.with_types({"svg": "image/svg+xml", "png": "image/png"}, **{name: text}))
+        return got if isinstance(got, str) else got[name].decode("utf-8")
+
+    def test_an_svg_picture_with_the_usual_document_type_is_handed_on_without_it(self):
+        said = self.svg('<title>Pallets</title><metadata><rdf:RDF xmlns:rdf="urn:r" rdf:about="http://a.example/x"/></metadata><style>/* c */ .a{fill:#f00;stroke:url(#g)}</style>'
+                        '<defs><linearGradient id="g" xlink:href="#h"><stop offset="0" stop-color="red"/></linearGradient></defs><g class="a" onclick="go()" data-name="x">'
+                        '<path d="M0,0 L9,9z" transform="matrix(1 0 0 1 0 0)" style="fill:url(#g);-inkscape-font-specification:Arial"/><use href="#g"/></g>'
+                        '<text x="1">Two <tspan>words</tspan> here</text><image href="data:image/png;base64,iVBORw0KGgo="/>')
+        self.assertNotEqual(self.REFUSED, said)
+        for kept in ('d="M0,0 L9,9z"', "stroke:url(#g)", 'xlink:href="#h"', 'href="#g"', "Two <", ">words<", " here<", "data:image/png;base64,iVBORw0KGgo="):
+            self.assertIn(kept, said)
+        for gone in ("DOCTYPE", "w3.org/Graphics", "a.example", "onclick", "data-name", "inkscape", "Pallets"):
+            self.assertNotIn(gone, said)
+
+    def test_an_svg_picture_that_names_something_outside_itself_is_not_handed_on(self):
+        out = "http://a.example/x"
+        for typed in ("", None):
+            for body in ('<image href="%s.png"/>' % out, '<image xlink:href="file:///etc/hosts"/>', '<image href="data:image/svg+xml;base64,PHN2Zy8+"/>', '<use href="other.svg#a"/>',
+                         '<use href="//a.example/x#a"/>', '<rect fill="url(%s#a)"/>' % out, "<rect style=\"fill:url('%s')\"/>" % out, '<rect style="fill:u\\72l(%s)"/>' % out,
+                         '<rect style="background:url(%s)"/>' % out, "<style>@import '%s';</style>" % out, "<style>@import url(%s);.a{fill:red}</style>" % out,
+                         "<style>@font-face{font-family:x;src:url(%s)}</style>" % out, "<style>.a{fill:url(%s)}</style>" % out, "<style>.a{fill:\\75rl(%s)}</style>" % out,
+                         "<style>.a{fill:red}<!-- --></style>@import" + '<script href="%s"/>' % out, "<script>fetch('%s')</script>" % out, '<foreignObject><p xmlns="http://www.w3.org/1999/xhtml"/></foreignObject>',
+                         '<a href="%s"><rect/></a>' % out, '<set attributeName="href" to="%s"/>' % out, '<use href="#a"><animate attributeName="href" values="%s"/></use>' % out,
+                         '<filter><feImage href="%s"/></filter>' % out, '<rect filter="src(%s)"/>' % out, '<rect fill="image-set(\'%s\' 1x)"/>' % out, "<cursor/>", "<unknown/>",
+                         '<rect xmlns=""/>', "&x;", "<g>"):
+                self.assertEqual(self.REFUSED, self.svg(body, typed), (typed, body))
+        for typed in ('<!DOCTYPE svg [<!ENTITY x "y">]>', '<!DOCTYPE svg SYSTEM "%s" [<!ENTITY %% p SYSTEM "%s"> %%p;]>' % (out, out), "<!DOCTYPE svg []>"):
+            self.assertEqual(self.REFUSED, self.svg("<rect/>", typed), typed)
+        self.assertNotIn("a.example", self.svg('<rect/>', '<?xml-stylesheet href="%s"?>' % out))
+        self.assertNotIn("a.example", self.svg('<g xml:base="%s"><use href="#a"/></g>' % out))
+
+    def test_an_svg_is_known_by_its_first_element_whatever_it_is_called(self):
+        bad = '<svg xmlns="http://www.w3.org/2000/svg"><image href="http://a.example/x"/></svg>'
+        for name, kind in (("ppt/media/a.png", "image/png"), ("ppt/media/a.bin", "application/octet-stream"), ("ppt/media/a.txt", "text/plain"), ("ppt/media/a.mp4", "video/mp4"),
+                           ("ppt/media/a.xml", "application/xml"), ("ppt/media/a.svg", "image/png")):
+            for body in (bad, bad.replace("<svg xmlns", "<s:svg xmlns:s").replace("<image", "<s:image").replace("</svg", "</s:svg"), "\ufeff \n" + bad, bad.encode("utf-16")):
+                ending = {} if name.endswith(".xml") else {name.rpartition(".")[2]: kind}
+                self.assertEqual(self.REFUSED, self.drawn(self.with_types(ending, **{name: body})), (name, body[:30]))
+
+    def test_a_film_and_words_that_open_with_a_sign_are_handed_on_as_they_are(self):
+        fine = {"ppt/media/a.mp4": b"\x00\x00\x00\x3cftypisom" + bytes(60), "ppt/media/a.txt": b"<3 pallets", "ppt/media/b.txt": b"<note>x</note>"}
+        got = self.drawn(self.with_types({"mp4": "video/mp4", "txt": "text/plain"}, **fine))
+        self.assertNotEqual(self.REFUSED, got)
+        self.assertEqual(fine, {n: got[n] for n in fine})
+        for name, kind, body in (("a.txt", "text/plain", "<!DOCTYPE w><w/>"), ("a.mp4", "video/mp4", '<w/>'.encode("utf-32-be")), ("a.txt", "text/plain", '<w/>'.encode("utf-32")),
+                                 ("a.dat", "application/x+xml", "<!DOCTYPE w><w/>"), ("a.txt", "text/plain", '<?xml version="1.0" encoding="gb2312"?><!DOCTYPE w><w/>')):
+            self.assertEqual(self.REFUSED, self.drawn(self.with_types({name[2:]: kind}, **{name: body})), (name, body))
 
     def test_a_deck_that_unpacks_to_too_much_for_a_picture_is_still_read(self):
         big = {"ppt/media/film%d.bin" % n: bytes(50 * 1024 * 1024) for n in range(2)}
@@ -504,6 +574,18 @@ class APictureOfASlide(Files):
     def test_the_slide_asked_for_is_drawn_a_hidden_one_too(self):
         self.put_file("Deck.pptx", made.deck(hidden=(3,)))
         self.assertEqual(["red", "green", "blue"], [self.colour(self.picture("Deck.pptx", slide=n)) for n in (1, 2, 3)])
+
+    def test_a_slide_with_an_svg_picture_is_drawn(self):
+        """A slide that links to an SVG picture with the document type that drawing programs write: v0.108.0 made no picture of any slide of it."""
+        import io
+        import zipfile
+        deck = made.deck(more='<Relationship Id="rId5" Type="%s/image" Target="../media/image1.svg"/>' % made.R)
+        z = zipfile.ZipFile(io.BytesIO(deck))
+        svg = ('<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+               '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><rect width="90" height="90" fill="#00f"/></svg>')
+        types = z.read("[Content_Types].xml").decode().replace("<Default", '<Default Extension="svg" ContentType="image/svg+xml"/><Default', 1)
+        self.put_file("Drawn.pptx", made.with_parts(deck, **{"ppt/media/image1.svg": svg.encode(), "[Content_Types].xml": types.encode()}))
+        self.assertEqual("green", self.colour(self.picture("Drawn.pptx", slide=2)))
 
     def test_a_slide_that_is_not_there_and_a_file_that_is_no_deck(self):
         self.put_file("Deck.pptx", made.deck())

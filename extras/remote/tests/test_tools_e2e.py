@@ -449,7 +449,7 @@ class ASession(RealTools):
         self.assertEqual("needs_confirmation", self.call(token, "session_start", zone="Home", project="Cedar", thread="Kitchen")["error"])
         self.assertEqual([], self.calls())
         on = self.call(token, "session_start", zone="Home", project="Cedar", thread="Kitchen", confirmation=shown["confirmation"])
-        self.assertEqual((False, "started", "Open Kitchen in Cedar"), (on["refused"], on.get("state"), on.get("first")), on)
+        self.assertEqual((False, "started", "Open \u201cKitchen\u201d in \u201cCedar\u201d"), (on["refused"], on.get("state"), on.get("first")), on)
         one, = self.calls()
         self.assertEqual((["--permission-mode", "manual", "--remote-control", "Home, Kitchen"], str(Path(self.ws).resolve() / "Zones" / "Home")), (one["argv"], one["cwd"]))
         self.assertNotIn("must-not-reach-it", json.dumps(one["env"]))

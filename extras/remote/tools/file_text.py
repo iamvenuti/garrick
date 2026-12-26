@@ -391,9 +391,186 @@ def inside_only(ex, body: bytes) -> bytes:
     return ex.ET.tostring(out, encoding="utf-8", xml_declaration=True)
 
 
+# An SVG picture is made again from what is listed here and nothing else, so that what is handed on names nothing outside itself. What draws nothing (a title, an
+# editor's own notes) is left out; anything else that is not on the list gets no picture of the slide.
+SVG, XLINK, XMLNS = "{http://www.w3.org/2000/svg}", "{http://www.w3.org/1999/xlink}", "{http://www.w3.org/XML/1998/namespace}"
+SVG_DRAWN = frozenset("""svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textPath image linearGradient radialGradient stop pattern
+    clipPath mask marker style filter feBlend feColorMatrix feComponentTransfer feComposite feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur
+    feMerge feMergeNode feMorphology feOffset""".split())
+SVG_SAID = frozenset(("title", "desc", "metadata"))                  # words about the picture, which are not drawn
+SVG_WORDS = frozenset(("text", "tspan", "textPath"))
+SVG_STYLES = frozenset("""alignment-baseline baseline-shift clip-path clip-rule color color-interpolation color-interpolation-filters display dominant-baseline fill
+    fill-opacity fill-rule filter flood-color flood-opacity font-family font-size font-stretch font-style font-variant font-weight isolation kerning letter-spacing
+    marker-end marker-mid marker-start mask mask-type mix-blend-mode opacity overflow paint-order shape-rendering stop-color stop-opacity stroke stroke-dasharray
+    stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width text-anchor text-decoration text-rendering transform-origin
+    vector-effect visibility white-space word-spacing writing-mode""".split())
+SVG_ATTRIBUTES = SVG_STYLES | frozenset("""amplitude class clipPathUnits cx cy d dx dy exponent filterUnits fr fx fy gradientTransform gradientUnits height id in in2
+    intercept k1 k2 k3 k4 lengthAdjust markerHeight markerUnits markerWidth maskContentUnits maskUnits mode offset operator orient pathLength patternContentUnits
+    patternTransform patternUnits points preserveAspectRatio primitiveUnits r radius refX refY result rotate rx ry slope spreadMethod startOffset stdDeviation
+    tableValues textLength transform type values version viewBox width x x1 x2 y y1 y2""".split())
+SVG_CALLS = frozenset("matrix translate scale rotate skewX skewY rgb rgba hsl hsla".split())
+SVG_HERE = re.compile(r"""url\(\s*(["']?)#[\w.:-]+\1\s*\)""")
+SVG_VALUE = re.compile(r"""[\w\s.,;%#+()'"!*&-]*""")
+SVG_PICTURE = re.compile(r"data:image/(?:png|jpeg|jpg|gif);base64,[A-Za-z0-9+/=\s]+")
+CSS_RULE = re.compile(r"([\w\s.,#*>-]+)\{([^{}]*)\}")
+
+
+def svg_value(text: str) -> str:
+    """A value that can name only a thing in the same picture, or nothing."""
+    rest = SVG_HERE.sub(" ", text)
+    if not SVG_VALUE.fullmatch(rest) or any(f not in SVG_CALLS for f in re.findall(r"([\w-]*)\s*\(", rest) if f):
+        raise Say(NO_PICTURE)
+    return text
+
+
+def svg_style(text: str) -> str:
+    """The declarations of a style that are on the list."""
+    out = []
+    for one in text.split(";"):
+        name, colon, value = one.partition(":")
+        if colon and name.strip().lower() in SVG_STYLES:
+            out.append("%s:%s" % (name.strip().lower(), svg_value(value.strip())))
+        elif re.search(r"url|import|expression|\\|@", one, re.I):
+            raise Say(NO_PICTURE)
+    return ";".join(out)
+
+
+def svg_sheet(text: str) -> str:
+    """A style element, when it is plain rules and nothing else: no rule that starts with @, and no escape."""
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    if CSS_RULE.sub("", text).strip():
+        raise Say(NO_PICTURE)
+    return "".join("%s{%s}" % (" ".join(who.split()), svg_style(what)) for who, what in CSS_RULE.findall(text))
+
+
+def svg_made_again(ex, body: bytes) -> bytes:
+    """The same picture from the elements, attributes and values on the lists. A document type goes: the line that programs write names a file on the web, and
+    nothing here asks for it. One with declarations of its own, an entity's place, gets no picture."""
+    if opening(body)[1] == "declares":
+        raise Say(NO_PICTURE)
+    try:
+        root = ex.ET.fromstring(body)                               # an entity that is not XML's own is an error here
+    except (ex.ET.ParseError, ValueError, LookupError):
+        raise Say(NO_PICTURE)
+
+    def again(old):
+        name = old.tag[len(SVG):]
+        new = ex.ET.Element(old.tag)
+        for key, value in old.attrib.items():
+            if key in ("href", XLINK + "href"):
+                if not re.fullmatch(r"\s*#[\w.:-]+\s*", value) and not (name == "image" and SVG_PICTURE.fullmatch(value.strip())):
+                    raise Say(NO_PICTURE)
+                new.set(key, value)
+            elif key == "style":
+                new.set(key, svg_style(value))
+            elif key in SVG_ATTRIBUTES:
+                new.set(key, svg_value(value))
+            elif key == XMLNS + "space" and value in ("default", "preserve"):
+                new.set(key, value)
+        if name == "style":
+            if len(old):
+                raise Say(NO_PICTURE)
+            new.text = svg_sheet(old.text or "")
+            return new
+        words = name in SVG_WORDS
+        new.text = old.text if words else None
+        for child in old:
+            tag = child.tag if isinstance(child.tag, str) else ""
+            if tag.startswith(SVG) and tag[len(SVG):] in SVG_DRAWN:
+                made = again(child)
+                new.append(made)
+                made.tail = child.tail if words else None
+                continue
+            if not tag.startswith("{") or tag.startswith(SVG) and tag[len(SVG):] not in SVG_SAID:
+                raise Say(NO_PICTURE)
+            if words and child.tail:                               # what stood after a part that is left out
+                if len(new):
+                    new[-1].tail = (new[-1].tail or "") + child.tail
+                else:
+                    new.text = (new.text or "") + child.tail
+        return new
+    if root.tag != SVG + "svg":
+        raise Say(NO_PICTURE)
+    ex.ET.register_namespace("", SVG[1:-1])
+    ex.ET.register_namespace("xlink", XLINK[1:-1])
+    return ex.ET.tostring(again(root), encoding="utf-8", xml_declaration=True)
+
+
+def opening(data: bytes) -> tuple:
+    """(the name of the first element or "", "none", "names" or "declares": its document type, whether anything was wrong before the element). `declares` is one
+    with declarations inside it."""
+    got, typed = [], ["none"]
+
+    class Done(Exception):
+        pass
+
+    def first(name, *_):
+        got.append(name)
+        raise Done()
+
+    def doctype(name, system, public, inside):
+        typed[0] = "declares" if inside else "names"
+    p = expat.ParserCreate(namespace_separator="}")
+    p.StartDoctypeDeclHandler, p.StartElementHandler = doctype, first
+    try:
+        p.Parse(data, True)
+    except Done:
+        return got[0], typed[0], ""
+    except expat.ExpatError as e:
+        return "", typed[0], "unknown" if e.code == expat.errors.codes[expat.errors.XML_ERROR_UNKNOWN_ENCODING] else "broken"
+    except (ValueError, LookupError):
+        return "", typed[0], "unknown"
+    return "", typed[0], "broken"
+
+
+def kinds(ex, z: zipfile.ZipFile):
+    """name -> what the file's own list of content types calls that part, in small letters, or "" for one it does not name."""
+    info = next((i for i in z.infolist() if i.filename.lower() == "[content_types].xml"), None)
+    if info is None:
+        raise Say(DAMAGED)
+    body = z.read(info)
+    no_doctype(body)
+    by_end, by_name = {}, {}
+    for el in ex.ET.fromstring(body):
+        kind = (el.get("ContentType") or "").split(";")[0].strip().lower()
+        if el.get("Extension"):
+            by_end[el.get("Extension").lower()] = kind
+        elif el.get("PartName"):
+            by_name[el.get("PartName").lstrip("/").lower()] = kind
+    return lambda name: by_name.get(name.lower()) or by_end.get(name.lower().rpartition("/")[2].rpartition(".")[2] if "." in name.rpartition("/")[2] else "") or ""
+
+
+# The first box of a film (MP4, MOV): its length, then its name. No XML in any encoding opens so.
+FILM = re.compile(rb"\x00[\x00-\xff]{3}(?:ftyp|moov|mdat|wide|free|skip|pnot)")
+# A tag in an encoding that keeps the letters as they are: what an XML reader finds wrong in it, any other finds wrong too.
+PLAIN_TAG = re.compile(rb"(?:\xef\xbb\xbf)?[ \t\r\n]*<[^\x00]")
+
+
+def handed_on(ex, name: str, kind: str, body: bytes) -> bytes:
+    """A part as the drawing program gets it, or the refusal. The parts the list of content types calls XML, and the ones it does not name, have no document type.
+    An SVG picture is known by its own first element, whatever its name or type says, and is made again."""
+    named_xml = name.endswith((".xml", ".rels", ".vml"))
+    called_svg = kind == "image/svg+xml" or name.endswith(".svg")
+    if not (named_xml or called_svg or kind.endswith("/xml") or kind.endswith("+xml") or OPENS_A_TAG.match(body)):
+        return body
+    first, typed, wrong = opening(body)
+    if called_svg or first.rpartition("}")[2].lower() == "svg":
+        return svg_made_again(ex, body)
+    if named_xml:
+        no_doctype(body)
+        return body
+    if kind and not kind.endswith(("/xml", "+xml")) and typed == "none":      # a kind of its own: a film, or words that open with <
+        if FILM.match(body) or first or wrong == "broken" and PLAIN_TAG.match(body):
+            return body
+        raise Say(NO_PICTURE)
+    if first and typed == "none":
+        return body
+    raise Say(NO_PICTURE)
+
+
 def one_slide(data: bytes, ex, number: int, to) -> None:
     """Writes to `to`, a file or a path, the same presentation with one slide in its list, so that the first slide drawn is the one asked for.
-    Every link to something outside the file is taken out, and no part with a document type is handed on."""
+    Every link to something outside the file is taken out, no part with a document type is handed on, and an SVG picture is made again (`handed_on`)."""
     z = package(data)
     if sum(i.file_size for i in z.infolist()) > COPY_LIMIT:
         raise Say(LARGE_PICTURE)
@@ -408,16 +585,11 @@ def one_slide(data: bytes, ex, number: int, to) -> None:
             raise Say(NO_SLIDE)
         text = text[:lst.start(2)] + ids[number - 1] + text[lst.end(2):]
         slide = next((found[r][1] for r in re.findall(r'\b\w+:id="([^"]+)"', ids[number - 1]) if r in found), "")
+        kind = kinds(ex, z)
         with zipfile.ZipFile(to, "w") as new:
             for info in z.infolist():
-                body, name = z.read(info), info.filename.lower()
-                if name.endswith((".xml", ".rels", ".vml")):
-                    no_doctype(body)
-                elif OPENS_A_TAG.match(body):                              # the list of content types can call a part of any name XML
-                    try:
-                        no_doctype(body)
-                    except Say:
-                        raise Say(NO_PICTURE)
+                name = info.filename.lower()
+                body = handed_on(ex, name, kind(name), z.read(info))
                 if info.filename == main:
                     body = text.encode("utf-8")
                 elif name.endswith(".rels"):

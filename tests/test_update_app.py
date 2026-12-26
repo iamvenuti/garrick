@@ -86,9 +86,19 @@ class Case(tu.ExtrasCase):
 
     def start(self, app=None, argv=("600",), **kw):
         """A process whose command is the app's own program, as macOS starts it."""
-        p = subprocess.Popen([str((app or self.app) / "Contents/MacOS/Garrick")] + list(argv), executable="/bin/sleep", **kw)
+        program = str((app or self.app) / "Contents/MacOS/Garrick")
+        p = subprocess.Popen([program] + list(argv), executable="/bin/sleep", **kw)
         self.addCleanup(self.end, p)
+        self.listed(p, program)
         return p
+
+    def listed(self, p, program):
+        """Wait until the stand-in shows in the process list under `program`, as update.py reads it. One that has ended already,
+        as `sleep` does with a word it refuses, is not waited for."""
+        until = time.monotonic() + 30
+        while p.poll() is None and not update.processes().get(p.pid, (0, ""))[1].startswith(program):
+            self.assertLess(time.monotonic(), until, "the stand-in never showed in the process list")
+            time.sleep(0.05)
 
     def end(self, p):
         if p.poll() is None:

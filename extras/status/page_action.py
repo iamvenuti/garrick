@@ -1307,7 +1307,7 @@ def copies_note(nc, zone: Path, rel, most=None):
     return n
 
 
-def write_texts(ws: Path, zone: Path, changes: list, message: str) -> str:
+def write_texts(ws: Path, zone: Path, changes: list, message: str, *, wall: Optional[str]) -> str:
     """Write, make and delete notes as one commit through the zone's hook: (path from the zone, the bytes before or None, the bytes after or
     None) each. When the commit is refused every file goes back, if each still holds what this wrote. Returns the commit."""
     with tools_path(ws):
@@ -1353,7 +1353,6 @@ def write_texts(ws: Path, zone: Path, changes: list, message: str) -> str:
     unstage_after_lock(zone, *rels)
     if not ours:
         raise Refused("not committed: %s. A note was edited meanwhile, so it was left as it is" % why)
-    wall = wall_refusal(ws)
     if wall and WALL_LINE.match(why):
         raise Refused(wall)
     raise Refused("not committed, so nothing changed: %s" % why)
@@ -1387,7 +1386,7 @@ def note_copy(ws: Path, req: dict) -> dict:
             text = nc.draft(of, via, stamp, mark).encode("utf-8")
         except nc.No as e:
             raise Refused(str(e))
-        commit_id = write_texts(ws, zone, [(new, None, text)], "%s: draft copy, %s" % (zone.name, name[:-3]))
+        commit_id = write_texts(ws, zone, [(new, None, text)], "%s: draft copy, %s" % (zone.name, name[:-3]), wall=wall_refusal(ws))
     return {"say": "Made a draft copy: %s. The original is as it was. The owner settles the draft at the Mac." % name[:-3], "commit": commit_id, "logged": "a draft copy"}
 
 
@@ -1407,7 +1406,7 @@ def note_edit(ws: Path, req: dict) -> dict:
             new = nc.edited(n, text, passage, remote_origin()[1])
         except nc.No as e:
             raise Refused("%s Nothing was changed." % e)
-        commit_id = write_texts(ws, zone, [(rel, n.data, new.encode("utf-8"))], "%s: note changed, %s" % (zone.name, n.path.stem))
+        commit_id = write_texts(ws, zone, [(rel, n.data, new.encode("utf-8"))], "%s: note changed, %s" % (zone.name, n.path.stem), wall=wall_refusal(ws))
     return {"say": "Changed %s." % n.path.stem, "commit": commit_id, "logged": "a note was changed"}
 
 
@@ -1468,7 +1467,7 @@ def copy_settle(ws: Path, req: dict, today: dt.date) -> dict:
         else:
             changes = [(rel, copy.data, None)]
             message, said = "%s: discarded the draft copy %s" % (zone.name, name), "Discarded the draft %s. The original is as it was." % name
-        commit_id = write_texts(ws, zone, changes, message)
+        commit_id = write_texts(ws, zone, changes, message, wall=wall_refusal(ws))
     return {"say": said, "commit": commit_id, "undo": {"verb": "copy-undo", "zone": zone.name, "commit": commit_id}}
 
 
@@ -1504,7 +1503,7 @@ def copy_undo(ws: Path, req: dict) -> dict:
             if then is None or before is None or now.data != then:
                 raise Refused(UNDO_COPY)
             changes.append((rel, now.data, before))
-        made = write_texts(ws, zone, changes, "%s: brought back the draft copy %s" % (zone.name, Path(gone[0]).stem))
+        made = write_texts(ws, zone, changes, "%s: brought back the draft copy %s" % (zone.name, Path(gone[0]).stem), wall=wall_refusal(ws))
     return {"say": "Put back. The draft is open again.", "commit": made}
 
 

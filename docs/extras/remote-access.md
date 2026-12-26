@@ -362,6 +362,10 @@ Each of them blocks the very next call. They do not take back what an assistant 
 
 If the Mac is off or asleep, you see the assistant's own error, not a sentence from Garrick. Nothing in Garrick can answer for an absent host. A laptop sleeps when its lid is shut. After a power cut, a Mac with FileVault serves nothing until someone logs in at it. The service starts at login and keeps running while remote access is on. The start-up file names Garrick.app as the app it belongs to, so that macOS can list the service under Garrick, and not under *python3*, in *Login Items & Extensions* and in its notice about background activity.
 
+## What is not verified yet
+
+- **Correcting a note from a phone.** The tests make, change and settle drafts through the service's own tools. Nobody has yet said "correct that note" on a real phone, or counted how many times the assistant's app asks.
+
 ## Known limits
 
 - **The caller's address.** Whether a relay passes it on is treated as not known, so the sign-in limits cannot rely on it: behind a relay all callers count as one. With an address of your own, passing it on is off by default.

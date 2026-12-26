@@ -25,7 +25,7 @@ class TestWorkHosts(unittest.TestCase):
         swift = app_source.read(HERE / "app")
         self.assertIn("window.GarrickReads=true;", swift)
         self.assertIn("injectionTime: .atDocumentStart", swift)               # before the page's own scripts
-        self.assertIn('["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look"].contains(request["verb"] as? String ?? "")', swift)  # no toast, no rebuild
+        self.assertIn('["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look", "copy-look"].contains(request["verb"] as? String ?? "")', swift)  # no toast, no rebuild
         self.assertNotIn("window.GarrickReadsMemory=true;", swift)          # 0.97.0 (P7b): Settings › Memory is the app's own, no page reads for it
         self.assertIn("window.GarrickReadsNotes=true;", swift)                # Explore's Preview (#206)
 

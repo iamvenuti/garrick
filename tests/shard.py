@@ -337,9 +337,6 @@ for _key in ("template/System/tools/recover.py", "template/System/tools/recall_s
              "template/System/tools/wrap_lock.py", "template/System/skills/threads/reference/open.md", "tests/recover_fixture.py",
              "tests/old_recall_sessions_01070.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recover"]
-# recall-01090 (#932): the update offers the hook after a compaction.
-for _key in ("update.py", "tests/test_update_compaction.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

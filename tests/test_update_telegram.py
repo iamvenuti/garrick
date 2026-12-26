@@ -325,12 +325,12 @@ class TestAServiceThatStaysAsItIs(Case):
         before = self.start()
         self.write_config(self.base / "other")
         self.unchanged(before)
-        self.assertEqual([], self.verbs())
+        self.assertEqual(set(), set(self.verbs()) - {"print"})          # read, never touched
 
     def test_not_installed(self):
         (self.base / "home" / "Library" / "LaunchAgents" / (LABEL + ".plist")).unlink()
         self.unchanged(None)
-        self.assertEqual([], self.verbs())
+        self.assertEqual(set(), set(self.verbs()) - {"print"})
 
     def test_nothing_it_loads_changed(self):
         before = self.start()

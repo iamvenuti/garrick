@@ -469,7 +469,9 @@ def plan(root, zones=None):
             "recorded": recorded, "listed": listed, "extras": extras,
             "allowlist": allowlist(root, zones), "names": names_study(root, actions),
             "renames": old_jobs(root) if "jobs" in extras and on_mac() else [],
-            "compaction_new": compaction_new(root)}
+            "compaction_new": compaction_new(root),
+            "logins": login_names(root, {str(root / p) for kind in ("add", "replace") for p in actions[kind]
+                                         if p.startswith("System/jobs/launchers/")}) if on_mac() else {}}
 
 
 def names_study(root, actions=None):
@@ -682,6 +684,7 @@ def report(p, applied=None):
         lines += ["", "Then%s:" % (", with --apply" if applied is None else "")]
         lines += ["  - " + what + "." for what in steps]
     lines += say_renames(p.get("renames"))
+    lines += say_logins(p.get("logins"))
     offer = compaction_offer(p)
     if offer:
         lines += ["", offer]
@@ -1359,6 +1362,8 @@ def apply(root, p, only=None, today=None):
         except (UpdateError, OSError) as exc:
             unstamped = str(exc)
     then = run_steps(next_steps(root, p, done))
+    if on_mac():
+        p["logins"] = login_names(root)         # against the files as they are now
     if merged:          # an app from before 0.105.0 has no list of merges and draws this line; it asks nothing, so the short report has none
         then.append(MERGED_LINE + "%s: %s. To take one back, say \u201cwhat did the update merge?\u201d to your assistant."
                     % ("1 file" if len(merged) == 1 else "%d files" % len(merged), ", ".join(sorted(merged))))
@@ -1680,6 +1685,7 @@ def say_applied(p, result):
         lines.append("System/garrick-version.json now records %s." % say_commit(p["to"]))
     lines += [x for x in result.get("then") or [] if not x.startswith(MERGED_LINE)]       # the list above has them, each with what was merged
     lines += say_renames(p.get("renames"))
+    lines += say_logins(p.get("logins"))
     offer = NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p)
     if offer:
         lines.append(offer)
@@ -1780,6 +1786,10 @@ def short_report(p, result, only=None):
             ("1 scheduled job runs", "works", "it") if n == 1 else ("%d scheduled jobs run" % n, "work", "them")))
     if NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p):
         need(COMPACT_OFFER)
+    n = len((p.get("logins") or {}).get("offers") or [])
+    if n:
+        need("%s as python3 in Login Items. Ask your assistant to give %s Garrick's name." % (
+            ("1 scheduled job still shows", "it") if n == 1 else ("%d scheduled jobs still show" % n, "them")))
     finished = not (result["problems"] or result.get("unstamped") or groups.get("refused"))
     number = release_of(REPO)
     line = ("The update did not finish." if not finished else "The files you named are updated." if only is not None else
@@ -2087,6 +2097,163 @@ def say_renames(renames):
                      "(#276). A job of your own that did either can go: put the checks it ran in "
                      "System/jobs/nightly.local, make that file executable, and unload your job. "
                      "The update does not touch your own jobs.")
+    return lines
+
+
+# --------------------------------------------------------------------------- names in Login Items (#995)
+
+LOGIN_PYTHON = "/usr/bin/python3"       # what Garrick's plists started before each got a launcher; no other program is replaced
+LOGIN_WARNING = ("Before you change anything: macOS may ask again for access to a folder, or refuse it, for a job that starts through "
+                 "the launcher. If a job stops working, run its lines under \u201cTo go back\u201d, which put python3 back.")
+# One string is replaced, the first of ProgramArguments, and every other byte of the plist stays. F and T are the string there and
+# the one to put in its place.
+LOGIN_EDIT = r"perl -0pi -e 's{(<key>ProgramArguments</key>\s*<array>\s*<string>)\Q$ENV{F}\E(</string>)}{$1$ENV{T}$2}'"
+
+
+def shipped_jobs():
+    """{job: its ProgramArguments as this Garrick ships them} of every plist in extras/jobs/launchd."""
+    found = {}
+    for path in sorted((JOBS_SOURCE / "launchd").glob("garrick.*.plist")):
+        try:
+            with path.open("rb") as f:
+                found[path.name[len("garrick."):-len(".plist")]] = [str(a) for a in plistlib.load(f)["ProgramArguments"]]
+        except Exception:
+            continue
+    return found
+
+
+def xml_text(value):
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def can_swap(raw, old, new):
+    """Whether LOGIN_EDIT turns `raw`, a plist's bytes, into the same plist with `new` as its first argument: read back, to be sure."""
+    pattern = rb"(<key>ProgramArguments</key>\s*<array>\s*<string>)" + re.escape(xml_text(old).encode("utf-8")) + rb"(</string>)"
+    edited, n = re.subn(pattern, lambda m: m.group(1) + xml_text(new).encode("utf-8") + m.group(2), raw, count=1)
+    try:
+        before, after = plistlib.loads(raw), plistlib.loads(edited)
+        before["ProgramArguments"][0] = new
+        return n == 1 and before == after
+    except Exception:
+        return False
+
+
+def login_job(root, args):
+    """(job, launcher path) when `args` run one of Garrick's own jobs for this workspace, else None. A job of the user's own, and
+    one of Garrick's names with another script, is not one."""
+    jobs = shipped_jobs()
+    at = next((i for i, a in enumerate(args) if a.endswith("job.py")), None)
+    if at is not None and at + 1 < len(args) and same_place(Path(args[at]).parent, root / "System" / "jobs"):
+        job = args[at + 1]
+        want = jobs.get(job)
+        if not want or "--" not in want or "--" not in args[at:]:
+            return None
+        script = Path(want[want.index("--") + 2]).name
+        if script not in [Path(a).name for a in args[args.index("--", at) + 1:]]:
+            return None
+        return job, root / "System" / "jobs" / "launchers" / Path(want[0]).name
+    return None
+
+
+def login_names(root, coming=()):
+    """What the update says of the names in Login Items: {"offers": [...], "stay": [sentence]}, for each plist in
+    ~/Library/LaunchAgents that runs one of Garrick's jobs for this workspace. `coming` are the launchers this update is about to
+    write. Reads, and asks launchctl only whether a job is loaded; writes nothing and runs none of the commands."""
+    folder = launch_agents()
+    out = {"offers": [], "stay": []}
+    if not folder.is_dir():
+        return out
+    renaming = {r["plist"] for r in old_jobs(root)}
+    services = {s["plist"]: s for s in telegram_services(root)}
+    program = launchctl_program()
+    for plist in sorted(folder.glob("*.plist")):
+        try:
+            raw = plist.read_bytes()
+            data = plistlib.loads(raw)
+            args = [str(a) for a in data["ProgramArguments"]]
+        except Exception:
+            continue
+        service = services.get(plist)
+        if service:
+            at = args.index(str(service["receiver"]))
+            job = "gr-telegram"
+            launcher = service["receiver"].parent.parent / "jobs" / "launchers" / Path(shipped_jobs()[job][0]).name
+        else:
+            found = login_job(root, args)
+            if not found:
+                continue
+            job, launcher = found
+            at = next(i for i, a in enumerate(args) if a.endswith("job.py"))
+        first = args[0]
+        name = plist.name
+        if first == str(launcher) or (Path(first).name == launcher.name and Path(first).is_file()):
+            continue
+        label = str(data.get("Label") or plist.stem)
+        if str(plist) in renaming:
+            out["stay"].append("%s has a new job name to take first; after that, the next update offers its Login Items name." % name)
+        elif first != LOGIN_PYTHON or at != 1:
+            out["stay"].append("%s runs %s with %s, not %s: it stays as it is." % (name, job, " ".join(args[:at]) or "nothing", LOGIN_PYTHON))
+        elif not (os.access(str(launcher), os.X_OK) or str(launcher) in coming):
+            out["stay"].append("%s: %s is not there, so it stays as it is. Bring that folder up to date, then update again." % (
+                name, launcher))
+        elif not can_swap(raw, first, str(launcher)):
+            out["stay"].append("%s is laid out in a way the lines below would not change safely: put %s in place of %s, the first "
+                               "string of ProgramArguments, by hand." % (name, launcher, LOGIN_PYTHON))
+        else:
+            loaded = None
+            if program:
+                r = launchctl_run(program, "print", "gui/%d/%s" % (os.getuid(), label))
+                loaded = {0: True, 113: False}.get(r.returncode) if r else None
+            out["offers"].append(login_offer(plist, label, launcher, loaded))
+    out["stay"] += loaded_without_plist(program, folder)
+    return out
+
+
+def login_offer(plist, label, launcher, loaded):
+    quoted = shlex.quote(str(plist))
+
+    def lines(old, new):
+        edit = "F=%s T=%s %s %s" % (shlex.quote(xml_text(old)), shlex.quote(xml_text(new)), LOGIN_EDIT, quoted)
+        if loaded is False:
+            return [edit]
+        return ["launchctl bootout gui/$(id -u)/%s" % shlex.quote(label), edit,
+                "launchctl bootstrap gui/$(id -u) %s" % quoted]
+    return {"plist": str(plist), "label": label, "name": launcher.name, "loaded": loaded,
+            "commands": lines(LOGIN_PYTHON, str(launcher)), "back": lines(str(launcher), LOGIN_PYTHON)}
+
+
+def loaded_without_plist(program, folder):
+    """The shipped labels that are loaded and have no plist left to change."""
+    said = []
+    for job in shipped_jobs() if program else ():
+        label = "garrick." + job
+        r = launchctl_run(program, "print", "gui/%d/%s" % (os.getuid(), label))
+        path = re.search(r"(?m)^\s*path = (.+)$", r.stdout) if r and r.returncode == 0 else None
+        if path and Path(path.group(1)).parent == folder and not Path(path.group(1)).exists():
+            said.append("%s is loaded, but its plist is gone: it keeps its old name until you copy the plist again." % label)
+    return said
+
+
+def say_logins(logins):
+    offers, stay = (logins or {}).get("offers") or [], (logins or {}).get("stay") or []
+    if not offers and not stay:
+        return []
+    lines = [""]
+    if offers:
+        n = len(offers)
+        lines += ["%d scheduled job%s still show%s as python3 in Login Items (#995). Garrick's plists now start a launcher named "
+                  "after the job. This update changes no plist and runs none of these commands. %s" % (
+                      n, "" if n == 1 else "s", "s" if n == 1 else "", LOGIN_WARNING),
+                  "To change one, once the update is applied, run its lines in Terminal, in order. Your own jobs, and the schedule and options of these, stay as "
+                  "they are."]
+        for o in offers:
+            lines.append("  %s, as %s:%s" % (Path(o["plist"]).name, o["name"],
+                                            " (it is not loaded, so these lines do not load it)" if o["loaded"] is False else
+                                            " (leave out the last line if you keep it unloaded)" if o["loaded"] is None else ""))
+            lines += ["    " + c for c in o["commands"]]
+            lines.append("  To go back:")
+            lines += ["    " + c for c in o["back"]]
+    lines += ["  " + s for s in stay]
     return lines
 
 

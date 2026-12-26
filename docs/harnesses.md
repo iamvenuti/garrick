@@ -2,7 +2,7 @@
 
 Choose the interface separately from the workspace: [desktop apps](first-steps.md) for a guided start, or [CLI tools](terminal-setup.md) for terminal users. Obsidian and cmux are optional. A provider desktop app is not needed for local CLI work. [Phone access](extras/phone-access.md) differs by provider: Codex's remote voice goes through the ChatGPT desktop app as its host, and Claude Code's Remote Control runs from a terminal session.
 
-Garrick is written for both. No rule or template names either one. The harness-specific pieces are two symlinks per repository, the allow rules the installer offers to write for Claude Code, one warning about `CLAUDE.md` files, described below, the `setup` skill, which names both because setting one of them up is what it does, and the hooks `System/tools/notifications.py hooks --install` adds to each one's own settings so that a session can say it needs you or has finished (see [Notifications](app/settings.md#settings)). Nothing else depends on those hooks: without them every other notice still goes.
+Garrick is written for both. No rule or template names either one. The harness-specific pieces are two symlinks per repository, the allow rules the installer offers to write for Claude Code, one warning about `CLAUDE.md` files, described below, the `setup` skill, which names both because setting one of them up is what it does, and the hooks `System/tools/notifications.py hooks --install` adds to each one's own settings so that a session can say it needs you or has finished (see [Notifications](app/settings.md#settings)). Claude Code gets one more, run after it compacts a long conversation: it asks the session to write a [checkpoint](concepts.md#checkpoint) from its summary, only when the thread changed after its last wrap or checkpoint. Nothing else depends on those hooks: without them every other notice still goes.
 
 ## The entry point
 
@@ -28,6 +28,7 @@ Both assistants read the same files, but that alone does not show they do the sa
 | Picks up a thread cold, in a fresh session | 2.1.284 answered "what's open" from the demo. Resuming a thread wrapped by the other assistant: not yet tested | Not yet tested |
 | Writes a checkpoint as the work happens | Not yet tested | Not yet tested |
 | Reads a checkpoint the other assistant wrote | Not yet tested | Not yet tested |
+| Asked for a checkpoint after a compaction (`notifications.py hooks --install`) | 2.1.358: sessions run by a script and compacted with `/compact` wrote it in seven of eight; the eighth stopped at a permission prompt for the command, which nobody was there to answer. Not yet tested with a compaction Claude Code starts itself | No hook: Garrick knows of no event after a compaction. The offer at "open X" covers it |
 | Keeps a record that a session with no wrap can be found from | 2.1.358: a session killed while a command ran was found, with the right time. The session was started by a script, not typed | 0.179.0-alpha.5.1: the same |
 | First-session approvals, on a clean account | Not yet tested | Not yet tested |
 | Unattended jobs | 2.1.287 and 2.1.288: the allow list, the deny profile, the settings sources and the permission mode, checked by hand | 0.160.0: a job that only reads ran read-only, writing nothing and with no connector, browser or web tools. Not yet run end to end through `job.py` |

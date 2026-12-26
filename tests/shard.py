@@ -339,6 +339,10 @@ for _key in ("template/System/tools/recover.py", "template/System/tools/recall_s
 for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/recover.py", "tests/recover_fixture.py",
              "tests/test_codex_scripts.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_codex_scripts"]
+# recall-01090 (#932): the hook after a compaction, which reads with recover.py and is told of in the threads and setup skills.
+for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/wrap.md",
+             "tests/recover_fixture.py", "tests/test_compaction.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

@@ -104,6 +104,26 @@ material.
 14:32." Spoken, nothing at all, because a sentence after every saved file gets
 in the way. Open and "where am I" mention it; the wrap settles it.
 
+**After a compaction.** In Claude Code, once the hooks are installed
+(`notifications.py hooks --install`), a text reaches you just after the
+conversation is compacted, when the thread changed after its last wrap or
+checkpoint. It comes from this workspace's hook, not from the user. Then:
+
+1. Read the thread's checkpoint first, with
+   `{"verb": "checkpoint", "read": true, ...}`: it gives `base` and `key`.
+2. If none of the three things above happened since, write nothing.
+3. Else write one now, from what the summary holds and nothing you have to
+   guess. A summary paraphrases: a `decided` item's words are the user's only
+   where the summary quotes them, else it is *Considering*.
+4. End each item's words with the session named in the text: for `made` and
+   `decided` in `at`, for the rest in `text`. Every item stays unconfirmed, as
+   in every checkpoint.
+5. Send the request on one line, `printf '%s' '<the JSON>' | python3
+   System/tools/scaffold.py checkpoint`: a command of several lines may wait
+   for a permission nobody is there to give. An apostrophe in the JSON is
+   written `\u0027`.
+6. Then answer the user as before. The hook asks for no reply of its own.
+
 **Where the tool is not there** (a workspace installed before it), say once
 that checkpoints are not available here, and that "wrap it" before leaving is
 what saves the place.

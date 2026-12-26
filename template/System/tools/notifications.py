@@ -5,7 +5,8 @@
     python3 System/tools/notifications.py test <mac|cmux>
     python3 System/tools/notifications.py flush        send what quiet hours held, if they are over
     python3 System/tools/notifications.py hook         what an assistant's hook runs, its event on stdin
-    python3 System/tools/notifications.py hooks [--install | --uninstall]   Needs you and Finished, for Claude Code and Codex
+    python3 System/tools/notifications.py hooks [--install | --uninstall]   Needs you and Finished, for Claude Code and Codex,
+                                              and Claude Code's checkpoint after a compaction
 
 Every sender calls send(): the scheduled jobs (job.py), the todo sweep, the
 cmux desk, and the session hooks. A notice goes to this Mac. One thing goes
@@ -82,6 +83,14 @@ are read only for what still means something: an event that went to this
 Mac is on, and this Mac switched off turns every event off. The rest is
 ignored, and goes the next time Settings saves.
 
+**After a compaction** (#932). Claude Code alone also gets a SessionStart hook,
+matcher `compact`. It is the one hook that prints: a text the session reads
+straight after its conversation was compacted, saying to write a checkpoint,
+and only when the session is in a thread that changed after its last wrap or
+checkpoint (recover.py's two readings). The text names that thread and no word
+of the transcript. Where `hooks()` says "on", the first three are meant: an
+install without this one is not broken.
+
 **The hooks.** `hooks --install` adds this file's `hook` to Claude Code's
 UserPromptSubmit, Notification and Stop events (~/.claude/settings.json),
 and to Codex's UserPromptSubmit and Stop (~/.codex/hooks.json): Codex has no
@@ -108,6 +117,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import shutil
 import subprocess
 import sys
@@ -175,6 +185,8 @@ COMMAND_TIMEOUT = 60   # what job.py has always given a notifier
 CMUX_APPS = ("/Applications/cmux.app/Contents/Resources/bin/cmux", "~/Applications/cmux.app/Contents/Resources/bin/cmux")
 HOOK_TIMEOUT = 10
 CLAUDE_HOOKS = ("UserPromptSubmit", "Notification", "Stop")
+AFTER_COMPACTION = "SessionStart"                # Claude Code only, with the matcher `compact`
+COMPACT_LIMIT = 8                                # seconds the hook may take before it gives up in silence
 CODEX_HOOKS = ("UserPromptSubmit", "Stop")       # Codex has no event for a session waiting on you
 # Set in the environment of a session Garrick runs in the background for
 # itself, Ask's (extras/status/ask.py's MARKER): nobody started it, so its
@@ -864,6 +876,80 @@ def dispatch(notice: dict, ws: Path, env, detach: bool, now: Optional[float] = N
         pass
 
 
+# --------------------------------------------------------------------------- after a compaction
+
+def _named(text: str) -> str:
+    """A folder's name as a name in a text: one line, in quotes, so it never reads as an order."""
+    return json.dumps(" ".join("".join(c if c.isprintable() else " " for c in text).split())[:80], ensure_ascii=False)
+
+
+def _threads_of(ws: Path, session, recover) -> List[tuple]:
+    """(zone, project, thread) of every thread this session started in or wrote a file in, the latest write first."""
+    root = os.path.realpath(str(ws))
+    seen: Dict[tuple, None] = {}
+    for path in [p for _, p in reversed(session.writes)] + list(session.cwds[:1]):
+        real = os.path.realpath(path)
+        if not recover.inside(recover.fold(real), recover.fold(root)):
+            continue
+        parts = Path(os.path.relpath(real, root)).parts
+        if len(parts) > 2 and parts[0] == "Zones":
+            inside_thread = len(parts) > 4 and parts[3] == "Threads"
+            seen[(parts[1], parts[2], parts[4] if inside_thread else "")] = None
+    return list(seen)[:8]
+
+
+def after_compaction(payload: dict, ws: Optional[Path] = None, env=None) -> str:
+    """The text for a session that Claude Code has just compacted, or an empty one. It reads the session's own transcript
+    and, of the workspace, the thread notes; it writes nothing and calls no assistant."""
+    env = os.environ if env is None else env
+    if env.get("GARRICK_HEADLESS") == "1" or background(env) or not isinstance(payload, dict):
+        return ""
+    if payload.get("hook_event_name") != AFTER_COMPACTION or payload.get("source") != "compact" or payload.get("agent_id"):
+        return ""
+    ws = ws or workspace(None, {})
+    if ws is None or place(ws, str(payload.get("cwd") or os.getcwd())) is None:
+        return ""
+    import recall_sessions as rs
+    import recover
+    path = Path(str(payload.get("transcript_path") or ""))
+    if path.suffix != ".jsonl" or not path.is_file() or path.stat().st_size > recover.MAX_BYTES:
+        return ""
+    session = rs.parse_claude(path, (recover.brief(d) for d in rs.records(path)))
+    found = recover.Found("claude-code", str(path), session, None)
+    best = None
+    for zone, project, thread in _threads_of(ws, session, recover):
+        try:
+            target = recover.Target(ws, zone, project, thread)
+            if not target.takes_one():
+                continue
+            changed = recover.last_change(found, target)
+            if changed and changed > target.confirmed() and (best is None or changed > best[0]):
+                best = (changed, target)
+        except Exception:
+            continue                            # a note that does not read is no thread to speak of
+    if best is None:
+        return ""
+    target = best[1]
+    name = _named(target.project_dir.name)
+    if target.thread_dir is not None:
+        name = "%s in the project %s" % (_named(target.thread_dir.name), name)
+    sid = re.sub(r"[^A-Za-z0-9-]", "", str(payload.get("session_id") or ""))[:13]
+    return ("Garrick: this conversation was just compacted, and detail is gone. The thread %s (zone %s) changed after its "
+            "last wrap or checkpoint. If a file was saved, a decision stated or the next action changed since then, write "
+            "a checkpoint now, from what the summary holds, every item unconfirmed and with session %s as its source. "
+            "Follow \"After a compaction\" in System/skills/threads/reference/wrap.md. If none of those happened, write "
+            "nothing." % (name, _named(target.zone), sid or "this one"))
+
+
+def _alarm(seconds: int) -> None:
+    """End the hook in silence when it takes too long."""
+    try:
+        signal.signal(signal.SIGALRM, lambda *a: os._exit(0))
+        signal.alarm(seconds)
+    except (AttributeError, ValueError, OSError):
+        pass
+
+
 # --------------------------------------------------------------------------- installing the hooks
 
 def hook_command(ws: Path) -> str:
@@ -882,11 +968,33 @@ def _ours(entry) -> Optional[str]:
     return None
 
 
+def _entry(ws: Path, event: str) -> dict:
+    entry = {"hooks": [{"type": "command", "command": hook_command(ws), "timeout": HOOK_TIMEOUT}]}
+    if event == AFTER_COMPACTION:
+        entry = dict({"matcher": "compact"}, **entry)
+    return entry
+
+
+def offer_compaction(ws: Path, home: Optional[Path] = None) -> bool:
+    """True where Claude Code has this workspace's other hooks and not the one after a compaction: the update offers it,
+    and never adds it."""
+    home = Path(home) if home is not None else Path.home()
+    mine = str(ws / "System" / "tools" / "notifications.py")
+    try:
+        table = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8")).get("hooks")
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(table, dict):
+        return False
+    has = lambda event: any(_ours(e) == mine for e in (table.get(event) if isinstance(table.get(event), list) else []))
+    return all(has(e) for e in CLAUDE_HOOKS) and not has(AFTER_COMPACTION)
+
+
 def assistants(home: Path) -> Dict[str, Tuple[Path, Tuple[str, ...]]]:
     """The assistants with a folder in `home`: {name: (their hooks file, the events)}."""
     out = {}
     if (home / ".claude").is_dir():
-        out["claude"] = (home / ".claude" / "settings.json", CLAUDE_HOOKS)
+        out["claude"] = (home / ".claude" / "settings.json", CLAUDE_HOOKS + (AFTER_COMPACTION,))
     if (home / ".codex").is_dir():
         out["codex"] = (home / ".codex" / "hooks.json", CODEX_HOOKS)
     return out
@@ -915,7 +1023,7 @@ def hooks(ws: Path, home: Optional[Path] = None, install: Optional[bool] = None)
                 raise ValueError("%s has a hooks.%s that is not a list; nothing was changed" % (path, event))
             keep = [e for e in entries if not (_ours(e) and (_ours(e) == mine or not Path(_ours(e)).is_file()))]
             if install:
-                keep.append({"hooks": [{"type": "command", "command": hook_command(ws), "timeout": HOOK_TIMEOUT}]})
+                keep.append(_entry(ws, event))
             if install is not None and keep != entries:
                 changed = True
                 if keep:
@@ -928,7 +1036,8 @@ def hooks(ws: Path, home: Optional[Path] = None, install: Optional[bool] = None)
             path.parent.mkdir(parents=True, exist_ok=True)
             _write_json_pretty(path, data)
         have = [e for e in events if any(_ours(x) == mine for x in (table.get(e) or []))]
-        out[name] = ("on, for %s" % ", ".join(have) if len(have) == len(events) else
+        core = [e for e in events if e != AFTER_COMPACTION]      # without the last, an older install is still whole
+        out[name] = ("on, for %s" % ", ".join(have) if all(e in have for e in core) else
                      "partly, for %s only" % ", ".join(have) if have else "off")
     return out
 
@@ -957,7 +1066,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     w.add_argument("--root", help="the workspace; default the one this file is in, or GARRICK_WORKSPACE")
     d = sub.add_parser("deliver")                # the hook's own sender, a notice on standard input
     d.add_argument("--workspace", required=True)
-    h = sub.add_parser("hooks", help="the Needs you and Finished hooks for Claude Code and Codex")
+    h = sub.add_parser("hooks", help="the Needs you, Finished and after-compaction hooks for Claude Code and Codex")
     g = h.add_mutually_exclusive_group()
     g.add_argument("--install", action="store_true")
     g.add_argument("--uninstall", action="store_true")
@@ -968,7 +1077,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.cmd == "hook":
         try:
             payload = json.loads(sys.stdin.read() or "{}")
-            hook(payload)
+            if isinstance(payload, dict) and payload.get("hook_event_name") == AFTER_COMPACTION:
+                _alarm(COMPACT_LIMIT)
+                text = after_compaction(payload)
+                if text:
+                    print(json.dumps({"hookSpecificOutput": {"hookEventName": AFTER_COMPACTION, "additionalContext": text}}))
+            else:
+                hook(payload)
         except Exception:
             pass                # a hook never stops a session
         return 0

@@ -1349,11 +1349,29 @@ class TestRecallIsTheSame(Case):
         s.add("event_msg", {"type": "item_completed", "item": {"type": "FileChange", "status": "failed", "changes": {"/x/no.md": {}}}})
         return s
 
+    @staticmethod
+    def older_host():
+        """Codex as it recorded its shell before 0.109.0 read its scripts: no `custom_tool_call`."""
+        class Older(Codex):
+            def run(self, command, out="ok"):
+                self.n += 1
+                call = "o%d" % self.n
+                self.add("response_item", {"type": "function_call", "call_id": call, "name": "shell", "arguments": json.dumps({"cmd": command})})
+                return self.add("response_item", {"type": "function_call_output", "call_id": call, "output": out})
+
+            def write(self, path, text="x"):
+                self.n += 1
+                patch = "*** Begin Patch\n*** Add File: %s\n+%s\n*** End Patch" % (path, text)
+                self.add("response_item", {"type": "function_call", "call_id": "o%d" % self.n, "name": "apply_patch", "arguments": json.dumps({"input": patch})})
+                return self
+        return Older
+
     def transcripts(self):
         at = self.now - 9 * HOUR
+        Older = self.older_host()
         full = lambda h: h(self.thread, at).user("open Acme pricing").says("Waiting.").run("ls", "exit code 3").read(self.note).write(
             self.thread / "a.md").run("export TOKEN=" + SECRET).user("<system-reminder>x</system-reminder> go on").says("```\ncode\n```")
-        out = [full(Claude), full(Codex), self.codex_older(self.thread, at), full(Claude).tool("Edit", {"file_path": "a.md"}, "no", True),
+        out = [full(Claude), full(Older), self.codex_older(self.thread, at), full(Claude).tool("Edit", {"file_path": "a.md"}, "no", True),
                Claude(self.root, at).user("from the root").run("cat ../x"), Claude(self.other, at).user("elsewhere"),
                Claude("/nowhere", at).user("outside"), Codex(self.thread, at, source="exec").user("a job")]
         odd = full(Claude)
@@ -1362,7 +1380,7 @@ class TestRecallIsTheSame(Case):
                                               {"type": "tool_use", "name": "Edit", "input": "x"}, None]
         odd.rows[6]["message"]["content"] = [{"type": "tool_result", "is_error": True}, {"type": "text", "text": None}]
         odd.row("user", None).row("assistant", "a plain text").row("user", "side", isSidechain=True).row("user", "meta", isMeta=True)
-        worse = full(Codex)
+        worse = full(Older)
         worse.add("response_item", {"type": "custom_tool_call", "input": None}).add("response_item", {"type": "function_call"})
         worse.add("event_msg", {"type": "item_completed", "item": {"type": "FileChange", "status": "completed", "changes": [1]}})
         worse.add("response_item", {"type": "function_call", "arguments": '{"command": 5, "workdir": 9}', "call_id": None})

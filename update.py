@@ -3487,13 +3487,14 @@ TELEGRAM_RECEIVER = REPO / "extras" / "fetch" / "telegram_receiver.py"
 TELEGRAM_STATE = "telegram-state.json"         # the receiver's record, in the jobs folder
 TELEGRAM_BUSY = ("received", "queued", "running")   # of its states, those of a request still to do; "waiting" waits for you, not for it
 TELEGRAM_WAIT = 300                             # seconds the restart waits for a request that is queued or runs
+TELEGRAM_UP = 30                                # seconds launchctl has to show the new process
 TELEGRAM_SETTLE = 6                             # seconds the new service must stay up: its check of the bot takes four
 # Where the modules the service loads come from, in the order the update maps them to a workspace.
 TELEGRAM_SOURCES = (("extras/status", "System/status"), ("extras/jobs", "System/jobs"), ("template/System/tools", "System/tools"),
                     ("template/System/skills", "System/skills"), ("extras/fetch", "System/fetch"))
 NEED_TELEGRAM = "The Telegram service did not restart. Log out of your Mac and in again, or ask your assistant to restart it."
 NEED_TELEGRAM_MERGE = "The Telegram service still runs the older software. After that choice, ask your assistant to restart it."
-NEED_TELEGRAM_OLD = "The Telegram service runs from an older Garrick download. Ask your assistant to update that download."
+NEED_TELEGRAM_OLD = "The Telegram service runs from another Garrick download. Ask your assistant to update that download."
 
 
 def module_references(path):
@@ -3618,7 +3619,7 @@ def telegram_by_hand(label):
 
 def telegram_steps(root, p, written):
     """The Telegram service after an update (#1008): one that runs, for this workspace, restarts when a file it loads was replaced, or
-    a file of its download changed since it started. One that is off, not installed, stopped or another workspace's stays as it is,
+    was written since the service started, so that a restart that did not happen is tried again by the next update. One that is off, not installed, stopped or another workspace's stays as it is,
     and nothing is said of it."""
     services = telegram_services(root)
     program = launchctl_program() if services else None
@@ -3642,8 +3643,9 @@ def telegram_steps(root, p, written):
                                     "update does not write that folder. Bring it up to date (git pull in a clone, or unzip the new "
                                     "Garrick into it), or point %s at a newer download. Then run launchctl bootout and bootstrap "
                                     "for it, or log out and in again" % (download, service["plist"]), NEED_TELEGRAM_OLD), None))
-        # What it loads from its download: the receiver, and the modules of a workspace that has none of its own.
-        own = [receiver] + [download / source.relative_to(REPO) for rel, source in loads.items() if not (root / rel).is_file()]
+        # Every file it loads, where it loads it from: the workspace's module, else the download's. One written since the service
+        # started, by this update or before it, is one the service does not run yet.
+        own = [receiver] + [root / rel if (root / rel).is_file() else download / source.relative_to(REPO) for rel, source in loads.items()]
         if not (any(path in loads for path in written) or any(changed_since(path, since) for path in own)):
             continue
         waits = [path for kind in ("replace", "add", "merge") for path in p["actions"][kind] if path in loads and path not in written]
@@ -3679,7 +3681,7 @@ def telegram_restart(program, service):
     def up():
         fresh[0] = service_pid(program, label) or 0
         return fresh[0] not in (0, before)
-    if not wait_until(up, 30):
+    if not wait_until(up, TELEGRAM_UP):
         return failed("because it did not start again")
     time.sleep(TELEGRAM_SETTLE)
     if service_pid(program, label) != fresh[0]:

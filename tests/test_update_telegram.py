@@ -102,7 +102,7 @@ class Case(tu.Case):
         more = mock.patch.dict(os.environ, {"GARRICK_LAUNCHCTL": str(ctl)})
         more.start()
         self.addCleanup(more.stop)
-        for name, value in (("TELEGRAM_SETTLE", 0.3), ("TELEGRAM_WAIT", 20)):
+        for name, value in (("TELEGRAM_SETTLE", 0.3), ("TELEGRAM_WAIT", 20), ("TELEGRAM_UP", 3)):
             patch = mock.patch.object(update, name, value, create=True)
             patch.start()
             self.addCleanup(patch.stop)
@@ -139,7 +139,7 @@ class Case(tu.Case):
 
     def start(self):
         """The service, running since a moment after its download was written."""
-        time.sleep(2.1)          # ps tells a process's age in whole seconds
+        time.sleep(1.1)          # ps tells a process's age in whole seconds
         update.subprocess.run([str(self.bin / "launchctl"), "start"], check=True)
         (self.bin / "calls.log").write_text("")
         return self.pid()
@@ -281,6 +281,36 @@ class TestAServiceThatCannotRestart(Case):
         with mock.patch.object(update, "started_by", return_value=True):
             self.left(before, "this update runs inside it")
         self.assertEqual(before, self.pid())
+
+    def test_the_next_update_restarts_one_that_did_not(self):
+        """M4: nothing is left to write, and the running service is still older than the files it loads."""
+        before = self.start()
+        (self.bin / "refuse").write_text("")
+        self.left(before, "launchctl did not restart it")
+        (self.bin / "refuse").unlink()
+        result = self.apply()
+        self.assertNotIn(MODULE, result["done"].get("replace", []))
+        self.assertEqual(["Telegram: the service restarted."], self.said(result))
+        self.assertNotEqual(before, self.pid())
+
+    def test_the_next_update_after_a_merge_restarts_it(self):
+        before = self.start()
+        self.older()
+        other = "System/status/channel_state.py"
+        text = (self.root / other).read_text()
+        self.as_if_older(other, text + OLD_LINE, user_text=text + "# mine\n")
+        self.apply()
+        self.assertEqual(before, self.pid())
+        time.sleep(1.1)
+        (self.root / other).write_text(text)          # the user merges it
+        self.commit(self.root, "merged")
+        result = self.apply()
+        self.assertEqual(["Telegram: the service restarted."], self.said(result))
+        self.assertNotEqual(before, self.pid())
+
+    def test_another_download_is_not_called_older(self):
+        self.assertIn("another Garrick download", update.NEED_TELEGRAM_OLD)
+        self.assertNotIn("older", update.NEED_TELEGRAM_OLD)
 
     def test_launchctl_does_not_say(self):
         self.start()

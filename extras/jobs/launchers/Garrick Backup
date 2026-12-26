@@ -1,4 +1,6 @@
 #!/bin/sh
 # The name macOS shows for this job in Login Items and in its notice. It starts the job as /usr/bin/python3 did, with the same
-# arguments: exec keeps the process, so the exit status, the signals and the environment are the job's own.
+# arguments: exec keeps the process, so the exit status and the signals are the job's own. The environment is passed on as it
+# came, but for SHLVL, which the shell may set.
+unset PWD OLDPWD
 exec /usr/bin/python3 "$@"

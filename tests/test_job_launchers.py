@@ -114,6 +114,18 @@ class TestTheLauncherPassesTheJobOn(Case):
         self.assertEqual(7, json.loads((self.jobs / "gr-backup.heartbeat.json").read_text())["exit"])
         self.assertIn("a b %s" % self.ws, (self.jobs / "gr-backup.log").read_text())
 
+    def test_the_launcher_adds_nothing_to_the_environment(self):
+        """Run from an environment as bare as launchd's. SHLVL is left out: the shell that runs the launcher sets it."""
+        code = "import json, os; print(json.dumps(dict(os.environ)))"
+        seen = []
+        for first in ([self.launcher], ["/usr/bin/python3"]):
+            r = subprocess.run(first + ["-c", code], env={"A": "1"}, cwd="/", capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, r.returncode, r.stderr)
+            found = json.loads(r.stdout)
+            found.pop("SHLVL", None)
+            seen.append(found)
+        self.assertEqual(seen[1], seen[0])
+
     def test_the_process_is_the_jobs_own_so_a_signal_reaches_it(self):
         """exec: launchd's pid is the program's, which KeepAlive and the restart of an update rest on."""
         out = self.base / "pid"

@@ -1787,7 +1787,8 @@ def short_report(p, result, only=None):
     if NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p):
         need(COMPACT_OFFER)
     n = len((p.get("logins") or {}).get("offers") or [])
-    if n:
+    # Asked once, by the update that brings the launchers: a user who says no, or takes the change back, is not asked again.
+    if n and any(path.startswith("System/jobs/launchers/") for path in result["done"].get("add", ())):
         need("%s as python3 in Login Items. Ask your assistant to give %s Garrick's name." % (
             ("1 scheduled job still shows", "it") if n == 1 else ("%d scheduled jobs still show" % n, "them")))
     finished = not (result["problems"] or result.get("unstamped") or groups.get("refused"))
@@ -2156,6 +2157,14 @@ def login_job(root, args):
 
 
 def login_names(root, coming=()):
+    """find_logins(), or nothing at all when it fails: an offer that cannot be made is not an update that fails."""
+    try:
+        return find_logins(root, coming)
+    except Exception:
+        return {"offers": [], "stay": []}
+
+
+def find_logins(root, coming=()):
     """What the update says of the names in Login Items: {"offers": [...], "stay": [sentence]}, for each plist in
     ~/Library/LaunchAgents that runs one of Garrick's jobs for this workspace. `coming` are the launchers this update is about to
     write. Reads, and asks launchctl only whether a job is loaded; writes nothing and runs none of the commands."""
@@ -2217,7 +2226,8 @@ def login_offer(plist, label, launcher, loaded):
         if loaded is False:
             return [edit]
         return ["launchctl bootout gui/$(id -u)/%s" % shlex.quote(label), edit,
-                "launchctl bootstrap gui/$(id -u) %s" % quoted]
+                "launchctl bootstrap gui/$(id -u) %s" % quoted,
+                "launchctl print gui/$(id -u)/%s" % shlex.quote(label)]          # shows whether the job is loaded
     return {"plist": str(plist), "label": label, "name": launcher.name, "loaded": loaded,
             "commands": lines(LOGIN_PYTHON, str(launcher)), "back": lines(str(launcher), LOGIN_PYTHON)}
 
@@ -2241,18 +2251,21 @@ def say_logins(logins):
     lines = [""]
     if offers:
         n = len(offers)
-        lines += ["%d scheduled job%s still show%s as python3 in Login Items (#995). Garrick's plists now start a launcher named "
+        lines += ["%d scheduled job%s still show%s as python3 in Login Items. Garrick's plists now start a launcher named "
                   "after the job. This update changes no plist and runs none of these commands. %s" % (
                       n, "" if n == 1 else "s", "s" if n == 1 else "", LOGIN_WARNING),
-                  "To change one, once the update is applied, run its lines in Terminal, in order. Your own jobs, and the schedule and options of these, stay as "
-                  "they are."]
+                  "To change one, once the update is applied, run its lines in Terminal, in order, while the job is not running: the first "
+                  "stops it at once. The last shows the job when it is loaded; if it cannot find it, run the line before it again. Your own "
+                  "jobs, and the schedule and options of these, stay as they are."]
         for o in offers:
             lines.append("  %s, as %s:%s" % (Path(o["plist"]).name, o["name"],
                                             " (it is not loaded, so these lines do not load it)" if o["loaded"] is False else
-                                            " (leave out the last line if you keep it unloaded)" if o["loaded"] is None else ""))
+                                            " (leave out the last two lines if you keep it unloaded)" if o["loaded"] is None else ""))
             lines += ["    " + c for c in o["commands"]]
             lines.append("  To go back:")
             lines += ["    " + c for c in o["back"]]
+    if stay and not offers:
+        lines.append("Names in Login Items: the update offers no change for what is below.")
     lines += ["  " + s for s in stay]
     return lines
 

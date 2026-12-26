@@ -133,7 +133,7 @@ extension StatusApp {
 		// Opening Settings › Remote access asks for the waiting sign-ins again (#827): it changes nothing, so no toast and no rebuild.
 		if request["verb"] as? String == "remote", request["action"] as? String == "waiting" { return true }
 		if request["verb"] as? String == "session-url" { return true }       // opens an app: no toast of its own, no rebuild under the page
-		return ["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look"].contains(request["verb"] as? String ?? "")
+		return ["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look", "copy-look"].contains(request["verb"] as? String ?? "")
 	}
 
 	// The reply: the toast, then each of the app's own surfaces that sent it, which shows a park or a wake at once and ends what it

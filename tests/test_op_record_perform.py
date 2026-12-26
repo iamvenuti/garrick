@@ -117,7 +117,7 @@ class TestEveryCommittingVerb(Base):
             req = {"verb": verb, "zone": "Work", "op": op}
             if verb == "finding":
                 req = {"verb": verb, "path": "Zones/Work/Todo.md", "op": op}
-            out, _, _ = pa.perform(self.ws, req, ops, via="page")
+            out, _, _ = pa.perform(self.ws, req, ops, via="remote" if verb in pa.REMOTE_ONLY else "page")
             self.assertTrue(out["ok"], (verb, out))
             self.assertEqual(commits(repo), before + 1, verb)
             body = git(repo, "log", "-1", "--format=%B")

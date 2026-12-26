@@ -28,8 +28,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 try:
-    from . import marks
+    from . import made as made_by, marks
 except ImportError:                 # run as a script of its own, as the worker is: its folder is on the path
+    import made as made_by
     import marks
 
 VIA = "remote"
@@ -40,6 +41,8 @@ JSON_VERBS = ("note-add", "todo-add", "park", "wake")
 LIFE_VERBS = ("new-project", "new-thread", "rename", "move", "undo")      # #724: make, rename, move and undo (lifecycle.py)
 JSON_VERBS = JSON_VERBS + LIFE_VERBS
 JSON_VERBS = JSON_VERBS + ("wrap",)           # the wrap's reply is the page action's, as a park's is
+NOTE_VERBS = ("note-copy", "note-edit")       # a note's draft copy and a change to a note the connection made (#994, revise.py)
+JSON_VERBS = JSON_VERBS + NOTE_VERBS
 LONG_WAY = "It took longer than expected and may or may not have been saved. Check the zone at the Mac before trying again."
 WALL_SAYS = "A wall holds some material back from this project, so I have not used it. Nothing was written."   # operations.WALL_REFUSAL
 CRASHED = "The save did not finish. Nothing more was done. Check the zone at the Mac before trying again."
@@ -116,6 +119,13 @@ def command(ws: str, rec: dict):
         return [python(), str(Path(ws) / "System" / "tools" / "scaffold.py"), "--root", ws, "checkpoint"], json.dumps(req)
     if verb in LIFE_VERBS:
         return base, json.dumps(life_request(rec))
+    if verb in NOTE_VERBS:                # the file is the one revise.py found for the id, and never the caller's
+        req = {"verb": verb, "zone": zone, "op": rec["id"], "file": rec["note"]["file"]}
+        if verb == "note-edit":
+            req.update(text=f["text"], seen=f["text_id"], made=rec["note"]["made"])
+            if f.get("passage") is not None:
+                req["passage"] = f["passage"]
+        return base, json.dumps(req)
     if verb == "wrap":                    # the words go in `input`, as the page action reads them; the tool checks them again
         req = {"verb": "wrap", "zone": zone, "op": rec["id"], "project": f["project"],
                "input": {k: f[k] for k in ("resume", "entry", "message", "todo", "checkpoint") if f.get(k) is not None}}
@@ -297,6 +307,18 @@ def keep_checkpoint(state: Path, rec: dict, ws: str) -> None:
         pass
 
 
+def made_it(receipt_) -> bool:
+    return bool(receipt_ and receipt_.get("ok"))
+
+
+def remember(state: Path, rec: dict, ws: str) -> None:
+    """The record of who made the note (made.py), from the commit that the zone's own history holds for this operation. A note with no
+    record is one the connection may copy and never edit, so a failure here is quiet."""
+    got = core_outcome(ws, Path(ws) / "Zones" / rec["zone"], rec["id"])
+    if isinstance(got, dict) and got.get("result") == "done":
+        made_by.remember(state, rec, str(got.get("commit") or ""))
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     state, op = Path(argv[0]), argv[1]
@@ -319,7 +341,7 @@ def main(argv=None) -> int:
         held = todo_unsaved(ws, rec["zone"])               # decided here, before the page action runs, as the refusal was before (#737)
         if held:
             env["GARRICK_REMOTE_HOLD_ACTIONS"] = "1"
-    if rec["verb"] == "note-add" and origin_of(rec):
+    if rec["verb"] in ("note-add",) + NOTE_VERBS and origin_of(rec):
         env.update(marks.env(origin_of(rec)))            # the page action writes the note's `via` and its mark from these (#734)
     state_now, made = "failed", None
     try:
@@ -338,10 +360,13 @@ def main(argv=None) -> int:
         made = {"ok": False, "say": CRASHED}
     if rec["verb"] == "checkpoint" and made and made.get("ok"):
         keep_checkpoint(state, rec, ws)
+    if rec["verb"] in ("note-add", "note-copy") and made_it(made):
+        remember(state, rec, ws)
     fresh = json.loads(path.read_text(encoding="utf-8"))
     fresh.update({"state": state_now, "receipt": made, "finished": time.time()})
     fresh.pop("fields", None)                               # the words are kept only while there is work to do
     fresh.pop("would", None)
+    fresh.pop("note", None)
     write(path, fresh)
     return 0
 

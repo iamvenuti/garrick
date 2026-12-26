@@ -86,6 +86,14 @@ extension StatusApp {
 					driveSay(["id": id, "error": "no such row"]); return true
 				}
 				m.smallPress(row, choice)
+			case "draft":                                   // Compare on a row of Drafts to settle (#994): `key` is the row
+				guard let d = m.drafts.rows.first(where: { $0.id == command["key"] as? String }) else { driveSay(["id": id, "error": "no such draft"]); return true }
+				m.draftOpen(d)
+			case "draftpress":                              // a button of the settle screen, only when it is drawn
+				guard m.draftChoices.contains(where: { $0.id == text }) else { driveSay(["id": id, "error": "no such button", "choices": m.draftChoices.map { $0.id }]); return true }
+				m.draftPress(text)
+			case "draftundo": m.draftUndo()
+			case "draftclose": m.draftClose()
 			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
 			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words
 			case "dismissheld": m.dismissHeld(text)

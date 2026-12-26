@@ -197,6 +197,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	var lowerOpen: Set<String> = []
 	// The closed line (#970, AppContextClosed.swift): its rows, the ones pressed, the requests in flight and what a refusal said.
 	var small: [CtxSmall] = [], smallGone: Set<String> = [], smallBusy: [String: CtxJob] = [:], smallSaid: [String: String] = [:], smallMost = ctxSmallPage
+	var drafts = CtxDrafts()                 // the draft copies to settle, and the one that is open (#994, AppContextDrafts.swift)
 	var overSeen: Date?
 	var overSeenChanged: ((Date) -> Void)?
 	// *Check these now* (#947): "" at rest, "running" while the helper's check duty runs, "failed" when it did not finish.
@@ -217,6 +218,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
 		small = []; smallGone = []; smallBusy = [:]; smallSaid = [:]; smallMost = ctxSmallPage
+		drafts = CtxDrafts()
 		resetTally()
 		redraw()
 	}
@@ -259,7 +261,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			// The day of the last look, from the document's own debt line: a list that is empty says nothing about a workspace looked at weeks ago.
 			// The line ends "Last <step> Thu 03 Dec" (context_lines.py): the day is what follows its first two words.
 			let day = lower.lines.compactMap { $0.components(separatedBy: "\u{00B7} ").last }.first { $0.hasPrefix("Last ") }?.split(separator: " ").dropFirst(2).joined(separator: " ")
-			return none && held.isEmpty ? ("Nothing needs you." + (day.map { " Garrick last looked on \($0)." } ?? ""), "Look again") : nil
+			return none && held.isEmpty ? ((drafts.rows.isEmpty ? "Nothing needs you." : "Nothing else needs you.") + (day.map { " Garrick last looked on \($0)." } ?? ""), "Look again") : nil
 		default: return ("Garrick could not read the list.", "Try again")
 		}
 	}
@@ -274,6 +276,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		// the next document still holds it (the request did not take).
 		lower = ctxLowerParse(doc)
 		smallApply(doc)
+		draftsApply(doc)
 		lowerSent = []
 		if lower.changed.isEmpty { checkState = "" }
 		if overSeen == nil { overSeen = Date(); overSeenChanged?(overSeen!) }          // the first read sees every override: none is new, as on the page
@@ -317,6 +320,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	func withdraw() {
 		scopes = []
+		drafts.rows = []
 		readable = false
 		loaded = false
 		workIn()
@@ -868,7 +872,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func replied(_ q: CtxJSON, _ res: CtxJSON) {
 		let verb = q["verb"] as? String ?? ""
 		let answer = q["answer"] as? String ?? ""
-		if smallReplied(q, res) { return }
+		if smallReplied(q, res) || draftReplied(q, res) { return }
 		if verb == "walls-look" { looked(q, res); return }
 		if verb == "walls-allow" { allowed(q, res); return }
 		if verb == "finding" && (answer == "undo-bounded" || answer.hasPrefix("unkeep")) {
@@ -964,7 +968,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			["id": r.id, "n": r.n, "kind": "\(r.kind)", "visible": r.visible, "enabled": r.enabled, "recommended": r.recommended,
 			 "label": r.answer?.label ?? r.fallback?.label ?? "", "does": r.answer?.does ?? r.fallback?.does ?? ""]
 		} } ?? []
-		return ["pane": whyNoList?.text ?? "", "button": whyNoList?.button ?? "", "coverage": coverage, "countShown": !checkCount.isEmpty && !scopes.isEmpty,
+		return ["drafts": draftState(), "pane": whyNoList?.text ?? "", "button": whyNoList?.button ?? "", "coverage": coverage, "countShown": !checkCount.isEmpty && !scopes.isEmpty,
 		        "readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "cards": $0.cards, "minutes": $0.minutes] as CtxJSON },
 		        "current": current ?? NSNull(), "question": q?.gk ?? NSNull(), "kind": q?.kind ?? NSNull(), "sentence": q?.sentence ?? NSNull(), "rows": list,
 		        "tally": tally, "summary": summary(), "busy": busy.sorted(), "refused": refused.mapValues { $0.say }, "said": said.mapValues { $0.text },
@@ -1025,7 +1029,9 @@ struct ContextPaneView: View {
 	}
 
 	@ViewBuilder var content: some View {
-		if m.current == nil {
+		if m.current == nil, let d = m.drafts.open {
+			ContextSettleView(m: m, d: d)
+		} else if m.current == nil {
 			ContextPlaces(m: m)
 		} else {
 			// Keys, as the page's queue had them: the focus starts on the queue, so 1 to 9, Return and Escape reach it; a field that has the focus keeps its own keys.
@@ -1085,6 +1091,7 @@ struct ContextPlaces: View {
 			.padding(.vertical, 4)
 			Divider()
 		}
+		ContextDraftsView(m: m)
 		// No list: why, and what to do about it (#969). With a list that does not cover the whole workspace, the questions come first and this stands after them.
 		let listed = m.loaded && m.readable && n > 0
 		if !listed { ContextWhyView(m: m) }

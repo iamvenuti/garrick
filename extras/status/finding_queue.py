@@ -2167,7 +2167,7 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
 # The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
 # same functions the page's card is built from, in the same order; nothing is a second reading.
 LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "",
-               "changed": []}
+               "changed": [], "copies": []}          # `copies` is the helper's to fill (live.py, #994)
 _BLOCK = re.compile(r'<(p|div)\b([^>]*)>(.*?)</\1>', re.S)
 
 

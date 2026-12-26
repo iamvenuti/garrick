@@ -185,6 +185,18 @@ class TestDispatch(RemoteVerbCase):
         os.symlink(outside, folder / "settings_actions.py")
         self.assertEqual("Remote access is not installed.", self.go({"action": "enable"})["say"])
 
+    def test_opening_the_section_tells_the_extra_and_no_other_action_does(self):
+        """#984: what is left of a session whose holder died ends when Settings opens. An extra of before 0.109.0 has no `opened`, and one that fails says nothing."""
+        seen = self.root / "seen"
+        body = "from pathlib import Path\ndef run(ws, req):\n    return {'ok': True, 'say': 'Done.'}\ndef view(ws):\n    return {'installed': True}\n"
+        self.install(body)
+        self.assertTrue(self.go({"action": "waiting"})["ok"])
+        self.install(body + "def opened(ws):\n    Path(%r).write_text('x')\n" % str(seen))
+        self.assertTrue(self.go({"action": "pause"})["ok"])
+        self.assertFalse(seen.exists())
+        self.assertTrue(self.go({"action": "waiting"})["ok"])
+        self.assertTrue(seen.exists(), "opening Settings tells the extra nothing")
+
 
 if __name__ == "__main__":
     unittest.main()

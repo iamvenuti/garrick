@@ -65,6 +65,20 @@
    "reason": ""
   },
   {
+   "name": "note-copy",
+   "kind": "verb",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
+   "name": "note-edit",
+   "kind": "verb",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
    "name": "new-project",
    "kind": "verb",
    "disposition": "served",
@@ -490,6 +504,34 @@
    "disposition": "internal",
    "release": "none",
    "reason": "The App's Look now button, which starts a look through the whole workspace. It has no meaning for a remote assistant."
+  },
+  {
+   "name": "copy-look",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Settling a draft copy is the owner's, on the Context tab at the Mac."
+  },
+  {
+   "name": "copy-replace",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Settling a draft copy is the owner's, on the Context tab at the Mac."
+  },
+  {
+   "name": "copy-discard",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Settling a draft copy is the owner's, on the Context tab at the Mac."
+  },
+  {
+   "name": "copy-undo",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Settling a draft copy is the owner's, on the Context tab at the Mac."
   },
   {
    "name": "remote",

@@ -63,6 +63,14 @@ def python_for_tools() -> str:
     return "/usr/bin/python3" if os.access("/usr/bin/python3", os.X_OK) else sys.executable
 
 
+_TAG = re.compile(r"<(?=/?\w)")
+
+
+def inert(text: str) -> str:
+    """A name out of the workspace, unable to open or close a tag of the message."""
+    return _TAG.sub("&lt;", text)
+
+
 def _lock_for(folder: Path) -> threading.Lock:
     with _LOCKS_GUARD:
         return _LOCKS.setdefault(str(folder), threading.Lock())
@@ -168,6 +176,53 @@ class Reads:
                 shutil.rmtree(str(folder), ignore_errors=True)
                 return "Nothing was found.", False
             return text, bad
+
+    def handed(self, id):
+        """(the zone, the path from the workspace) of a record whose id this connection was given, in a zone it reaches now, else (None, "")."""
+        tag, _, rid = str(id or "").partition("~")
+        zone = next((z for z in self.reach_zones() if zone_tag(z) == tag), None)
+        if zone is None or not rid:
+            return None, ""
+        try:
+            row = json.loads((self.folder(zone) / "out.json").read_text(encoding="utf-8"))["handed"][rid]
+            path = "" if row.get("raw") else row["path"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None, ""
+        return (zone, path) if isinstance(path, str) and path else (None, "")
+
+    def is_raw(self, id) -> bool:
+        """Whether an id is that of a raw record which this connection may read now. It is read to find out, so an id that would not be
+        answered says nothing here either."""
+        tag, _, rid = str(id or "").partition("~")
+        zone = next((z for z in self.reach_zones() if zone_tag(z) == tag), None)
+        try:
+            row = json.loads((self.folder(zone) / "out.json").read_text(encoding="utf-8"))["handed"][rid] if zone and rid else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        if not isinstance(row, dict) or not row.get("raw"):
+            return False
+        text, bad = self.conv_call(zone, "read", {"id": rid})
+        return not bad and text.startswith("[" + rid + "]")
+
+    def hand(self, zone, path) -> str:
+        """An id for a note this connection has just copied, in a zone it reads, or "". It is put among the ids that Ask's read server handed out
+        for this grant and zone, in that server's own form, so `read` checks the path again as it does for every id."""
+        if zone not in self.reach_zones() or not path.startswith("Zones/%s/" % zone) or revise.facts(self.ws, zone, path.split("/", 2)[2])["why"]:
+            return ""
+        file = self.folder(zone) / "out.json"
+        with _lock_for(self.folder(zone)):
+            try:
+                data = json.loads(file.read_text(encoding="utf-8"))
+                data["count"] = int(data["count"]) + 1
+                rid = "r%d-%s" % (data["count"], data["nonce"])
+                data["handed"][rid] = {"path": path, "title": Path(path).stem, "date": "", "imported": "", "rid": "", "scope": "", "kind": "threads",
+                                       "zone": zone, "raw": "", "owner": "", "zones": [zone]}
+                tmp = file.with_name("out.json.tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                os.replace(str(tmp), str(file))
+            except (OSError, ValueError, KeyError, TypeError):
+                return ""                                    # no id was ever given in this zone, or the file is not in the form it had
+        return "%s~%s" % (zone_tag(zone), rid) if re.fullmatch(r"r\d+-[0-9a-f]+", rid) else ""
 
     # ------------------------------------------------------------ places named in a request
 
@@ -325,8 +380,10 @@ class Reads:
         if not picked and notes:
             return common.said(notes[0])
         lines = []
-        for z, block in picked:
-            lines += [self.tag_ids(z, block[0])] + block[1:]
+        heads = [self.tag_ids(z, block[0]) for z, block in picked]
+        paths = [self.handed(m.group(1))[1] if m else "" for m in (re.match(r"\[([^\]]*)\]", h) for h in heads)]
+        for (z, block), head_line, said in zip(picked, heads, revise.linked(self.ws, paths)):
+            lines += [head_line] + block[1:] + (["    " + said] if said else [])
         extra = " " + INDEX_DOWN if INDEX_DOWN in notes else ""
         return common.seen_in({"text": head + extra + ("\n" + "\n".join(lines) if lines else "")}, [(z, "") for z in zones])
 
@@ -338,9 +395,19 @@ class Reads:
         args = {"id": rid}
         if offset is not None:
             args["offset"] = offset
+        path = self.handed(id)[1]
+        before = revise.text_id(self.session, zone, path) if path else ""
         text, bad = self.conv_call(zone, "read", args)
         got = self.answer(zone, text, bad)
-        return got if isinstance(got, common.Refused) else common.seen(got, zone, id)
+        if isinstance(got, common.Refused):
+            return got
+        if before and before == revise.text_id(self.session, zone, path):         # the text did not change while it was read
+            got["text_id"] = before
+        said = revise.linked(self.ws, [path])[0] if path else ""
+        if said:
+            first, _, rest = got["text"].partition("\n")
+            got["text"] = "%s\n    %s\n%s" % (first, said, rest)
+        return common.seen(got, zone, id)
 
     def owed(self, period=None, party=None, waiting=None):
         args = {}
@@ -401,3 +468,6 @@ class Reads:
     def tag_ids(zone: str, text: str) -> str:
         """An Ask id `[r3-ab12]` as `[<zone tag>~r3-ab12]`, so that read() knows which zone's conversation handed it out."""
         return re.sub(r"(?m)^\[(r\d+-[0-9a-f]+)\]", lambda m: "[%s~%s]" % (zone_tag(zone), m.group(1)), text)
+
+
+from . import revise  # noqa: E402  (it reads what these tools handed out, so it loads after them)

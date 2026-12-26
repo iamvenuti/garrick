@@ -40,9 +40,10 @@ import view_context  # noqa: E402
 
 FROZEN = {
     "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "small", "overrides", "wallgo",
-                "changed", "state", "missing", "look"),      # the places that wait for the check since 0.108.0 (#947); the closed line since 0.107.0 (#970); the card's lower part since 0.97.0 (P7c); why there is no list since 0.106.0 (#969)
+                "changed", "copies", "state", "missing", "look"),      # the draft copies to settle since 0.109.0 (#994); the places that wait for the check since 0.108.0 (#947); the closed line since 0.107.0 (#970); the card's lower part since 0.97.0 (P7c); why there is no list since 0.106.0 (#969)
     "small": ("key", "scope", "text", "note", "answers"),
     "choice": ("id", "label", "does", "send"),
+    "copy": ("zone", "file", "name", "original", "place", "by", "state"),      # names and a state, no word of a text (#994)
     "kept": ("scope", "name", "rows"),
     "changed": ("scope", "name", "count"),              # a number only (#947)
     "kepthelp": ("text", "details"),                    # Kept by you's help text and Details line (0.97.0 design gate)
@@ -386,11 +387,22 @@ class TheReader(unittest.TestCase):
             self.assertEqual({"text": "", "details": ""}, got["kepthelp"], bad)
         self.assertEqual({"text": "", "details": ""}, view_context.normalise(base, "2026-11-22")["kepthelp"])     # an older extra sends none
 
+    def test_the_draft_copies_are_names_and_a_state_and_a_wrong_row_is_left_out(self):
+        # #994: an older extra sends none; an unreadable queue still carries them
+        base = {"api": 1, "today": "2026-11-22", "readable": True, "scopes": [], "left": []}
+        good = {"zone": "Work", "file": "Acme/Notes-v2.md", "name": "Notes-v2", "original": "Notes", "place": "Acme", "by": "Phone", "state": "same"}
+        bad = [dict(good, state="open"), dict(good, text="a word of it"), dict(good, file=""), dict(good, by=None), "x", None]
+        got = view_context.normalise(dict(base, copies=[good] + bad), "2026-11-22")
+        self.assertTrue(got["readable"])
+        self.assertEqual([good], got["copies"])
+        self.assertEqual([], view_context.normalise(base, "2026-11-22")["copies"])
+        self.assertEqual([good], view_context.normalise(dict(base, readable=False, copies=[good]), "2026-11-22")["copies"])
+
     def test_with_no_source_or_a_source_that_fails_the_queue_is_unreadable_not_empty(self):
         day = dt.date(2026, 11, 22)
         none = view_context.document("/w", day)
         self.assertEqual({"api": 1, "today": "2026-11-22", "readable": False, "scopes": [], "left": list(view_context.LEFT), "lines": [], "kept": [],
-                          "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "", "changed": [], "state": "fault", "missing": [], "look": ""}, none)
+                          "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "", "changed": [], "copies": [], "state": "fault", "missing": [], "look": ""}, none)
 
         def boom(root, today):
             raise OSError("no")

@@ -134,10 +134,10 @@ These can be neither copied nor changed: the note of a thread or a project, `Tod
 
 A connection cannot change a note it made once the note was renamed, moved or put back by an undo, or after you revoked the connection and connected again. It can make a draft of it.
 
-**Settle a draft at the Mac.** On the Context tab, *Drafts to settle* lists the open drafts. Choose one to see what it takes out and what it puts in, then choose one of these:
+**Settle a draft at the Mac.** On the Context tab, *Drafts to settle* lists the open drafts. Press *Compare* on one to see what it takes out and what it puts in, then choose one of these:
 
 - **Replace the original**: the draft's words go into the original, which keeps its name and its own frontmatter, so links to it still work. A `revised:` line in the frontmatter says which connection wrote the words, and when. The draft goes.
-- **Discard the draft**: the draft goes, and the original is as it was.
+- **Discard the copy**: the draft goes, and the original is as it was.
 
 Each is one commit in the zone, and *Undo* takes it back. A draft that came back by an undo can be settled, and no connection can change it any more. When the original changed after the draft was made, the screen says so and asks you a second time before it replaces it. When the original is gone, only the discard is left. A link to the draft itself opens nothing after either choice, and the screen says how many notes have one. No connection, and no session, can settle a draft.
 

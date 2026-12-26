@@ -492,6 +492,7 @@ for _key in ("template/System/tools/finding_kinds.py", "template/System/tools/nu
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finding_kinds", "test_context_closed_line"]
 TOUCH_MAP["template/System/tools/finding_kinds.py"] += ["test_finding_queue", "test_nurture", "test_contract_context"]
 TOUCH_MAP["extras/status/app/AppContextClosed.swift"] = ["test_context_native", "test_app_check"]
+TOUCH_MAP["extras/status/app/AppContextDrafts.swift"] = ["test_context_native", "test_app_check"]      # revise-01090 (#994)
 # context-01070 (#970): the nightly tidy step, with what it is listed and undone by, and its setting.
 for _key in ("extras/jobs/tidy.py", "extras/jobs/agent.py", "extras/status/finding_queue.py", "template/System/tools/finding_kinds.py", "template/System/tools/check.py",
              "extras/status/page_action.py", "extras/status/prefs.py", "template/System/tools/view_settings.py", "tests/test_night_tidy.py"):
@@ -671,7 +672,7 @@ TOUCH_MAP["template/System/tools/app_hash.py"] = TOUCH_MAP.get("template/System/
 TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
 
 # revise-01090 (N1, #994): a note's draft copy: what may be copied, edited and replaced, in one module that four files read.
-for _key in ("extras/status/note_copies.py", "extras/status/page_action.py", "tests/test_note_copies.py", "tests/test_page_action.py"):
+for _key in ("extras/status/note_copies.py", "extras/status/page_action.py", "extras/status/live.py", "template/System/tools/view_context.py", "tests/test_note_copies.py", "tests/test_page_action.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_note_copies"]
 TOUCH_MAP["extras/status/note_copies.py"] += ["test_page_action"]
 

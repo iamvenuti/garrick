@@ -328,6 +328,20 @@ def look(zone: Path, rel: str) -> dict:
     return {"copy": copy, "original": original, "to": to, "why": why, "changed": original is not None and original.sha != base}
 
 
+def row(zone: Path, rel: str) -> dict:
+    """One open copy as the Context tab lists it (view_context's COPY): names, its place, who made it and what became of the original."""
+    got = look(zone, rel)
+    parts = rel.split("/")[:-1]
+    place = parts[:1] + ([parts[2]] if len(parts) > 2 and parts[1] == "Threads" else [])
+    return {"zone": Path(zone).name, "file": rel, "name": got["copy"].path.stem, "original": Path(got["to"]).stem, "place": " \u00b7 ".join(place),
+            "by": maker(got["copy"]), "state": "gone" if got["original"] is None else "changed" if got["changed"] else "same"}
+
+
+def maker(copy: Note) -> str:
+    """The name of the connection that made a copy, as its frontmatter says it."""
+    return keys(copy.front).get("via", "")[len("remote:"):].strip()
+
+
 # ---- the zone's history ----------------------------------------------------------------------------------------------------
 
 def git(zone: Path, *args, env=None) -> Optional[bytes]:

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import importlib.util
 import os
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -18,7 +20,7 @@ sys.dont_write_bytecode = True
 
 import test_page_action as base  # noqa: E402
 
-pa, git, write = base.pa, base.git, base.write
+pa, git, write, REPO = base.pa, base.git, base.write, base.REPO
 NOTES = "Acme Review/Threads/Pricing/Notes"
 FIRST = NOTES + "/261220 - Pallet price.md"
 DRAFT = NOTES + "/261220 - Pallet price-v2.md"
@@ -223,6 +225,43 @@ class TestUndo(CopyCase):
         write(self.draft, "Another one.\n")
         self.save()
         self.refused(self.ask(**got["undo"]), self.state(), "can no longer be undone")
+
+
+class TestTheListOnTheContextTab(CopyCase):
+    """What the helper's `context` document lists (live.py), and that a core of before 0.109.0 is not handed a field it does not name."""
+
+    def helper(self, fields):
+        spec = importlib.util.spec_from_file_location("garrick_live_copies_test", str(REPO / "extras" / "status" / "live.py"))
+        live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(live)
+        one = object.__new__(live.Builder)
+        one.readers = types.SimpleNamespace(context=types.SimpleNamespace(FIELDS={"context": fields}))
+        one.clock = types.SimpleNamespace(now=lambda: None)
+        one.plans, one.reads = None, lambda: None
+        real = one.sibling
+        one.sibling = lambda key, path: types.SimpleNamespace(build_document=lambda *a, **k: {}) if key.endswith("finding_queue") else real(key, path)
+        return one
+
+    def listed(self, fields=("changed", "copies")):
+        return self.helper(fields).context_source(self.root, None)
+
+    def test_none_one_and_three_with_what_became_of_the_original(self):
+        one = {"zone": "Work", "file": DRAFT, "name": Path(DRAFT).stem, "original": Path(FIRST).stem, "place": "Acme Review \u00b7 Pricing", "by": "Phone", "state": "same"}
+        before = self.state()
+        self.assertEqual([one], self.listed()["copies"])
+        self.assertEqual(before, self.state())
+        write(self.first, OLD + "\nMore.\n")
+        self.assertEqual("changed", self.listed()["copies"][0]["state"])
+        self.first.unlink()
+        self.assertEqual("gone", self.listed()["copies"][0]["state"])
+        self.draft.unlink()
+        self.assertEqual([], self.listed()["copies"])
+
+    def test_the_rows_pass_the_cores_reader_and_an_older_core_gets_none(self):
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
+        import view_context
+        self.assertEqual(1, len(view_context.normalise(self.listed(), "2026-12-26")["copies"]))
+        self.assertNotIn("copies", self.listed(("changed",)))
 
 
 class TestTheTexts(unittest.TestCase):

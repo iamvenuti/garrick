@@ -1428,7 +1428,7 @@ def copy_look(ws: Path, req: dict) -> dict:
     return {"say": "", "logged": "looked at a draft copy", "look": {
         "zone": zone.name, "file": rel, "name": copy.path.stem, "original": got["to"], "original_name": Path(got["to"]).stem,
         "seen": copy.sha, "original_seen": of.sha if of else "", "state": "gone" if of is None else "changed" if got["changed"] else "same",
-        "why": got["why"], "by": nc.keys(copy.front).get("via", "")[len("remote:"):].strip(), "links": copy_links(zone, copy.path.name),
+        "why": got["why"], "by": nc.maker(copy), "links": copy_links(zone, copy.path.name),
         "rows": said["rows"], "more": said["more"], "out": said["out"], "in": said["in"], "spacing": said["spacing"]}}
 
 
@@ -2506,6 +2506,9 @@ def remote_access(ws: Path, req: dict) -> dict:
         fresh = remote_view(ws, mod)
         if fresh is None:
             raise Refused("Remote access gave no answer.")
+        opened = getattr(mod, "opened", None)          # an extra of before 0.109.0 has none
+        if callable(opened):
+            opened(ws)
         return {"say": "The waiting sign-ins are up to date.", "remote_view": fresh}
     try:
         got = mod.run(ws, dict(req))

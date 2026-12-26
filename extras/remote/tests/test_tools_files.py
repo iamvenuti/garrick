@@ -474,8 +474,22 @@ class FilesThatDoHarm(Files):
                 ending = {} if name.endswith(".xml") else {name.rpartition(".")[2]: kind}
                 self.assertEqual(self.REFUSED, self.drawn(self.with_types(ending, **{name: body})), (name, body[:30]))
 
-    def test_a_film_and_words_that_open_with_a_sign_are_handed_on_as_they_are(self):
-        fine = {"ppt/media/a.mp4": b"\x00\x00\x00\x3cftypisom" + bytes(60), "ppt/media/a.txt": b"<3 pallets", "ppt/media/b.txt": b"<note>x</note>"}
+    def test_a_part_that_opens_a_tag_and_cannot_be_read_is_refused_whatever_it_is_called(self):
+        """As in v0.108.0: the program that draws may read it more loosely than an XML reader does (review M3)."""
+        out = '<image href="http://a.example/x"/></svg>'
+        for name, kind in (("a.png", "image/png"), ("a.bin", "application/octet-stream"), ("a.txt", "text/plain")):
+            for body in ('\n<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg">' + out, '<svg a="1" a="2">' + out, "<!-- a -- b --><svg>" + out, "<3 pallets"):
+                self.assertEqual(self.REFUSED, self.drawn(self.with_types({name[2:]: kind}, **{"ppt/media/" + name: body})), (name, body))
+
+    def test_a_deep_svg_and_a_list_of_types_that_is_no_xml_end_in_the_refusal(self):
+        self.assertEqual(self.REFUSED, self.svg("<g>" * 5000 + "</g>" * 5000))
+        for body in (b"<Types><Default</Types>", b"<Types>&x;</Types>"):
+            got = self.drawn(made.with_parts(made.deck(), **{"[Content_Types].xml": body}))
+            self.assertIsInstance(got, str)
+            self.assertIn("damaged", got)
+
+    def test_a_film_and_a_text_that_is_xml_are_handed_on_as_they_are(self):
+        fine = {"ppt/media/a.mp4": b"\x00\x00\x00\x3cftypisom" + bytes(60), "ppt/media/b.txt": b"<note>x</note>"}
         got = self.drawn(self.with_types({"mp4": "video/mp4", "txt": "text/plain"}, **fine))
         self.assertNotEqual(self.REFUSED, got)
         self.assertEqual(fine, {n: got[n] for n in fine})

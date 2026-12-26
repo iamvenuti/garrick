@@ -493,12 +493,15 @@ def svg_made_again(ex, body: bytes) -> bytes:
         raise Say(NO_PICTURE)
     ex.ET.register_namespace("", SVG[1:-1])
     ex.ET.register_namespace("xlink", XLINK[1:-1])
-    return ex.ET.tostring(again(root), encoding="utf-8", xml_declaration=True)
+    try:
+        return ex.ET.tostring(again(root), encoding="utf-8", xml_declaration=True)
+    except RecursionError:                                          # groups in groups, thousands deep
+        raise Say(NO_PICTURE)
 
 
 def opening(data: bytes) -> tuple:
-    """(the name of the first element or "", "none", "names" or "declares": its document type, whether anything was wrong before the element). `declares` is one
-    with declarations inside it."""
+    """(the name of the first element or "", "none", "names" or "declares": its document type). `declares` is one with declarations inside it.
+    No name means that the part is not XML as far as its first element."""
     got, typed = [], ["none"]
 
     class Done(Exception):
@@ -515,12 +518,10 @@ def opening(data: bytes) -> tuple:
     try:
         p.Parse(data, True)
     except Done:
-        return got[0], typed[0], ""
-    except expat.ExpatError as e:
-        return "", typed[0], "unknown" if e.code == expat.errors.codes[expat.errors.XML_ERROR_UNKNOWN_ENCODING] else "broken"
-    except (ValueError, LookupError):
-        return "", typed[0], "unknown"
-    return "", typed[0], "broken"
+        return got[0], typed[0]
+    except (expat.ExpatError, ValueError, LookupError):
+        pass
+    return "", typed[0]
 
 
 def kinds(ex, z: zipfile.ZipFile):
@@ -531,7 +532,11 @@ def kinds(ex, z: zipfile.ZipFile):
     body = z.read(info)
     no_doctype(body)
     by_end, by_name = {}, {}
-    for el in ex.ET.fromstring(body):
+    try:
+        listed = ex.ET.fromstring(body)
+    except (ex.ET.ParseError, ValueError, LookupError):
+        raise Say(DAMAGED)
+    for el in listed:
         kind = (el.get("ContentType") or "").split(";")[0].strip().lower()
         if el.get("Extension"):
             by_end[el.get("Extension").lower()] = kind
@@ -542,28 +547,23 @@ def kinds(ex, z: zipfile.ZipFile):
 
 # The first box of a film (MP4, MOV): its length, then its name. No XML in any encoding opens so.
 FILM = re.compile(rb"\x00[\x00-\xff]{3}(?:ftyp|moov|mdat|wide|free|skip|pnot)")
-# A tag in an encoding that keeps the letters as they are: what an XML reader finds wrong in it, any other finds wrong too.
-PLAIN_TAG = re.compile(rb"(?:\xef\xbb\xbf)?[ \t\r\n]*<[^\x00]")
 
 
 def handed_on(ex, name: str, kind: str, body: bytes) -> bytes:
     """A part as the drawing program gets it, or the refusal. The parts the list of content types calls XML, and the ones it does not name, have no document type.
-    An SVG picture is known by its own first element, whatever its name or type says, and is made again."""
+    An SVG picture is known by its own first element, whatever its name or type says, and is made again. A part that opens a tag and cannot be read
+    as XML is refused, whatever it is called: the program that draws may read it more loosely."""
     named_xml = name.endswith((".xml", ".rels", ".vml"))
     called_svg = kind == "image/svg+xml" or name.endswith(".svg")
     if not (named_xml or called_svg or kind.endswith("/xml") or kind.endswith("+xml") or OPENS_A_TAG.match(body)):
         return body
-    first, typed, wrong = opening(body)
+    first, typed = opening(body)
     if called_svg or first.rpartition("}")[2].lower() == "svg":
         return svg_made_again(ex, body)
     if named_xml:
         no_doctype(body)
         return body
-    if kind and not kind.endswith(("/xml", "+xml")) and typed == "none":      # a kind of its own: a film, or words that open with <
-        if FILM.match(body) or first or wrong == "broken" and PLAIN_TAG.match(body):
-            return body
-        raise Say(NO_PICTURE)
-    if first and typed == "none":
+    if typed == "none" and (first or FILM.match(body) and kind and not kind.endswith(("/xml", "+xml"))):
         return body
     raise Say(NO_PICTURE)
 

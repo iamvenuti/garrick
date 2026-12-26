@@ -121,6 +121,33 @@ class SpeaksTest(CompactCase):
         self.assertIn("checkpoint", text)
 
 
+class ZoneTest(CompactCase):
+    def setUp(self):
+        super().setUp()
+        self.away = self.other / "Threads" / "Menu"
+        self.away.mkdir(parents=True)
+        (self.away / "Menu.md").write_text(self.note.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def test_only_a_thread_of_the_session_s_own_zone_is_named(self):
+        s = self.changed().user("We go with soup").write(self.away / "m.md")
+        text = self.say(s)
+        self.assertIn('"Pricing"', text)
+        self.assertNotIn("Menu", text)
+        self.assertNotIn("Personal", text)
+
+    def test_at_the_root_the_thread_written_in_last_and_only_within_one_zone(self):
+        other = self.project / "Threads" / "Renewal"
+        other.mkdir()
+        (other / "Renewal.md").write_text(self.note.read_text(encoding="utf-8"), encoding="utf-8")
+        at_root = lambda: self.session(cwd=self.root).user("go")
+        s = at_root().write(self.thread / "a.md").write(other / "b.md")
+        text = self.say(s)
+        self.assertIn('"Renewal"', text)
+        self.assertNotIn('"Pricing"', text)
+        s = at_root().write(self.away / "m.md").write(self.thread / "a.md")
+        self.assertEqual("", self.say(s))
+
+
 class InstallTest(CompactCase):
     def setUp(self):
         super().setUp()
@@ -154,6 +181,15 @@ class InstallTest(CompactCase):
         self.assertEqual("on, for UserPromptSubmit, Notification, Stop", n.hooks(self.root, home=self.home)["claude"])
         self.assertTrue(n.offer_compaction(self.root, self.home))
         self.assertEqual(data, json.loads(self.settings.read_text()))
+
+    def test_a_workspace_reached_through_a_link_is_offered_it_too(self):
+        n.hooks(self.root, home=self.home, install=True)
+        data = json.loads(self.settings.read_text())
+        data["hooks"]["SessionStart"] = self.mine["SessionStart"]
+        self.settings.write_text(json.dumps(data))
+        link = self.tmp / "link"
+        link.symlink_to(self.root)
+        self.assertTrue(n.offer_compaction(link, self.home))
 
     def test_nothing_is_offered_where_the_hooks_were_never_taken(self):
         self.assertFalse(n.offer_compaction(self.root, self.home))

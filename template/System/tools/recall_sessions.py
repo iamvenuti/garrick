@@ -23,6 +23,7 @@ Standard library only, Python 3.9 or later.
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import datetime
 import hashlib
@@ -360,14 +361,13 @@ def codex_call(s: Session, p: dict, given, when: Optional[datetime.datetime]) ->
 # ---------------------------------------------------------------------------
 
 PATCH_TEXT = re.compile(r"\*\*\* Begin Patch.*?(?:\*\*\* End Patch|\Z)", re.S)
-TYPED = re.compile(r"""(\bchars["']?\s*:\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)""")
 SCRIPT_HEAD = re.compile(r"\AScript (?:completed|failed|terminated|running with cell ID [^\n]*)\nWall time [\d.]+ seconds\nOutput:\n?")
 ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|([nrt])|(\n)|([\\\"'`/$]))")
 
 
 def unwound(text: str) -> str:
     """A text with the escapes of a script, a JSON argument and a string put together undone, so that a secret split by one
-    of them is one word again. Never shown unless a masker finds something in it that it did not find before."""
+    of them is one word again. It is only tested for secrets, and never shown."""
     def one(m: "re.Match") -> str:
         code = m.group(1) or m.group(2) or m.group(3)
         if code:
@@ -386,12 +386,67 @@ def unwound(text: str) -> str:
     return re.sub(r"(?<=[\w-])\\(?=[\w-])", "", text)                  # sk-li\ve
 
 
+HIDDEN = "[masked: a command that holds a secret]"
+UNREAD = "[a script Recall cannot read surely: not kept]"
+
+
+def _words(text: str) -> "collections.Counter":
+    return collections.Counter(re.findall(r"""[^\s"'`,;=:()\[\]{}<>|&]+""", text))
+
+
 def masked_script(text: str) -> str:
-    """A command from a script, masked whole, before any cut."""
-    plain = unwound(text)
-    if plain != text and mask(plain) != plain:
-        return mask(plain)
-    return mask(text)
+    """A command from a script, masked whole, before any cut. It is shown as written. Where the unwound form of it holds
+    a secret that the masked text would still show, nothing of the command is kept."""
+    shown, plain = mask(text), unwound(text)
+    if plain != text:
+        left = _words(mask(plain))
+        found, visible = _words(plain) - left, _words(unwound(shown))
+        # Whole, or a piece of one: a quote or a backslash that stayed splits what is left of a secret.
+        if any(len(w) >= 3 and w != "masked" and visible[w] > left[w] and any(w in f for f in found) for w in visible):
+            return HIDDEN
+    return shown
+
+
+SCRIPT_TOKEN = re.compile(r"""(?P<str>"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'|`(?:[^`\\]|\\[\s\S])*`)|(?P<com>//[^\n]*|/\*[\s\S]*?\*/)""")
+COMMAND_KEYS = ("cmd", "command", "workdir")
+
+
+def written_in_place(script: str) -> Optional[str]:
+    """A script kept whole, with every string masked but the command written in place: a literal that is the value of
+    `cmd`, `command` or `workdir`, one joined to it by `+`, and an object's short key. A string held by a name, in a list,
+    in a call or in `${...}` may go anywhere, so it is masked, and comments are left out. None where a quote or a `/` in
+    the code leaves it unsure where a string starts."""
+    out: List[str] = []
+    last, gap, key, joined = 0, "", "", False
+    for m in list(SCRIPT_TOKEN.finditer(script)) + [None]:
+        between = script[last:m.start() if m else len(script)]
+        if re.search(r"""["'`/]""", between):
+            return None
+        out.append(between)
+        gap += between
+        if m is None:
+            break
+        last = m.end()
+        if m.group("com"):
+            continue
+        literal = m.group("str")
+        body = literal[1:-1]
+        is_key = (re.fullmatch(r"\w{1,32}", body) and re.search(r"[{,]\s*\Z", gap) and re.match(r"\s*:", script[last:]))
+        is_command = bool(re.search(r"[{,]\s*(?:%s)\s*:\s*\Z" % "|".join(COMMAND_KEYS), gap)
+                          or (key in COMMAND_KEYS and re.fullmatch(r"\s*:\s*", gap))
+                          or (joined and re.fullmatch(r"\s*\+\s*(?:[\w.]+\s*\+\s*)*", gap)))
+        if is_key:
+            out.append(literal)
+        elif is_command:
+            if literal[0] == "`":                           # an expression in it that is more than a name is masked
+                odd = re.search(r"\$\{(?!\s*[\w.]+\s*\})", literal)
+                if odd:
+                    literal = literal[:odd.start()] + MASK + "`"
+            out.append(literal)
+        else:
+            out.append('"%s"' % MASK)
+        key, joined, gap = body if is_key else "", is_command, ""
+    return "".join(out)
 
 
 def emitted(script: str) -> List[Optional[int]]:
@@ -448,8 +503,8 @@ def exits(script: str, output) -> Dict[int, str]:
 
 def codex_script(s: Session, p: dict, when: Optional[datetime.datetime]) -> List[Tuple[int, int]]:
     """Put what a script of Codex's ran into `turns`, and everything the walls must see into `ran`. A script whose every
-    call can be read gives one command each, as the older form did; any other gives the script, its patches and what it
-    typed into a program left out. A patch is a written file, in `writes`, and no command. Returns (turn, call) pairs."""
+    call can be read gives one command each, as the older form did; any other gives the script, its patches and every
+    string but the commands written in place left out (`written_in_place`). A patch is a written file, in `writes`, and no command. Returns (turn, call) pairs."""
     script = p.get("input")
     if not isinstance(script, str):
         return []
@@ -467,7 +522,7 @@ def codex_script(s: Session, p: dict, when: Optional[datetime.datetime]) -> List
     if whole:
         texts = [(c, n) for n, (c, _) in enumerate(commands)]
     elif re.search(r"exec_command|shell", bare):
-        texts = [(TYPED.sub(r'\1"[masked]"', bare), 0 if len(re.findall(r"exec_command\s*\(", bare)) == 1 else -1)]
+        texts = [(written_in_place(bare) or UNREAD, 0 if len(re.findall(r"exec_command\s*\(", bare)) == 1 else -1)]
     else:
         texts = []
     out = []
@@ -738,7 +793,9 @@ def names_wall(base: Path, zone: Optional[str], ran: List[str]) -> bool:
     others = [z for z in recall.zone_names(base) if z.casefold() != zone.casefold() and not gl.may_flow(ctx, z, zone)]
     shut = {z.casefold() for z in others}
     paths = [r"zones/+%s(?!\w)|\.\./+%s(?!\w)" % ((re.escape(squash(z)),) * 2) for z in others]
-    paths += [r"(?:^|[/\s\"'`=:(])%s/" % re.escape(squash(n)) for z, n in project_folders(base) if z.casefold() in shut]
+    # A project counts behind its zone or a way up only: a folder of this zone may well share its name.
+    paths += [r"(?:^|[/\s\"'`=:(])%s/%s(?!\w)|\.\./%s(?!\w)" % (re.escape(squash(z)), re.escape(squash(n)), re.escape(squash(n)))
+              for z, n in project_folders(base) if z.casefold() in shut]
     if not paths:
         return False
     found = re.compile("|".join(paths))

@@ -442,7 +442,7 @@ def load_one(host: str, path: str, data: bytes) -> Found:
     import recall_sessions as rs
     seen = Seen(host)
     parse = rs.parse_claude if host == "claude-code" else rs.parse_codex
-    s = parse(Path(path), seen.rows(data), **({} if host == "claude-code" else {"scripts": False}))
+    s = parse(Path(path), seen.rows(data), **({"scripts": False} if host == "codex" and hasattr(rs, "SCRIPT_MARK") else {}))  # an older copy takes no `scripts`
     if host == "claude-code":
         subs, lost = subagents(path), False
         for sub in subs:                            # what a subagent read, the session may hold

@@ -339,6 +339,15 @@ nothing and says so. The update still writes only to a folder outside the
 workspace that is not a clone and not a link; when it says it left the folder
 as it is, say why in one sentence and never copy the files by hand.
 
+## The Telegram service
+
+The update restarts it by itself when it can. When the report says it did not,
+or the user says "restart Telegram", run the command the full report gives
+(`launchctl kickstart -k gui/$(id -u)/garrick.gr-telegram`, or the label it
+names), on the user's yes. When the report says the service runs its receiver
+from an older download, say which folder, and offer to bring it up to date;
+change nothing in it without a yes.
+
 ## People and Aliases
 
 When the update's report says that People and Aliases are still in

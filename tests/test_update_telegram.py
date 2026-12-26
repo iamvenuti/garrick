@@ -285,6 +285,7 @@ class TestAServiceThatCannotRestart(Case):
     def test_the_next_update_restarts_one_that_did_not(self):
         """M4: nothing is left to write, and the running service is still older than the files it loads."""
         before = self.start()
+        time.sleep(1.1)          # so that what the update writes is newer than the service by the clock ps reads
         (self.bin / "refuse").write_text("")
         self.left(before, "launchctl did not restart it")
         (self.bin / "refuse").unlink()

@@ -372,6 +372,7 @@ RUNS_ON_LINUX = {
     "test_first_steps", "test_jobs", "test_machine_checks", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
     "test_phone_notice",
     "test_update_telegram",
+    "test_job_launchers",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
     "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",

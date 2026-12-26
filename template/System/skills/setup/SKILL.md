@@ -80,7 +80,11 @@ mode* in the `threads` skill describes.
      `python3 System/tools/notifications.py hooks --install`, which adds
      Garrick's hooks to the assistant's own settings in your home folder and
      keeps every hook already there; `--uninstall` takes them out. For
-     Codex, then say to run `/hooks` in Codex and trust them. Notices go to
+     Codex, then say to run `/hooks` in Codex and trust them. Claude Code's
+     hooks include one that asks a session for a checkpoint after its
+     conversation is compacted. Where its line says "on" and does not name
+     `SessionStart`, ask: "Do you want a checkpoint asked for after a long
+     conversation is compacted?" A yes runs the same command. Notices go to
      this Mac, or to a session's own tab in cmux; with a Telegram chat
      paired, one message can also go to the user's phone when nobody is at
      the Mac, off until turned on. Which ones, and quiet hours, are the

@@ -509,7 +509,7 @@ class TestInstallHooks(Case):
 
     def test_install_keeps_the_rest_and_is_idempotent(self):
         state = n.hooks(self.ws, home=self.home, install=True)
-        self.assertEqual({"claude": "on, for UserPromptSubmit, Notification, Stop", "codex": "on, for UserPromptSubmit, Stop"}, state)
+        self.assertEqual({"claude": "on, for UserPromptSubmit, Notification, Stop, SessionStart", "codex": "on, for UserPromptSubmit, Stop"}, state)
         data = json.loads((self.home / ".claude" / "settings.json").read_text())
         self.assertEqual("opus", data["model"])
         self.assertEqual("guard.py", data["hooks"]["PreToolUse"][0]["hooks"][0]["command"])

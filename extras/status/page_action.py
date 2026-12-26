@@ -931,10 +931,10 @@ def commit(zone: Path, note: Path, before: bytes, message: str, *, wall: Optiona
         if code is None:
             raise Refused("not committed: %s. The note was edited meanwhile, so it was left as it is, uncommitted; "
                           "commit it by hand: that commit waits for the check and goes through" % why)
+        if wall and WALL_LINE.match(why):                # first: the check's own line can name what the wall keeps back
+            raise Refused(wall)
         if not ours:
             raise Refused("not committed: %s. The note was edited meanwhile, so it was left as it is" % why)
-        if wall and WALL_LINE.match(why):
-            raise Refused(wall)
         raise Refused("not committed, so nothing changed: %s" % why)
 
 
@@ -1351,10 +1351,10 @@ def write_texts(ws: Path, zone: Path, changes: list, message: str, *, wall: Opti
         return (zone_bytes(zone, "rev-parse", "HEAD") or b"").decode("ascii", "replace").strip()
     ours = back()
     unstage_after_lock(zone, *rels)
+    if wall and WALL_LINE.match(why):                # first: the check's own line can name what the wall keeps back
+        raise Refused(wall)
     if not ours:
         raise Refused("not committed: %s. A note was edited meanwhile, so it was left as it is" % why)
-    if wall and WALL_LINE.match(why):
-        raise Refused(wall)
     raise Refused("not committed, so nothing changed: %s" % why)
 
 
@@ -4738,10 +4738,10 @@ def commit_all(zone: Path, notes: list, message: str, *, wall: Optional[str]) ->
             else:
                 n.write_bytes(before)
     unstage_after_lock(zone, *rels)
+    if wall and WALL_LINE.match(why):                # first: the check's own line can name what the wall keeps back
+        raise Refused(wall)
     if not ours:
         raise Refused("not committed: %s. A note was edited meanwhile, so it was left as it is" % why)
-    if wall and WALL_LINE.match(why):
-        raise Refused(wall)
     raise Refused("not committed, so nothing changed: %s" % why)
 
 

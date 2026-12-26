@@ -195,6 +195,21 @@ class TestReplace(CopyCase):
             before = self.state()
             self.refused(settle(), before, "nothing changed")
 
+    def test_a_wall_refusal_is_the_sentence_alone_when_the_note_was_edited_meanwhile_too(self):
+        """The check's line can name what the wall keeps back, so it never goes to the caller (the release review, P3)."""
+        line = "Commit refused: Zones/Secret. Take it out and commit again"
+        look = self.look()
+
+        def held(zone, rels, message):
+            for rel in rels:
+                (zone / rel).write_text("edited at the desk")
+            return 1, line
+        with base.mock.patch.object(pa, "committing", held):
+            got = self.replace(look)
+        self.assertFalse(got["ok"], got)
+        self.assertNotIn("Secret", got["say"])
+        self.assertIn(pa.wall_refusal(self.root), got["say"])
+
     def test_no_other_caller_may(self):
         before = self.state()
         for via in ("ask", "session", "remote", "outbox", "telegram", ""):

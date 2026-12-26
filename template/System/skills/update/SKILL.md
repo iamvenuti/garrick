@@ -339,6 +339,25 @@ nothing and says so. The update still writes only to a folder outside the
 workspace that is not a clone and not a link; when it says it left the folder
 as it is, say why in one sentence and never copy the files by hand.
 
+## The Telegram service
+
+The update restarts it by itself when it can. When the report says it did not,
+or the user says "restart Telegram", run the command the full report gives
+(`launchctl kickstart -k gui/$(id -u)/garrick.gr-telegram`, or the label it
+names), on the user's yes. When the report says the service runs its receiver
+from an older download, say which folder, and offer to bring it up to date;
+change nothing in it without a yes.
+
+## Names in Login Items
+
+When the report says scheduled jobs still show as python3, do not run anything
+yet. Read the user its warning first: macOS may ask again for access to a
+folder, or refuse it, and the lines under "To go back" undo the change. Go on
+only on their yes in this session, one plist at a time, with the lines exactly
+as the report gives them. Then ask the user to run that job once and see that it
+still works; if it does not, run the lines to go back. Never change a plist the
+report says stays as it is.
+
 ## People and Aliases
 
 When the update's report says that People and Aliases are still in

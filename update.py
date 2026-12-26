@@ -111,10 +111,12 @@ downloads a release and runs this from it in one step.
 """
 
 import argparse
+import ast
 import datetime
 import fnmatch
 import hashlib
 import http.client
+import importlib.util
 import itertools
 import json
 import os
@@ -466,7 +468,10 @@ def plan(root, zones=None):
             "actions": actions, "current": current, "kept": kept, "hooks": hooks, "files": new,
             "recorded": recorded, "listed": listed, "extras": extras,
             "allowlist": allowlist(root, zones), "names": names_study(root, actions),
-            "renames": old_jobs(root) if "jobs" in extras and on_mac() else []}
+            "renames": old_jobs(root) if "jobs" in extras and on_mac() else [],
+            "compaction_new": compaction_new(root),
+            "logins": login_names(root, {str(root / p) for kind in ("add", "replace") for p in actions[kind]
+                                         if p.startswith("System/jobs/launchers/")}) if on_mac() else {}}
 
 
 def names_study(root, actions=None):
@@ -598,6 +603,32 @@ def say_allowlist(allow, applied=None):
     return []
 
 
+# #932: the hook after a compaction is offered where Garrick's other hooks are in the user's settings, and never added by an update.
+COMPACT_OFFER = ("A new hook asks for a checkpoint after Claude Code compacts a long conversation. It is not added by itself: "
+                 "say \u201cset up notifications\u201d to your assistant.")
+NOTIFICATIONS = "System/tools/notifications.py"
+
+
+def compaction_new(root):
+    """Whether this update is the one that brings the hook: the workspace's notifications.py is there and does not know it yet."""
+    text = read_text(Path(root) / NOTIFICATIONS)
+    return bool(text) and "AFTER_COMPACTION" not in text
+
+
+def compaction_offer(p):
+    """COMPACT_OFFER where this update brings the hook and this workspace's other hooks are in Claude Code's settings, else empty, so it is
+    said by one update and never again. It only reads."""
+    if not p.get("compaction_new") or NOTIFICATIONS not in p["actions"].get("replace", ()):
+        return ""
+    try:
+        spec = importlib.util.spec_from_file_location("garrick_update_notifications", REPO / "template" / NOTIFICATIONS)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return COMPACT_OFFER if module.offer_compaction(Path(p["workspace"])) else ""
+    except Exception:
+        return ""                                    # an offer that cannot be made is not an update that fails
+
+
 def report(p, applied=None):
     lines = ["Garrick update for %s: from %s to %s." % (p["workspace"], say_commit(p["from"]), say_commit(p["to"]))]
     if applied is None:
@@ -653,6 +684,10 @@ def report(p, applied=None):
         lines += ["", "Then%s:" % (", with --apply" if applied is None else "")]
         lines += ["  - " + what + "." for what in steps]
     lines += say_renames(p.get("renames"))
+    lines += say_logins(p.get("logins"))
+    offer = compaction_offer(p)
+    if offer:
+        lines += ["", offer]
     return "\n".join(lines)
 
 
@@ -1327,6 +1362,8 @@ def apply(root, p, only=None, today=None):
         except (UpdateError, OSError) as exc:
             unstamped = str(exc)
     then = run_steps(next_steps(root, p, done))
+    if on_mac():
+        p["logins"] = login_names(root)         # against the files as they are now
     if merged:          # an app from before 0.105.0 has no list of merges and draws this line; it asks nothing, so the short report has none
         then.append(MERGED_LINE + "%s: %s. To take one back, say \u201cwhat did the update merge?\u201d to your assistant."
                     % ("1 file" if len(merged) == 1 else "%d files" % len(merged), ", ".join(sorted(merged))))
@@ -1648,6 +1685,10 @@ def say_applied(p, result):
         lines.append("System/garrick-version.json now records %s." % say_commit(p["to"]))
     lines += [x for x in result.get("then") or [] if not x.startswith(MERGED_LINE)]       # the list above has them, each with what was merged
     lines += say_renames(p.get("renames"))
+    lines += say_logins(p.get("logins"))
+    offer = NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p)
+    if offer:
+        lines.append(offer)
     if not lines:
         lines.append("Nothing to do: the workspace is up to date.")
     return "\n".join(lines)
@@ -1743,6 +1784,12 @@ def short_report(p, result, only=None):
     if n:
         need("%s under an old name, and still %s. Ask your assistant to give %s the new name." % (
             ("1 scheduled job runs", "works", "it") if n == 1 else ("%d scheduled jobs run" % n, "work", "them")))
+    if NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p):
+        need(COMPACT_OFFER)
+    n = len((p.get("logins") or {}).get("offers") or [])
+    if n:
+        need("%s as python3 in Login Items. Ask your assistant to give %s Garrick's name." % (
+            ("1 scheduled job still shows", "it") if n == 1 else ("%d scheduled jobs still show" % n, "them")))
     finished = not (result["problems"] or result.get("unstamped") or groups.get("refused"))
     number = release_of(REPO)
     line = ("The update did not finish." if not finished else "The files you named are updated." if only is not None else
@@ -2050,6 +2097,163 @@ def say_renames(renames):
                      "(#276). A job of your own that did either can go: put the checks it ran in "
                      "System/jobs/nightly.local, make that file executable, and unload your job. "
                      "The update does not touch your own jobs.")
+    return lines
+
+
+# --------------------------------------------------------------------------- names in Login Items (#995)
+
+LOGIN_PYTHON = "/usr/bin/python3"       # what Garrick's plists started before each got a launcher; no other program is replaced
+LOGIN_WARNING = ("Before you change anything: macOS may ask again for access to a folder, or refuse it, for a job that starts through "
+                 "the launcher. If a job stops working, run its lines under \u201cTo go back\u201d, which put python3 back.")
+# One string is replaced, the first of ProgramArguments, and every other byte of the plist stays. F and T are the string there and
+# the one to put in its place.
+LOGIN_EDIT = r"perl -0pi -e 's{(<key>ProgramArguments</key>\s*<array>\s*<string>)\Q$ENV{F}\E(</string>)}{$1$ENV{T}$2}'"
+
+
+def shipped_jobs():
+    """{job: its ProgramArguments as this Garrick ships them} of every plist in extras/jobs/launchd."""
+    found = {}
+    for path in sorted((JOBS_SOURCE / "launchd").glob("garrick.*.plist")):
+        try:
+            with path.open("rb") as f:
+                found[path.name[len("garrick."):-len(".plist")]] = [str(a) for a in plistlib.load(f)["ProgramArguments"]]
+        except Exception:
+            continue
+    return found
+
+
+def xml_text(value):
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def can_swap(raw, old, new):
+    """Whether LOGIN_EDIT turns `raw`, a plist's bytes, into the same plist with `new` as its first argument: read back, to be sure."""
+    pattern = rb"(<key>ProgramArguments</key>\s*<array>\s*<string>)" + re.escape(xml_text(old).encode("utf-8")) + rb"(</string>)"
+    edited, n = re.subn(pattern, lambda m: m.group(1) + xml_text(new).encode("utf-8") + m.group(2), raw, count=1)
+    try:
+        before, after = plistlib.loads(raw), plistlib.loads(edited)
+        before["ProgramArguments"][0] = new
+        return n == 1 and before == after
+    except Exception:
+        return False
+
+
+def login_job(root, args):
+    """(job, launcher path) when `args` run one of Garrick's own jobs for this workspace, else None. A job of the user's own, and
+    one of Garrick's names with another script, is not one."""
+    jobs = shipped_jobs()
+    at = next((i for i, a in enumerate(args) if a.endswith("job.py")), None)
+    if at is not None and at + 1 < len(args) and same_place(Path(args[at]).parent, root / "System" / "jobs"):
+        job = args[at + 1]
+        want = jobs.get(job)
+        if not want or "--" not in want or "--" not in args[at:]:
+            return None
+        script = Path(want[want.index("--") + 2]).name
+        if script not in [Path(a).name for a in args[args.index("--", at) + 1:]]:
+            return None
+        return job, root / "System" / "jobs" / "launchers" / Path(want[0]).name
+    return None
+
+
+def login_names(root, coming=()):
+    """What the update says of the names in Login Items: {"offers": [...], "stay": [sentence]}, for each plist in
+    ~/Library/LaunchAgents that runs one of Garrick's jobs for this workspace. `coming` are the launchers this update is about to
+    write. Reads, and asks launchctl only whether a job is loaded; writes nothing and runs none of the commands."""
+    folder = launch_agents()
+    out = {"offers": [], "stay": []}
+    if not folder.is_dir():
+        return out
+    renaming = {r["plist"] for r in old_jobs(root)}
+    services = {s["plist"]: s for s in telegram_services(root)}
+    program = launchctl_program()
+    for plist in sorted(folder.glob("*.plist")):
+        try:
+            raw = plist.read_bytes()
+            data = plistlib.loads(raw)
+            args = [str(a) for a in data["ProgramArguments"]]
+        except Exception:
+            continue
+        service = services.get(plist)
+        if service:
+            at = args.index(str(service["receiver"]))
+            job = "gr-telegram"
+            launcher = service["receiver"].parent.parent / "jobs" / "launchers" / Path(shipped_jobs()[job][0]).name
+        else:
+            found = login_job(root, args)
+            if not found:
+                continue
+            job, launcher = found
+            at = next(i for i, a in enumerate(args) if a.endswith("job.py"))
+        first = args[0]
+        name = plist.name
+        if first == str(launcher) or (Path(first).name == launcher.name and Path(first).is_file()):
+            continue
+        label = str(data.get("Label") or plist.stem)
+        if str(plist) in renaming:
+            out["stay"].append("%s has a new job name to take first; after that, the next update offers its Login Items name." % name)
+        elif first != LOGIN_PYTHON or at != 1:
+            out["stay"].append("%s runs %s with %s, not %s: it stays as it is." % (name, job, " ".join(args[:at]) or "nothing", LOGIN_PYTHON))
+        elif not (os.access(str(launcher), os.X_OK) or str(launcher) in coming):
+            out["stay"].append("%s: %s is not there, so it stays as it is. Bring that folder up to date, then update again." % (
+                name, launcher))
+        elif not can_swap(raw, first, str(launcher)):
+            out["stay"].append("%s is laid out in a way the lines below would not change safely: put %s in place of %s, the first "
+                               "string of ProgramArguments, by hand." % (name, launcher, LOGIN_PYTHON))
+        else:
+            loaded = None
+            if program:
+                r = launchctl_run(program, "print", "gui/%d/%s" % (os.getuid(), label))
+                loaded = {0: True, 113: False}.get(r.returncode) if r else None
+            out["offers"].append(login_offer(plist, label, launcher, loaded))
+    out["stay"] += loaded_without_plist(program, folder)
+    return out
+
+
+def login_offer(plist, label, launcher, loaded):
+    quoted = shlex.quote(str(plist))
+
+    def lines(old, new):
+        edit = "F=%s T=%s %s %s" % (shlex.quote(xml_text(old)), shlex.quote(xml_text(new)), LOGIN_EDIT, quoted)
+        if loaded is False:
+            return [edit]
+        return ["launchctl bootout gui/$(id -u)/%s" % shlex.quote(label), edit,
+                "launchctl bootstrap gui/$(id -u) %s" % quoted]
+    return {"plist": str(plist), "label": label, "name": launcher.name, "loaded": loaded,
+            "commands": lines(LOGIN_PYTHON, str(launcher)), "back": lines(str(launcher), LOGIN_PYTHON)}
+
+
+def loaded_without_plist(program, folder):
+    """The shipped labels that are loaded and have no plist left to change."""
+    said = []
+    for job in shipped_jobs() if program else ():
+        label = "garrick." + job
+        r = launchctl_run(program, "print", "gui/%d/%s" % (os.getuid(), label))
+        path = re.search(r"(?m)^\s*path = (.+)$", r.stdout) if r and r.returncode == 0 else None
+        if path and Path(path.group(1)).parent == folder and not Path(path.group(1)).exists():
+            said.append("%s is loaded, but its plist is gone: it keeps its old name until you copy the plist again." % label)
+    return said
+
+
+def say_logins(logins):
+    offers, stay = (logins or {}).get("offers") or [], (logins or {}).get("stay") or []
+    if not offers and not stay:
+        return []
+    lines = [""]
+    if offers:
+        n = len(offers)
+        lines += ["%d scheduled job%s still show%s as python3 in Login Items (#995). Garrick's plists now start a launcher named "
+                  "after the job. This update changes no plist and runs none of these commands. %s" % (
+                      n, "" if n == 1 else "s", "s" if n == 1 else "", LOGIN_WARNING),
+                  "To change one, once the update is applied, run its lines in Terminal, in order. Your own jobs, and the schedule and options of these, stay as "
+                  "they are."]
+        for o in offers:
+            lines.append("  %s, as %s:%s" % (Path(o["plist"]).name, o["name"],
+                                            " (it is not loaded, so these lines do not load it)" if o["loaded"] is False else
+                                            " (leave out the last line if you keep it unloaded)" if o["loaded"] is None else ""))
+            lines += ["    " + c for c in o["commands"]]
+            lines.append("  To go back:")
+            lines += ["    " + c for c in o["back"]]
+    lines += ["  " + s for s in stay]
     return lines
 
 
@@ -3277,6 +3481,212 @@ def remote_restart(root):
     return said_with("Remote access: the service did not restart. %s%s." % (say + " " if say else "", REMOTE_BY_HAND), NEED_REMOTE)
 
 
+# --------------------------------------------------------------------------- the Telegram service (#1008)
+
+TELEGRAM_RECEIVER = REPO / "extras" / "fetch" / "telegram_receiver.py"
+TELEGRAM_STATE = "telegram-state.json"         # the receiver's record, in the jobs folder
+TELEGRAM_BUSY = ("received", "queued", "running")   # of its states, those of a request still to do; "waiting" waits for you, not for it
+TELEGRAM_WAIT = 300                             # seconds the restart waits for a request that is queued or runs
+TELEGRAM_SETTLE = 6                             # seconds the new service must stay up: its check of the bot takes four
+# Where the modules the service loads come from, in the order the update maps them to a workspace.
+TELEGRAM_SOURCES = (("extras/status", "System/status"), ("extras/jobs", "System/jobs"), ("template/System/tools", "System/tools"),
+                    ("template/System/skills", "System/skills"), ("extras/fetch", "System/fetch"))
+NEED_TELEGRAM = "The Telegram service did not restart. Log out of your Mac and in again, or ask your assistant to restart it."
+NEED_TELEGRAM_MERGE = "The Telegram service still runs the older software. After that choice, ask your assistant to restart it."
+NEED_TELEGRAM_OLD = "The Telegram service runs from an older Garrick download. Ask your assistant to update that download."
+
+
+def module_references(path):
+    """The names one source file may load: what it imports, at the top or inside a function, every "<name>.py" it names, and the
+    names of a loop that loads each of them by path, which is how the receiver lists its own modules."""
+    try:
+        tree = ast.parse(Path(path).read_bytes())
+    except (OSError, SyntaxError, ValueError):
+        return set()
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            found.add(node.module.split(".")[0])
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"(?:[\w./-]*/)?\w+\.py", node.value):
+            found.add(Path(node.value).stem)
+        elif (isinstance(node, ast.For) and isinstance(node.iter, (ast.Tuple, ast.List))
+              and any(isinstance(n, ast.Attribute) and n.attr == "spec_from_file_location" for n in ast.walk(node))):
+            found.update(e.value for e in node.iter.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return found
+
+
+def telegram_modules():
+    """{path in a workspace: source in this Garrick} of every module the receiver can load from a workspace: its own list and what
+    those load in turn, read from their sources. It may name more than a run loads, never fewer."""
+    index = {}
+    for source, place in TELEGRAM_SOURCES:
+        for path in sorted((REPO / source).rglob("*.py")):
+            if "tests" not in path.parts and "app" not in path.parts:
+                index.setdefault(path.stem, []).append(("%s/%s" % (place, path.relative_to(REPO / source).as_posix()), path))
+    found, todo = {}, [TELEGRAM_RECEIVER]
+    while todo:
+        for name in module_references(todo.pop()):
+            for rel, path in index.get(name, ()):
+                if rel not in found:
+                    found[rel] = path
+                    todo.append(path)
+    return found
+
+
+def telegram_services(root):
+    """The plists that run Garrick's receiver for this workspace: [{label, plist, receiver, env}]. Its config names the workspace."""
+    folder, services = launch_agents(), []
+    for plist in sorted(folder.glob("*.plist")) if folder.is_dir() else []:
+        try:
+            with plist.open("rb") as f:
+                data = plistlib.load(f)
+            args = [str(a) for a in data.get("ProgramArguments") or []]
+            receiver = next(a for a in args if a.endswith("telegram_receiver.py"))
+            config = Path(args[args.index("--config") + 1]).expanduser()
+            named = json.loads(config.read_text(encoding="utf-8"))["workspace"]
+            if "run" not in args or not same_place(Path(str(named)).expanduser(), root):
+                continue
+        except Exception:
+            continue
+        env = data.get("EnvironmentVariables")
+        services.append({"label": str(data.get("Label") or plist.stem), "plist": plist, "receiver": Path(receiver),
+                         "env": env if isinstance(env, dict) else {}})
+    return services
+
+
+def launchctl_program():
+    """launchctl: GARRICK_LAUNCHCTL, else macOS's own; None in a fake home without the former, and off a Mac."""
+    named = os.environ.get("GARRICK_LAUNCHCTL")
+    return named or (None if install.fake_home() or not on_mac() else "/bin/launchctl")
+
+
+def launchctl_run(program, *args):
+    try:
+        return subprocess.run([program, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def service_pid(program, label):
+    """The pid of the running service, 0 when it is loaded and not running or not loaded, None when launchctl does not say."""
+    r = launchctl_run(program, "print", "gui/%d/%s" % (os.getuid(), label))
+    if r is None or r.returncode not in (0, 113):     # 113: launchd has no service of that name
+        return None
+    pid = re.search(r"(?m)^\s*pid = (\d+)\s*$", r.stdout)
+    return int(pid.group(1)) if r.returncode == 0 and pid and re.search(r"(?m)^\s*state = running\s*$", r.stdout) else 0
+
+
+def started_at(pid):
+    """When the process `pid` started, by ps's time since then; None when ps does not say."""
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=30)
+        parts = re.fullmatch(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)", r.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not parts:
+        return None
+    days, hours, minutes, seconds = (int(x or 0) for x in parts.groups())
+    return time.time() - (days * 86400 + hours * 3600 + minutes * 60 + seconds)
+
+
+def changed_since(path, moment):
+    """Whether the file at `path` was written after `moment`. The change time counts too: unpacking a ZIP keeps the old written time."""
+    try:
+        info = os.stat(str(path))
+    except OSError:
+        return False
+    return moment is not None and max(info.st_mtime, info.st_ctime) > moment
+
+
+def telegram_busy(service):
+    """Whether the receiver has a request queued or running, by its own record. A record that cannot be read counts as busy."""
+    state = jobs_folder(service["env"]) / TELEGRAM_STATE
+    if not state.exists():
+        return False
+    try:
+        messages = json.loads(state.read_text(encoding="utf-8")).get("messages") or {}
+        return any(m.get("state") in TELEGRAM_BUSY for m in messages.values())
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def telegram_by_hand(label):
+    return "To restart it by hand, run launchctl kickstart -k gui/$(id -u)/%s" % shlex.quote(label)
+
+
+def telegram_steps(root, p, written):
+    """The Telegram service after an update (#1008): one that runs, for this workspace, restarts when a file it loads was replaced, or
+    a file of its download changed since it started. One that is off, not installed, stopped or another workspace's stays as it is,
+    and nothing is said of it."""
+    services = telegram_services(root)
+    program = launchctl_program() if services else None
+    if not program:
+        return []
+    steps, loads = [], telegram_modules()
+    for service in services:
+        label, receiver = service["label"], service["receiver"]
+        pid = service_pid(program, label)
+        if pid is None:
+            steps.append((said_with("Telegram: the update could not tell whether its service runs. %s" % telegram_by_hand(label),
+                                    NEED_TELEGRAM), None))
+            continue
+        if not pid:
+            continue
+        since = started_at(pid)
+        download = receiver.parent.parent.parent      # <download>/extras/fetch/telegram_receiver.py
+        older = read(receiver) != read(TELEGRAM_RECEIVER)
+        if older:
+            steps.append((said_with("Telegram: the service runs its receiver from %s, which is not the same as this Garrick's. This "
+                                    "update does not write that folder. Bring it up to date (git pull in a clone, or unzip the new "
+                                    "Garrick into it), or point %s at a newer download. Then run launchctl bootout and bootstrap "
+                                    "for it, or log out and in again" % (download, service["plist"]), NEED_TELEGRAM_OLD), None))
+        # What it loads from its download: the receiver, and the modules of a workspace that has none of its own.
+        own = [receiver] + [download / source.relative_to(REPO) for rel, source in loads.items() if not (root / rel).is_file()]
+        if not (any(path in loads for path in written) or any(changed_since(path, since) for path in own)):
+            continue
+        waits = [path for kind in ("replace", "add", "merge") for path in p["actions"][kind] if path in loads and path not in written]
+        if waits:
+            steps.append((said_with("Telegram: the service still runs the software from before the update, because not every file it "
+                                    "loads is new yet (%s). Merge or commit %s first. %s" % (
+                                        ", ".join(waits), "it" if len(waits) == 1 else "them", telegram_by_hand(label)),
+                                    NEED_TELEGRAM_MERGE), None))
+            continue
+        steps.append(("Restart the Telegram service, which is running, so that it uses the new files. A request that is queued or "
+                      "running is waited for first, at most %d minutes" % (TELEGRAM_WAIT // 60),
+                      lambda service=service: telegram_restart(program, service)))
+    return steps
+
+
+def telegram_restart(program, service):
+    label = service["label"]
+
+    def failed(why):
+        return said_with("Telegram: the service did not restart, %s. %s" % (why, telegram_by_hand(label)), NEED_TELEGRAM)
+    before = service_pid(program, label)
+    if not before:
+        return failed("because it stopped or launchctl did not answer")
+    if started_by(before, processes()):
+        return failed("because this update runs inside it")
+    if not wait_until(lambda: not telegram_busy(service), TELEGRAM_WAIT):
+        return failed("because a request was still under way after %d minutes" % (TELEGRAM_WAIT // 60))
+    r = launchctl_run(program, "kickstart", "-k", "gui/%d/%s" % (os.getuid(), label))
+    if r is None or r.returncode != 0:
+        return failed("because launchctl did not restart it")
+    fresh = [0]
+
+    def up():
+        fresh[0] = service_pid(program, label) or 0
+        return fresh[0] not in (0, before)
+    if not wait_until(up, 30):
+        return failed("because it did not start again")
+    time.sleep(TELEGRAM_SETTLE)
+    if service_pid(program, label) != fresh[0]:
+        return failed("because it did not stay up")
+    return "Telegram: the service restarted."
+
+
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
     app (no page is built: 0.98.0), refresh the Obsidian
@@ -3316,6 +3726,7 @@ def next_steps(root, p, done=None):
                          lambda app=app: restart_app(app) if app in rebuilt else ""))
 
     steps += remote_steps(root, p, written)
+    steps += telegram_steps(root, p, written)
 
     # The Obsidian plugin is gone (#508): the Garrick App is the page's only host. A copy in a vault that is
     # still as a released Garrick wrote it is removed; one with changes stays, and the report names it.

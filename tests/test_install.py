@@ -68,6 +68,10 @@ def recorded_settings(target):
     except FileNotFoundError:
         return {}
 
+# Git's own housekeeping after a commit, off: it can still be writing in .git when the folder is cleaned up.
+NO_HOUSEKEEPING = "[maintenance]\n\tauto = false\n\tautoDetach = false\n[gc]\n\tauto = 0\n"
+
+
 class Sandbox:
     """A temporary HOME and git identity for one test class."""
 
@@ -81,10 +85,8 @@ class Sandbox:
         self.work = base / "work"
         self.work.mkdir()
         gitconfig = base / "gitconfig"
-        # Newer git runs its housekeeping after a commit in a process of its own,
-        # which can still be writing in .git when the folder is cleaned up.
         gitconfig.write_text("[user]\n\tname = Test Runner\n\temail = test@example.invalid\n"
-                             "[commit]\n\tgpgsign = false\n[maintenance]\n\tautoDetach = false\n")
+                             "[commit]\n\tgpgsign = false\n" + NO_HOUSEKEEPING)
         # The first build of the status page looks for Claude Code's command-line
         # tool; GARRICK_CLAUDE names one that is not there, so it looks nowhere else.
         # GARRICK_CALLER_BUILDS_PAGE: scaffold.py starts no build of it in the background (#243).
@@ -473,13 +475,13 @@ class RefusalTest(unittest.TestCase):
 
     def test_without_git_identity(self):
         empty = self.box.work / "empty-gitconfig"
-        empty.write_text("")
+        empty.write_text(NO_HOUSEKEEPING)        # no name and no address
         env = dict(self.box.env, GIT_CONFIG_GLOBAL=str(empty))
         target = self.box.work / "anon"
         r = run([INSTALL, "--config", EXAMPLE, "--target", target], env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(git(target / "Zones" / "Work", "config", "user.name"), "Sam Rivera")
-        self.assertEqual(empty.read_text(), "")
+        self.assertEqual(empty.read_text(), NO_HOUSEKEEPING)
         # Nothing is required. The one way to use your own address is the one documented, and it works.
         self.assertIn("garrick@localhost. Nothing needs changing.", r.stdout)
         command = r.stdout.split(f"run this in {target}:\n", 1)[1].splitlines()[0].strip()
@@ -488,7 +490,7 @@ class RefusalTest(unittest.TestCase):
         for repo in repos(target):
             self.assertEqual(git(repo, "config", "user.email"), "you@example.com", repo)
             self.assertEqual(git(repo, "config", "user.name"), "Sam Rivera", repo)
-        self.assertEqual(empty.read_text(), "")
+        self.assertEqual(empty.read_text(), NO_HOUSEKEEPING)
 
     def test_bad_configs(self):
         cases = {
@@ -1287,7 +1289,7 @@ class ZoneIdentityTest(unittest.TestCase):
         box = Sandbox()
         self.addCleanup(box.close)
         empty = box.work / "empty-gitconfig"
-        empty.write_text("")
+        empty.write_text(NO_HOUSEKEEPING)
         # No identity anywhere but what the workspace sets itself, not even in the environment.
         env = {k: v for k, v in box.env.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
         env["GIT_CONFIG_GLOBAL"] = str(empty)
@@ -1303,7 +1305,7 @@ class ZoneIdentityTest(unittest.TestCase):
         self.assertEqual(git(garage, "log", "-1", "--format=%an <%ae>"), "Sam Rivera <you@example.com>")
         # Nothing said about what it holds: the row waits for it, as the installer's does.
         self.assertIn("| Garage | <What Garage holds> |", (target / "System" / "context.md").read_text())
-        self.assertEqual(empty.read_text(), "")
+        self.assertEqual(empty.read_text(), NO_HOUSEKEEPING)
 
 
 if __name__ == "__main__":

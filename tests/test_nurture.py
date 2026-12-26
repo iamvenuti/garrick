@@ -1013,7 +1013,7 @@ class NightlyTest(Base):
         plist = plistlib.loads((JOBS / "launchd" / "garrick.gr-nightly.plist").read_bytes())
         args = plist["ProgramArguments"]
         self.assertEqual("garrick.gr-nightly", plist["Label"])
-        self.assertEqual(["/usr/bin/python3", "/Users/<you>/Garrick/System/jobs/job.py", "gr-nightly"], args[:3])
+        self.assertEqual(["/Users/<you>/Garrick/System/jobs/launchers/Garrick Nightly", "/Users/<you>/Garrick/System/jobs/job.py", "gr-nightly"], args[:3])
         self.assertNotIn("--agent", args)
         self.assertIn("/Users/<you>/Garrick/System/jobs/nightly.py", args)
         self.assertIn("--digest", args)

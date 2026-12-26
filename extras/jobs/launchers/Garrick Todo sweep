@@ -1,0 +1,4 @@
+#!/bin/sh
+# The name macOS shows for this job in Login Items and in its notice. It starts the job as /usr/bin/python3 did, with the same
+# arguments: exec keeps the process, so the exit status, the signals and the environment are the job's own.
+exec /usr/bin/python3 "$@"

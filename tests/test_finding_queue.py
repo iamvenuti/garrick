@@ -877,8 +877,11 @@ class TestFindingVerb(ActionCase):
         def assistant(cmd, tier, cwd, env):
             thread.write_text(before.replace("Drafting.", "Short."))
             return 0, {"text": "done", "session_id": "s", "usage": {}, "cost_usd": 0}
-        with mock.patch.dict(os.environ, {"GARRICK_HARNESS": "claude"}), mock.patch.object(eng.channels, "capability", return_value=cap), \
-                mock.patch.object(eng, "default_runner", assistant):
+        claude = self.root.parent / "claude"                # the engine asks for a claude: a stand-in, never this Mac's, run by nothing
+        claude.write_text("#!/bin/sh\nexit 1\n")
+        claude.chmod(0o755)
+        with mock.patch.dict(os.environ, {"GARRICK_HARNESS": "claude", "GARRICK_CLAUDE": str(claude)}), \
+                mock.patch.object(eng.channels, "capability", return_value=cap), mock.patch.object(eng, "default_runner", assistant):
             got = self.ask(kind="resume-long", answer="shorten", path=rel)
             self.assertTrue(got["ok"], got)
             self.assertIn("Short.", thread.read_text())

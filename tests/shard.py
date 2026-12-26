@@ -82,7 +82,7 @@ TOUCH_MAP = {
     "extras/status/questions_panel.py": ["test_questions_panel", "test_decisions", "test_question_transaction",
                                          "test_status", "test_page_action", "test_context_card"],
     "extras/status/finding_queue.py": ["test_finding_queue", "test_context_card", "test_decisions", "test_page_action", "test_walls_page"],
-    "update.py": ["test_update", "test_merge_hooks"],
+    "update.py": ["test_update", "test_merge_hooks", "test_update_telegram", "test_update_logins"],
     "extras/status/page_action.py": ["test_page_action", "test_finding_queue", "test_operations", "test_walls_page", "test_notes",
                                      "test_failure_words", "test_failures_plain", "test_page_route", "test_settings_actions", "test_settings_ui",
                                      "test_new_session"],
@@ -92,6 +92,8 @@ TOUCH_MAP = {
     "extras/jobs/fetch_job.py": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-fetch.plist": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-sessions.plist": ["test_jobs"],
+    "extras/jobs/launchers/": ["test_job_launchers", "test_update_logins"],
+    "extras/jobs/launchd/": ["test_job_launchers", "test_update", "test_update_logins"],
     "extras/jobs/notes_job.py": ["test_notes_process", "test_jobs"],
     "extras/status/ask.py": ["test_ask", "test_failures_plain"],
     "extras/status/app/Garrick.swift": ["test_failures_plain", "test_failure_words"],
@@ -108,7 +110,7 @@ TOUCH_MAP = {
     "extras/status/dispatcher.py": ["test_telegram"],
     "extras/status/telegram_delivery.py": ["test_telegram", "test_phone_notice"],
     "tests/test_phone_notice.py": ["test_phone_notice"],
-    "extras/fetch/telegram_receiver.py": ["test_telegram"],
+    "extras/fetch/telegram_receiver.py": ["test_telegram", "test_update_telegram"],
     "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
                                 "test_status_more", "test_status_work", "test_needs_you_rows", "test_settings_ui",
@@ -343,6 +345,8 @@ for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/
 for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/wrap.md",
              "tests/recover_fixture.py", "tests/test_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
+for _key in ("update.py", "tests/test_update_compaction.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
@@ -374,6 +378,9 @@ RUNS_ON_LINUX = {
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
     "test_first_steps", "test_jobs", "test_machine_checks", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
     "test_phone_notice",
+    "test_update_telegram",
+    "test_job_launchers",
+    "test_update_logins",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
     "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",

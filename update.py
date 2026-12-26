@@ -111,6 +111,7 @@ downloads a release and runs this from it in one step.
 """
 
 import argparse
+import ast
 import datetime
 import fnmatch
 import hashlib
@@ -3277,6 +3278,212 @@ def remote_restart(root):
     return said_with("Remote access: the service did not restart. %s%s." % (say + " " if say else "", REMOTE_BY_HAND), NEED_REMOTE)
 
 
+# --------------------------------------------------------------------------- the Telegram service (#1008)
+
+TELEGRAM_RECEIVER = REPO / "extras" / "fetch" / "telegram_receiver.py"
+TELEGRAM_STATE = "telegram-state.json"         # the receiver's record, in the jobs folder
+TELEGRAM_BUSY = ("received", "queued", "running")   # of its states, those of a request still to do; "waiting" waits for you, not for it
+TELEGRAM_WAIT = 300                             # seconds the restart waits for a request that is queued or runs
+TELEGRAM_SETTLE = 6                             # seconds the new service must stay up: its check of the bot takes four
+# Where the modules the service loads come from, in the order the update maps them to a workspace.
+TELEGRAM_SOURCES = (("extras/status", "System/status"), ("extras/jobs", "System/jobs"), ("template/System/tools", "System/tools"),
+                    ("template/System/skills", "System/skills"), ("extras/fetch", "System/fetch"))
+NEED_TELEGRAM = "The Telegram service did not restart. Log out of your Mac and in again, or ask your assistant to restart it."
+NEED_TELEGRAM_MERGE = "The Telegram service still runs the older software. After that choice, ask your assistant to restart it."
+NEED_TELEGRAM_OLD = "The Telegram service runs from an older Garrick download. Ask your assistant to update that download."
+
+
+def module_references(path):
+    """The names one source file may load: what it imports, at the top or inside a function, every "<name>.py" it names, and the
+    names of a loop that loads each of them by path, which is how the receiver lists its own modules."""
+    try:
+        tree = ast.parse(Path(path).read_bytes())
+    except (OSError, SyntaxError, ValueError):
+        return set()
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            found.add(node.module.split(".")[0])
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"(?:[\w./-]*/)?\w+\.py", node.value):
+            found.add(Path(node.value).stem)
+        elif (isinstance(node, ast.For) and isinstance(node.iter, (ast.Tuple, ast.List))
+              and any(isinstance(n, ast.Attribute) and n.attr == "spec_from_file_location" for n in ast.walk(node))):
+            found.update(e.value for e in node.iter.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return found
+
+
+def telegram_modules():
+    """{path in a workspace: source in this Garrick} of every module the receiver can load from a workspace: its own list and what
+    those load in turn, read from their sources. It may name more than a run loads, never fewer."""
+    index = {}
+    for source, place in TELEGRAM_SOURCES:
+        for path in sorted((REPO / source).rglob("*.py")):
+            if "tests" not in path.parts and "app" not in path.parts:
+                index.setdefault(path.stem, []).append(("%s/%s" % (place, path.relative_to(REPO / source).as_posix()), path))
+    found, todo = {}, [TELEGRAM_RECEIVER]
+    while todo:
+        for name in module_references(todo.pop()):
+            for rel, path in index.get(name, ()):
+                if rel not in found:
+                    found[rel] = path
+                    todo.append(path)
+    return found
+
+
+def telegram_services(root):
+    """The plists that run Garrick's receiver for this workspace: [{label, plist, receiver, env}]. Its config names the workspace."""
+    folder, services = launch_agents(), []
+    for plist in sorted(folder.glob("*.plist")) if folder.is_dir() else []:
+        try:
+            with plist.open("rb") as f:
+                data = plistlib.load(f)
+            args = [str(a) for a in data.get("ProgramArguments") or []]
+            receiver = next(a for a in args if a.endswith("telegram_receiver.py"))
+            config = Path(args[args.index("--config") + 1]).expanduser()
+            named = json.loads(config.read_text(encoding="utf-8"))["workspace"]
+            if "run" not in args or not same_place(Path(str(named)).expanduser(), root):
+                continue
+        except Exception:
+            continue
+        env = data.get("EnvironmentVariables")
+        services.append({"label": str(data.get("Label") or plist.stem), "plist": plist, "receiver": Path(receiver),
+                         "env": env if isinstance(env, dict) else {}})
+    return services
+
+
+def launchctl_program():
+    """launchctl: GARRICK_LAUNCHCTL, else macOS's own; None in a fake home without the former, and off a Mac."""
+    named = os.environ.get("GARRICK_LAUNCHCTL")
+    return named or (None if install.fake_home() or not on_mac() else "/bin/launchctl")
+
+
+def launchctl_run(program, *args):
+    try:
+        return subprocess.run([program, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def service_pid(program, label):
+    """The pid of the running service, 0 when it is loaded and not running or not loaded, None when launchctl does not say."""
+    r = launchctl_run(program, "print", "gui/%d/%s" % (os.getuid(), label))
+    if r is None or r.returncode not in (0, 113):     # 113: launchd has no service of that name
+        return None
+    pid = re.search(r"(?m)^\s*pid = (\d+)\s*$", r.stdout)
+    return int(pid.group(1)) if r.returncode == 0 and pid and re.search(r"(?m)^\s*state = running\s*$", r.stdout) else 0
+
+
+def started_at(pid):
+    """When the process `pid` started, by ps's time since then; None when ps does not say."""
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=30)
+        parts = re.fullmatch(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)", r.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not parts:
+        return None
+    days, hours, minutes, seconds = (int(x or 0) for x in parts.groups())
+    return time.time() - (days * 86400 + hours * 3600 + minutes * 60 + seconds)
+
+
+def changed_since(path, moment):
+    """Whether the file at `path` was written after `moment`. The change time counts too: unpacking a ZIP keeps the old written time."""
+    try:
+        info = os.stat(str(path))
+    except OSError:
+        return False
+    return moment is not None and max(info.st_mtime, info.st_ctime) > moment
+
+
+def telegram_busy(service):
+    """Whether the receiver has a request queued or running, by its own record. A record that cannot be read counts as busy."""
+    state = jobs_folder(service["env"]) / TELEGRAM_STATE
+    if not state.exists():
+        return False
+    try:
+        messages = json.loads(state.read_text(encoding="utf-8")).get("messages") or {}
+        return any(m.get("state") in TELEGRAM_BUSY for m in messages.values())
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def telegram_by_hand(label):
+    return "To restart it by hand, run launchctl kickstart -k gui/$(id -u)/%s" % shlex.quote(label)
+
+
+def telegram_steps(root, p, written):
+    """The Telegram service after an update (#1008): one that runs, for this workspace, restarts when a file it loads was replaced, or
+    a file of its download changed since it started. One that is off, not installed, stopped or another workspace's stays as it is,
+    and nothing is said of it."""
+    services = telegram_services(root)
+    program = launchctl_program() if services else None
+    if not program:
+        return []
+    steps, loads = [], telegram_modules()
+    for service in services:
+        label, receiver = service["label"], service["receiver"]
+        pid = service_pid(program, label)
+        if pid is None:
+            steps.append((said_with("Telegram: the update could not tell whether its service runs. %s" % telegram_by_hand(label),
+                                    NEED_TELEGRAM), None))
+            continue
+        if not pid:
+            continue
+        since = started_at(pid)
+        download = receiver.parent.parent.parent      # <download>/extras/fetch/telegram_receiver.py
+        older = read(receiver) != read(TELEGRAM_RECEIVER)
+        if older:
+            steps.append((said_with("Telegram: the service runs its receiver from %s, which is not the same as this Garrick's. This "
+                                    "update does not write that folder. Bring it up to date (git pull in a clone, or unzip the new "
+                                    "Garrick into it), or point %s at a newer download. Then run launchctl bootout and bootstrap "
+                                    "for it, or log out and in again" % (download, service["plist"]), NEED_TELEGRAM_OLD), None))
+        # What it loads from its download: the receiver, and the modules of a workspace that has none of its own.
+        own = [receiver] + [download / source.relative_to(REPO) for rel, source in loads.items() if not (root / rel).is_file()]
+        if not (any(path in loads for path in written) or any(changed_since(path, since) for path in own)):
+            continue
+        waits = [path for kind in ("replace", "add", "merge") for path in p["actions"][kind] if path in loads and path not in written]
+        if waits:
+            steps.append((said_with("Telegram: the service still runs the software from before the update, because not every file it "
+                                    "loads is new yet (%s). Merge or commit %s first. %s" % (
+                                        ", ".join(waits), "it" if len(waits) == 1 else "them", telegram_by_hand(label)),
+                                    NEED_TELEGRAM_MERGE), None))
+            continue
+        steps.append(("Restart the Telegram service, which is running, so that it uses the new files. A request that is queued or "
+                      "running is waited for first, at most %d minutes" % (TELEGRAM_WAIT // 60),
+                      lambda service=service: telegram_restart(program, service)))
+    return steps
+
+
+def telegram_restart(program, service):
+    label = service["label"]
+
+    def failed(why):
+        return said_with("Telegram: the service did not restart, %s. %s" % (why, telegram_by_hand(label)), NEED_TELEGRAM)
+    before = service_pid(program, label)
+    if not before:
+        return failed("because it stopped or launchctl did not answer")
+    if started_by(before, processes()):
+        return failed("because this update runs inside it")
+    if not wait_until(lambda: not telegram_busy(service), TELEGRAM_WAIT):
+        return failed("because a request was still under way after %d minutes" % (TELEGRAM_WAIT // 60))
+    r = launchctl_run(program, "kickstart", "-k", "gui/%d/%s" % (os.getuid(), label))
+    if r is None or r.returncode != 0:
+        return failed("because launchctl did not restart it")
+    fresh = [0]
+
+    def up():
+        fresh[0] = service_pid(program, label) or 0
+        return fresh[0] not in (0, before)
+    if not wait_until(up, 30):
+        return failed("because it did not start again")
+    time.sleep(TELEGRAM_SETTLE)
+    if service_pid(program, label) != fresh[0]:
+        return failed("because it did not stay up")
+    return "Telegram: the service restarted."
+
+
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
     app (no page is built: 0.98.0), refresh the Obsidian
@@ -3316,6 +3523,7 @@ def next_steps(root, p, done=None):
                          lambda app=app: restart_app(app) if app in rebuilt else ""))
 
     steps += remote_steps(root, p, written)
+    steps += telegram_steps(root, p, written)
 
     # The Obsidian plugin is gone (#508): the Garrick App is the page's only host. A copy in a vault that is
     # still as a released Garrick wrote it is removed; one with changes stays, and the report names it.

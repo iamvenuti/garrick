@@ -13,7 +13,7 @@ You can now correct a note from your phone. Scheduled jobs have readable names i
 
 ### Changed
 
-- Each scheduled job that Garrick ships has its own name in Login Items and in the notice macOS shows, such as *Garrick Fetch* or *Garrick Nightly*. Until now they all showed as *python3*. A job you load from this release's files has its name at once. For a job that is already loaded, the update's full report gives the lines that change it, and the lines to go back, and changes nothing by itself. **Read its warning first:** macOS may ask again for access to a folder, or refuse it. A job of your own keeps its name. The scheduled jobs page lists the names, and what stops if you switch one off (#995).
+- Each scheduled job that Garrick ships has its own name in Login Items and in the notice macOS shows, such as *Garrick Fetch* or *Garrick Nightly*. Until now they all showed as *python3*. A job you load from this release's files has its name at once. For a job that is already loaded, the update's full report gives the lines that change it, and the lines to go back, and changes nothing by itself. **Read its warning first:** macOS may ask again for access to a folder, or refuse it. Run the lines while the job is not running, because the first one stops it. A job of your own keeps its name. The scheduled jobs page lists the names, and what stops if you switch one off (#995).
 - A slide of a presentation that holds an SVG picture can be shown as a picture to a remote chat. An SVG that names something outside the file, or that holds a script, still gets none.
 - The remote access page no longer lists the saves, the slide pictures and the sessions from a phone as untried. All three were tested on an iPhone.
 

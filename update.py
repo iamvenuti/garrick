@@ -116,6 +116,7 @@ import datetime
 import fnmatch
 import hashlib
 import http.client
+import importlib.util
 import itertools
 import json
 import os
@@ -467,7 +468,8 @@ def plan(root, zones=None):
             "actions": actions, "current": current, "kept": kept, "hooks": hooks, "files": new,
             "recorded": recorded, "listed": listed, "extras": extras,
             "allowlist": allowlist(root, zones), "names": names_study(root, actions),
-            "renames": old_jobs(root) if "jobs" in extras and on_mac() else []}
+            "renames": old_jobs(root) if "jobs" in extras and on_mac() else [],
+            "compaction_new": compaction_new(root)}
 
 
 def names_study(root, actions=None):
@@ -599,6 +601,32 @@ def say_allowlist(allow, applied=None):
     return []
 
 
+# #932: the hook after a compaction is offered where Garrick's other hooks are in the user's settings, and never added by an update.
+COMPACT_OFFER = ("A new hook asks for a checkpoint after Claude Code compacts a long conversation. It is not added by itself: "
+                 "say \u201cset up notifications\u201d to your assistant.")
+NOTIFICATIONS = "System/tools/notifications.py"
+
+
+def compaction_new(root):
+    """Whether this update is the one that brings the hook: the workspace's notifications.py is there and does not know it yet."""
+    text = read_text(Path(root) / NOTIFICATIONS)
+    return bool(text) and "AFTER_COMPACTION" not in text
+
+
+def compaction_offer(p):
+    """COMPACT_OFFER where this update brings the hook and this workspace's other hooks are in Claude Code's settings, else empty, so it is
+    said by one update and never again. It only reads."""
+    if not p.get("compaction_new") or NOTIFICATIONS not in p["actions"].get("replace", ()):
+        return ""
+    try:
+        spec = importlib.util.spec_from_file_location("garrick_update_notifications", REPO / "template" / NOTIFICATIONS)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return COMPACT_OFFER if module.offer_compaction(Path(p["workspace"])) else ""
+    except Exception:
+        return ""                                    # an offer that cannot be made is not an update that fails
+
+
 def report(p, applied=None):
     lines = ["Garrick update for %s: from %s to %s." % (p["workspace"], say_commit(p["from"]), say_commit(p["to"]))]
     if applied is None:
@@ -654,6 +682,9 @@ def report(p, applied=None):
         lines += ["", "Then%s:" % (", with --apply" if applied is None else "")]
         lines += ["  - " + what + "." for what in steps]
     lines += say_renames(p.get("renames"))
+    offer = compaction_offer(p)
+    if offer:
+        lines += ["", offer]
     return "\n".join(lines)
 
 
@@ -1649,6 +1680,9 @@ def say_applied(p, result):
         lines.append("System/garrick-version.json now records %s." % say_commit(p["to"]))
     lines += [x for x in result.get("then") or [] if not x.startswith(MERGED_LINE)]       # the list above has them, each with what was merged
     lines += say_renames(p.get("renames"))
+    offer = NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p)
+    if offer:
+        lines.append(offer)
     if not lines:
         lines.append("Nothing to do: the workspace is up to date.")
     return "\n".join(lines)
@@ -1744,6 +1778,8 @@ def short_report(p, result, only=None):
     if n:
         need("%s under an old name, and still %s. Ask your assistant to give %s the new name." % (
             ("1 scheduled job runs", "works", "it") if n == 1 else ("%d scheduled jobs run" % n, "work", "them")))
+    if NOTIFICATIONS in result["done"].get("replace", ()) and compaction_offer(p):
+        need(COMPACT_OFFER)
     finished = not (result["problems"] or result.get("unstamped") or groups.get("refused"))
     number = release_of(REPO)
     line = ("The update did not finish." if not finished else "The files you named are updated." if only is not None else

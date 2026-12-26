@@ -345,6 +345,8 @@ for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/
 for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/wrap.md",
              "tests/recover_fixture.py", "tests/test_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
+for _key in ("update.py", "tests/test_update_compaction.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

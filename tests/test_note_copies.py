@@ -117,6 +117,17 @@ class TestTheLook(CopyCase):
         self.assertEqual([(DRAFT, FIRST)], self.nc.copies(self.work))
 
 
+class TestThePreview(CopyCase):
+    def test_a_draft_says_of_which_note_and_shows_no_hash(self):
+        got = pa.perform(self.root, {"verb": "note-read", "path": "Zones/Work/" + DRAFT}, pa.ops_lib(self.root), via="page")[0]
+        digest = self.nc.keys(self.nc.note(self.work, DRAFT).front)["revises_text"]
+        self.assertTrue(got["ok"], got)
+        self.assertIn("<dt>draft of</dt>", got["html"])
+        self.assertIn("<dt>created</dt>", got["html"])
+        for word in ("revises", digest):
+            self.assertNotIn(word, got["html"])
+
+
 class TestReplace(CopyCase):
     def test_one_note_is_left_under_the_originals_name_in_one_commit(self):
         n = len(git(self.work, "log", "--format=%H").split())

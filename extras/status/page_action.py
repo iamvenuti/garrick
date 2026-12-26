@@ -6359,7 +6359,8 @@ def note_read(ws: Path, req: dict) -> dict:
     except UnicodeDecodeError:
         raise Refused("%s could not be read: it is not text Garrick can read (UTF-8)" % p.stem)
     G, m = guide_lib(), NOTE_FM.match(text)
-    props = note_props(m.group(1)) if m else []
+    # a draft copy (#994): the original in words, and no fingerprint of its text, which only Garrick reads
+    props = [("draft of" if k == "revises" else k, v) for k, v in (note_props(m.group(1)) if m else []) if k != "revises_text"]
     title = next((v for k, v in props if k == "title"), "") or p.stem
     shown = "".join("<div><dt>%s</dt><dd>%s</dd></div>" % (html.escape(k), G.inline(v)) for k, v in props if k != "title")
     body = G.blocks(text[m.end():] if m else text)

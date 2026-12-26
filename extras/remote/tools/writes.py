@@ -40,12 +40,13 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import checkpoint_shape, common, line_check, manifest, marks, run_op, wrap_verb
+from . import checkpoint_shape, common, line_check, manifest, marks, revise, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
 
 MOST_TODO, MOST_NOTE, MOST_TITLE, MOST_NAME = 1000, 4000, 200, 120
+MOST_EDIT = 20000               # the words an edit may carry: note_copies.MOST, so that what can be copied can be written whole
 MOST_ITEMS, MOST_DROP = 20, 20
 PREPARED_KEEP = 3600            # seconds an operation waits to be executed
 DONE_KEEP = 7 * 86400           # and how long a receipt is kept: longer than any client's wait or retry
@@ -66,19 +67,22 @@ TAKES = {
     "wake": ("project", "thread"),
     "checkpoint": ("project", "thread", "items", "drop"),
     "wrap": wrap_verb.TAKES,
+    "note-copy": ("note",),
+    "note-edit": ("note", "text_id", "passage", "text"),
 }
 MUST = {
     "note-add": ("project", "text"), "todo-add": ("text",), "todo-done": ("line",), "todo-undo": ("line",),
     "todo-date": ("line", "date"), "todo-edit": ("line", "text"), "todo-retire": ("line", "reason"),
     "park": ("project",), "wake": ("project",), "checkpoint": ("project", "thread"),
     "wrap": wrap_verb.MUST,
+    "note-copy": ("note",), "note-edit": ("note", "text_id", "text"),
 }
-LONG = {"text": MOST_TODO, "line": MOST_TODO, "reason": 300, "title": MOST_TITLE, "target": 2 * MOST_NAME}
+LONG = {"text": MOST_TODO, "line": MOST_TODO, "reason": 300, "title": MOST_TITLE, "target": 2 * MOST_NAME, "note": 80, "text_id": 64, "passage": MOST_EDIT}
 NAMES = ("project", "thread")
 NO_LIST = "The Todo list could not be read, so the line was not looked for."
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 FIELDS = ("project", "thread", "text", "title", "line", "date", "target", "reason", "items", "drop",
-          "resume", "entry", "message", "todo", "checkpoint")
+          "resume", "entry", "message", "todo", "checkpoint", "note", "text_id", "passage")
 TAKES.update(lifecycle.TAKES)                   # #724: check-name, new-project, new-thread, rename, move and undo
 MUST.update(lifecycle.MUST)
 FIELDS = FIELDS + lifecycle.MORE_FIELDS
@@ -226,10 +230,19 @@ class Writes:
         for name, most in LONG.items():
             if name in fields:
                 v = fields[name]
+                if verb == "note-edit" and name in ("text", "passage") and isinstance(v, str) and len(v) > MOST_EDIT:
+                    return None, "%s is longer than %d characters, the most one edit takes." % (name, MOST_EDIT)
                 if name == "text" and verb in ("todo-add", "todo-edit"):
                     most = MOST_TODO - marks.MARK_ROOM                # the mark is added after this check, and the page action refuses 1,000 (C1)
+                if name == "text" and verb == "note-edit":
+                    most = MOST_EDIT
                 if not isinstance(v, str) or not v.strip() or len(v) > (MOST_NOTE if (verb == "note-add" and name == "text") else most):
                     return None, "%s is not a %s that can be saved." % (name, name)
+        if verb in revise.VERBS:
+            if not re.fullmatch(r"[0-9a-f]{64}", fields.get("text_id", "0" * 64)):
+                return None, "text_id is what read gives with the note."
+            if any("\0" in v or v != v.encode("utf-8", "ignore").decode("utf-8") for v in fields.values()):
+                return None, "the text holds characters that cannot be saved."
         for name in NAMES:
             if name in fields:
                 v = fields[name]
@@ -270,6 +283,8 @@ class Writes:
         """The files an operation changes, from the zone, as the page action would change them."""
         if verb in lifecycle.VERBS:
             return lifecycle.targets(self, zone, verb, fields)
+        if verb in revise.VERBS:
+            return []           # the note is known by its id alone, and revise.check() asks for each of these itself
         if verb == "note-add":
             return []           # a note is a new file, and always saved; the page action leaves its actions out while the Todo list is dirty (#737)
         if verb == "todo-add" or verb in run_op.LINE_VERBS:
@@ -294,6 +309,8 @@ class Writes:
             "todo-date": "Move the due day of the line that says \"%s\" to %s." % (f.get("line", "")[:120], f.get("date")),
             "todo-edit": "Reword the line that says \"%s\" to: %s" % (f.get("line", "")[:120], f.get("text", "")[:120]),
             "todo-retire": "Retire the line that says \"%s\" to the expired list. Nothing is deleted." % f.get("line", "")[:120],
+            "note-copy": "Make a draft copy of that note.",
+            "note-edit": "Change that note.",
             "park": "Park %s." % where,
             "wake": "Wake %s." % where,
             "wrap": "Wrap %s: write the Resume here block and a dated entry, change %d Todo line%s, and save it as one commit."
@@ -324,6 +341,8 @@ class Writes:
         return canonical, fields, None
 
     def prepare(self, verb, zone, operation_id=None, **given):
+        if verb in revise.VERBS:
+            return say("use_save", revise.USE_SAVE % verb)
         canonical, fields, refused = self.asked(verb, zone, given)
         if refused is not None:
             return refused
@@ -449,6 +468,8 @@ class Writes:
             held = lifecycle.guard(self, zone, verb, fields)
             if held:                                          # the read that was taken away has its own sentence (N6)
                 return lifecycle.NEEDS_READ if held == lifecycle.NEEDS_READ else lifecycle.NOT_A_PLACE     # else a link, or a place outside the zone, now
+        if verb in revise.VERBS:
+            return revise.check(self, rec)
         zdir = self.ws / "Zones" / zone
         if verb == "wrap" and not wrap_verb.inside(zdir, fields):
             return "That project or thread is not a folder of this zone. Nothing was changed."
@@ -640,6 +661,12 @@ class Writes:
                 out["needs_confirmation"] = True
         if receipt.get("commit"):
             out["commit"] = receipt["commit"]
+        if state == "saved" and rec["verb"] == "note-copy":
+            if "note_id" not in rec:                            # once: the caller holds this record's lock
+                rec["note_id"] = revise.copy_id(self, rec)
+                self.store.write(rec["id"], rec)
+            if rec["note_id"]:
+                out["note"] = rec["note_id"]
         if state == "saved":
             out["source"] = "the receipt of the operation as the service recorded it"
         return out

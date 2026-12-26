@@ -131,6 +131,12 @@ ADDED = ["a stale Explore waits until Explore is next seen",      # check-01070 
          "#947: each place says its own number of changed questions",      # faults-01080 (#947)
          "#947: Check these now says it is checking and a run that does not finish keeps the line",      # faults-01080 (#947)
          "#947: Check these now runs the check alone and its end clears the checking words",      # faults-01080 (#947)
+         "#994: the drafts to settle are listed, none, one and three",      # revise-01090 (#994)
+         "#994: Compare says in words what a draft takes out and puts in",      # revise-01090 (#994)
+         "#994: an original that changed is replaced only on a second press",      # revise-01090 (#994)
+         "#994: a draft whose original is gone can only be discarded",      # revise-01090 (#994)
+         "#994: Replace, Discard and Undo each make one commit",      # revise-01090 (#994)
+         "#994: a long change scrolls under the buttons and the window keeps its height",      # revise-01090 (#994)
          "X2: what Garrick could not tidy is one closed line that counts nowhere",      # context-01070 (#970)
          "X2: a row of the closed line sends its answer and keeps what a refusal said",
          "X2: what the night tidied is listed with Undo and a long page says its new page goes",

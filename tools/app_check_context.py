@@ -6,6 +6,7 @@ tools/app_check.py attaches them: `attach(names)` hands this file its helpers an
 What each answer must send is read from the markup of the page's own queue (`question_html()`), the button's `data-fa`, so the case holds the app to what the page
 sent at v0.91.2 and not to the document it was fed.
 """
+import datetime
 import html
 import importlib.util
 import json
@@ -1505,7 +1506,7 @@ def group_doc(fq, seeds, vc, n, wall_too=False):
     return by["Zones/Work"], vc.normalise(fq.document(by, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
 
 
-def shots(d, name):
+def shots(d, name, first=None, height=800):
     """With GARRICK_CONTEXT_SHOTS naming a folder, what the window shows at its least width and at 1280, light and dark: the design gate's pictures."""
     out = os.environ.get("GARRICK_CONTEXT_SHOTS")
     if not out:
@@ -1514,8 +1515,11 @@ def shots(d, name):
     d.ask("todoact", do="tab", tab="questions")
     for width in (A.WIDTH_LEAST, 1280):
         for dark in (False, True):
-            d.ask("size", width=width, height=800, dark=dark)
+            d.ask("size", width=width, height=height, dark=dark)
             time.sleep(1)
+            if first:
+                first()
+                time.sleep(0.3)
             assert d.ask("snapshot", path=str(Path(out) / ("%s-%d-%s.png" % (name, width, "dark" if dark else "light")))).get("ok"), "no snapshot of the window"
 
 
@@ -1880,6 +1884,363 @@ def case_check_these_now_runs_the_check_alone_and_its_end_clears_the_checking_wo
         clean(d)
 
 
+# ---- the draft copies to settle (#994) ------------------------------------------------------------------------------
+
+DRAFTS = "Acme Review/Threads/Pallet prices/Notes"
+DRAFT_TEXT = "---\nkind: note\n---\n\nThe pallet price is 40.\n\nDana sends the sheet on Friday.\n"
+DRAFT_LONG = "---\nkind: note\n---\n\n" + "\n\n".join("Point %d. Birch & Co keeps the pallets of week %d in the north hall until they are paid for." % (n, n) for n in range(1, 61)) + "\n"
+
+
+def loaded(name):
+    """A module of extras/status, loaded once under a name of this file's own."""
+    key = "garrick_case_" + name
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, str(ROOT / "extras" / "status" / (name + ".py")))
+        sys.modules[key] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[key])
+    return sys.modules[key]
+
+
+class Drafts:
+    """Notes with an open draft copy each, in the fixture's Work zone and saved to its history; `end()` puts the zone back as it was."""
+
+    def __init__(self, fx):
+        self.fx, self.zone, self.nc, self.pa = fx, fx.ws / "Zones" / "Work", loaded("note_copies"), loaded("page_action")
+        self.folder = self.zone / DRAFTS
+        assert not self.folder.exists() and not self.git("status", "--porcelain"), "the fixture's Work zone is not as the case needs it"
+        self.head = self.git("rev-parse", "HEAD")
+
+    def git(self, *args):
+        import subprocess
+        done = subprocess.run(["git", "-C", str(self.zone)] + list(args), env=self.fx.env, capture_output=True, text=True)
+        assert done.returncode == 0, "git %s: %s" % (args, done.stderr)
+        return done.stdout.strip()
+
+    def save(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "A case's notes")
+
+    def add(self, name, text, *changes):
+        """A note and its draft, whose words are the note's with each (old, new) of `changes` made. Returns the draft's path from the zone."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        first = "%s/%s.md" % (DRAFTS, name)
+        (self.zone / first).write_text(text, encoding="utf-8")
+        words = self.nc.draft(self.nc.note(self.zone, first), "remote: Phone", "2026-12-04T10:00:00+01:00")
+        for old, new in changes:
+            assert old in words, old
+            words = words.replace(old, new)
+        (self.zone / ("%s/%s-v2.md" % (DRAFTS, name))).write_text(words, encoding="utf-8")
+        self.save()
+        return "%s/%s-v2.md" % (DRAFTS, name)
+
+    def doc(self, vc, *files, queue=None):
+        """The helper's document with these drafts listed, as live.py reads each."""
+        body = dict(state_doc(vc, "whole", queue=queue), copies=[self.nc.row(self.zone, f) for f in files])
+        return vc.normalise(body, TODAY)
+
+    def look(self, request):
+        return dict(self.pa.copy_look(self.fx.ws, request), ok=True)
+
+    def end(self):
+        self.git("reset", "-q", "--hard", self.head)
+        shutil.rmtree(str(self.folder.parent), ignore_errors=True)
+        assert not self.git("status", "--porcelain"), "the fixture's Work zone is not as it was"
+
+
+def drafts(d):
+    return state(d)["drafts"]
+
+
+def compare(d, made, file):
+    """Compare pressed on a row, and answered as page_action.py answers it on the fixture."""
+    acts(d)
+    got = d.ask("contextact", do="draft", key="Work/" + file)
+    assert "error" not in got, got
+    sent = acts(d)
+    assert sent == [{"verb": "copy-look", "zone": "Work", "file": file}], "Compare sent %s" % sent
+    reply(d, sent[0], **made.look(sent[0]))
+    return drafts(d)
+
+
+def day_said(iso):
+    """A day as the app says it: with the year only when it is not this one."""
+    day = datetime.date.fromisoformat(iso)
+    return "%d %s" % (day.day, day.strftime("%b")) + ("" if day.year == datetime.date.today().year else " %d" % day.year)
+
+
+def draw(d, words, what):
+    d.wait(lambda: any(words in str(i["value"] or i["label"]) for i in d.ask("axtree")["items"]), 10, what)
+
+
+def case_the_drafts_to_settle_are_listed(d, fx, base):
+    """#994: none, one and three drafts. With none nothing is drawn; each row names the note, who made the draft and where, and what became of the original."""
+    fq, seeds, vc = modules()
+    made = Drafts(fx)
+    try:
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, made.doc(vc))
+        d.wait(lambda: state(d)["paneShown"], 15, "the Context tab")
+        assert drafts(d)["rows"] == [] and state(d)["pane"].startswith("Nothing needs you."), state(d)
+        assert not [i for i in d.ask("axtree")["items"] if i["ident"].startswith("ctx-draft")], "a list with nothing in it is drawn"
+        shots(d, "drafts-none")
+        one = made.add("261204 - Pallet price", DRAFT_TEXT, ("is 40", "is 42"))
+        feed(d, made.doc(vc, one))
+        draw(d, "Drafts to settle", "the list")
+        got = drafts(d)["rows"]
+        assert [(r["original"], r["made"], r["state"]) for r in got] == [("261204 - Pallet price", "Made by Phone on %s \u00b7 Acme Review \u00b7 Pallet prices \u00b7 Work" % day_said("2026-12-04"), "same")], got
+        old = made.doc(vc, one)
+        for given, said in (("2025-11-30", "Made by Phone on 30 Nov 2025 \u00b7 "), ("", "Made by Phone \u00b7 "), ("soon", "Made by Phone \u00b7 "), (None, "Made by Phone \u00b7 ")):
+            row = {k: v for k, v in dict(old["copies"][0], created=given).items() if v is not None}          # None: a helper that sends no day
+            feed(d, dict(old, copies=[row]))
+            assert [r["made"][:len(said)] for r in drafts(d)["rows"]] == [said], (given, drafts(d)["rows"])
+        feed(d, old)
+        assert state(d)["pane"].startswith("Nothing else needs you."), state(d)["pane"]
+        assert any(i["role"] == "AXButton" and i["label"] == "Compare the draft of 261204 - Pallet price" for i in d.ask("axtree")["items"]), "the button does not say which draft"
+        shots(d, "drafts-one")
+        two, three = made.add("261204 - Hall plan", DRAFT_TEXT, ("Friday", "Monday")), made.add("261204 - Old offer", DRAFT_TEXT, ("is 40", "is 38"))
+        (made.zone / DRAFTS / "261204 - Hall plan.md").write_text(DRAFT_TEXT + "\nSam agreed.\n", encoding="utf-8")
+        (made.zone / DRAFTS / "261204 - Old offer.md").unlink()
+        feed(d, made.doc(vc, one, two, three))
+        draw(d, "The original changed after this draft was made.", "what became of an original")
+        draw(d, "The original is no longer where it was.", "an original that is gone")
+        assert [r["state"] for r in drafts(d)["rows"]] == ["same", "changed", "gone"], drafts(d)["rows"]
+        shots(d, "drafts-three")
+        feed(d, state_doc(vc, "whole"))          # a helper of before 0.109.0 names no draft
+        assert drafts(d)["rows"] == [], drafts(d)
+    finally:
+        clean(d)
+        made.end()
+
+
+def case_compare_says_in_words_what_a_draft_takes_out_and_puts_in(d, fx, base):
+    """#994: a one-word change and a change in a long note. Each row is read whole with its mark, the changed words first, and the lines left out are counted."""
+    fq, seeds, vc = modules()
+    made = Drafts(fx)
+    try:
+        small = made.add("261204 - Pallet price", DRAFT_TEXT, ("is 40", "is 42"))
+        long = made.add("261204 - Hall rules", DRAFT_LONG, ("Point 30. Birch & Co keeps", "Point 30. Birch & Co no longer keeps"), ("Point 45. Birch & Co keeps the pallets of week 45 in the north hall until they are paid for.\n\n", ""))
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, made.doc(vc, small, long))
+        got = compare(d, made, small)
+        assert got["choices"] == ["replace", "discard"] and got["summary"] == "The draft takes out 1 line of the original and puts in 1.", got
+        assert got.get("undoLine") == "Either one can be undone.", got
+        draw(d, "Either one can be undone.", "that both buttons can be undone, before a press")
+        assert got["diff"] == ["Taken out: 40. The whole line: The pallet price is 40.", "Put in: 42. The whole line: The pallet price is 42.",
+                               "Not changed: Dana sends the sheet on Friday."], got["diff"]
+        for words in got["diff"]:
+            draw(d, words, "the row %r in the accessibility tree" % words)
+        shots(d, "settle-small")
+        d.ask("contextact", do="draftclose")
+        assert drafts(d)["open"] == "", drafts(d)
+        got = compare(d, made, long)
+        assert got["summary"] == "The draft takes out 2 lines of the original and puts in 1." and len(got["diff"]) < 20, got
+        assert "Put in: no longer. The whole line: Point 30. Birch & Co no longer keeps the pallets of week 30 in the north hall until they are paid for." in got["diff"], got["diff"]
+        assert [r for r in got["diff"] if r.endswith("lines not changed")], "the lines left out are not counted: %s" % got["diff"]
+        shots(d, "settle-long")
+    finally:
+        clean(d)
+        made.end()
+
+
+def case_an_original_that_changed_is_replaced_only_on_a_second_press(d, fx, base):
+    """#994: Replace on an original that is as it was sends one request with what the screen showed. On one that changed it asks, and sends nothing until the
+    second press, which says so."""
+    fq, seeds, vc = modules()
+    made = Drafts(fx)
+    try:
+        file = made.add("261204 - Pallet price", DRAFT_TEXT, ("is 40", "is 42"))
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, made.doc(vc, file))
+        look = made.look({"zone": "Work", "file": file})["look"]
+        compare(d, made, file)
+        for _ in range(2):          # two presses, one request
+            d.ask("contextact", do="draftpress", text="replace")
+        sent = acts(d)
+        assert sent == [{"verb": "copy-replace", "zone": "Work", "file": file, "seen": look["seen"], "original_seen": look["original_seen"]}], sent
+        reply(d, sent[0], ok=False, say="The note or the draft is not the text you were shown. Nothing was changed. Look at the differences again.")
+        got = drafts(d)
+        assert got["choices"] == ["again"] and got["bad"] and "Nothing was changed" in got["said"], "after a refusal the screen offers %s" % got
+        shots(d, "settle-refused")
+        (made.zone / file).with_name("261204 - Pallet price.md").write_text(DRAFT_TEXT + "\nSam agreed on Tuesday.\n", encoding="utf-8")
+        d.ask("contextact", do="draftpress", text="again")
+        sent = acts(d)
+        reply(d, sent[0], **made.look(sent[0]))
+        look = made.look(sent[0])["look"]
+        assert drafts(d)["state"] == "changed" and "Taken out: Sam agreed on Tuesday." in drafts(d)["diff"], drafts(d)
+        draw(d, "The original changed after this draft was made.", "the warning")
+        shots(d, "settle-changed")
+        d.ask("contextact", do="draftpress", text="replace")
+        assert acts(d) == [] and drafts(d)["choices"] == ["replace-all-the-same", "cancel"] and drafts(d).get("undoLine") == "", "one press on a changed original did %s" % drafts(d)
+        shots(d, "settle-changed-question")
+        d.ask("contextact", do="draftpress", text="cancel")
+        assert acts(d) == [] and drafts(d)["choices"] == ["replace", "discard"], drafts(d)
+        d.ask("contextact", do="draftpress", text="replace")
+        d.ask("contextact", do="draftpress", text="replace-all-the-same")
+        sent = acts(d)
+        assert sent == [{"verb": "copy-replace", "zone": "Work", "file": file, "seen": look["seen"], "original_seen": look["original_seen"], "confirm": "changed"}], sent
+        # The reply takes the row away. After Undo the list is asked for by name: a helper that saw neither change has nothing new to send by itself.
+        undo = {"verb": "copy-undo", "zone": "Work", "commit": "0" * 40}
+        reply(d, sent[0], ok=True, say="Replaced.", undo=undo)
+        assert drafts(d)["rows"] == [] and drafts(d)["undo"], drafts(d)
+        asked = state(d)["sent"].count({"reread": "context"})
+        d.ask("contextact", do="draftundo")
+        sent = acts(d)
+        assert sent == [undo], sent
+        reply(d, undo, ok=True, say="Undone.")
+        assert state(d)["sent"].count({"reread": "context"}) == asked + 1, "after Undo the list is not asked for again: %s" % state(d)["sent"]
+    finally:
+        clean(d)
+        made.end()
+
+
+def case_a_draft_whose_original_is_gone_can_only_be_discarded(d, fx, base):
+    """#994: nothing offers to replace it. And a page_action.py of before 0.109.0, which knows no draft, leaves a sentence and no button that settles one."""
+    fq, seeds, vc = modules()
+    made = Drafts(fx)
+    try:
+        file = made.add("261204 - Pallet price", DRAFT_TEXT, ("is 40", "is 42"))
+        (made.zone / DRAFTS / "261204 - Pallet price.md").unlink()
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, made.doc(vc, file))
+        got = compare(d, made, file)
+        assert (got["state"], got["choices"], got["summary"], got.get("undoLine")) == ("gone", ["discard"], "", "This can be undone."), got
+        assert "error" in d.ask("contextact", do="draftpress", text="replace"), "Replace can be pressed with no original"
+        draw(d, "so the copy can only be discarded", "the warning")
+        labels = [i["label"] for i in d.ask("axtree")["items"] if i["role"] == "AXButton"]
+        assert "Discard the copy" in labels and "Replace the original" not in labels, labels
+        shots(d, "settle-gone")
+        d.ask("contextact", do="draftclose")
+        acts(d)
+        d.ask("contextact", do="draft", key="Work/" + file)
+        reply(d, acts(d)[0], ok=False, say="unknown action")
+        got = drafts(d)
+        assert got["choices"] == ["again"] and "Update Garrick" in got["said"], got
+    finally:
+        clean(d)
+        made.end()
+
+
+def case_a_long_change_scrolls_under_the_buttons_and_the_window_keeps_its_height(d, fx, base):
+    """#994: a long change, and a long list of places, scroll in the room the window has; neither makes the window taller. The title and both buttons of the settle
+    screen are in view at the top, the middle and the end of the lines, also in a low window with the warning and the second question open."""
+    fq, seeds, vc = modules()
+    made = Drafts(fx)
+    points = [("Point %d. Birch & Co keeps" % n, "Point %d. Birch & Co no longer keeps" % n) for n in range(4, 58, 3)]
+
+    def stays(width, height, buttons, what):
+        d.ask("size", width=width, height=height, dark=False)
+        time.sleep(1)
+        got = d.ask("viewtree")["height"]
+        assert got == height, "%s at %d: the window was %d high and is %d" % (what, width, height, got)
+        for at in (0, 0.5, 1):
+            lines = d.ask("contextact", do="scroll", at=at)
+            assert lines.get("room", 0) > 0 and lines["bar"], "%s at %d by %d: the lines do not scroll: %s" % (what, width, height, lines)
+            assert lines["height"] >= 84 and lines["top"] + lines["height"] <= height + 1, "%s at %d by %d: the lines have no room: %s" % (what, width, height, lines)
+            time.sleep(0.3)
+            ax = d.ask("axtree")["items"]
+            whole = next(i for i in ax if i["role"] == "AXWindow" and any(k["ident"] == "ctx-draft-title" for k in ax))
+            above = whole["y"] + whole["h"] - height                  # the title bar: from here the content is measured
+            for ident in ("ctx-draft-title",) + buttons:
+                e = [i for i in ax if i["ident"] == ident]
+                assert e and e[0]["y"] >= above and e[0]["y"] - above + e[0]["h"] <= lines["top"], "%s at %d by %d, at %s of the lines: %s is not above them: %s, %s" % (what, width, height, at, ident, e, lines)
+            order = [i["ident"] for i in ax if i["ident"] in ("ctx-draft-title",) + buttons or i["ident"].startswith("ctx-diff-")]
+            assert order[:3] == ["ctx-draft-title"] + list(buttons) and order[3].startswith("ctx-diff-"), "the order it is read in: %s" % order[:5]
+    try:
+        file = made.add("261204 - Hall rules", DRAFT_LONG, *points)
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, made.doc(vc, file))
+        d.wait(lambda: state(d)["paneShown"], 15, "the Context tab")
+        compare(d, made, file)
+        for width in (A.WIDTH_LEAST, 1280):
+            for height in (800, 420):
+                stays(width, height, ("ctx-draft-replace", "ctx-draft-discard"), "a long change")
+        for at, name in ((0, "settle-many"), (0.5, "settle-many-middle"), (1, "settle-many-end")):
+            shots(d, name, lambda: d.ask("contextact", do="scroll", at=at))
+        d.ask("contextact", do="draftclose")
+        acts(d)
+        (made.zone / DRAFTS / "261204 - Hall rules.md").write_text(DRAFT_LONG + "\nSam agreed on Tuesday.\n", encoding="utf-8")
+        compare(d, made, file)
+        d.ask("contextact", do="draftpress", text="replace")
+        assert drafts(d)["asking"], drafts(d)
+        for width in (A.WIDTH_LEAST, 1280):
+            stays(width, 420, ("ctx-draft-replace-all-the-same", "ctx-draft-cancel"), "a long change with the second question")
+        shots(d, "settle-many-question-low", lambda: d.ask("contextact", do="scroll", at=0), height=420)
+        d.ask("contextact", do="draftclose")
+        acts(d)
+        places = {"Zones/Z%02d" % i: [fq.question(seeds.plain_item("note-long"), "Zones/Z%02d" % i, seeds.PLAN_MOVES)] for i in range(1, 31)}
+        fq.settle(places)
+        names = {s: "Acme " + s[-3:] for s in places}
+        d.ask("size", width=1280, height=800, dark=False)
+        feed(d, state_doc(vc, "whole", queue=fq.document(places, names, names, TODAY)))
+        draw(d, "30 places need you.", "a long list of places")
+        time.sleep(1)
+        got = d.ask("viewtree")["height"]
+        assert got == 800, "a long list of places made the window %d high" % got
+        assert d.ask("contextact", do="scroll", at=1)["room"] > 0, "a long list of places does not scroll"
+        shots(d, "places-many")
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
+        clean(d)
+        made.end()
+
+
+def case_replace_discard_and_undo_each_make_one_commit(d, fx, base):
+    """#994, end to end on the fixture: the helper lists the draft, and each button reaches page_action.py. Replace puts the draft's words in the original and
+    takes the draft away; Undo brings both back; Discard leaves the original as it was. Each is one commit in the zone."""
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    made = Drafts(fx)
+
+    def pressed(label):
+        # one button of each name is on the screen; the screen follows the reply, so it is looked for until it is there
+        d.wait(lambda: d.ask("axtree", press={"role": "AXButton", "label": label}).get("pressed") == 0, 30, "the button %s" % label)
+
+    def commits():
+        return int(made.git("rev-list", "--count", "HEAD"))
+    try:
+        marker = "def page_route(ws: Path) -> bool:\n"       # the scratch app sits in no Applications folder: its bridge counts as the page's
+        assert marker in original, "page_action.py has no page_route to stand in for"
+        script.write_text(original.replace(marker, marker + "    return True\n", 1), encoding="utf-8")
+        file = made.add("261204 - Pallet price", DRAFT_TEXT, ("is 40", "is 42"))
+        draft = made.zone / file
+        first = draft.with_name("261204 - Pallet price.md")
+        before, words = commits(), draft.read_text(encoding="utf-8")
+        A.native_ready(d)
+        d.ask("contextfeed", frozen=False, forced=False)
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: [r["original"] for r in drafts(d)["rows"]] == [first.stem], 90, "the helper's list of drafts")
+        pressed("Compare the draft of " + first.stem)
+        pressed("Replace the original")
+        d.wait(lambda: drafts(d)["undo"], 60, "the reply to Replace")
+        assert not draft.exists() and "is 42" in first.read_text(encoding="utf-8") and "revised:" in first.read_text(encoding="utf-8"), first.read_text(encoding="utf-8")
+        assert commits() == before + 1 and not made.git("status", "--porcelain"), "Replace is not one commit"
+        shots(d, "settle-replaced")
+        pressed("Undo")
+        d.wait(lambda: draft.exists() and not drafts(d)["busy"], 60, "Undo")
+        assert first.read_text(encoding="utf-8") == DRAFT_TEXT and draft.read_text(encoding="utf-8") == words and commits() == before + 2, "Undo did not put both back"
+        d.wait(lambda: len(drafts(d)["rows"]) == 1, 60, "the draft in the list again")
+        pressed("Compare the draft of " + first.stem)
+        pressed("Discard the copy")
+        d.wait(lambda: drafts(d)["undo"], 60, "the reply to Discard")
+        assert drafts(d)["said"] == "Discarded the draft of %s. The original is as it was." % first.stem, drafts(d)["said"]
+        assert not draft.exists() and first.read_text(encoding="utf-8") == DRAFT_TEXT and commits() == before + 3, "Discard did more or less than take the draft away"
+        pressed("Undo")
+        d.wait(lambda: draft.exists() and not drafts(d)["busy"], 60, "Undo of Discard")
+        assert commits() == before + 4 and not made.git("status", "--porcelain"), "Undo is not one commit"
+    finally:
+        script.write_text(original, encoding="utf-8")
+        clean(d)
+        made.end()
+
+
+case_replace_discard_and_undo_each_make_one_commit.live = True      # the presses reach page_action.py (--worklive)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1929,4 +2290,10 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("#947: no changed question, no line on the Context tab", case_with_no_changed_question_the_context_tab_has_no_line),
          ("#947: each place says its own number of changed questions", case_each_place_says_its_own_number_of_changed_questions),
          ("#947: Check these now says it is checking and a run that does not finish keeps the line", case_check_these_now_says_it_is_checking_and_a_run_that_does_not_finish_keeps_the_line),
-         ("#947: Check these now runs the check alone and its end clears the checking words", case_check_these_now_runs_the_check_alone_and_its_end_clears_the_checking_words)]
+         ("#947: Check these now runs the check alone and its end clears the checking words", case_check_these_now_runs_the_check_alone_and_its_end_clears_the_checking_words),
+         ("#994: the drafts to settle are listed, none, one and three", case_the_drafts_to_settle_are_listed),
+         ("#994: Compare says in words what a draft takes out and puts in", case_compare_says_in_words_what_a_draft_takes_out_and_puts_in),
+         ("#994: an original that changed is replaced only on a second press", case_an_original_that_changed_is_replaced_only_on_a_second_press),
+         ("#994: a draft whose original is gone can only be discarded", case_a_draft_whose_original_is_gone_can_only_be_discarded),
+         ("#994: a long change scrolls under the buttons and the window keeps its height", case_a_long_change_scrolls_under_the_buttons_and_the_window_keeps_its_height),
+         ("#994: Replace, Discard and Undo each make one commit", case_replace_discard_and_undo_each_make_one_commit)]

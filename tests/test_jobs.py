@@ -1960,7 +1960,7 @@ class NightlyTest(FakeAssistants):
     def test_the_shipped_plist_runs_it_at_05_15_with_no_assistant(self):
         plist = plistlib.loads((JOBS / "launchd" / "garrick.gr-nightly.plist").read_bytes())
         args = plist["ProgramArguments"]
-        self.assertEqual(["/usr/bin/python3", "/Users/<you>/Garrick/System/jobs/job.py", "gr-nightly"], args[:3])
+        self.assertEqual(["/Users/<you>/Garrick/System/jobs/launchers/Garrick Nightly", "/Users/<you>/Garrick/System/jobs/job.py", "gr-nightly"], args[:3])
         self.assertNotIn("--agent", args)
         self.assertEqual("3600", args[args.index("--timeout") + 1])
         timeout = int(args[args.index("--timeout") + 1])

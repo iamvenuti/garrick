@@ -35,11 +35,11 @@ import sys
 import threading
 import time
 
-from . import common, lifecycle, writes
+from . import common, lifecycle, revise, writes
 
 sys.dont_write_bytecode = True
 
-VERBS = ("note-add", "todo-add", "todo-done", "todo-undo", "todo-date", "todo-edit", "todo-retire", "park", "wake", "checkpoint")
+VERBS = ("note-add", "todo-add", "todo-done", "todo-undo", "todo-date", "todo-edit", "todo-retire", "park", "wake", "checkpoint", "note-copy", "note-edit")
 MOST = 10                                               # changes in one save
 LOOK = 0.1                                              # seconds between two looks at a change that runs
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{7,63}\Z")
@@ -144,7 +144,7 @@ class Saves:
 
     def refusals(self, ready):
         """For each change, why it may not run now, or "": what execute asks before it runs one, and what a list alone can get wrong."""
-        seen, waiting, parked = {}, set(), set()
+        seen, waiting, parked, notes = {}, set(), set(), {}
         lines = self.w.lines_refused(ready[0][1], [(verb, fields) for verb, _, fields, _ in ready])
         for n, (verb, zone, fields, digest) in enumerate(ready, 1):
             aims = {t.casefold() for t in self.w.targets(verb, zone, fields)}
@@ -155,7 +155,15 @@ class Saves:
             elif verb == "checkpoint" and aims & parked:
                 yield PARKED
             else:
-                why = self.w.refusal_before(self.w.record("", verb, zone, fields, digest))
+                rec = self.w.record("", verb, zone, fields, digest)
+                why = self.w.refusal_before(rec)
+                file = (rec.get("note") or {}).get("file")              # the note itself: two ids may stand for one
+                if not why and file in notes:
+                    why = revise.SAME_NOTE % notes[file]
+                if file:
+                    notes.setdefault(file, n)
+                if why and rec.get("draft"):
+                    why = dict(writes.say("not_saved", why), note=rec["draft"])
                 yield common.write_reach_refusal() if why == "reach" else why or lines[n - 1]
             seen[digest] = n
             waiting |= aims if verb == "checkpoint" else set()
@@ -173,6 +181,8 @@ class Saves:
             text = "Change %d of %d (%s): %s" % (n, len(changes), verb, text)
         out = common.refusal("not_saved" if code == "not_prepared" else code, text if text.endswith("Nothing was saved.") else text + " Nothing was saved.")
         out["change"] = n
+        if isinstance(why, dict) and why.get("note"):           # the open draft of the note, for the next call
+            out["note"] = why["note"]
         return out
 
     # ------------------------------------------------------------ the run

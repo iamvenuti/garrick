@@ -45,7 +45,7 @@
   <string>garrick.gr-nightly</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/launchers/Garrick Nightly</string>
     <string>/Users/&lt;you&gt;/Garrick/System/jobs/job.py</string>
     <string>gr-nightly</string>
     <string>--cwd</string>

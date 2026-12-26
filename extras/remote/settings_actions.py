@@ -289,12 +289,17 @@ def _sessions_end(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     recs = start.open_of(row["id"], state.home())
     if not recs:
         return {"ok": True, "say": "It has no session open."}
-    left = {r["id"] for r in start.finish(recs, state.home())}
+    stay = start.finish(recs, state.home())
+    lost = {r["id"] for r in stay if start.untold(r, state.home())}          # nothing can say whether it runs: no signal, and off the list
+    left = {r["id"] for r in stay} - lost
     for rec in recs:
         if rec["id"] not in left:
             start.forget(rec["id"], state.home())          # it is over: no record of it stays
     if left:
         return _no("%d of its sessions did not end yet. Try again in a moment." % len(left))
+    if lost:
+        return {"ok": True, "say": "Garrick could not tell whether %s still runs, so it stopped nothing there and took it off the list. Look in the Claude app, under "
+                                   "Code, and end it there if it is open." % ("the session" if len(lost) == 1 else "%d of the sessions" % len(lost))}
     return {"ok": True, "say": "Its session is ended." if len(recs) == 1 else "Its %d sessions are ended." % len(recs)}
 
 
@@ -306,6 +311,16 @@ _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
 def view(ws) -> Dict[str, Any]:
     """What Settings shows of remote access now: state.py's own view. Settings' page action reads it again after an action (#822)."""
     return _sib("state").view(Path(ws))
+
+
+def opened(ws) -> None:
+    """Settings › Remote access was opened: a session whose holder died and whose connection is gone is ended now, and not at the next call (#984). It
+    changes nothing that the view shows, and a failure says nothing."""
+    try:
+        if _sib("state").installed(Path(ws)):
+            _sib("tools/session_start").sweep_beside(_sib("state").home())
+    except Exception:
+        pass
 
 
 def run(ws, req) -> Dict[str, Any]:

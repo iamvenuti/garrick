@@ -8,7 +8,7 @@ import sys
 
 from mcp.server.mcpserver import Context
 
-from . import checkpoint_shape, common, manifest, saves, writes
+from . import checkpoint_shape, common, manifest, revise, saves, writes
 
 sys.dont_write_bytecode = True
 
@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 def register(server, run, data):
     """Add save, check_name, prepare, execute and status. `run` is the registry's Runner. Returns the tool names."""
     from .registry import READ, WRITE_EXECUTE, WRITE_PREPARE, WRITE_STATUS
-    verbs = ", ".join(manifest.served_verbs(data))
+    verbs = ", ".join(v for v in manifest.served_verbs(data) if v not in revise.VERBS)
 
     def tool(name, annotations, description):
         return server.tool(name=name, description=description, annotations=annotations)
@@ -30,6 +30,11 @@ def register(server, run, data):
                   "A line is something only the user can do, or something a named person is waiting for. "
                   "An action already on the list, such as one a note filed, is dated with todo-date, never added again. ")
 
+    note_words = ("To correct a note: `note` is its id from search or read. note-edit changes a note this connection made: `text_id` is what read gave with it, "
+                  "and `text` replaces `passage`, which is in the note once, or all its words when there is no `passage`. "
+                  "note-copy makes a draft of any other note, beside it, and gives the draft's id: read that, then use note-edit on it. "
+                  "The original stays as it is, and only the owner settles the draft, at the Mac. ")
+
     @tool("save", WRITE_EXECUTE, (
           "Save a small change, or several, in one call, and get the receipts. Use this for: %s. `changes` is a list of one to %d, all in `zone`, "
           "each with its `verb` and that verb's own fields, such as [{\"verb\": \"todo-add\", \"text\": \"Call Dana\"}]. "
@@ -37,8 +42,8 @@ def register(server, run, data):
           "One that fails while it runs stops the ones after it, and the answer says what was saved. "
           "`operation_id` is an id you make up, 8 to 64 letters and digits. Make a new one for each new request. When an answer did not arrive, send the same request "
           "with the same id again: it never saves twice. An answer with `repeated` is the receipt of the earlier save with that id: nothing was saved again, and a new request needs a new id. If the answer says it is still running, ask for the status with that id. "
-          "A rename, a move, an undo, a wrap and a new project or thread go through prepare. %s%s")
-          % (small, saves.MOST, todo_words, checkpoint_shape.DESCRIPTION) + common.NEEDS_HANDLE)
+          "A rename, a move, an undo, a wrap and a new project or thread go through prepare. %s%s%s")
+          % (small + ", note-copy (note), note-edit (note, text_id, passage, text)", saves.MOST, todo_words, note_words, checkpoint_shape.DESCRIPTION) + common.NEEDS_HANDLE)
     async def save(ctx: Context, zone: str, changes: list[dict] | dict, operation_id: str, handle: str | None = None) -> dict:
         renew = run.renew(ctx, handle)
         return await run(ctx, "save", handle, lambda s: saves.Saves(writes.Writes(s)).save(zone, changes, operation_id, renew), more=look)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -751,7 +752,8 @@ class TestCertificateFailure(TelegramCase):
     def test_the_docs_and_the_plist_name_the_same_python(self):
         import plistlib
         plist = plistlib.loads((REPO / "extras" / "jobs" / "launchd" / "garrick.gr-telegram.plist").read_bytes())
-        python = plist["ProgramArguments"][0]
+        launcher = REPO / "extras" / "jobs" / "launchers" / Path(plist["ProgramArguments"][0]).name     # what the plist starts (#995)
+        python = re.search(r'(?m)^exec (\S+) "\$@"$', launcher.read_text()).group(1)
         doc = (REPO / "docs" / "extras" / "telegram.md").read_text()
         self.assertIn("%s extras/fetch/telegram_receiver.py setup" % python, doc)
 

@@ -23,6 +23,7 @@ from contextvars import ContextVar
 import importlib.util
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -464,6 +465,14 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
                  port=cfg["port"])
 
 
+def end_left_over() -> None:
+    """The sessions whose holder died and whose connection is gone, ended at the start and not at the next call (#984)."""
+    try:
+        _sib("tools/session_start").sweep(_sib("state").home())
+    except Exception:
+        pass
+
+
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(description="Serve the workspace to a remote assistant, on this computer's loopback only.")
     parser.add_argument("--workspace", required=True)
@@ -485,6 +494,7 @@ def main(argv: Optional[list] = None) -> int:
     files = sys.modules.get("garrick_remote_tools.files")
     if files is not None:
         files.clear_left_over()                             # what a service that was stopped while it read a file left behind
+    threading.Thread(target=end_left_over, daemon=True).start()        # beside the service: it waits for a session to go
     logs.write("service", "-", "started", 0)
     uvicorn.run(built.app, host=HOST, port=built.port, log_level="critical", log_config=None, access_log=False, server_header=False,
                 date_header=False, proxy_headers=False)

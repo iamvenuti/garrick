@@ -5,7 +5,6 @@ import importlib.util
 import json
 import os
 import plistlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,19 +51,20 @@ def _load(name, path):
     return mod
 
 
+def senders(folder):
+    """The processes that still name `folder`: the message goes out in one of its own, which writes its record there."""
+    r = subprocess.run(["ps", "-A", "-o", "args="], capture_output=True, text=True, errors="replace", check=True)
+    return [line for line in r.stdout.splitlines() if folder in line]
+
+
 def clean_away(tmp):
-    """Remove the test's folder. The message goes out in a process of its own, which may still write its record there when the
-    test has seen what it needs: try again until it has ended."""
-    until = time.time() + 15
-    while True:
-        try:
-            if os.path.isdir(tmp.name):          # an older Python's second cleanup() does nothing after a first one that failed
-                shutil.rmtree(tmp.name)
-            return tmp.cleanup()
-        except OSError:
-            if time.time() > until:
-                raise
-            time.sleep(0.1)
+    """Remove the test's folder, once the process that sends has ended: the test may have seen what it needs while it still runs."""
+    folder, until = str(Path(tmp.name).resolve()), time.time() + 30
+    while senders(folder):
+        if time.time() > until:
+            raise AssertionError("still running after 30 seconds: %s" % senders(folder))
+        time.sleep(0.1)
+    tmp.cleanup()
 
 
 def iso(t):

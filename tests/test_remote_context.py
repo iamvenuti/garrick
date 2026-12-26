@@ -354,14 +354,15 @@ class ZoneMadeAgain(Case):
         self.assertIn("Garrick 0.82.0 or earlier has no marker", (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text())
 
     def test_the_docs_list_no_done_check_as_open_and_say_what_nobody_has_tried(self):
-        """#968: the relay on a real Mac, voice from a phone and the sign-in with the real ChatGPT are done; what 0.106.0 adds is not."""
+        """#968: the relay on a real Mac, voice from a phone and the sign-in with the real ChatGPT are done, and so is what 0.106.0 added; correcting a note (0.109.0) is not."""
         text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
         self.assertIn("You can sign in from Claude, from ChatGPT,", text)
         for done in ("not yet verified on a real Mac", "real ChatGPT", "hand check", "stand-in only", "(A2)", "(A13)"):
             self.assertNotIn(done, text)
         still = text.split("## What is not verified yet\n", 1)[1].split("\n## ", 1)[0]
-        for new in ("taps", "`save`", "PDF text", "slide pictures", "Claude Code session"):
-            self.assertIn(new, still)
+        self.assertIn("Correcting a note from a phone", still)
+        for done in ("`save`", "PDF text", "slide pictures", "Claude Code session"):
+            self.assertNotIn(done, still)
         limits = text.split("## Known limits\n", 1)[1].split("\n## ", 1)[0]
         for limit in ("cannot reach chatgpt.com", "keeps the document for an hour", "other than `read` and `write` is refused", "The caller's address", "saved copies of the sign-in documents", "drawn differently from PowerPoint"):
             self.assertIn(limit, limits)

@@ -136,7 +136,7 @@ class BackupTest(unittest.TestCase):
         import plistlib
         plist = plistlib.loads((JOBS / "launchd" / "garrick.gr-backup.plist").read_bytes())
         args = plist["ProgramArguments"]
-        self.assertEqual(["/usr/bin/python3", "/Users/<you>/Garrick/System/jobs/job.py", "gr-backup"], args[:3])
+        self.assertEqual(["/Users/<you>/Garrick/System/jobs/launchers/Garrick Backup", "/Users/<you>/Garrick/System/jobs/job.py", "gr-backup"], args[:3])
         self.assertNotIn("--agent", args)
         self.assertEqual("/Users/<you>/Garrick/System/jobs/backup.py", args[args.index("--") + 2])
         self.assertEqual("5 6", plist["EnvironmentVariables"]["GARRICK_QUIET_EXITS"])

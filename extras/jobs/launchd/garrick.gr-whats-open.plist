@@ -26,7 +26,7 @@
   <string>garrick.gr-whats-open</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/launchers/Garrick Whats open</string>
     <string>/Users/&lt;you&gt;/Garrick/System/jobs/job.py</string>
     <string>gr-whats-open</string>
     <string>--agent</string>

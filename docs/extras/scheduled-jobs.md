@@ -188,6 +188,26 @@ Every job Garrick ships runs under a name that starts with `gr-`, and its plist'
 
 `gr-` is reserved for these. Name a job of yours without it, and give its plist a label of your own, such as `com.acme.digest`; the Garrick App then lists it under *Yours*.
 
+#### The names in Login Items
+
+macOS names a job after the file its plist starts. Each plist Garrick ships starts a small launcher in `jobs/launchers/`, so *System Settings > General > Login Items & Extensions* and the *App Background Activity* notice show these names. A launcher only runs `/usr/bin/python3` with the rest of the plist's line.
+
+| Name in Login Items | Job | What it does | What stops if you switch it off |
+|---|---|---|---|
+| *Garrick Nightly* | `gr-nightly` | the nightly check and tidy | the mechanical fixes, the time and cost record, saved sessions and the morning's answers |
+| *Garrick Session history* | `gr-sessions` | keeps this computer's sessions | Time and Cost and Recall get nothing new from this computer |
+| *Garrick Fetch* | `gr-fetch` | brings in what waits at your sources | nothing arrives by itself |
+| *Garrick Todo sweep* | `gr-todo-sweep` | sweeps actions into `Todo.md` | no sweep, follow-up or morning summary |
+| *Garrick Reading sweep* | `gr-reading-sweep` | files mail kept for reading | that mail waits |
+| *Garrick Notes* | `gr-notes` | files your notes to yourself | notes wait in the inbox |
+| *Garrick Whats open* | `gr-whats-open` | writes the brief of open threads | no brief |
+| *Garrick Backup* | `gr-backup` | commits and pushes every repository | nothing is backed up |
+| *Garrick Telegram* | `gr-telegram` | answers your Telegram bot | the bot does not answer |
+
+A job of your own keeps its own name, also when it runs through `job.py`. To give it a readable one, copy a launcher to a folder of yours under the name you want, without "Garrick", keep it executable (`chmod +x`), and put its full path in place of `/usr/bin/python3`, the first string of your plist's `ProgramArguments`. Then unload and load the job.
+
+macOS may ask again for access to a folder, or refuse it, when the first string of a plist changes. To go back, put `/usr/bin/python3` there again and load the job again.
+
 **Coming from a Garrick before 0.49.0.** The jobs ran as `nurture`, `todo-sweep`, `reading-sweep`, `whats-open` and `backup`, and the status page extra shipped a 23:30 rebuild, `status`. `nurture` is now `gr-nightly`, which also records effort and runs the status extra's duties, so the evening rebuild is no longer shipped. Your copies in `~/Library/LaunchAgents` keep working under the old names until you rename them; the update never changes that folder. When it finds one, [the update](../updating.md#extras) names the plist and prints the commands for it: `launchctl bootout` for its label, `mv -n` to the new file name, then `plutil` on the moved file to set the new label, the whole `ProgramArguments` with the job's new name (for the nightly job, its script and `--timeout 3600` too, in place of any time limit it had), its log paths and its environment, with its line of description, and `launchctl bootstrap` for the new file. Each line sets a whole value, so a block run twice, or stopped half way and run again, ends where a block run once does; a plist left part way through is reported again, with what is still to do. Your other edits to the plist stay; `plutil` drops the XML comment at its top, which the copy in `System/jobs/launchd/` still has. For `garrick.status` it prints only the lines that unload it and set it aside as `garrick.status.plist.retired`, which launchd does not load, to run once `gr-nightly` is loaded; you may delete that file afterwards. Nothing in the jobs folder is moved. Only what was Garrick's moves to the new name: the commands set `GARRICK_RENAMED_FROM` to the old name in the renamed plist, and only then do `job.py status` and the Garrick App read the old name's heartbeat, logs and assistant calls from before the rename (the first run under the new name, or before it the renamed plist's last change) under the new name, so its run strip keeps its two weeks and the old name gets no row of its own. A run under the old name after that, such as a job of yours called `backup` run by cron or a hook, is not Garrick's: it keeps its own row, red when it fails. The evening rebuild's row goes once `gr-nightly` is there, as a plist or a heartbeat, no plist runs `status`, and no `status` run has finished since the nightly's first run; deleting the `.retired` file changes nothing, and its runs are never the nightly's.
 
 ### Notes processed hourly

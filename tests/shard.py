@@ -92,6 +92,8 @@ TOUCH_MAP = {
     "extras/jobs/fetch_job.py": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-fetch.plist": ["test_fetch_job", "test_jobs"],
     "extras/jobs/launchd/garrick.gr-sessions.plist": ["test_jobs"],
+    "extras/jobs/launchers/": ["test_job_launchers"],
+    "extras/jobs/launchd/": ["test_job_launchers", "test_update"],
     "extras/jobs/notes_job.py": ["test_notes_process", "test_jobs"],
     "extras/status/ask.py": ["test_ask", "test_failures_plain"],
     "extras/status/app/Garrick.swift": ["test_failures_plain", "test_failure_words"],

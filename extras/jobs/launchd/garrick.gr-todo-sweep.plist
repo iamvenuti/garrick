@@ -33,7 +33,7 @@
   <string>garrick.gr-todo-sweep</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/launchers/Garrick Todo sweep</string>
     <string>/Users/&lt;you&gt;/Garrick/System/jobs/job.py</string>
     <string>gr-todo-sweep</string>
     <string>--agent</string>

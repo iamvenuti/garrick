@@ -28,7 +28,7 @@
   <string>garrick.gr-notes</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/Garrick/System/jobs/launchers/Garrick Notes</string>
     <string>/Users/&lt;you&gt;/Garrick/System/jobs/job.py</string>
     <string>gr-notes</string>
     <string>--agent</string>

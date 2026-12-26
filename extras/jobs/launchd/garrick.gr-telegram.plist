@@ -26,7 +26,7 @@
   <string>garrick.gr-telegram</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/python3</string>
+    <string>/Users/&lt;you&gt;/garrick/extras/jobs/launchers/Garrick Telegram</string>
     <string>/Users/&lt;you&gt;/garrick/extras/fetch/telegram_receiver.py</string>
     <string>run</string>
     <string>--config</string>

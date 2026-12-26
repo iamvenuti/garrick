@@ -203,6 +203,58 @@ class TestReplace(CopyCase):
                     self.refused(self.ask(via=via, verb=verb, file=DRAFT, seen=sha(self.draft)), before)
 
 
+class TestJustBeforeTheWrite(CopyCase):
+    def test_a_save_at_the_desk_after_the_check_is_not_written_over(self):
+        """An editor saves the original, or the draft, between the read under the lock and the write."""
+        for path in (self.first, self.draft):
+            with self.subTest(path=path.name):
+                look, real = self.look(), self.nc.settled
+
+                def late(*a):
+                    path.write_text(path.read_text() + "The owner's own line.\n")
+                    return real(*a)
+                self.nc.settled, was, head = late, path.read_text(), git(self.work, "rev-parse", "HEAD")
+                try:
+                    got = self.replace(look)
+                finally:
+                    self.nc.settled = real
+                self.assertFalse(got["ok"], got)
+                self.assertEqual(was + "The owner's own line.\n", path.read_text())
+                self.assertEqual(head, git(self.work, "rev-parse", "HEAD"))
+                self.assertIn("is 40", self.first.read_text())
+                path.write_text(was)
+
+
+class TestTheName(CopyCase):
+    def test_any_name_reads_back_as_it_is(self):
+        for name in ("Pallet  price.md", "Pallet\u00a0price.md", "Tab\there.md", " Lead.md", 'Say "40".md', "It's # a: b & c.md", "Caf\u00e9.md", "Cafe\u0301 costs.md", "Line\u2028apart.md",
+                     "Next\u0085line.md", "Bell\u0007.md"):
+            with self.subTest(name=name):
+                write(self.work / NOTES / name, OLD)
+                text = self.nc.draft(self.nc.note(self.work, NOTES + "/" + name), "remote: Phone", "2026-12-21")
+                self.assertEqual(name, self.nc.revises(self.nc.split(text)[0]))
+        self.assertEqual("a\\b\\\\n\"c\u0301", self.nc.keys("revises: " + self.nc.exactly("a\\b\\\\n\"c\u0301"))["revises"])
+
+
+class TestAnAccent(CopyCase):
+    def test_a_name_in_either_form_is_replaced_and_brought_back(self):
+        for n, name in enumerate(("Caf\u00e9 \u00fc.md", "Cafe\u0301 o\u0308.md")):
+            with self.subTest(name=name):
+                rel = NOTES + "/" + name
+                write(self.work / rel, OLD)
+                self.save()
+                there = rel[:-3] + "-v2.md"
+                write(self.work / there, self.nc.draft(self.nc.note(self.work, rel), "remote: Phone", "2026-12-21").replace("is 40", "is 42"))
+                self.save()
+                got = self.replace(self.look(there))
+                self.assertTrue(got["ok"], got)
+                self.assertIn("is 42", (self.work / rel).read_text())
+                back = self.ask(**{k: v for k, v in got["undo"].items() if k != "zone"})
+                self.assertTrue(back["ok"], back)
+                self.assertIn("is 40", (self.work / rel).read_text())
+                self.assertEqual(1, len([c for c in self.nc.copies(self.work) if c[1] == rel]))
+
+
 class TestUndo(CopyCase):
     def test_only_a_settle_and_only_while_nothing_changed(self):
         self.refused(self.ask(verb="copy-undo", commit=git(self.work, "rev-parse", "HEAD").strip()), self.state(), "not a change to undo")

@@ -29,13 +29,15 @@ CANNOT = "Garrick could not look at that note, so nothing was saved."
 WRAP = "A wrap is running on that thread at the desk. Try again when it has finished."
 UNSAVED = "That note has changes that are not saved to its history yet. They may be open at the desk. Try again after the next wrap, or save them first."
 STALE = "The note is not the text this connection last read. Read it again, then send the change with the new text_id."
-NOT_OWN = "This connection did not make that note, so it cannot edit it. note-copy makes a draft of it that this connection can edit."
-NOT_OWN_COPY = "That draft is not one this connection can edit. The owner settles it at the Mac, on the Context tab."
+NOT_OWN = "Garrick has no record that this connection made that note, so it cannot edit it. note-copy makes a draft of it that this connection can edit."
+NOT_OWN_COPY = "Garrick has no record that this connection made that draft, so it cannot edit it. The owner settles it at the Mac, on the Context tab."
 A_COPY = "That note is a draft already, so it cannot be copied."
 EDIT_IT = " note-edit changes it."
-OPEN = "That note has an open draft already: \"%s\"%s."
+SETTLE_IT = " The owner settles it at the Mac, on the Context tab."
+OPEN = "That note has an open draft already: \"%s\"."
 OWN_OPEN = " This connection made it: note-edit changes it."
-THEIR_OPEN = " This connection cannot edit that one. The owner settles it at the Mac, on the Context tab."
+THEIR_OPEN = " Garrick has no record that this connection made it, so it cannot edit it. The owner settles it at the Mac, on the Context tab."
+RAW = "That is a record, kept as it came. Add a note with what is to be corrected."        # note_copies.RAW
 LONG = "That note is too long to be copied. Add a note with the change instead."
 SAME_NOTE = "it changes the same note as change %d. Put both in one text, or send the second after you read the note again."
 
@@ -99,7 +101,7 @@ def check(w, rec) -> str:
     r = reads.Reads(w.session, state)
     at, path = r.handed(fields["note"])
     if at is None:
-        return common.NOT_GIVEN
+        return RAW if r.is_raw(fields["note"]) else common.NOT_GIVEN
     head = "Zones/%s/" % at
     if not path.startswith(head):
         return WIKI
@@ -116,12 +118,12 @@ def check(w, rec) -> str:
     own = mine(state, w.grant, zone, rel, f)
     if verb == "note-copy":
         if f.get("copy"):
-            return A_COPY + (EDIT_IT if own else "")
+            return A_COPY + (EDIT_IT if own else SETTLE_IT)
         if f.get("open"):
             there = rel.rsplit("/", 1)[0] + "/" + f["open"]
             theirs = facts(w.ws, zone, there)
-            given = r.hand(zone, "Zones/%s/%s" % (zone, there))
-            return OPEN % (f["open"][:-3], ", id " + given if given else "") + (OWN_OPEN if not theirs["why"] and mine(state, w.grant, zone, there, theirs) else THEIR_OPEN)
+            rec["draft"] = r.hand(zone, "Zones/%s/%s" % (zone, there))                  # a field of the answer (saves.py): an id is never read out
+            return OPEN % f["open"][:-3] + (OWN_OPEN if not theirs["why"] and mine(state, w.grant, zone, there, theirs) else THEIR_OPEN)
         if f.get("long"):
             return LONG
         rec["note"] = {"file": rel}

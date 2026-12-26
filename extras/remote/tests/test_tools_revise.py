@@ -260,11 +260,10 @@ class TestACopy(ReviseCase):
         got = self.copy()
         before = self.tree()
         again = self.refused(self.copy(), "261220 - Pallet price-v2", "This connection made it")
-        given = re.search(r"id (\S+?)\. ", again["say"]).group(1)
-        self.assertIn("QUILLMARK", self.call("read", id=given)["text"])
+        self.assertIn("QUILLMARK", self.call("read", id=again["note"])["text"])
         self.s = self.session(readable=("Work",), writable=("Work",), grant_id="grant-two", name="Tablet")
         self.handle = self.call("places")["handle"]
-        self.refused(self.copy(), "261220 - Pallet price-v2", "cannot edit that one")
+        self.refused(self.copy(), "261220 - Pallet price-v2", "no record that this connection made it")
         self.nothing(before)
         self.assertTrue(got["saved"])
 
@@ -297,6 +296,50 @@ class TestACopy(ReviseCase):
         self.assertTrue(note)
 
 
+class TestNames(ReviseCase):
+    """A draft names its original exactly, whatever the name holds (review M1)."""
+    NAMES = ("Pallet  price.md", "Pallet\u00a0price.md", "Tab\there.md", " Lead.md", 'Say "40".md', "It's 40: a #1 & more.md", "Caf\u00e9 price.md", "Cafe\u0301 costs.md")
+
+    def test_each_reads_back_is_edited_and_has_one_open_draft(self):
+        self.put(NOTES + "/Pallet price.md", "Another note, with one space.\n")
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                path = self.put(NOTES + "/" + name, "The price is 40.\n")
+                self.assertIn(name, os.listdir(str(path.parent)))
+                got = self.copy(path)
+                self.assertTrue(got["saved"], got)
+                draft = path.with_name(name[:-3] + "-v2.md")
+                self.assertEqual([(draft.name, name)], [c for c in self.of_disk().copies_in(path.parent) if c[1] == name])
+                before = self.tree()
+                again = self.refused(self.copy(path), "open draft already", "This connection made it")
+                self.nothing(before)
+                self.assertIn("A newer draft", self.call("read", id=self.id_of(path))["text"])
+                self.assertIn("This is a draft that revises", self.call("read", id=again["note"])["text"])
+                self.assertTrue(self.edit(got["receipts"][0]["note"], "The price is 42.")["saved"])
+                self.assertEqual("same", self.of_disk().row(self.work, draft.relative_to(self.work).as_posix())["state"])
+
+    def test_a_backslash_or_a_new_line_gets_no_draft(self):
+        for name in ("Back\\slash.md", "Two\nlines.md"):
+            with self.subTest(name=name):
+                note = self.id_of(self.put(NOTES + "/" + name, "Words.\n"))
+                before = self.tree()
+                self.refused(self.saved([{"verb": "note-copy", "note": note}]), "place")
+                self.nothing(before)
+
+    def of_disk(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("nc_of_disk", str(self.root / "System" / "status" / "note_copies.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["nc_of_disk"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_a_note_with_a_long_frontmatter_has_one_open_draft_too(self):
+        path = self.put(NOTES + "/Long front.md", "---\n%s---\n\nWords.\n" % "".join("key%d: %s\n" % (n, "x" * 60) for n in range(200)))
+        self.assertTrue(self.copy(path)["saved"])
+        self.refused(self.copy(path), "open draft already")
+
+
 class TestAnEdit(ReviseCase):
     def test_a_passage_of_a_note_it_added_changes_in_one_write(self):
         path = self.added("The price is 40.\n\nDana wants the sheet on Friday. EDITMARK")
@@ -325,7 +368,7 @@ class TestAnEdit(ReviseCase):
         forged = self.put(NOTES + "/261224 - Forged.md", '---\nkind: note\nvia: "remote: Test phone"\ncreated: "2026-12-24T10:00:00+01:00"\n---\n\nForged.\n')
         before = self.tree()
         for path in (self.note, forged):
-            self.refused(self.edit(self.id_of(path), "x"), "did not make that note", "note-copy")
+            self.refused(self.edit(self.id_of(path), "x"), "no record that this connection made that note", "note-copy")
         self.nothing(before)
 
     def test_another_connection_and_a_connection_made_again_cannot_edit(self):
@@ -333,7 +376,7 @@ class TestAnEdit(ReviseCase):
         self.s = self.session(readable=("Work",), writable=("Work",), grant_id="grant-new")        # revoked and connected again: a new grant, the same name
         self.handle = self.call("places")["handle"]
         before = self.tree()
-        self.refused(self.edit(self.id_of(path), "x"), "did not make that note")
+        self.refused(self.edit(self.id_of(path), "x"), "no record that this connection made that note")
         self.nothing(before)
         self.assertTrue(self.copy(path)["saved"])
 
@@ -415,7 +458,7 @@ class TestTheRecord(ReviseCase):
 
     def cannot(self, path):
         before = self.tree()
-        self.refused(self.edit(self.id_of(path), "x"), "did not make that note")
+        self.refused(self.edit(self.id_of(path), "x"), "no record that this connection made that note")
         self.nothing(before)
         got = self.copy(path)
         self.assertTrue(got["saved"], got)
@@ -470,7 +513,7 @@ class TestTheRecord(ReviseCase):
                     other = self.store().with_name("other")
                     self.store().rename(other)
                     self.store().symlink_to(other)
-                self.refused(self.edit(note, "x"), "did not make that note")
+                self.refused(self.edit(note, "x"), "no record that this connection made that note")
         self.nothing(before)
 
 
@@ -500,12 +543,21 @@ class TestTheDesk(ReviseCase):
             self.assertEqual("not_available", self.call("prepare", verb=verb, zone="Work")["error"])
             self.assertEqual("not_available", self.call("save", zone="Work", changes=[{"verb": verb}])["error"])
 
-    def test_a_copy_and_an_edit_only_come_from_a_remote_connection(self):
+    def test_a_copy_and_an_edit_are_refused_to_ask_a_session_and_the_page(self):
         for via in ("ask", "session", "page"):
             for verb in ("note-copy", "note-edit"):
                 got = self.ask({"verb": verb, "zone": "Work", "file": self.note.relative_to(self.work).as_posix()}, via)
                 self.assertFalse(got["ok"], got)
         self.assertFalse(self.note.with_name("261220 - Pallet price-v2.md").exists())
+
+    def test_a_program_of_the_owner_that_says_remote_is_believed_and_the_record_is_the_extras_check(self):
+        """page_action.py holds the text, the commit and the mark, and cannot see the record: the enforced page says so. A connection never gets this far."""
+        import hashlib
+        path = self.put(NOTES + "/Forged.md", '---\nkind: note\nvia: "remote: Test phone"\ncreated: "2026-12-20"\n---\n\nWords.\n')
+        req = {"verb": "note-edit", "zone": "Work", "file": path.relative_to(self.work).as_posix(), "text": "Other words.", "seen": hashlib.sha256(path.read_bytes()).hexdigest(),
+               "made": git(self.work, "rev-parse", "HEAD").strip()}
+        self.refused(self.edit(self.id_of(path), "Other words."), "no record")
+        self.assertTrue(self.ask(req)["ok"])
 
     def test_it_refuses_an_edit_whose_proof_does_not_hold(self):
         path = self.added()
@@ -517,6 +569,54 @@ class TestTheDesk(ReviseCase):
             got = self.ask({"verb": "note-edit", "zone": "Work", "file": rel, "text": "x", **req})
             self.assertFalse(got["ok"], got)
         self.nothing(before)
+
+
+class TestWhatTheRefusalsSay(ReviseCase):
+    def test_the_id_of_an_open_draft_is_a_field_and_never_in_the_sentence(self):
+        made_ = self.copy()["receipts"][0]["note"]
+        got = self.copy()
+        self.assertNotIn("~", got["say"])
+        self.assertNotIn(" id ", got["say"])
+        self.assertEqual(self.call("read", id=made_)["text"].split("\n", 1)[1], self.call("read", id=got["note"])["text"].split("\n", 1)[1])
+        two = self.saved([{"verb": "todo-add", "text": "Call Dana"}, {"verb": "note-copy", "note": self.id_of(self.note)}])
+        self.assertIn("note", two)
+        self.assertNotIn("~", two["say"])
+
+    def test_a_draft_with_no_record_is_for_the_owner_to_settle(self):
+        draft = self.copy()["receipts"][0]["note"]
+        made.file_of(self.remote, common.short("grant-one")).unlink()
+        before = self.tree()
+        for got in (self.edit(draft, "x"), self.copy(), self.saved([{"verb": "note-copy", "note": draft}])):
+            self.refused(got, "The owner settles it at the Mac, on the Context tab")
+            self.assertNotIn("note-copy makes", got["say"])
+        self.nothing(before)
+
+    def test_a_raw_record_is_called_one_only_to_a_connection_that_may_read_it(self):
+        r = reads.Reads(self.s)
+        self.id_of(self.note)
+        file = r.folder("Work") / "out.json"
+        data = json.loads(file.read_text())
+        data["handed"]["r77-" + data["nonce"]] = {"path": "Wikis/Meetings/raw/2026/x.md", "title": "x", "date": "", "imported": "", "rid": "", "scope": "", "kind": "meetings", "zone": "Work",
+                                                  "raw": "always", "owner": "Wikis/Meetings/wiki/x.md", "zones": ["Work"]}
+        file.write_text(json.dumps(data))
+        note = "%s~r77-%s" % (reads.zone_tag("Work"), data["nonce"])
+        for text, bad, words in (("[r77-%s] 2026-12-01 x\nWords" % data["nonce"], False, "That is a record, kept as it came. Add a note"),
+                                 (common.NOT_GIVEN, False, common.NOT_GIVEN), ("That did not work.", True, common.NOT_GIVEN), ("Nothing was found.", False, common.NOT_GIVEN)):
+            with self.subTest(text=text), unittest.mock.patch.object(reads.Reads, "conv_call", lambda *a, _r=(text, bad): _r):
+                for verb in ({"verb": "note-copy"}, {"verb": "note-edit", "text": "x", "text_id": "0" * 64}):
+                    self.refused(self.saved([dict(verb, note=note)]), words)
+        self.refused(self.saved([{"verb": "note-copy", "note": note}]), common.NOT_GIVEN)       # Ask's own server does not read it out, so it is not named
+
+    def test_a_raw_record_that_search_gave(self):
+        page = next(p for p in sorted((self.root / "Wikis" / "Meetings" / "wiki").rglob("*.md")) if re.search(r"(?m)^zone: Work$", p.read_text()))
+        page.write_text(page.read_text().replace("---\n\n", "raw: raw/261201-wombat-call.txt\n---\n\n", 1))
+        (self.root / "Wikis" / "Meetings" / "raw").mkdir(exist_ok=True)
+        (self.root / "Wikis" / "Meetings" / "raw" / "261201-wombat-call.txt").write_text("Dana: the wombatraw numbers.\n")
+        found = self.call("search", words="wombatraw")["text"]
+        note = re.search(r"(?m)^\[([^\]]+)\].*from the raw record", found)
+        self.assertTrue(note, found)
+        self.assertIn("wombatraw", self.call("read", id=note.group(1))["text"])
+        self.refused(self.saved([{"verb": "note-copy", "note": note.group(1)}]), "That is a record, kept as it came. Add a note")
 
 
 class TestSearchAndRead(ReviseCase):

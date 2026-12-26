@@ -190,6 +190,20 @@ class Reads:
             return None, ""
         return (zone, path) if isinstance(path, str) and path else (None, "")
 
+    def is_raw(self, id) -> bool:
+        """Whether an id is that of a raw record which this connection may read now. It is read to find out, so an id that would not be
+        answered says nothing here either."""
+        tag, _, rid = str(id or "").partition("~")
+        zone = next((z for z in self.reach_zones() if zone_tag(z) == tag), None)
+        try:
+            row = json.loads((self.folder(zone) / "out.json").read_text(encoding="utf-8"))["handed"][rid] if zone and rid else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        if not isinstance(row, dict) or not row.get("raw"):
+            return False
+        text, bad = self.conv_call(zone, "read", {"id": rid})
+        return not bad and text.startswith("[" + rid + "]")
+
     def hand(self, zone, path) -> str:
         """An id for a note this connection has just copied, in a zone it reads, or "". It is put among the ids that Ask's read server handed out
         for this grant and zone, in that server's own form, so `read` checks the path again as it does for every id."""

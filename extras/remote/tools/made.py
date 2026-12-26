@@ -24,6 +24,7 @@ import re
 import stat
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -59,7 +60,7 @@ def entries(state, grant) -> list:
 
 def commit_for(state, grant, zone, rel, created) -> str:
     """The commit in which this connection made the note at `rel` of the zone, or "". The last entry of a path is the one that counts."""
-    mine = [e for e in entries(state, grant) if (e["zone"], e["file"]) == (zone, rel)]
+    mine = [e for e in entries(state, grant) if (e["zone"], unicodedata.normalize("NFC", e["file"])) == (zone, unicodedata.normalize("NFC", rel))]
     return mine[-1]["commit"] if mine and created and mine[-1]["created"] == created else ""
 
 
@@ -81,6 +82,17 @@ def added(zone, commit) -> list:
     return [f for how, f in zip(cells[0::2], cells[1::2]) if how == "A" and f.endswith(".md")]
 
 
+def spelled(zone, rel) -> str:
+    """A path that git gave, as the disk spells it (note_copies.spelled, which the service does not load): git on a Mac writes an accent as one character."""
+    here, out = Path(zone), []
+    for part in rel.split("/"):
+        names = os.listdir(str(here)) if here.is_dir() else []
+        nfc = unicodedata.normalize("NFC", part)
+        out.append(part if part in names else next((n for n in names if unicodedata.normalize("NFC", n) == nfc), part))
+        here = here / out[-1]
+    return "/".join(out)
+
+
 def remember(state, rec, commit) -> bool:
     """Record the one note that the operation's commit made. False, and nothing written, when the commit does not say which one."""
     try:
@@ -100,7 +112,7 @@ def remember(state, rec, commit) -> bool:
         lock = os.open(str(path) + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            rows = entries(state, rec["grant"]) + [{"zone": rec["zone"], "file": files[0], "commit": commit, "created": said.group(1), "op": rec["id"]}]
+            rows = entries(state, rec["grant"]) + [{"zone": rec["zone"], "file": spelled(zone, files[0]), "commit": commit, "created": said.group(1), "op": rec["id"]}]
             tmp = path.with_name("%s.tmp-%d" % (path.name, os.getpid()))
             fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:

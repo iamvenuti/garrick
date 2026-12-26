@@ -57,6 +57,7 @@ PLACE = "A file in that place cannot be copied or edited from here."
 LINK = "That file is a link, or is reached through one, so it cannot be copied or edited."
 GONE = "That note is not there any more."
 BROKEN = "That note's text cannot be read as it is, so it cannot be copied or edited."
+NAMED = "That note's name cannot be written in a draft, so it cannot be copied. The owner can rename it at the Mac."
 LONG = "That note is longer than %d characters, so it cannot be copied. Add a note with the change instead." % MOST
 
 PLACES = {"raw": RAW, "sources": SOURCES, "deliverables": DELIVERABLES}
@@ -105,6 +106,14 @@ def join(front: Optional[str], body: str) -> str:
     return "---\n%s%s---\n%s" % (front, "" if not front or front.endswith("\n") else "\n", body)
 
 
+ESCAPED = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(.))", re.S)
+
+
+def plain(m) -> str:
+    """What one escape of a quoted value stands for: a character by its number, or the character after the backslash."""
+    return chr(int(m.group(1), 16)) if m.group(1) else m.group(2)
+
+
 def keys(front: Optional[str]) -> Dict[str, str]:
     """The one-line values of the frontmatter's top keys, without their quotes. A key written twice has no value: it is not to be believed."""
     out: Dict[str, str] = {}
@@ -117,7 +126,7 @@ def keys(front: Optional[str]) -> Dict[str, str]:
         if key in out:
             twice.add(key)
         if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1].replace('\\"', '"').replace("\\\\", "\\") if value[0] == '"' else value[1:-1].replace("''", "'")
+            value = ESCAPED.sub(plain, value[1:-1]) if value[0] == '"' else value[1:-1].replace("''", "'")
         out[key] = value
     for key in twice:
         out[key] = ""
@@ -140,6 +149,12 @@ def without(front: Optional[str], names) -> str:
 
 def quoted(value: str) -> str:
     return '"%s"' % " ".join(str(value).split()).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def exactly(name: str) -> str:
+    """A file's name as a quoted value that reads back as the same name: every space stays, and what would end the line or be lost in it (a tab,
+    a control character, a line separator) is written by its number."""
+    return '"%s"' % "".join("\\u%04x" % ord(c) if unicodedata.category(c) in ("Cc", "Zl", "Zp") else "\\" + c if c in '\\"' else c for c in name)
 
 
 # ---- what the file is -------------------------------------------------------------------------------------------------
@@ -173,6 +188,20 @@ def walked(zone: Path, rel: str) -> Path:
     if st.st_nlink != 1:
         raise No(LINK)
     return here
+
+
+def spelled(zone: Path, rel: str) -> str:
+    """A path that git gave, as the disk spells it: git on a Mac writes an accent as one character, and the disk keeps the form the file was made with."""
+    here, out = Path(zone), []
+    for part in rel.split("/"):
+        try:
+            names = os.listdir(str(here))
+        except OSError:
+            names = []
+        nfc = unicodedata.normalize("NFC", part)
+        out.append(part if part in names else next((n for n in names if unicodedata.normalize("NFC", n) == nfc), part))
+        here = here / out[-1]
+    return "/".join(out)
 
 
 def placed(rel: str) -> None:
@@ -247,7 +276,11 @@ def head_of(path: Path) -> Optional[str]:
         with os.fdopen(fd, "rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 return None
-            return split(f.read(8192).decode("utf-8", "replace"))[0]
+            data = f.read(8192)
+            try:
+                return split(data.decode("utf-8", "replace"))[0]
+            except No:                              # a long frontmatter: the rest of the file closes it, or nothing does
+                return split((data + f.read()).decode("utf-8", "replace"))[0]
     except (OSError, No):
         return None
 
@@ -412,7 +445,9 @@ def with_mark(body: str, mark: str) -> str:
 
 def draft(of: Note, via: str, created: str, mark: str = "") -> str:
     """A new copy: the note's own frontmatter and words, and Garrick's lines, which say what it revises, which text that was, and who asked."""
-    own = ["kind: note", "via: " + quoted(via), "created: " + quoted(created), "revises: " + quoted(of.path.name), "revises_text: " + of.sha]
+    own = ["kind: note", "via: " + quoted(via), "created: " + quoted(created), "revises: " + exactly(of.path.name), "revises_text: " + of.sha]
+    if revises("\n".join(own)) != of.path.name:                       # a draft that names another file, or none, is never made
+        raise No(NAMED)
     return join("".join(x + "\n" for x in own) + without(of.front, OWN_KEYS), with_mark(of.body, mark))
 
 

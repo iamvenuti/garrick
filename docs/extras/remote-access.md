@@ -132,7 +132,7 @@ The passage has to be in the note exactly once, and the note has to be the text 
 
 These can be neither copied nor changed: the note of a thread or a project, `Todo.md`, instruction files, the records in a `raw/` folder, `Sources/`, `Deliverables/`, an inbox or an archive, a page of a wiki, a file that is not Markdown, and a file that is a link. The refusal says what does the job where something does. A connection that may write in a zone and not read it can copy nothing there.
 
-A connection cannot change a note it made once the note was renamed, moved or put back by an undo, or after you revoked the connection and connected again. It can make a draft of it.
+A connection cannot change a note it made once the note was renamed, moved or put back by an undo, or after you revoked the connection and connected again. The same goes for a note it added before Garrick 0.109.0, which kept no such record. The assistant says that Garrick has no record of it, and can make a draft of the note instead. A draft that lost its record this way takes no more changes and no second draft: settle it at the Mac. A note stays the connection's own when you change its words at the Mac: it can still edit it, after it has read your words, and each edit is one commit.
 
 **Settle a draft at the Mac.** On the Context tab, *Drafts to settle* lists the open drafts. Press *Compare* on one to see what it takes out and what it puts in, then choose one of these:
 

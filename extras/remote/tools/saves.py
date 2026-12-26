@@ -162,6 +162,8 @@ class Saves:
                     why = revise.SAME_NOTE % notes[file]
                 if file:
                     notes.setdefault(file, n)
+                if why and rec.get("draft"):
+                    why = dict(writes.say("not_saved", why), note=rec["draft"])
                 yield common.write_reach_refusal() if why == "reach" else why or lines[n - 1]
             seen[digest] = n
             waiting |= aims if verb == "checkpoint" else set()
@@ -179,6 +181,8 @@ class Saves:
             text = "Change %d of %d (%s): %s" % (n, len(changes), verb, text)
         out = common.refusal("not_saved" if code == "not_prepared" else code, text if text.endswith("Nothing was saved.") else text + " Nothing was saved.")
         out["change"] = n
+        if isinstance(why, dict) and why.get("note"):           # the open draft of the note, for the next call
+            out["note"] = why["note"]
         return out
 
     # ------------------------------------------------------------ the run

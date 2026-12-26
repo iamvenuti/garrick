@@ -1275,7 +1275,7 @@ COPY_CHANGED = "The original changed after this draft was made. Look at both bef
 COPY_OPEN = "That note has an open draft already: %s."
 NOT_SAVED_YET = "That note has changes that are not saved to its history yet. They may be open at the desk. Nothing was changed."
 EDIT_STALE = "The note is not the text this connection last read. Nothing was changed. Read it again, then send the change."
-EDIT_NOT_OWN = "This connection did not make that note, so it cannot edit it. Nothing was changed."
+EDIT_NOT_OWN = "That is not the note this connection made, so it cannot edit it. Nothing was changed."
 UNDO_COPY = "That can no longer be undone here: the notes changed since. The history of the zone still holds both."
 
 
@@ -1333,6 +1333,8 @@ def write_texts(ws: Path, zone: Path, changes: list, message: str) -> str:
         return True
     try:
         for rel, before, after in changes:
+            if before is not None and (zone / rel).read_bytes() != before:          # an editor at the desk saved it since it was read
+                raise OSError("the note changed")
             if after is None:
                 (zone / rel).unlink()
             elif before is None:
@@ -1381,7 +1383,11 @@ def note_copy(ws: Path, req: dict) -> dict:
         name = nc.free_name(of.path)
         new = rel.rsplit("/", 1)[0] + "/" + name
         stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        commit_id = write_texts(ws, zone, [(new, None, nc.draft(of, via, stamp, mark).encode("utf-8"))], "%s: draft copy, %s" % (zone.name, name[:-3]))
+        try:
+            text = nc.draft(of, via, stamp, mark).encode("utf-8")
+        except nc.No as e:
+            raise Refused(str(e))
+        commit_id = write_texts(ws, zone, [(new, None, text)], "%s: draft copy, %s" % (zone.name, name[:-3]))
     return {"say": "Made a draft copy: %s. The original is as it was. The owner settles the draft at the Mac." % name[:-3], "commit": commit_id, "logged": "a draft copy"}
 
 
@@ -1475,7 +1481,7 @@ def copy_undo(ws: Path, req: dict) -> dict:
     with zone_lock(zone):
         said = zone_bytes(zone, "diff-tree", "--no-commit-id", "--no-renames", "--name-status", "-r", "-z", commit_id)
         cells = [x.decode("utf-8", "replace") for x in (said or b"").split(b"\0") if x]
-        files = dict(zip(cells[1::2], cells[0::2]))
+        files = dict(zip((nc.spelled(zone, f) for f in cells[1::2]), cells[0::2]))
         gone, kept = [f for f, how in files.items() if how == "D"], [f for f, how in files.items() if how == "M"]
         if len(gone) != 1 or len(kept) > 1 or len(files) != len(gone) + len(kept) or zone_bytes(zone, "merge-base", "--is-ancestor", commit_id, "HEAD") is None:
             raise Refused("not a change to undo")
@@ -7356,7 +7362,9 @@ def page_route(ws: Path) -> bool:
 def caller(declared, ws: Path) -> str:
     """Who the command line's `--via` says is asking, as far as it can be believed. A shell is a session. `page` holds
     only when page_route() agrees; `ask` and `outbox` are in-process callers, never a command line, so a declared one is
-    a session too. `remote` is believed: it has fewer rights than a session (remote_refusal), so claiming it gains nothing.
+    a session too. `remote` is believed. It has fewer rights than a session (remote_refusal), but for the two verbs of REMOTE_ONLY: a
+    program that runs as the owner and says `remote` can send those. It gains nothing by it, since it can write the same files itself.
+    Whether a connection made the note it edits is asked before this, by the remote extra, from its own record (tools/revise.py).
     Anything else is a session."""
     if declared == "remote":
         return "remote"

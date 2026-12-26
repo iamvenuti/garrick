@@ -4,6 +4,26 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+You can now correct a note from your phone. Scheduled jobs have readable names in macOS's Login Items, an update restarts the Telegram service, and Claude Code is asked to save the work of a long session after it compacts the conversation.
+
+### Added
+
+- "Correct that note" works over a remote connection. A note the connection added itself is changed in place, in one call. For any other note the assistant makes a draft copy beside it and changes the draft. Your note stays as it is, and it is the one that counts, until you settle the draft at the Mac: on the Context tab, *Drafts to settle* shows what the draft takes out and puts in, with *Replace the original* and *Discard the copy*. Both can be undone. No connection can settle a draft. The note of a thread or a project, `Todo.md`, instruction files, wiki pages and records cannot be copied or changed this way. Garrick keeps its own record of who made which note, starting with this release, so a note you dictated before it can be copied but not changed in place. *Drafts to settle* is in this release's Mac app: build the app after the update to see it (#994).
+- After Claude Code compacts a conversation, the session is asked to write a checkpoint, if its thread changed after the last wrap or checkpoint. It works from the summary, and every item stays unconfirmed until you wrap. In eight tries with a real session it wrote the checkpoint seven times. If you already use Garrick's hooks, the update offers this one, and it is added only when you say yes. Garrick knows of no such event in Codex. There, the offer at "open X" still covers a session that ended without a wrap (#932).
+
+### Changed
+
+- Each scheduled job has its own name in Login Items and in the notice macOS shows, such as *Garrick Fetch* or *Garrick Nightly*. Until now every one was *python3*. A job you load from this release's files has its name at once. For a job that is already loaded, the update's full report gives the lines that change it, and the lines to go back, and changes nothing by itself. **Read its warning first:** macOS may ask again for access to a folder, or refuse it. A job of your own keeps its name. The scheduled jobs page lists the names, and what stops if you switch one off (#995).
+- A slide of a presentation that holds an SVG picture can be shown as a picture to a remote chat. An SVG that names something outside the file, or that holds a script, still gets none.
+- The remote access page no longer lists the saves, the slide pictures and the sessions from a phone as untried. All three were tested on an iPhone.
+
+### Fixed
+
+- An update restarts the Telegram service when it replaced a file the service uses. Before, the service went on with the old code until the next login. The update first waits up to five minutes for a request that is running. If it cannot restart the service, the report gives you the command (#1008).
+- Recall keeps the commands of new Codex sessions, with secrets masked. Codex had begun to write them in another form, and Recall kept only the conversation. Sessions already copied are read once more, as long as Codex still has them. A script Recall cannot follow is kept with its strings masked, so a search may not find a command that was put together in a variable. If a script names another walled zone, the session is not copied (#1007).
+- When the program that holds a Claude Code session started from a phone has died and its connection is revoked, Garrick ends the session when the service starts or when you open the remote access settings. It used to wait for the next session call of any connection. Before it stops a process, Garrick checks a mark on its own record, so another program cannot point it at the wrong one. A session that Garrick cannot check no longer counts towards the limit of three for good (#984).
+- Four tests that could fail because of timing, or because of what is installed on the computer, now wait for what they need or bring it themselves (#998).
+
 ## [0.108.0] - 2026-12-25
 
 The nightly to-do sweep no longer brings back actions you finished. When you open a thread, Garrick tells you about work a session left without a wrap and offers to save it. The Guide now starts with short pages for everyday use, and a handful of small faults are gone.

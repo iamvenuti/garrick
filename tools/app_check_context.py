@@ -2149,8 +2149,7 @@ def case_a_long_change_scrolls_under_the_buttons_and_the_window_keeps_its_height
         for width in (A.WIDTH_LEAST, 1280):
             for height in (800, 420):
                 stays(width, height, ("ctx-draft-replace", "ctx-draft-discard"), "a long change")
-        shots(d, "settle-many")
-        for at, name in ((0.5, "settle-many-middle"), (1, "settle-many-end")):
+        for at, name in ((0, "settle-many"), (0.5, "settle-many-middle"), (1, "settle-many-end")):
             shots(d, name, lambda: d.ask("contextact", do="scroll", at=at))
         d.ask("contextact", do="draftclose")
         acts(d)
@@ -2160,7 +2159,7 @@ def case_a_long_change_scrolls_under_the_buttons_and_the_window_keeps_its_height
         assert drafts(d)["asking"], drafts(d)
         for width in (A.WIDTH_LEAST, 1280):
             stays(width, 420, ("ctx-draft-replace-all-the-same", "ctx-draft-cancel"), "a long change with the second question")
-        shots(d, "settle-many-question-low", height=420)
+        shots(d, "settle-many-question-low", lambda: d.ask("contextact", do="scroll", at=0), height=420)
         d.ask("contextact", do="draftclose")
         acts(d)
         places = {"Zones/Z%02d" % i: [fq.question(seeds.plain_item("note-long"), "Zones/Z%02d" % i, seeds.PLAN_MOVES)] for i in range(1, 31)}

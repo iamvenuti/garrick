@@ -6,6 +6,7 @@ tools/app_check.py attaches them: `attach(names)` hands this file its helpers an
 What each answer must send is read from the markup of the page's own queue (`question_html()`), the button's `data-fa`, so the case holds the app to what the page
 sent at v0.91.2 and not to the document it was fed.
 """
+import datetime
 import html
 import importlib.util
 import json
@@ -1505,7 +1506,7 @@ def group_doc(fq, seeds, vc, n, wall_too=False):
     return by["Zones/Work"], vc.normalise(fq.document(by, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
 
 
-def shots(d, name):
+def shots(d, name, first=None, height=800):
     """With GARRICK_CONTEXT_SHOTS naming a folder, what the window shows at its least width and at 1280, light and dark: the design gate's pictures."""
     out = os.environ.get("GARRICK_CONTEXT_SHOTS")
     if not out:
@@ -1514,8 +1515,11 @@ def shots(d, name):
     d.ask("todoact", do="tab", tab="questions")
     for width in (A.WIDTH_LEAST, 1280):
         for dark in (False, True):
-            d.ask("size", width=width, height=800, dark=dark)
+            d.ask("size", width=width, height=height, dark=dark)
             time.sleep(1)
+            if first:
+                first()
+                time.sleep(0.3)
             assert d.ask("snapshot", path=str(Path(out) / ("%s-%d-%s.png" % (name, width, "dark" if dark else "light")))).get("ok"), "no snapshot of the window"
 
 
@@ -1958,6 +1962,12 @@ def compare(d, made, file):
     return drafts(d)
 
 
+def day_said(iso):
+    """A day as the app says it: with the year only when it is not this one."""
+    day = datetime.date.fromisoformat(iso)
+    return "%d %s" % (day.day, day.strftime("%b")) + ("" if day.year == datetime.date.today().year else " %d" % day.year)
+
+
 def draw(d, words, what):
     d.wait(lambda: any(words in str(i["value"] or i["label"]) for i in d.ask("axtree")["items"]), 10, what)
 
@@ -1978,7 +1988,13 @@ def case_the_drafts_to_settle_are_listed(d, fx, base):
         feed(d, made.doc(vc, one))
         draw(d, "Drafts to settle", "the list")
         got = drafts(d)["rows"]
-        assert [(r["original"], r["made"], r["state"]) for r in got] == [("261204 - Pallet price", "Made by Phone \u00b7 Acme Review \u00b7 Pallet prices \u00b7 Work", "same")], got
+        assert [(r["original"], r["made"], r["state"]) for r in got] == [("261204 - Pallet price", "Made by Phone on %s \u00b7 Acme Review \u00b7 Pallet prices \u00b7 Work" % day_said("2026-12-04"), "same")], got
+        old = made.doc(vc, one)
+        for given, said in (("2025-11-30", "Made by Phone on 30 Nov 2025 \u00b7 "), ("", "Made by Phone \u00b7 "), ("soon", "Made by Phone \u00b7 "), (None, "Made by Phone \u00b7 ")):
+            row = {k: v for k, v in dict(old["copies"][0], created=given).items() if v is not None}          # None: a helper that sends no day
+            feed(d, dict(old, copies=[row]))
+            assert [r["made"][:len(said)] for r in drafts(d)["rows"]] == [said], (given, drafts(d)["rows"])
+        feed(d, old)
         assert state(d)["pane"].startswith("Nothing else needs you."), state(d)["pane"]
         assert any(i["role"] == "AXButton" and i["label"] == "Compare the draft of 261204 - Pallet price" for i in d.ask("axtree")["items"]), "the button does not say which draft"
         shots(d, "drafts-one")
@@ -2009,6 +2025,8 @@ def case_compare_says_in_words_what_a_draft_takes_out_and_puts_in(d, fx, base):
         feed(d, made.doc(vc, small, long))
         got = compare(d, made, small)
         assert got["choices"] == ["replace", "discard"] and got["summary"] == "The draft takes out 1 line of the original and puts in 1.", got
+        assert got.get("undoLine") == "Either one can be undone.", got
+        draw(d, "Either one can be undone.", "that both buttons can be undone, before a press")
         assert got["diff"] == ["Taken out: 40. The whole line: The pallet price is 40.", "Put in: 42. The whole line: The pallet price is 42.",
                                "Not changed: Dana sends the sheet on Friday."], got["diff"]
         for words in got["diff"]:
@@ -2055,7 +2073,7 @@ def case_an_original_that_changed_is_replaced_only_on_a_second_press(d, fx, base
         draw(d, "The original changed after this draft was made.", "the warning")
         shots(d, "settle-changed")
         d.ask("contextact", do="draftpress", text="replace")
-        assert acts(d) == [] and drafts(d)["choices"] == ["replace-all-the-same", "cancel"], "one press on a changed original did %s" % drafts(d)
+        assert acts(d) == [] and drafts(d)["choices"] == ["replace-all-the-same", "cancel"] and drafts(d).get("undoLine") == "", "one press on a changed original did %s" % drafts(d)
         shots(d, "settle-changed-question")
         d.ask("contextact", do="draftpress", text="cancel")
         assert acts(d) == [] and drafts(d)["choices"] == ["replace", "discard"], drafts(d)
@@ -2079,7 +2097,7 @@ def case_a_draft_whose_original_is_gone_can_only_be_discarded(d, fx, base):
         d.ask("todoact", do="tab", tab="questions")
         feed(d, made.doc(vc, file))
         got = compare(d, made, file)
-        assert (got["state"], got["choices"], got["summary"]) == ("gone", ["discard"], ""), got
+        assert (got["state"], got["choices"], got["summary"], got.get("undoLine")) == ("gone", ["discard"], "", "This can be undone."), got
         assert "error" in d.ask("contextact", do="draftpress", text="replace"), "Replace can be pressed with no original"
         draw(d, "so the copy can only be discarded", "the warning")
         labels = [i["label"] for i in d.ask("axtree")["items"] if i["role"] == "AXButton"]
@@ -2092,6 +2110,71 @@ def case_a_draft_whose_original_is_gone_can_only_be_discarded(d, fx, base):
         got = drafts(d)
         assert got["choices"] == ["again"] and "Update Garrick" in got["said"], got
     finally:
+        clean(d)
+        made.end()
+
+
+def case_a_long_change_scrolls_under_the_buttons_and_the_window_keeps_its_height(d, fx, base):
+    """#994: a long change, and a long list of places, scroll in the room the window has; neither makes the window taller. The title and both buttons of the settle
+    screen are in view at the top, the middle and the end of the lines, also in a low window with the warning and the second question open."""
+    fq, seeds, vc = modules()
+    made = Drafts(fx)
+    points = [("Point %d. Birch & Co keeps" % n, "Point %d. Birch & Co no longer keeps" % n) for n in range(4, 58, 3)]
+
+    def stays(width, height, buttons, what):
+        d.ask("size", width=width, height=height, dark=False)
+        time.sleep(1)
+        got = d.ask("viewtree")["height"]
+        assert got == height, "%s at %d: the window was %d high and is %d" % (what, width, height, got)
+        for at in (0, 0.5, 1):
+            lines = d.ask("contextact", do="scroll", at=at)
+            assert lines.get("room", 0) > 0 and lines["bar"], "%s at %d by %d: the lines do not scroll: %s" % (what, width, height, lines)
+            assert lines["height"] >= 84 and lines["top"] + lines["height"] <= height + 1, "%s at %d by %d: the lines have no room: %s" % (what, width, height, lines)
+            time.sleep(0.3)
+            ax = d.ask("axtree")["items"]
+            whole = next(i for i in ax if i["role"] == "AXWindow" and any(k["ident"] == "ctx-draft-title" for k in ax))
+            above = whole["y"] + whole["h"] - height                  # the title bar: from here the content is measured
+            for ident in ("ctx-draft-title",) + buttons:
+                e = [i for i in ax if i["ident"] == ident]
+                assert e and e[0]["y"] >= above and e[0]["y"] - above + e[0]["h"] <= lines["top"], "%s at %d by %d, at %s of the lines: %s is not above them: %s, %s" % (what, width, height, at, ident, e, lines)
+            order = [i["ident"] for i in ax if i["ident"] in ("ctx-draft-title",) + buttons or i["ident"].startswith("ctx-diff-")]
+            assert order[:3] == ["ctx-draft-title"] + list(buttons) and order[3].startswith("ctx-diff-"), "the order it is read in: %s" % order[:5]
+    try:
+        file = made.add("261204 - Hall rules", DRAFT_LONG, *points)
+        A.native_ready(d)
+        d.ask("todoact", do="tab", tab="questions")
+        feed(d, made.doc(vc, file))
+        d.wait(lambda: state(d)["paneShown"], 15, "the Context tab")
+        compare(d, made, file)
+        for width in (A.WIDTH_LEAST, 1280):
+            for height in (800, 420):
+                stays(width, height, ("ctx-draft-replace", "ctx-draft-discard"), "a long change")
+        for at, name in ((0, "settle-many"), (0.5, "settle-many-middle"), (1, "settle-many-end")):
+            shots(d, name, lambda: d.ask("contextact", do="scroll", at=at))
+        d.ask("contextact", do="draftclose")
+        acts(d)
+        (made.zone / DRAFTS / "261204 - Hall rules.md").write_text(DRAFT_LONG + "\nSam agreed on Tuesday.\n", encoding="utf-8")
+        compare(d, made, file)
+        d.ask("contextact", do="draftpress", text="replace")
+        assert drafts(d)["asking"], drafts(d)
+        for width in (A.WIDTH_LEAST, 1280):
+            stays(width, 420, ("ctx-draft-replace-all-the-same", "ctx-draft-cancel"), "a long change with the second question")
+        shots(d, "settle-many-question-low", lambda: d.ask("contextact", do="scroll", at=0), height=420)
+        d.ask("contextact", do="draftclose")
+        acts(d)
+        places = {"Zones/Z%02d" % i: [fq.question(seeds.plain_item("note-long"), "Zones/Z%02d" % i, seeds.PLAN_MOVES)] for i in range(1, 31)}
+        fq.settle(places)
+        names = {s: "Acme " + s[-3:] for s in places}
+        d.ask("size", width=1280, height=800, dark=False)
+        feed(d, state_doc(vc, "whole", queue=fq.document(places, names, names, TODAY)))
+        draw(d, "30 places need you.", "a long list of places")
+        time.sleep(1)
+        got = d.ask("viewtree")["height"]
+        assert got == 800, "a long list of places made the window %d high" % got
+        assert d.ask("contextact", do="scroll", at=1)["room"] > 0, "a long list of places does not scroll"
+        shots(d, "places-many")
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
         clean(d)
         made.end()
 
@@ -2134,6 +2217,7 @@ def case_replace_discard_and_undo_each_make_one_commit(d, fx, base):
         pressed("Compare the draft of " + first.stem)
         pressed("Discard the copy")
         d.wait(lambda: drafts(d)["undo"], 60, "the reply to Discard")
+        assert drafts(d)["said"] == "Discarded the draft of %s. The original is as it was." % first.stem, drafts(d)["said"]
         assert not draft.exists() and first.read_text(encoding="utf-8") == DRAFT_TEXT and commits() == before + 3, "Discard did more or less than take the draft away"
         pressed("Undo")
         d.wait(lambda: draft.exists() and not drafts(d)["busy"], 60, "Undo of Discard")
@@ -2201,4 +2285,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("#994: Compare says in words what a draft takes out and puts in", case_compare_says_in_words_what_a_draft_takes_out_and_puts_in),
          ("#994: an original that changed is replaced only on a second press", case_an_original_that_changed_is_replaced_only_on_a_second_press),
          ("#994: a draft whose original is gone can only be discarded", case_a_draft_whose_original_is_gone_can_only_be_discarded),
+         ("#994: a long change scrolls under the buttons and the window keeps its height", case_a_long_change_scrolls_under_the_buttons_and_the_window_keeps_its_height),
          ("#994: Replace, Discard and Undo each make one commit", case_replace_discard_and_undo_each_make_one_commit)]

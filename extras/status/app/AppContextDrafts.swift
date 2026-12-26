@@ -7,9 +7,25 @@
 import SwiftUI
 
 struct CtxDraft: Identifiable, Equatable {
-	var zone = "", file = "", name = "", original = "", place = "", by = "", state = ""
+	var zone = "", file = "", name = "", original = "", place = "", by = "", state = "", created = ""
 	var id: String { zone + "/" + file }
-	var made: String { [by.isEmpty ? "" : "Made by \(by)", place, zone].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ") }
+	var made: String {
+		let day = ctxDraftDay(created)
+		let who = (by.isEmpty ? "" : " by \(by)") + (day.isEmpty ? "" : " on \(day)")
+		return [who.isEmpty ? "" : "Made" + who, place, zone].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+	}
+}
+
+// The day a draft was made, as the app says a day: "4 Dec", with the year when it is not this one. "" for no day, as an older helper sends none.
+func ctxDraftDay(_ iso: String, now: Date = Date()) -> String {
+	let read = DateFormatter()
+	read.locale = Locale(identifier: "en_US_POSIX")
+	read.dateFormat = "yyyy-MM-dd"
+	guard let d = read.date(from: iso) else { return "" }
+	let say = DateFormatter()
+	say.locale = Locale(identifier: "en_GB")
+	say.dateFormat = Calendar.current.isDate(d, equalTo: now, toGranularity: .year) ? "d MMM" : "d MMM yyyy"
+	return say.string(from: d)
 }
 
 // One row of the differences: "same", "out" (in the original, not in the draft), "in" (the other way) or "skip" (lines that are the same and not shown).
@@ -51,7 +67,7 @@ func ctxDraftsParse(_ doc: CtxJSON) -> [CtxDraft] {
 	(doc["copies"] as? [Any] ?? []).compactMap { r in
 		guard let r = r as? CtxJSON else { return nil }
 		let d = CtxDraft(zone: ctxText(r, "zone"), file: ctxText(r, "file"), name: ctxText(r, "name"), original: ctxText(r, "original"),
-		                 place: ctxText(r, "place"), by: ctxText(r, "by"), state: ctxText(r, "state"))
+		                 place: ctxText(r, "place"), by: ctxText(r, "by"), state: ctxText(r, "state"), created: ctxText(r, "created"))
 		return d.zone.isEmpty || d.file.isEmpty || d.name.isEmpty || d.original.isEmpty ? nil : d
 	}
 }
@@ -89,6 +105,12 @@ extension ContextModel {
 		guard let l = drafts.look, !drafts.stale else { return [("again", "Compare again")] }
 		if drafts.asking { return [("replace-all-the-same", "Replace it all the same"), ("cancel", "Cancel")] }
 		return (l.state == "gone" ? [] : [("replace", "Replace the original")]) + [("discard", "Discard the copy")]
+	}
+
+	// Said before a press, under the buttons that settle the draft; "" while there is none of them. The second question says it itself.
+	var draftUndoLine: String {
+		let can = draftChoices.map { $0.id }
+		return !can.contains("discard") ? "" : can.contains("replace") ? "Either one can be undone." : "This can be undone."
 	}
 
 	func draftOpen(_ d: CtxDraft) {
@@ -173,7 +195,7 @@ extension ContextModel {
 		let d = drafts
 		return ["rows": d.rows.map { ["key": $0.id, "name": $0.name, "original": $0.original, "made": $0.made, "state": $0.state] }, "open": d.open?.id ?? "",
 		        "busy": d.busy?["verb"] as? String ?? "", "said": d.said, "bad": d.bad, "undo": d.undo != nil, "choices": draftChoices.map { $0.id }, "asking": d.asking,
-		        "state": d.look?.state ?? "", "summary": d.look.map(ctxDiffSummary) ?? "", "diff": d.look?.rows.map { $0.spoken } ?? []]
+		        "state": d.look?.state ?? "", "undoLine": draftUndoLine, "summary": d.look.map(ctxDiffSummary) ?? "", "diff": d.look?.rows.map { $0.spoken } ?? []]
 	}
 }
 
@@ -229,11 +251,44 @@ struct ContextDraftsView: View {
 	}
 }
 
-// The settle screen: what the draft takes out of the original and puts in, and what can be done with it.
+// The settle screen: what the draft takes out of the original and puts in, and what can be done with it. The title, the warning, the summary and the buttons
+// stay in place, and the lines scroll under them, so both buttons are in view wherever the reader is. In a window too low for that, the whole screen scrolls.
 struct ContextSettleView: View {
 	@ObservedObject var m: ContextModel
 	var d: CtxDraft
+	@State private var linesHeight: CGFloat = 0
+	static let leastLines: CGFloat = 84           // three lines: with less room than that for them, the whole screen scrolls
+
 	var body: some View {
+		Group {
+			if let l = m.drafts.look, l.state != "gone" {
+				ViewThatFits(in: .vertical) {
+					VStack(spacing: 0) {
+						VStack(alignment: .leading, spacing: 10) { top; Divider() }
+							.padding([.top, .horizontal], 14).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true).ctxMeasured()
+						ScrollView {
+							lines(l).padding([.bottom, .horizontal], 14).padding(.top, 10)
+								.background(GeometryReader { g in Color.clear.preference(key: CtxLinesHeight.self, value: g.size.height) }).ctxMeasured()
+						}
+						.scrollIndicators(.visible)
+						.frame(minHeight: least, idealHeight: least, maxHeight: .infinity)
+					}
+					whole { top; Divider(); lines(l) }
+				}
+			} else {
+				whole { top }
+			}
+		}
+		.onPreferenceChange(CtxLinesHeight.self) { h in if h > 0 { linesHeight = h } }
+	}
+
+	var least: CGFloat { min(Self.leastLines, linesHeight) }
+
+	func whole<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+		ScrollView { VStack(alignment: .leading, spacing: 10, content: c).padding(14).frame(maxWidth: .infinity, alignment: .leading).ctxMeasured() }
+	}
+
+	@ViewBuilder var top: some View {
 		HStack {
 			Text(verbatim: d.made).font(.caption).foregroundColor(PageMeasure.soft)
 			Spacer()
@@ -275,18 +330,26 @@ struct ContextSettleView: View {
 				Button("Open the original") { m.draftRead("original") }.buttonStyle(.link).font(.callout).accessibilityIdentifier("ctx-draft-read-original")
 			}
 		}
-		if let l = m.drafts.look, l.state != "gone" {
-			Divider()
-			VStack(alignment: .leading, spacing: 4) {
-				ForEach(Array(l.rows.enumerated()), id: \.offset) { _, r in ContextDiffRowView(r: r) }
-				if l.more > 0 {
-					Text(verbatim: "\(l.more) more row\(l.more == 1 ? " is" : "s are") not shown. Open the two notes to read the rest.").font(.callout).foregroundColor(PageMeasure.soft)
-						.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-draft-more")
-				}
-			}
-			.frame(maxWidth: .infinity, alignment: .leading)
+		if !m.draftUndoLine.isEmpty {
+			Text(verbatim: m.draftUndoLine).font(.callout).foregroundColor(PageMeasure.soft).accessibilityIdentifier("ctx-draft-undoable")
 		}
 	}
+
+	func lines(_ l: CtxLook) -> some View {
+		VStack(alignment: .leading, spacing: 4) {
+			ForEach(Array(l.rows.enumerated()), id: \.offset) { _, r in ContextDiffRowView(r: r) }
+			if l.more > 0 {
+				Text(verbatim: "\(l.more) more row\(l.more == 1 ? " is" : "s are") not shown. Open the two notes to read the rest.").font(.callout).foregroundColor(PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-draft-more")
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+}
+
+struct CtxLinesHeight: PreferenceKey {
+	static var defaultValue: CGFloat = 0
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 struct ContextDiffRowView: View {

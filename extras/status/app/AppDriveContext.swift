@@ -93,6 +93,17 @@ extension StatusApp {
 				guard m.draftChoices.contains(where: { $0.id == text }) else { driveSay(["id": id, "error": "no such button", "choices": m.draftChoices.map { $0.id }]); return true }
 				m.draftPress(text)
 			case "draftundo": m.draftUndo()
+			case "scroll":                                  // what scrolls in the tab, put at `at` of its way (0 the top, 1 the end); `room` is that way, 0 when all is in view
+				var best: NSScrollView?
+				func room(_ s: NSScrollView) -> CGFloat { (s.documentView?.frame.height ?? 0) - s.contentView.bounds.height }
+				func find(_ v: NSView) { if let s = v as? NSScrollView, room(s) > (best.map(room) ?? 0) { best = s }; v.subviews.forEach(find) }
+				find(n.pane)
+				guard let sc = best, let doc = sc.documentView else { driveSay(["id": id, "ok": true, "room": 0]); return true }
+				let y = room(sc) * CGFloat(command["at"] as? Double ?? 0)
+				sc.contentView.scroll(to: NSPoint(x: 0, y: doc.isFlipped ? y : room(sc) - y))
+				sc.reflectScrolledClipView(sc.contentView)
+				let f = sc.convert(sc.bounds, to: nil), whole = window.contentView?.bounds.height ?? 0
+				driveSay(["id": id, "ok": true, "room": Double(room(sc)), "top": Double(whole - f.maxY), "height": Double(f.height), "bar": sc.hasVerticalScroller]); return true
 			case "draftclose": m.draftClose()
 			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
 			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words

@@ -42,7 +42,7 @@ The document (every field name is stable)
                "answers": [{"id": "open", "label": "Open", "does": "...", "send": {...}}, ...]}   # `send` as an ANSWER's
 
     COPY      {"zone": "Work", "file": "Acme/Threads/Pricing/Notes-v2.md", "name": "Notes-v2", "original": "Notes", "place": "Acme · Pricing",
-               "by": "Phone", "state": "same" | "changed" | "gone"}     # the original since the copy was made; no word of either text
+               "by": "Phone", "state": "same" | "changed" | "gone", "created": "2026-12-04"}     # the day the copy was made, "" when none is known; the original since the copy was made; no word of either text
 
 The lower part (`lines`, `kept`, `kepthelp`, `tidied`, `small`, `overrides`, `wallgo`, `changed`, `copies`) is carried by an unreadable document too: the card drew it whether or not the queue could be
 read. A document from an extra of before 0.97.0 has none of the four: each is then empty.
@@ -107,7 +107,7 @@ LOOKS = ("", "running", "failed")
 
 FIELDS = {
     "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "small", "overrides", "wallgo", "changed", "copies", "state", "missing", "look"),
-    "copy": ("zone", "file", "name", "original", "place", "by", "state"),       # an open draft copy (#994): names and a state, never a word of its text
+    "copy": ("zone", "file", "name", "original", "place", "by", "state", "created"),       # an open draft copy (#994): names and a state, never a word of its text
     "kept": ("scope", "name", "rows"),
     "changed": ("scope", "name", "count"),                 # a place with a question that waits for the check (#947): a number, never a word of it
     "kepthelp": ("text", "details"),                      # Kept by you's help text and Details line, plain (the design gate of 0.97.0)
@@ -130,7 +130,7 @@ TEXT = {"scope": ("scope", "name", "work"), "group": ("gk", "kind", "tag", "word
         "question": ("key", "gk", "kind", "scope", "tag", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file", "wallfile",
                      "fh", "recommended"),
         "answer": ("id", "label", "does", "action", "gate"), "fallback": ("id", "label", "does", "for"), "field": ("placeholder",), "free": ("prefix", "placeholder"),
-        "copy": ("zone", "file", "name", "original", "place", "by", "state"), "kept": ("scope", "name"), "row": ("where", "name", "text", "note", "button"),
+        "copy": ("zone", "file", "name", "original", "place", "by", "state", "created"), "kept": ("scope", "name"), "row": ("where", "name", "text", "note", "button"),
         "tidied": ("text", "note", "button"), "small": ("key", "scope", "text", "note"), "choice": ("id", "label", "does"), "kepthelp": ("text", "details")}
 
 
@@ -277,7 +277,7 @@ def _copies(value) -> list:
     out = []
     for r in value if isinstance(value, list) else []:
         try:
-            one = _only("copy", r)
+            one = _only("copy", dict({"created": ""}, **r) if isinstance(r, dict) else r)       # a helper that knows no day sends none
         except Unreadable:
             continue
         if one["zone"] and one["file"] and one["name"] and one["original"] and one["state"] in COPY_STATES:

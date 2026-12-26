@@ -11,6 +11,7 @@ import datetime as dt
 import hashlib
 import importlib.util
 import os
+import re
 import sys
 import types
 import unittest
@@ -229,6 +230,25 @@ class TestReplace(CopyCase):
                     self.refused(self.ask(via=via, verb=verb, file=DRAFT, seen=sha(self.draft)), before)
 
 
+class TestTheDayAndTheWords(CopyCase):
+    def test_a_row_says_the_day_the_draft_records_or_none(self):
+        self.assertEqual("2026-12-21", self.nc.row(self.work, DRAFT).get("created"))
+        whole = self.draft.read_text()
+        for line, day in (("created: 2026-12-04", "2026-12-04"), ('created: "2026-02-30T10:00:00"', ""), ("created: soon", ""), ("created:", ""), ("", ""),
+                          ("created: 2026-12-04\ncreated: 2026-12-05", "")):
+            with self.subTest(line=line):
+                self.draft.write_text(re.sub(r"(?m)^created: .*\n", (line + "\n") if line else "", whole))
+                self.assertEqual(day, self.nc.row(self.work, DRAFT).get("created"))
+
+    def test_discard_names_the_original_and_says_nothing_of_one_that_is_gone(self):
+        got = self.discard()
+        self.assertEqual("Discarded the draft of 261220 - Pallet price. The original is as it was.", got["say"])
+        self.ask(**{k: v for k, v in got["undo"].items() if k != "zone"})
+        self.first.unlink()
+        self.save()
+        self.assertEqual("Discarded the draft of 261220 - Pallet price.", self.discard()["say"])
+
+
 class TestJustBeforeTheWrite(CopyCase):
     def test_a_save_at_the_desk_after_the_check_is_not_written_over(self):
         """An editor saves the original, or the draft, between the read under the lock and the write."""
@@ -324,7 +344,7 @@ class TestTheListOnTheContextTab(CopyCase):
         return self.helper(fields).context_source(self.root, None)
 
     def test_none_one_and_three_with_what_became_of_the_original(self):
-        one = {"zone": "Work", "file": DRAFT, "name": Path(DRAFT).stem, "original": Path(FIRST).stem, "place": "Acme Review \u00b7 Pricing", "by": "Phone", "state": "same"}
+        one = {"zone": "Work", "file": DRAFT, "name": Path(DRAFT).stem, "original": Path(FIRST).stem, "place": "Acme Review \u00b7 Pricing", "by": "Phone", "state": "same", "created": "2026-12-21"}
         before = self.state()
         self.assertEqual([one], self.listed()["copies"])
         self.assertEqual(before, self.state())

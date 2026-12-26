@@ -43,6 +43,7 @@ class SpeaksTest(CompactCase):
         text = self.say(s)
         for words in ('"Pricing" in the project "Acme Review"', '"Work"', s.id[:13], "checkpoint", "unconfirmed", "After a compaction"):
             self.assertIn(words, text)
+        text = text.replace(s.id[:13], "")                                           # random hex, and it can hold a "40"
         for words in ("tier two", "40", "sheet", "Dana", "Birch", "Beds"):
             self.assertNotIn(words, text.lower() if words.islower() else text)
 

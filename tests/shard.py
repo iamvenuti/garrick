@@ -335,6 +335,10 @@ for _key in ("template/System/tools/recover.py", "template/System/tools/recall_s
              "template/System/tools/wrap_lock.py", "template/System/skills/threads/reference/open.md", "tests/recover_fixture.py",
              "tests/old_recall_sessions_01070.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recover"]
+# recall-01090 (#1007): the commands of a Codex script in a session's copy, and what the walls read of them.
+for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/recover.py", "tests/recover_fixture.py",
+             "tests/test_codex_scripts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_codex_scripts"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

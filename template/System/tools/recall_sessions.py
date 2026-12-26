@@ -174,6 +174,7 @@ class Session:
     turns: List[Tuple[str, str, Optional[str]]] = dataclasses.field(default_factory=list)   # (kind, text, exit)
     probe: List[str] = dataclasses.field(default_factory=list)   # every other tool call's input, serialized; scanned for places, never rendered
     root_only: bool = False                                       # set by `mentioned` when the session may have reached a sibling project
+    ran: List[str] = dataclasses.field(default_factory=list)      # Codex's scripts, their commands and folders, unmasked: the walls read them, nothing renders them (#1007)
     # What recover.py (#932) reads beside the rest. Recall writes none of it into a copy.
     times: List[Optional[datetime.datetime]] = dataclasses.field(default_factory=list)    # when each turn came, one for one with `turns`
     calls: List["Call"] = dataclasses.field(default_factory=list)                         # every tool call, a command included
@@ -354,9 +355,136 @@ def codex_call(s: Session, p: dict, given, when: Optional[datetime.datetime]) ->
         s.writes += [(when, landed(f, cwd)) for f in PATCHED.findall(text)]
 
 
-def parse_codex(path: Path, rows: Optional[Iterable[dict]] = None) -> Session:
+# ---------------------------------------------------------------------------
+# Codex's scripts (#1007): a `custom_tool_call` named `exec` whose input is JavaScript that calls `tools.exec_command`
+# ---------------------------------------------------------------------------
+
+PATCH_TEXT = re.compile(r"\*\*\* Begin Patch.*?(?:\*\*\* End Patch|\Z)", re.S)
+TYPED = re.compile(r"""(\bchars["']?\s*:\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)""")
+SCRIPT_HEAD = re.compile(r"\AScript (?:completed|failed|terminated|running with cell ID [^\n]*)\nWall time [\d.]+ seconds\nOutput:\n?")
+ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|([nrt])|(\n)|([\\\"'`/$]))")
+
+
+def unwound(text: str) -> str:
+    """A text with the escapes of a script, a JSON argument and a string put together undone, so that a secret split by one
+    of them is one word again. Never shown unless a masker finds something in it that it did not find before."""
+    def one(m: "re.Match") -> str:
+        code = m.group(1) or m.group(2) or m.group(3)
+        if code:
+            n = int(code, 16)
+            return chr(n) if n <= 0x10FFFF and not 0xD800 <= n <= 0xDFFF else m.group(0)
+        if m.group(4):
+            return {"n": "\n", "r": "\r", "t": "\t"}[m.group(4)]
+        return "" if m.group(5) else m.group(6)
+    for _ in range(4):
+        new = ESCAPE.sub(one, text)
+        if new == text:
+            break
+        text = new
+    text = re.sub(r"""["'`]\s*\+\s*["'`]""", "", text)          # "sk-live" + "1234"
+    text = re.sub(r"""(?<=[\w-])(?:""|''|"'|'")(?=[\w-])""", "", text)    # 'sk-li''ve'
+    return re.sub(r"(?<=[\w-])\\(?=[\w-])", "", text)                  # sk-li\ve
+
+
+def masked_script(text: str) -> str:
+    """A command from a script, masked whole, before any cut."""
+    plain = unwound(text)
+    if plain != text and mask(plain) != plain:
+        return mask(plain)
+    return mask(text)
+
+
+def emitted(script: str) -> List[Optional[int]]:
+    """For each `text(...)` of a script, in order, which `exec_command` call it prints whole (by the order of the calls), or
+    None. A call's exit status is taken only from its own result printed whole, never from what a command printed."""
+    import recover
+    flat = re.sub(recover.JS_TEXT, '""', script)
+    names: Dict[str, int] = {}
+    out: List[Optional[int]] = []
+    calls = 0
+    for m in re.finditer(r"(?:\b(\w+)\s*=\s*await\s+)?tools\.exec_command\s*\(|(?<![\w.])text\s*\(\s*(?:await\s+(?=tools\.exec_command\b)()|"
+                         r"(\w+)\s*\)|JSON\.stringify\(\s*(\w+)\s*\)\s*\))?", flat):
+        if m.group(0).startswith("text"):
+            if m.group(2) is not None:
+                out.append(calls)                       # the call that follows
+            else:
+                out.append(names.get(m.group(3) or m.group(4)))
+        else:
+            if m.group(1):
+                names[m.group(1)] = calls
+            calls += 1
+    return out
+
+
+def exits(script: str, output) -> Dict[int, str]:
+    """The exit status of each call of a script whose whole result the script printed, from `custom_tool_call_output`."""
+    if isinstance(output, str):
+        blocks = [SCRIPT_HEAD.sub("", output)]
+    elif isinstance(output, list):
+        blocks = [str(b.get("text") or "") for b in output if isinstance(b, dict)]
+        if blocks and SCRIPT_HEAD.match(blocks[0]):
+            blocks[0] = SCRIPT_HEAD.sub("", blocks[0])
+            if not blocks[0]:
+                blocks = blocks[1:]
+    else:
+        return {}
+    if blocks and blocks[-1].startswith("Script error:"):
+        blocks = blocks[:-1]
+    shown = emitted(script)
+    if len(shown) != len(blocks):
+        return {}
+    out: Dict[int, str] = {}
+    for call, text in zip(shown, blocks):
+        if call is None:
+            continue
+        try:
+            d = json.loads(text)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(d, dict) and type(d.get("exit_code")) is int and "wall_time_seconds" in d:
+            out[call] = "exit %d" % d["exit_code"]
+    return out
+
+
+def codex_script(s: Session, p: dict, when: Optional[datetime.datetime]) -> List[Tuple[int, int]]:
+    """Put what a script of Codex's ran into `turns`, and everything the walls must see into `ran`. A script whose every
+    call can be read gives one command each, as the older form did; any other gives the script, its patches and what it
+    typed into a program left out. A patch is a written file, in `writes`, and no command. Returns (turn, call) pairs."""
+    script = p.get("input")
+    if not isinstance(script, str):
+        return []
+    if str(p.get("name")) != "exec":
+        s.probe.append(script)                              # `apply_patch` as a tool, and any other: names places, ran nothing
+        return []
+    import recover
+    cwd = s.calls[-1].cwd
+    commands, whole = recover.unscript(script, cwd)
+    bare = PATCH_TEXT.sub("[patch]", script)
+    s.probe += [m.group(0) for m in PATCH_TEXT.finditer(script)]
+    s.ran += [bare, unwound(bare)] + [c for c, _ in commands]
+    s.ran += [landed(f, cwd) for _, f in commands]
+    s.ran += [landed(unwound(w), cwd) for w in re.findall(r"""\bworkdir["']?\s*:\s*["'`]([^"'`\n]*)["'`]""", bare)]
+    if whole:
+        texts = [(c, n) for n, (c, _) in enumerate(commands)]
+    elif re.search(r"exec_command|shell", bare):
+        texts = [(TYPED.sub(r'\1"[masked]"', bare), 0 if len(re.findall(r"exec_command\s*\(", bare)) == 1 else -1)]
+    else:
+        texts = []
+    out = []
+    for text, call in texts:
+        text = masked_script(text).strip()
+        if text:
+            s.turns.append(("command", text, None))
+            s.times.append(when)
+            out.append((len(s.turns) - 1, call))
+    return out
+
+
+def parse_codex(path: Path, rows: Optional[Iterable[dict]] = None, scripts: bool = True) -> Session:
+    """`scripts` False leaves a script's commands out of `turns`: recover.py reads them from `calls` itself."""
     s = Session(path.stem, "codex")
     pending: Dict[str, int] = {}
+    running: Dict[str, Tuple[str, List[Tuple[int, int]]]] = {}
     for d in (records(path) if rows is None else rows):
         p = d.get("payload")
         if not isinstance(p, dict):
@@ -381,6 +509,16 @@ def parse_codex(path: Path, rows: Optional[Iterable[dict]] = None) -> Session:
                 add_turn(s, "assistant", text, when)
         elif kind == "custom_tool_call":
             codex_call(s, p, p.get("input"), when)
+            if scripts:
+                made = codex_script(s, p, when)
+                if made:
+                    running[str(p.get("call_id"))] = (str(p.get("input")), made)
+        elif kind == "custom_tool_call_output" and str(p.get("call_id")) in running:
+            script, made = running.pop(str(p["call_id"]))
+            found = exits(script, p.get("output"))
+            for k, call in made:
+                if call in found:
+                    s.turns[k] = (s.turns[k][0], s.turns[k][1], found[call])
         elif kind == "function_call":
             try:
                 args = json.loads(p.get("arguments") or "{}")
@@ -439,6 +577,8 @@ def destination(root: Path, s: Session) -> Optional[Tuple[Path, List[str]]]:
                 projects.append(rel)
     if len(places) != 1:
         return None
+    if s.ran and names_wall(base, next(iter(places)), s.ran):
+        return None                                 # a script that names another walled zone is never copied into this one
     found = mentioned(base, s)
     if found is None:
         return None                                 # a workspace path that names no place: the session is dropped
@@ -514,7 +654,8 @@ def reaches_sibling(base: Path, s: Session, folders: List[Tuple[str, str]], name
             zones.add(place.zone)
     names = [squash(n) for z, n in folders if z in zones]
     texts = [t for k, t, _ in s.turns if k == "command"] + list(s.probe)
-    for text in (t for k, t, _ in s.turns if k == "command"):
+    texts += list(s.ran)
+    for text in [t for k, t, _ in s.turns if k == "command"] + list(s.ran):
         if OPAQUE.search(text):
             return True                             # a folder found at run time: it could be any
     for text in texts:
@@ -550,7 +691,7 @@ def mentioned(base: Path, s: Session) -> Optional[List[str]]:
     folders = project_folders(base)
     zones = {z for z, _ in folders} | set(recall.zone_names(base))
     found: List[str] = []
-    for _kind, text, _status in s.turns:
+    for text in [t for _k, t, _s in s.turns] + list(s.ran):
         rest = text
         for zone, name in sorted(folders, key=lambda f: -len(f[1])):
             literal = "Zones/%s/%s" % (zone, name)
@@ -584,6 +725,24 @@ def mentioned(base: Path, s: Session) -> Optional[List[str]]:
     if reaches_sibling(base, s, folders, any(f not in own for f in found)):
         s.root_only = True
     return found
+
+
+def names_wall(base: Path, zone: Optional[str], ran: List[str]) -> bool:
+    """Does what a script ran name, as a path, another walled zone than `zone`, or a project of one? A script is one text
+    that may hold folders, loops and commands Recall cannot follow, so naming one is enough to keep the session out. The
+    root reads every zone."""
+    if not zone:
+        return False
+    import garrick_lib as gl
+    ctx = gl.load_context(base)
+    others = [z for z in recall.zone_names(base) if z.casefold() != zone.casefold() and not gl.may_flow(ctx, z, zone)]
+    shut = {z.casefold() for z in others}
+    paths = [r"zones/+%s(?!\w)|\.\./+%s(?!\w)" % ((re.escape(squash(z)),) * 2) for z in others]
+    paths += [r"(?:^|[/\s\"'`=:(])%s/" % re.escape(squash(n)) for z, n in project_folders(base) if z.casefold() in shut]
+    if not paths:
+        return False
+    found = re.compile("|".join(paths))
+    return any(found.search(squash(t)) for t in ran)
 
 
 def header_value(value) -> str:
@@ -653,11 +812,22 @@ def read_index(folder: Path) -> Dict[str, dict]:
     return rows if isinstance(rows, dict) else {}
 
 
-def note_index(folder: Path, source: Path, st: os.stat_result, name: str) -> None:
+SCRIPT_MARK = 1       # in a Codex source's row: its copy was read with the scripts' commands (#1007)
+
+
+def reread(folder: Path, source: Path) -> bool:
+    """Was this Codex source's copy written before the scripts were read, and so is owed one more reading?"""
+    row = read_index(folder).get(os.path.abspath(str(source)))
+    return not isinstance(row, dict) or row.get("scripts") != SCRIPT_MARK
+
+
+def note_index(folder: Path, source: Path, st: os.stat_result, name: str, scripts: bool = False) -> None:
     """Record that `name` in `folder` is the copy of `source` as it stands now. Atomic; a failure leaves the old index, and
     the source is then parsed next time, which is the old behaviour."""
     rows = {k: v for k, v in read_index(folder).items() if isinstance(k, str) and isinstance(v, dict)}
     rows[os.path.abspath(str(source))] = {"source_size": st.st_size, "source_mtime": st.st_mtime_ns, "file": name}
+    if scripts:
+        rows[os.path.abspath(str(source))]["scripts"] = SCRIPT_MARK
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(dir=str(folder), prefix=".index-")
@@ -673,7 +843,7 @@ def note_index(folder: Path, source: Path, st: os.stat_result, name: str) -> Non
                 pass
 
 
-def written_sources(root: Path) -> Dict[str, Set[Stamp]]:
+def written_sources(root: Path, scripts: bool = False) -> Dict[str, Set[Stamp]]:
     """Every source the destinations' indexes say is written as it stands: its absolute path -> the (size, mtime) stamps of
     the copies still there. An entry whose copy is gone, or that is not of the shape, is missing."""
     base = root.resolve()
@@ -691,6 +861,8 @@ def written_sources(root: Path) -> Dict[str, Set[Stamp]]:
                         and type(size) is int and type(mtime) is int and (folder / name).is_file()):
                     continue
             except (KeyError, TypeError):
+                continue
+            if scripts and e.get("scripts") != SCRIPT_MARK:
                 continue
             known.setdefault(key, set()).add((size, mtime))
     return known
@@ -791,13 +963,17 @@ def write_session(root: Path, source: Path, s: Session) -> Optional[Path]:
     st = source.stat()
     sid = safe_id(s.id)
     old = existing(folder, sid) if folder.is_dir() else None
+    codex = s.harness == "codex"
     if old is not None:
         head = old.read_text(encoding="utf-8", errors="replace")[:600]
         if "source_size: %d\n" % st.st_size in head and "source_mtime: %d\n" % st.st_mtime_ns in head \
-                and "format: 2\n" in head:
-            note_index(folder, source, st, old.name)
+                and "format: 2\n" in head and not (codex and reread(folder, source)):
+            note_index(folder, source, st, old.name, codex)
             return None
     text = render(s, projects, st.st_size, st.st_mtime_ns)
+    if old is not None and codex and old.read_bytes() == text.encode("utf-8"):
+        note_index(folder, source, st, old.name, codex)
+        return None                                 # read again, and nothing in it to add
     if recall.session_projects(text) != [clean_name(p) for p in projects] or \
             any(clean_name(p) != p for p in projects):
         return None                                 # what is written would not read back as the same projects
@@ -812,7 +988,7 @@ def write_session(root: Path, source: Path, s: Session) -> Optional[Path]:
     except OSError:
         pass
     os.replace(str(tmp), str(target))
-    note_index(folder, source, st, target.name)
+    note_index(folder, source, st, target.name, codex)
     return target
 
 
@@ -826,6 +1002,33 @@ def codex_files(folder: Path) -> List[Path]:
     if archived.is_dir():
         found += sorted(p for p in archived.glob("*.jsonl") if p.is_file())
     return found
+
+
+def holds_script(source: Path) -> bool:
+    """Does a transcript hold a script at all? Cheap, so a large history is read again quickly."""
+    with open(str(source), "rb") as fh:
+        tail = b""
+        while True:
+            block = fh.read(1 << 20)
+            if not block:
+                return False
+            if b"custom_tool_call" in tail + block:
+                return True
+            tail = block[-32:]
+
+
+def mark_read(root: Path, source: Path, st: os.stat_result) -> None:
+    """Mark the index row of a source with no script in it, wherever its copy is."""
+    base = root.resolve()
+    tops = sorted((base / "Zones").glob("*")) if (base / "Zones").is_dir() else []
+    where = os.path.abspath(str(source))
+    for top in tops + [base / "System"]:
+        folder = top / recall.SESSIONS_DIR
+        if top.is_symlink() or folder.is_symlink() or not folder.is_dir():
+            continue
+        row = read_index(folder).get(where)
+        if isinstance(row, dict) and isinstance(row.get("file"), str):
+            note_index(folder, source, st, row["file"], True)
 
 
 EXIT_LIMIT = 124      # a run stopped on its limit that wrote nothing: as a step that timed out exits
@@ -850,14 +1053,18 @@ def extract_run(root: Path, claude: Optional[str] = None, codex: Optional[str] =
         stamped.append((st.st_mtime_ns, str(source), parse, source, st))
     stamped.sort(key=lambda row: (-row[0], row[1]))
     known = written_sources(root)
+    current = written_sources(root, scripts=True)
     skipped = read_skipped(root)
     keep: Dict[str, Stamp] = {}
     deadline = time.monotonic() + limit if limit is not None else None
-    wrote = nowhere = 0
+    wrote = nowhere = again = 0
     stopped = False
     for _, _, parse, source, st in stamped:
+        owed = False
         if (st.st_size, st.st_mtime_ns) in known.get(os.path.abspath(str(source)), ()):
-            continue                                # written as it stands: not parsed
+            if parse is not parse_codex or (st.st_size, st.st_mtime_ns) in current.get(os.path.abspath(str(source)), ()):
+                continue                            # written as it stands: not parsed
+            owed = True                             # a Codex copy from before its scripts were read: once more (#1007)
         where = os.path.abspath(str(source))
         stamp = (st.st_size, st.st_mtime_ns)
         if skipped.get(where) == stamp:
@@ -867,6 +1074,10 @@ def extract_run(root: Path, claude: Optional[str] = None, codex: Optional[str] =
             stopped = True
             break
         try:
+            if owed and not holds_script(source):
+                mark_read(root, source, st)         # no script in it: the copy says all there is
+                again += 1
+                continue
             s = parse(source)
             if not any(k in ("user", "assistant") for k, _, _ in s.turns) or not s.cwds:
                 keep[where] = stamp
@@ -878,6 +1089,8 @@ def extract_run(root: Path, claude: Optional[str] = None, codex: Optional[str] =
                 continue
             if write_session(root, source, s) is not None:
                 wrote += 1
+            elif owed:
+                again += 1
         except OSError:
             continue
     if stopped:                                     # the sources behind the stop keep their rows
@@ -890,7 +1103,7 @@ def extract_run(root: Path, claude: Optional[str] = None, codex: Optional[str] =
     text = "sessions written: %d; placed nowhere: %d" % (wrote, nowhere)
     if not stopped:
         return text, 0
-    if wrote:
+    if wrote or again:
         return text + "; partial, %d written, the rest next night" % wrote, 0
     return text + "; stopped at its limit with nothing written", EXIT_LIMIT
 

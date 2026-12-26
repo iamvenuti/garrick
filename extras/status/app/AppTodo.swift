@@ -997,7 +997,8 @@ final class NativeTodo {
 		for v in [bar!, head!, notice!, list, ctx, pane!, status, cannot!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint = ctx.heightAnchor.constraint(equalToConstant: 0)
-		context.heightConstraint.priority = .defaultHigh
+		// Under the window's own hold on its size (windowSizeStayPut, 500): what the tab holds takes the room there is and scrolls in it, and never makes the window taller.
+		context.heightConstraint.priority = NSLayoutConstraint.Priority(rawValue: NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 20)
 		context.heightConstraint.isActive = true
 		headConstraint = head.heightAnchor.constraint(equalToConstant: 0)
 		noticeConstraint = notice.heightAnchor.constraint(equalToConstant: noticeModel.sentence.isEmpty ? 0 : noticeHeight)

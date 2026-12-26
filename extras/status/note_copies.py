@@ -20,6 +20,7 @@ note is the remote extra's own record (extras/remote/tools/made.py). Nothing her
 
 from __future__ import annotations
 
+import datetime
 import difflib
 import hashlib
 import json
@@ -367,7 +368,16 @@ def row(zone: Path, rel: str) -> dict:
     parts = rel.split("/")[:-1]
     place = parts[:1] + ([parts[2]] if len(parts) > 2 and parts[1] == "Threads" else [])
     return {"zone": Path(zone).name, "file": rel, "name": got["copy"].path.stem, "original": Path(got["to"]).stem, "place": " \u00b7 ".join(place),
-            "by": maker(got["copy"]), "state": "gone" if got["original"] is None else "changed" if got["changed"] else "same"}
+            "by": maker(got["copy"]), "state": "gone" if got["original"] is None else "changed" if got["changed"] else "same", "created": day_of(got["copy"])}
+
+
+def day_of(copy: Note) -> str:
+    """The day the draft was made, as its frontmatter records it, or "" when that is no date."""
+    day = keys(copy.front).get("created", "")[:10]
+    try:
+        return day if re.fullmatch(r"\d{4}-\d\d-\d\d", day) and datetime.date.fromisoformat(day) else ""
+    except ValueError:
+        return ""
 
 
 def maker(copy: Note) -> str:

@@ -1466,7 +1466,7 @@ def copy_settle(ws: Path, req: dict, today: dt.date) -> dict:
             message, said = "%s: replaced %s with its draft copy" % (zone.name, of.path.stem), "Replaced %s with the draft." % of.path.stem
         else:
             changes = [(rel, copy.data, None)]
-            message, said = "%s: discarded the draft copy %s" % (zone.name, name), "Discarded the draft %s. The original is as it was." % name
+            message, said = "%s: discarded the draft copy %s" % (zone.name, name), "Discarded the draft of %s.%s" % (Path(got["to"]).stem, " The original is as it was." if of else "")
         commit_id = write_texts(ws, zone, changes, message, wall=wall_refusal(ws))
     return {"say": said, "commit": commit_id, "undo": {"verb": "copy-undo", "zone": zone.name, "commit": commit_id}}
 

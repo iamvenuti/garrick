@@ -134,7 +134,7 @@ These can be neither copied nor changed: the note of a thread or a project, `Tod
 
 A connection cannot change a note it made once the note was renamed, moved or put back by an undo, or after you revoked the connection and connected again. The same goes for a note it added before Garrick 0.109.0, which kept no such record. The assistant says that Garrick has no record of it, and can make a draft of the note instead. A draft that lost its record this way takes no more changes and no second draft: settle it at the Mac. A note stays the connection's own when you change its words at the Mac: it can still edit it, after it has read your words, and each edit is one commit.
 
-**Settle a draft at the Mac.** On the Context tab, *Drafts to settle* lists the open drafts. Press *Compare* on one to see what it takes out and what it puts in, then choose one of these:
+**Settle a draft at the Mac.** On the Context tab, *Drafts to settle* lists the open drafts, each with who made it and on which day. Press *Compare* on one to see what it takes out and what it puts in. A long change scrolls under the buttons. Then choose one of these:
 
 - **Replace the original**: the draft's words go into the original, which keeps its name and its own frontmatter, so links to it still work. A `revised:` line in the frontmatter says which connection wrote the words, and when. The draft goes.
 - **Discard the copy**: the draft goes, and the original is as it was.

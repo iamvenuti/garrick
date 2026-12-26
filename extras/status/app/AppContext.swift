@@ -1011,7 +1011,12 @@ func ctxDay(_ d: Date) -> String {
 
 struct CtxHeight: PreferenceKey {
 	static var defaultValue: CGFloat = 0
-	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }        // the settle screen has two parts (AppContextDrafts.swift)
+}
+
+extension View {
+	// This view's height counts in what the pane wants (NativeContext.measured).
+	func ctxMeasured() -> some View { background(GeometryReader { g in Color.clear.preference(key: CtxHeight.self, value: g.size.height) }) }
 }
 
 struct ContextPaneView: View {
@@ -1019,19 +1024,23 @@ struct ContextPaneView: View {
 	@FocusState private var onPane: Bool
 	var body: some View {
 		let _ = m.tick
-		ScrollView {
-			VStack(alignment: .leading, spacing: 10) { content }
-				.padding(14)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.background(GeometryReader { g in Color.clear.preference(key: CtxHeight.self, value: g.size.height) })
+		Group {
+			if m.current == nil, let d = m.drafts.open {
+				ContextSettleView(m: m, d: d)          // it scrolls its lines itself, under what stays in place
+			} else {
+				ScrollView {
+					VStack(alignment: .leading, spacing: 10) { content }
+						.padding(14)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.ctxMeasured()
+				}
+			}
 		}
 		.onPreferenceChange(CtxHeight.self) { h in m.height?(h) }
 	}
 
 	@ViewBuilder var content: some View {
-		if m.current == nil, let d = m.drafts.open {
-			ContextSettleView(m: m, d: d)
-		} else if m.current == nil {
+		if m.current == nil {
 			ContextPlaces(m: m)
 		} else {
 			// Keys, as the page's queue had them: the focus starts on the queue, so 1 to 9, Return and Escape reach it; a field that has the focus keeps its own keys.

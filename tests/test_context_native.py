@@ -78,8 +78,15 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(55, len(cases.CASES))       # revise-01090 (#994): five; faults-01080 (#947): four; context-01070 (#970): three; todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(56, len(cases.CASES))       # revise-01090 (#994): six; faults-01080 (#947): four; context-01070 (#970): three; todo-01060 (#969): eleven for N1; C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
+
+
+class TestTheWindowKeepsItsHeight(unittest.TestCase):
+    def test_what_the_tab_holds_never_outweighs_the_windows_own_size(self):
+        """The app case "#994: a long change scrolls…" shows it; this holds the priority where no app can be built."""
+        todo = (APP / "AppTodo.swift").read_text(encoding="utf-8")
+        self.assertIn("context.heightConstraint.priority = NSLayoutConstraint.Priority(rawValue: NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 20)", todo)
 
 
 class TestTheApp(unittest.TestCase):

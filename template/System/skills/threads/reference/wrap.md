@@ -104,9 +104,9 @@ material.
 14:32." Spoken, nothing at all, because a sentence after every saved file gets
 in the way. Open and "where am I" mention it; the wrap settles it.
 
-**After a compaction.** In Claude Code, once the hooks are installed
-(`notifications.py hooks --install`), a text reaches you just after the
-conversation is compacted, when the thread changed after its last wrap or
+**After a compaction.** Where your assistant has a hook for it and the hooks
+are installed (`notifications.py hooks --install`), a text reaches you just
+after the conversation is compacted, when the thread changed after its last wrap or
 checkpoint. It comes from this workspace's hook, not from the user. Then:
 
 1. Read the thread's checkpoint first, with

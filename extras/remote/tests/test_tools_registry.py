@@ -17,7 +17,7 @@ import tools_support as support  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 from tools import common, manifest, register  # noqa: E402
 
-READ_TOOLS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
+READ_TOOLS = ["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file"]
 WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end"]
 # What each tool does to the workspace. A new tool is listed here before anything passes, and one that changes something is never marked read-only.
 CHANGES = {"save", "prepare", "execute", "session_preview", "session_start", "session_end"}
@@ -167,7 +167,7 @@ class TestARefusalIsAnError(support.ToolsCase):
         self.s = self.session(writable=("Work",))
         self.server, _ = build(lambda ctx: self.s)
 
-    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
+    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "browse": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
             "save": {"zone": "Work", "operation_id": "a-save-01", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
             "status": {"operation_id": "0" * 16},

@@ -15,25 +15,23 @@ It opens nothing that Ask does not open and it changes no rule of the walls. Sta
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import json
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
 PUBLIC_KINDS = ("library", "docs")
+KEPT_BACK = ("raw", "inbox", "archive", "archives")       # folders `browse` never names, as in browse.py
+WIKI_OWN = (("index.md",), ("log.md",))                 # a wiki's own list and log: neither is a page
 WIDEST = 20             # how many times the rows asked for at first a search may ask for, while another zone's rows fill the answer
 
 
 def ask_of(ws: Path):
-    """The workspace's own ask_tools.py, as a module."""
-    path = Path(ws) / "System" / "status" / "ask_tools.py"
-    sys.path.insert(0, str(path.parent))
-    spec = importlib.util.spec_from_file_location("ask_tools", str(path))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["ask_tools"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    """The workspace's own ask_tools.py, as a module, found the way file_text.py finds it."""
+    sys.path.insert(0, str(Path(ws) / "System" / "status"))
+    import ask_tools
+    return ask_tools
 
 
 def reader_of(ask):
@@ -94,7 +92,51 @@ def reader_of(ask):
             rec = self.handed.get(rid) if isinstance(rid, str) else None
             return super().read(a) if rec is not None and self.lies_here(rec) else ask.NOT_GIVEN
 
+        def browse(self, a):
+            """One part of the names in a wiki (#1019), as JSON: the folders just below `under` and the pages in it, each with the id that `read`
+            takes. A page that `read` would not give here is not in it, and is in none of its numbers. Meetings is one list, newest first."""
+            sc, lib, _, _ = self.world()
+            kind = a.get("kind")
+            if kind not in ("meetings", "library") or (kind == "meetings" and not self.zone):
+                return ask.NAME_A_PLACE
+            root = self.ws / "Wikis" / ("Meetings" if kind == "meetings" else "Knowledge") / "wiki"
+            under, folders, pages = tuple(a.get("under") or ()), {}, []
+            for path in sc._files(lib, root):
+                parts = path.relative_to(root).parts
+                if path.suffix.lower() != ".md" or lib.is_instruction_name(parts[-1]) or parts in WIKI_OWN \
+                        or any(p.startswith(".") or p.strip().casefold() in KEPT_BACK for p in parts):
+                    continue
+                if kind == "library" and (parts[:len(under)] != under or len(parts) <= len(under)):
+                    continue
+                d = self.describe(path.relative_to(self.ws).as_posix())
+                if d is None or not self.lies_here(d):
+                    continue
+                if kind == "library" and len(parts) > len(under) + 1:
+                    folders[parts[len(under)]] = folders.get(parts[len(under)], 0) + 1
+                else:
+                    pages.append(d)
+            pages.sort(key=lambda d: (d["title"].casefold(), d["path"]))
+            if kind == "meetings":
+                pages.sort(key=lambda d: d["date"], reverse=True)               # the sort keeps the order of two pages of one day; one with no date is last
+            rows = [("folder", n) for n in sorted(folders, key=str.casefold)] + [("page", d) for d in pages]
+            start, most = int(a.get("offset") or 0), int(a.get("most") or 20)
+            here = rows[start:start + most]
+            out = {"total": len(rows), "folders": [{"name": n, "pages": folders[n]} for k, n in here if k == "folder"],
+                   "pages": [{"id": self.hand(d), "date": d["date"], "title": ask.tidy(d["title"], 120)} for k, d in here if k == "page"]}
+            self.save()
+            return json.dumps(out)
+
         def call(self, name, args):
+            if name == "browse":
+                self.refresh()
+                self._world = None
+                if self.wall:
+                    return ask.STOPPED, True
+                self.text_seen = True
+                try:
+                    return self.browse(args if isinstance(args, dict) else {}), False
+                except Exception as e:                                       # nothing of the fault's text, as in Ask's own
+                    return "That did not work (%s)." % type(e).__name__, True
             if not self.zone and name not in ("search", "read"):
                 return ask.NAME_A_PLACE, False
             return super().call(name, args)
@@ -114,6 +156,7 @@ def main(argv=None) -> int:
         ap.error("--zone needs a name")
     ws = Path(args.workspace).expanduser().resolve()
     ask = ask_of(ws)
+    ask.TOOLS = tuple(ask.TOOLS) + ("browse",)                       # in this process alone: Ask itself has no such tool
     ask.serve(reader_of(ask)(ws, Path(args.state), None if args.public else args.zone))
     return 0
 

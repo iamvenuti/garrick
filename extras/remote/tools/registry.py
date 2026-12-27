@@ -20,7 +20,7 @@ import anyio
 from mcp.server.mcpserver import Context
 from mcp_types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
-from . import common, files, manifest, reads
+from . import browse as browsing, common, files, manifest, reads
 
 sys.dont_write_bytecode = True
 
@@ -49,9 +49,9 @@ WAIT = 8.0              # seconds that `save` and `execute` wait for a change to
 PACE = 0.2              # and how often they look
 
 
-# What a chat may call before it has named its zone (#1014): `places`, which asks and chooses, and `search` and `read`, which then give Knowledge and
+# What a chat may call before it has named its zone (#1014): `places`, which asks and chooses, and `search`, `read` and `browse`, which then give Knowledge and
 # Garrick's docs and nothing of a zone. Every other tool is refused here, before its own code runs, a new one too. A tool still checks the zone itself.
-WITHOUT_A_ZONE = ("places", "search", "read")
+WITHOUT_A_ZONE = ("places", "search", "read", "browse")
 
 
 class Runner:
@@ -164,6 +164,14 @@ def register(server, session_for, on_read=None):
         async def owed(ctx: Context, period: str | None = None, party: str | None = None, waiting: bool | None = None,
                        handle: str | None = None) -> dict:
             return await run(ctx, "owed", handle, lambda s: reads.Reads(s).owed(period, party, waiting))
+
+    if "browse" in served:
+        @add("browse", READ, "What there is, by name, when the owner does not know the words to look for. With no `place`: the projects of the chat's zone, "
+                             "Meetings and Knowledge. With one: what is in it. `place` is a name as an answer gave it, such as Acme Review, Acme Review/Pricing, "
+                             "Meetings or Knowledge, or the id of a folder. Never a path. At most 20 lines: the answer says how many are left and the offset to go "
+                             "on from. A page's id is for read, a file's for read_file." + common.NEEDS_HANDLE)
+        async def browse(ctx: Context, place: str | None = None, offset: int | None = None, handle: str | None = None) -> dict:
+            return await run(ctx, "browse", handle, lambda s: browsing.Browse(s).open(place, offset))
 
     if "list_files" in served:
         @add("list_files", READ, "The files in a thread's or a project's own folder: name, kind, size, date and an id, newest first. Name the place as "

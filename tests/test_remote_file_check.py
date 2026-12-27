@@ -386,6 +386,17 @@ class APdf(Case):
         self.refused(self.m.LOCKED, pdf(trailer="/Encrypt << /Filter /Standard >>"), "Plan.pdf", of="a password")
         self.refused(self.m.LOCKED, hidden(b"/Encrypt 7 0 R", held=b"<< >>"), "Plan.pdf", of="a password, said elsewhere")
 
+    def test_an_object_where_a_reader_that_repairs_the_file_finds_it(self):
+        """A table that a reader finds broken is made again from the bytes, by the words that start an object, wherever they stand."""
+        packed = binascii.hexlify(zlib.compress(b"9 0 " + SCRIPTED)) + b">"
+        inner = b"8 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter [/ASCIIHexDecode /FlateDecode] /Length %d >>\nstream\n" % len(packed) + packed + b"\nendstream\nendobj\n"
+        for of, body in (("in a string", b"<< /X (\n" + inner + b") >>"), ("in a plain stream", b"<< /Length %d >>\nstream\n" % len(inner) + inner + b"\nendstream"),
+                         ("with a comment between", b"<< /X (8 0 %x\nobj) >>"), ("with no gap", b"<< /X (8 0obj) >>"), ("with a comment before the second number", b"<< /X (8 %x\n0 obj) >>"), ("in a comment", b"<< >> % 8 0 obj << >>\n"),
+                         ("after a long gap", b"<< /X (8 0" + b" " * 400 + b"obj) >>"), ("a trailer", b"<< /X (trailer << /Root 3 0 R >>) >>")):
+            self.refused(self.m.PDF_SHUT, pdf(body), "Plan.pdf", of=of)
+        self.refused(self.m.PDF_SHUT, pdf() + b"%startxref\n%9\n", "Plan.pdf", of="a place of a table in a comment")
+        self.fine(pdf(b"<< /Title (An object, an obj and 12 objects) >>"), "Plan.pdf")
+
     def test_a_photo_in_a_pdf(self):
         said = b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /Filter /DCTDecode"
         self.fine(pdf(stream(said, JPG, False)), "Plan.pdf")

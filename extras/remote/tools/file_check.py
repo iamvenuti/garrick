@@ -401,7 +401,8 @@ def office(data: bytes, inner: bool = False) -> str:
 
 # The file is read whole, from its first byte to its last, as a PDF is written: objects, their streams, the tables that say where each object is.
 # Anything else in it is a refusal, and so is anything two readers could take in two ways. A table may point only at an object that was read here, and
-# only at streams that were opened here for the objects that lie in them. So there is no object for a reader to find that was not looked at.
+# only at streams that were opened here for the objects that lie in them. A reader that finds a table broken looks for the objects itself, by their words in
+# the bytes: so those words may stand nowhere else, not in a string, a stream or a comment. There is no object for a reader to find that was not looked at.
 
 NAMED = {b"JavaScript": SCRIPT, b"JS": SCRIPT, b"Launch": SCRIPT, b"XFA": SCRIPT, b"ImportData": SCRIPT, b"SubmitForm": SCRIPT, b"Rendition": SCRIPT, b"OnInstantiate": SCRIPT,
          b"RichMedia": PDF_FILE, b"EmbeddedFile": PDF_FILE, b"EmbeddedFiles": PDF_FILE, b"GoToE": PDF_FILE,
@@ -574,6 +575,8 @@ class Pdf:
     def __init__(self, data: bytes):
         self.data, self.view = data, memoryview(data)
         self.objects = {}                                           # where each object starts -> its number and generation
+        self.words = set()                                          # where the word stands that starts each object
+        self.pointed = self.trailers = 0
         self.packs, self.tables, self.wanted, self.starts, self.total, self.heads = {}, set(), [], [], 0, None
 
     def length(self, said) -> int:
@@ -730,6 +733,7 @@ class Pdf:
                     self.wanted.append((1, number, int(m.group(1)), int(m.group(2))))
         if c.token() != ("word", b"trailer"):
             raise Say(PDF_SHUT)
+        self.trailers += 1
         d = c.value()
         if not isinstance(d, Dict):
             raise Say(PDF_SHUT)
@@ -739,7 +743,6 @@ class Pdf:
         data, c, ended = self.data, Cos(self.data), False
         if not re.match(rb"%PDF-[12]\.[0-9][\0\t\n\f\r %]", data):
             raise Say(DAMAGED)
-        pointed = 0
         while c.gap() < len(data):
             at = c.at
             kind, raw = c.token()
@@ -748,6 +751,7 @@ class Pdf:
                 if not raw.isdigit() or rest[0][0] != "number" or not rest[0][1].isdigit() or rest[1] != ("word", b"obj"):
                     raise Say(PDF_SHUT)
                 number = int(raw)
+                self.words.add(c.at - 3)
                 self.objects[at] = (number, int(rest[0][1]))
                 if len(self.objects) > OBJECTS:
                     raise Say(TOO_LARGE)
@@ -771,9 +775,9 @@ class Pdf:
                 kind, raw = c.token()
                 if kind != "number" or not raw.isdigit():
                     raise Say(PDF_SHUT)
-                if int(raw) or pointed:
+                if int(raw) or self.pointed:
                     self.starts.append(int(raw))                    # the first of a file made for the web may say 0
-                pointed += 1
+                self.pointed += 1
                 c.at = re.compile(rb"[\0\t\n\f\r ]*").match(data, c.at).end()
                 if data[c.at:c.at + 5] != b"%%EOF":
                     raise Say(PDF_SHUT)
@@ -784,6 +788,7 @@ class Pdf:
             ended = False
         if not ended or not self.starts:
             raise Say(DAMAGED)
+        self.nothing_else()
         for start in self.starts:
             if self.after(start) not in self.tables:
                 raise Say(PDF_SHUT)
@@ -792,6 +797,24 @@ class Pdf:
                 if self.objects.get(self.after(where)) != (number, more):
                     raise Say(PDF_SHUT)
             elif more >= self.packs.get(where, 0):
+                raise Say(PDF_SHUT)
+
+    def nothing_else(self) -> None:
+        """No words of an object, of a place of a table or of a trailer but the ones that were read as such."""
+        if self.data.count(b"startxref") != self.pointed or self.data.count(b"trailer") != self.trailers:
+            raise Say(PDF_SHUT)
+        for m in re.finditer(b"obj", self.data):
+            if m.start() in self.words:
+                continue
+            before = self.data[max(0, m.start() - 300):m.start()]
+            for number in (1, 2):                                   # two numbers stand before the word, with white space or a comment between
+                bare = before.rstrip(WHITE)
+                if not bare or bare != before and b"%" in re.split(rb"[\r\n]", bare)[-1]:
+                    raise Say(PDF_SHUT)                             # a gap longer than is looked at, or one that may hold a comment
+                before = bare.rstrip(b"0123456789")
+                if before == bare:
+                    break
+            else:
                 raise Say(PDF_SHUT)
 
     def after(self, at: int) -> int:

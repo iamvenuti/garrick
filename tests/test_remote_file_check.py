@@ -227,7 +227,7 @@ class AnOfficeFile(Case):
         for text in ("'It''s \"new\"'!A1&\" | \"&B1", "IF(A1=\"it's\",\"a|b\",'Q1 plan'!B2)", "MYIMAGE(A1)"):
             self.fine(formula(text.replace("&", "&amp;").replace("<", "&lt;")), of=text)
 
-    ELSEWHERE = ("file:///Applications/A.app", "FILE:///a", "\\\\server\\share\\a.exe", "//server/share/a.exe", "javascript:alert(1)", "vbscript:x", "data:text/html,x", "ftp://example.com/a", "smb://server/a",
+    ELSEWHERE = ("file:///opt/tools/a", "FILE:///a", "\\\\server\\share\\a.exe", "//server/share/a.exe", "javascript:alert(1)", "vbscript:x", "data:text/html,x", "ftp://example.com/a", "smb://server/a",
                  "ms-word:ofe|u|https://example.com/a", "C:\\a.exe")
 
     @staticmethod

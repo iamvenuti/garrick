@@ -5,7 +5,7 @@ kept, good for ten minutes, for one file or one place, and a few open at once fo
 service and nowhere else, so a restart ends them all.
 
 **It is asked at each use, never remembered.** `alive` takes the owner's settings as they stand: the service is on, the grant is there, its reach
-is the one the link was made under (the chat's own handle says so), the zone may still be read, and written for a file that comes in, and
+is the one the link was made under (the chat's own handle says so), the owner changed no setting since (`kept_now`), so a pause ends it however short it was, the zone may still be read, and written for a file that comes in, and
 the switch for files is on. A watcher asks the same every second for as long as there is a link, so one that died stays dead, also
 when the owner turns the thing on again.
 
@@ -42,6 +42,7 @@ class Link:
         self.ws, self.grant, self.classes = session.workspace, session.grant_id, tuple(session.classes)
         self.id, self.what = what.pop("id", None) or secrets.token_hex(8), what
         self.uses, self.busy = 0, False
+        self.kept = file_reach.kept_now()                           # before the link is there: a pause from here on ends it
         self.until = self.until_by_the_machine = 0.0
 
 
@@ -64,7 +65,7 @@ class Links:
     def session(self, link):
         """The Session behind a link as it stands now, or None for a link that is dead."""
         try:
-            if not self.active() or self.clock() >= link.until or time.monotonic() >= link.until_by_the_machine:
+            if not self.active() or self.clock() >= link.until or time.monotonic() >= link.until_by_the_machine or link.kept != file_reach.kept_now():
                 return None
             session = file_reach.session_now(link.ws, link.grant, link.classes, link.handle)
             return session if file_reach.may(session, link.zone, link.kind == IN) else None

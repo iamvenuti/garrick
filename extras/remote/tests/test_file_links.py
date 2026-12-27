@@ -161,6 +161,33 @@ class ADeadLink(Pages):
         for url in urls:
             self.dead(self.http.get(url))
 
+    def test_a_pause_that_was_over_before_anybody_looked(self):
+        """With no request and no watcher in between: neither saw the pause, and the links are dead all the same."""
+        turns = {"a pause": (lambda: self.state.set_status("paused"), lambda: self.state.set_status("on")),
+                 "files off": (lambda: mod("switches").put(self.gid, "files", False), lambda: mod("switches").put(self.gid, "files", True))}
+        for name, (off, on) in turns.items():
+            with unittest.mock.patch.object(type(self.links), "watch", lambda *a: None):
+                urls = self.each_kind()
+                off()
+                on()
+                self.assertEqual(2, len(self.links.kept), "something looked: this proves nothing")
+                for url in urls:
+                    self.dead(self.http.get(url), name)
+                    self.dead(self.http.post(url), name)
+            self.links.watcher = None
+
+    def test_an_answer_during_a_pause_ends_the_links(self):
+        with unittest.mock.patch.object(type(self.links), "watch", lambda *a: None):
+            for ask in (lambda url: self.http.get(url), lambda url: self.http.get(self.served.url + "/file/x")):
+                got = self.page()
+                self.out()
+                self.state.set_status("paused")
+                self.assertEqual(503, ask(got["link"]).status_code)
+                self.assertEqual({}, self.links.kept)
+                self.state.set_status("on")
+                self.assertEqual("refused", self.receipt(got)["state"])
+        self.links.watcher = None
+
     def test_a_restart_ends_them_all(self):
         url = self.out()["link"]
         self.links.start(self.served.url, lambda: True)

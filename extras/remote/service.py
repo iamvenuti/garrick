@@ -100,19 +100,23 @@ class Guard:
     SLOW_SECONDS = 1.5
 
     def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time,
-                 mcp_body: Callable[[], int] = lambda: 128 * 1024, known: Callable[[str, str], bool] = lambda kind, secret: False):
+                 mcp_body: Callable[[], int] = lambda: 128 * 1024, known: Callable[[str, str], bool] = lambda kind, secret: False,
+                 end_links: Callable[[], None] = lambda: None):
         self.app, self.active, self.trust, self.clock, self.mcp_body = app, active, trust_forwarded, clock, mcp_body
         self.limits = _sib("limits").routes()
         self.file_pages, self.of_a_file = _sib("limits").file_pages(), _sib("limits").FILE_PAGES
         self.good_links, self.known = _sib("limits").good_links(), known
+        self.end_links = end_links
         self.address = _sib("address")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        if not self.active():
-            return await self._say(send, 503, b'{"error":"unavailable"}')
         path, method = scope.get("path", ""), scope.get("method", "GET")
+        if not self.active():
+            if path.startswith(self.of_a_file):
+                await asyncio.to_thread(self.end_links)          # a pause ends every link, and this answer is the first to know of it
+            return await self._say(send, 503, b'{"error":"unavailable"}')
         if path == MCP_PATH and method in ("POST", "PUT", "PATCH"):
             # The tool endpoint (#736): no request over the limit is read into a parser, whatever its Content-Length says, and none is
             # asked who sent it before it is counted: the body is small, or the answer is 413.
@@ -498,14 +502,14 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         return response
 
     app.router.routes.insert(0, Route("/authorize", endpoint=authorize, methods=["GET", "POST"]))
-    known = lambda kind, secret: False
+    known, end_links = (lambda kind, secret: False), (lambda: None)
     if _of_the_tools("files_in") is not None:                # the two pages of a link: no sign-in, so they come after Guard and before nothing else
         files_in, file_links = _of_the_tools("files_in"), _of_the_tools("file_links")
         file_links.LINKS.start(issuer, active, clock, files_in.link_ended)
-        known = file_links.LINKS.known
+        known, end_links = file_links.LINKS.known, file_links.LINKS.sweep
         app.router.routes[0:0] = _sib("file_pages").routes(files_in, file_links, logs)
     app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
-                       mcp_body=lambda: st.limits()["body_kb"] * 1024, known=known)
+                       mcp_body=lambda: st.limits()["body_kb"] * 1024, known=known, end_links=end_links)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,
                  port=cfg["port"])
 

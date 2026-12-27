@@ -282,21 +282,23 @@ def carry_over(ws: Path, gid: str = "") -> int:
     The service does it when it starts and Settings when it is read, and a request of a connection that has not had it does it first, so no
     connection is without its zones for a moment in which it is asked. All of one connection is one write, with the note that it was done
     (`carried`), under the store's lock: a stop leaves all of it or none, and of two processes the second finds it done. While something is in the
-    way (`to_carry`), or no open zone is read, nothing is written and the next look tries again. A connection made since is
+    way (`to_carry`: a list that is empty, not read whole or saved a moment ago, a folder that is there and cannot be read), nothing is written
+    and the next look tries again. A list that is read and has no open zone to give is an answer: it is noted as done, with no entry, so a zone
+    opened later does not come by itself. A connection made since is
     born with the note, and one that an older Garrick makes later has none, so it gets its zones as that Garrick told its owner."""
     store = _sib("store")
     waiting = [g for g in store.uncarried() if not gid or g == gid]
     if not waiting:
         return 0
     marks, why = to_carry(ws)
-    if why or not marks:
+    if why:
         return 0
     return sum(1 for g in waiting if store.carry(g, marks))
 
 
 def carry_waits(ws: Path, gid: str) -> str:
-    """Why this connection still waits for the zones it reached before 0.110.0, or "": it has them, or there is no open zone to give it. Until it has
-    them the owner turns no zone on for it, because that would mark it as done (settings_actions._zone)."""
+    """Why this connection still waits for the zones it reached before 0.110.0, or "": they can be given now, or they were. Until then
+    the owner turns no zone on for it, because that would mark it as done (settings_actions._zone)."""
     return to_carry(ws)[1] if gid in _sib("store").uncarried() else ""
 
 

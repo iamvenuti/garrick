@@ -202,7 +202,7 @@ class TheZonesItHadBefore(Entries):
         (self.root / "away").rename(self.root / "yard-disk")
         self.assertEqual(["Home", "Yard"], self.held_names(gid))
 
-    def test_a_list_of_zones_saved_a_moment_ago_or_with_no_open_zone_is_not_recorded_as_done(self):
+    def test_a_list_of_zones_that_is_empty_or_saved_a_moment_ago_is_not_recorded_as_done(self):
         gid, path = self.before(), self.root / "System" / "context.md"
         whole = path.read_text()
         with unittest.mock.patch.object(self.ctx, "SETTLED", 60, create=True):
@@ -210,11 +210,35 @@ class TheZonesItHadBefore(Entries):
             self.assertEqual([], self.held_names(gid))
             self.assertFalse(self.zone(gid, "Vault", read=True)["ok"])
             path.write_text(whole)
-        self.wall("Home", True)
+            self.wall("Home", True)                                                                        # no open zone in it, and it is not settled
+            self.assertEqual([], self.held_names(gid))
+        path.write_text(whole[:whole.index("| Zone |")])
+        self.assertEqual([], self.ctx.zones(self.root))
         self.assertEqual([], self.held_names(gid))
         self.assertIn(gid, self.store.uncarried())
         path.write_text(whole)
         self.assertEqual(["Home"], self.held_names(gid))
+
+    def test_with_every_zone_walled_at_the_update_one_opened_later_does_not_come(self):
+        gid = self.before(zones=("Work",))
+        self.wall("Home", True)
+        self.ctx.carry_over(self.root)                                                                     # as the service does when it starts
+        self.assertNotIn(gid, self.store.uncarried())
+        self.wall("Home", False)
+        self.assertEqual(["Work"], self.held_names(gid))
+        self.assertTrue(self.zone(gid, "Home", read=True)["ok"])                                           # by the owner's hand, as any other
+        self.assertEqual(["Home", "Work"], self.held_names(gid))
+
+    def test_an_open_zone_with_no_folder_at_the_update_does_not_come_when_it_gets_one(self):
+        gid, path = self.before(), self.root / "System" / "context.md"
+        self.wall("Home", True)
+        row = "| Home | The house |"
+        path.write_text(path.read_text().replace(row, "| Ghost | No folder | | open |\n" + row))
+        self.ctx.carry_over(self.root)
+        self.assertNotIn(gid, self.store.uncarried())
+        (self.root / "Zones" / "Ghost").mkdir()
+        self.assertEqual({"Ghost": False}, {z["zone"]: z["walled"] for z in self.ctx.zones(self.root) if z["zone"] == "Ghost"})
+        self.assertEqual([], self.held_names(gid))
 
     def test_with_every_zone_walled_the_owner_still_turns_one_on(self):
         gid = self.before()

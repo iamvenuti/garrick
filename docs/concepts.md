@@ -269,7 +269,7 @@ The service that gives the Mac one public address, so that an assistant in the c
 
 ### Reach
 
-The zones a grant may read and the zones it may write, set at the Mac. It starts as the zones that are not walled, Knowledge and Garrick's docs. A walled zone joins only when you turn it on by name, after a notice, and no tool an assistant can call changes it. Decided in [#698](https://github.com/iamvenuti/garrick/issues/698). See [Reach](extras/remote-access.md#reach).
+The zones a grant may read and the zones it may write, set at the Mac. It starts as Knowledge and Garrick's docs, with no zone. A zone joins only when you turn it on by name, open or walled, a walled one after a notice, and no tool an assistant can call changes it. Decided in [#698](https://github.com/iamvenuti/garrick/issues/698). See [Reach](extras/remote-access.md#reach).
 
 ## Checks and guards
 

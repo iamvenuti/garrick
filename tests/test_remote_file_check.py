@@ -227,6 +227,59 @@ class AnOfficeFile(Case):
         for text in ("'It''s \"new\"'!A1&\" | \"&B1", "IF(A1=\"it's\",\"a|b\",'Q1 plan'!B2)", "MYIMAGE(A1)"):
             self.fine(formula(text.replace("&", "&amp;").replace("<", "&lt;")), of=text)
 
+    ELSEWHERE = ("file:///Applications/A.app", "FILE:///a", "\\\\server\\share\\a.exe", "//server/share/a.exe", "javascript:alert(1)", "vbscript:x", "data:text/html,x", "ftp://example.com/a", "smb://server/a",
+                 "ms-word:ofe|u|https://example.com/a", "C:\\a.exe")
+
+    @staticmethod
+    def safe(text):
+        return text.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+
+    def test_a_link_leads_to_the_web_or_a_mail_address_and_nowhere_else(self):
+        """In each of the three programs, and in each way a file can say where a link leads."""
+        for to in self.ELSEWHERE:
+            for book in ("xlsx", "docx", "pptx"):
+                self.refused(self.m.OUTSIDE, linked("hyperlink", to, True, book), "a." + book, of="%s, a link: %s" % (book, to))
+                self.refused(self.m.OUTSIDE, linked("hyperlink", to, False, book), "a." + book, of="%s, a link that says it is inside: %s" % (book, to))
+            for of, data in (("a formula", formula(self.safe('HYPERLINK("%s","x")' % to))), ("a cell's link", sheet('<hyperlinks><hyperlink ref="A1" location="%s"/></hyperlinks>' % self.safe(to)))):
+                with self.subTest(of="xlsx, %s: %s" % (of, to)):
+                    self.assertNotIn("let through", self.why(data))
+            for of, data in (("a field", field("begin", self.safe('HYPERLINK "%s"' % to.replace("\\", "\\\\")), "separate", "end")), ("a short field", words('<w:fldSimple w:instr="%s"/>' % self.safe("HYPERLINK " + to))),
+                             ("a link's place", words('<w:hyperlink w:docLocation="%s"/>' % self.safe(to)))):
+                self.refused(self.m.OUTSIDE, data, "a.docx", of="docx, %s: %s" % (of, to))
+        for to in ("https://example.com/a?b=1", "http://example.com", "mailto:ada@example.com"):
+            for book in ("xlsx", "docx", "pptx"):
+                self.fine(linked("hyperlink", to, True, book), "a." + book, of=book + to)
+            self.fine(formula(self.safe('HYPERLINK("%s","x")' % to)), of="a formula " + to)
+            self.fine(field("begin", self.safe('HYPERLINK "%s" \\o "a tip" \\t "_blank"' % to), "separate", "end"), "a.docx", of="a field " + to)
+
+    def test_a_link_whose_target_cannot_be_known(self):
+        for text in ("HYPERLINK(A1)", 'HYPERLINK("fi"&"le:///a")', 'hyperlink ( +"file:///a")', 'HYPERLINK(IF(A1,"file:///a"))', 'IF(A1,"https://example.com",HYPERLINK(B1))', 'HYPERLINK("[Other.xlsx]Sheet1!A1")',
+                     "T['#x]+HYPERLINK(A1)+T['#y]", "'a\"b'!A1+T['#x]+HYPERLINK(A1)+T['#y]", "_xleta.HYPERLINK", 'A1&"+HYPERLINK(A1)'):
+            self.refused(self.m.OUTSIDE, formula(self.safe(text)), of=text)
+        self.refused(self.m.CONNECTED, formula("T['#x]+WEBSERVICE(A1)+T['#y]"), of="another call behind a column's sign")
+        for text in ('HYPERLINK("#\'"&B2&"\'!A1","go")', 'HYPERLINK("https://example.com/?q="&A1,B1)', 'IF(A1="HYPERLINK(x)",1,2)', "SUM(T[[#This Row],[A b]])", "SUM(Hyperlink!A1)"):
+            self.fine(formula(self.safe(text)), of=text)
+        for of, data in (("from another field", field("begin", "HYPERLINK ", "begin", "QUOTE x", "end", "separate", "end")), ("cut into runs", field("begin", "HYPER", 'LINK "fi', 'le:///a"', "separate", "end")),
+                         ("no target", field("begin", "HYPERLINK", "separate", "end")), ("two", field("begin", 'HYPERLINK "https://example.com" file:///a', "separate", "end")),
+                         ("a place and a file", field("begin", 'HYPERLINK "file:///a" \\l "x"', "separate", "end"))):
+            self.refused(self.m.OUTSIDE, data, "a.docx", of=of)
+        self.fine(field("begin", 'HYPERLINK \\l "_Toc1"', "separate", "begin", "PAGEREF _Toc1 \\h", "separate", "end", "end"), "a.docx", of="a table of contents")
+        base = lambda to: package(parts={"docProps/app.xml": HEAD + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><HyperlinkBase>%s</HyperlinkBase></Properties>' % to},
+                                  kinds={"docProps/app.xml": K + "extended-properties+xml"})
+        self.refused(self.m.OUTSIDE, base("file://server/"), of="what is put before each link")
+        self.fine(base("https://example.com/"))
+        self.fine(sheet('<hyperlinks><hyperlink ref="A1" location="Sheet1!A1:B2"/><hyperlink ref="A2" location="A1:B2"/></hyperlinks>'))
+        for cell in ('"=HYPERLINK(""file:///a"",""x"")"\n', "=HYPERLINK(A1)\n"):
+            self.refused(self.m.OUTSIDE, cell.encode(), "List.csv", of=cell)
+        self.fine(b'"=HYPERLINK(""https://example.com"",""x"")"\n', "List.csv", note=self.m.FORMULAS)
+
+    def test_a_link_of_a_slide_that_opens_a_file(self):
+        p = lambda action: package("pptx", {"ppt/presentation.xml": HEAD + '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                                                                    '<a:hlinkClick action="%s"/></p:presentation>' % action})
+        for action in ("ppaction://hlinkfile", "ppaction://program", "ppaction://hlinkpres?slideindex=1", "ppaction://ole?verb=0"):
+            self.refused(self.m.OUTSIDE, p(action), "a.pptx", of=action)
+        self.fine(p("ppaction://hlinksldjump"), "a.pptx")
+
     def test_a_picture_that_a_web_link_names(self):
         web = "https://example.com/a.png"
         attr = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'

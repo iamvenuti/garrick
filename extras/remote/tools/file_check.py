@@ -96,7 +96,11 @@ BAD_ELEMENTS = {"oleObj": EMBEDDED, "oleObject": EMBEDDED, "oleObjects": EMBEDDE
                 "foreignObject": CONTROL, "subDoc": OUTSIDE, "attachedTemplate": OUTSIDE}
 OFFICE_NS = re.compile(r"schemas\.(?:openxmlformats|microsoft)\.|purl\.oclc\.org/ooxml|schemas-microsoft-com|w3\.org/2000/svg")
 FORMULA = frozenset(("f", "definedName", "formula", "formula1", "formula2", "calculatedColumnFormula", "totalsRowFormula", "FmlaMacro", "FmlaLink", "FmlaRange"))
-QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+CAUGHT = FORMULA | {"instrText", "delInstrText", "HyperlinkBase"}
+# A string, a sheet's name, and a column of a table in its brackets, where ' says that the next sign is a part of the name.
+QUOTED = re.compile(r""""[^"]*"|'[^']*'|\[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]""", re.S)
+CALLS_LINK = re.compile(QUOTED.pattern + r"""|(?<!\w)(HYPERLINK)\s*\(\s*("[^"]*")?""", re.S | re.I)
+KNOWN_LINK = re.compile(r'(?i)"(?:https?://|mailto:|#)[^\\]*"\Z')         # how it starts is fixed, whatever is added to it: the web, a mail address, or a place in the same file
 ASKS = re.compile(r"(?i)(?<!\w)(?:_xlfn\.|_xludf\.)*(?:WEBSERVICE|RTD|IMAGE|CALL|REGISTER(?:\.ID)?|EXEC|EVALUATE|SQL\.REQUEST|DDE|INITIATE|EXECUTE|POKE)\s*\(")
 FIELD_BAD = frozenset(("DDE", "DDEAUTO", "LINK", "INCLUDETEXT", "INCLUDEPICTURE", "INCLUDE", "IMPORT", "DATABASE", "RD", "EMBED", "CONTROL", "MACROBUTTON",
                        "HTMLACTIVEX"))
@@ -104,6 +108,9 @@ EVENT = re.compile(r"(?i)on\w{3,}\Z")
 LINKING = frozenset(("hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver"))
 SAFE_ACTION = re.compile(r"(?i)ppaction://(?:hlinksldjump|hlinkshowjump|noaction|media|customshow)(?:\?.*)?\Z")
 WEB = re.compile(r"(?i)(?:https?://[^\s\\]+|mailto:[^\s\\]+)\Z")
+PLACES = frozenset(("location", "docLocation", "anchor"))          # attributes of a link that name a place in a file
+LEADS_OUT = re.compile(r"(?i)\s*(?:[a-z][a-z0-9+.-]*:[/\\]|\\\\|//|(?:file|javascript|vbscript|data|ms-[a-z-]+|shell|search|search-ms):|mk:@)")
+FIELD_PART = re.compile(r'\s*(?:\\([A-Za-z*#@!])(?=[\s"]|\Z)|"((?:[^"\\]|\\.)*)"|(\S+))', re.S)
 SCHEME = re.compile(r"\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|//|\\\\)")
 
 
@@ -163,6 +170,8 @@ class Fields:
         self.open = []                                              # one [the words so far, still in the instruction] for each open field
 
     def begin(self):
+        if self.open and self.open[-1][1] and self.word(self.open[-1][0]) == "HYPERLINK":
+            raise Say(OUTSIDE)                                      # where it leads comes from another field
         if self.open and self.open[-1][1] and not re.match(r"\s*(?:=|\S+\s)", self.open[-1][0]):
             raise Say(CONNECTED)                                    # its name comes from another field: what it does cannot be known
         self.open.append(["", True])
@@ -184,20 +193,54 @@ class Fields:
             self.look(self.open.pop()[0])
 
     @staticmethod
+    def word(text) -> str:
+        return re.match(r"[\s\"\\]*([^\s\"\\]*)", text).group(1).upper()
+
+    @staticmethod
     def look(text):
-        word = re.match(r"[\s\"\\]*([^\s\"\\]*)", text).group(1).upper()
+        word = Fields.word(text)
         if word in FIELD_BAD:
             raise Say(CONNECTED)
+        if word == "HYPERLINK":
+            Fields.leads(text[text.upper().index(word) + len(word):])
+
+    @staticmethod
+    def leads(text):
+        """Where a link field leads: to a web page or a mail address, or, with \\l alone, to a place in the same file."""
+        at, takes, inside, targets = 0, "", False, []
+        while text[at:].strip():
+            m = FIELD_PART.match(text, at)
+            at = m.end()
+            if m.group(1):
+                takes = m.group(1).lower()
+                continue
+            if takes in ("l", "o", "t", "*"):                       # the word after it belongs to it
+                inside = inside or takes == "l"
+            else:
+                targets.append(m.group(2) if m.group(2) is not None else m.group(3))
+            takes = ""
+        if not all(WEB.match(t) for t in targets) or not targets and not inside:
+            raise Say(OUTSIDE)
 
 
 def formula(text: str) -> None:
-    """A formula that asks another program (`cmd|'/C calc'!A0`) or the web."""
+    """A formula that asks another program (`cmd|'/C calc'!A0`) or the web, or that makes a link to anything but a web page or a mail address."""
     bare = QUOTED.sub(" ", text)
-    sheets = "".join(m.group() for m in QUOTED.finditer(text) if m.group()[0] == "'")
-    if '"' in bare or "'" in bare:
+    sheets = "".join(m.group() for m in QUOTED.finditer(text) if m.group()[0] != '"')
+    if re.search(r"""["'\[\]]""", bare):
         bare = text                                                 # a quote that does not end: nothing is taken out
     if "|" in bare + sheets or ASKS.search(bare):
         raise Say(CONNECTED)
+    link_call(text, bare is text)
+
+
+def link_call(text: str, unsure: bool = False) -> None:
+    """A link that a formula makes. How it starts must stand there as a string: one that comes from a cell cannot be known."""
+    if re.search(r"(?i)_xleta\.HYPERLINK", text) or unsure and re.search(r"(?i)HYPERLINK\s*\(", text):
+        raise Say(OUTSIDE)
+    for m in CALLS_LINK.finditer(text):
+        if m.group(1) and not KNOWN_LINK.match(m.group(2) or ""):
+            raise Say(OUTSIDE)
 
 
 def look_at_xml(body: bytes, svg: bool = False, outside=frozenset()) -> None:
@@ -219,6 +262,8 @@ def look_at_xml(body: bytes, svg: bool = False, outside=frozenset()) -> None:
                 raise Say(MACRO)
             if value in outside and local not in LINKING and (short == "relid" or key.rpartition("}")[0].endswith("/relationships")):
                 raise Say(OUTSIDE)
+            if short in PLACES and LEADS_OUT.match(re.sub(r"[\s\x00-\x1f]+", "", value)) and OFFICE_NS.search(where):
+                raise Say(OUTSIDE)
             if short == "action" and value.strip() and value.lower().startswith("ppaction:") and not SAFE_ACTION.match(value):
                 raise Say(OUTSIDE)
             if short in ("vbProcedure", "xlm") and value.strip().lower() in ("1", "true"):
@@ -235,7 +280,7 @@ def look_at_xml(body: bytes, svg: bool = False, outside=frozenset()) -> None:
         elif local == "fldChar":
             how = next((v for k, v in attrs.items() if k.rpartition("}")[2] == "fldCharType"), "")
             {"begin": fields.begin, "separate": fields.separate, "end": fields.end}.get(how, lambda: None)()
-        if local in FORMULA or local in ("instrText", "delInstrText"):
+        if local in CAUGHT:
             words[0], taken[:] = local, []
 
     def data(text):
@@ -249,6 +294,9 @@ def look_at_xml(body: bytes, svg: bool = False, outside=frozenset()) -> None:
             words[0] = None
             if local in ("instrText", "delInstrText"):
                 fields.said(text)
+            elif local == "HyperlinkBase":                          # what is put before the links that say no whole address
+                if text.strip() and not WEB.match(text.strip()):
+                    raise Say(OUTSIDE)
             elif local == "FmlaMacro" and text.strip():
                 raise Say(MACRO)
             else:
@@ -286,6 +334,8 @@ def links(body: bytes, source: str, outside: set) -> list:
         if SCHEME.match(target) or "\\" in target:
             raise Say(OUTSIDE)
         path = target.split("#")[0]
+        if ":" in path:
+            raise Say(OUTSIDE)
         if not path:
             return                                                  # a place in the same part
         parts = [] if path.startswith("/") else source.split("/")[:-1]
@@ -485,6 +535,7 @@ def table(text: str) -> str:
                     if cell and cell.strip()[:1] in "=@+-" and cell.strip() and OPENS.match(cell):
                         if "|" in cell or ASKS.search(cell):
                             raise Say(CONNECTED)
+                        link_call(cell)
                         note = FORMULAS
         except csv.Error:
             raise Say(DAMAGED)

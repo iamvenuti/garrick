@@ -481,6 +481,8 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
             g["zones"][zone] = entry
         else:
             g["zones"].pop(zone, None)
+        count = g.get("zone_changes")                          # how often a zone of this connection was set: a link to a file made before a change ends, also when the
+        g["zone_changes"] = (count if type(count) is int else 0) + 1        # zone is on again before anybody looked (file_reach.kept_now). No part of the reach
         return True
 
 

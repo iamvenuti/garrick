@@ -161,20 +161,51 @@ class ADeadLink(Pages):
         for url in urls:
             self.dead(self.http.get(url))
 
+    def owner_sets(self, on):
+        """The box of a zone on the connection's card, as Settings sets it."""
+        made = self.zone(self.gid, "Work", read=on, write=on)
+        self.assertTrue(made["ok"], made)
+
     def test_a_pause_that_was_over_before_anybody_looked(self):
         """With no request and no watcher in between: neither saw the pause, and the links are dead all the same."""
         turns = {"a pause": (lambda: self.state.set_status("paused"), lambda: self.state.set_status("on")),
+                 "a zone off": (lambda: self.owner_sets(False), lambda: self.owner_sets(True)),
                  "files off": (lambda: mod("switches").put(self.gid, "files", False), lambda: mod("switches").put(self.gid, "files", True))}
         for name, (off, on) in turns.items():
             with unittest.mock.patch.object(type(self.links), "watch", lambda *a: None):
+                self.links.kept.clear()
                 urls = self.each_kind()
                 off()
                 on()
                 self.assertEqual(2, len(self.links.kept), "something looked: this proves nothing")
-                for url in urls:
-                    self.dead(self.http.get(url), name)
-                    self.dead(self.http.post(url), name)
+                for url, kind in zip(urls, ("download", "upload")):
+                    with self.subTest(turn=name, link=kind):
+                        self.dead(self.http.get(url))
+                        self.dead(self.http.post(url))
             self.links.watcher = None
+
+    def test_the_count_of_zone_changes_is_no_part_of_the_reach(self):
+        context = mod("context")
+        def seen():
+            return (self.ctx.session_for(self.root, self.gid).at(self.h).reach_id(), json.dumps(self.store.listing(), sort_keys=True), json.dumps(context.reach_rows(self.root, self.gid), sort_keys=True))
+        self.owner_sets(False)
+        self.owner_sets(True)                                        # so that the day it was turned on is today, before and after
+        before, count = seen(), self.store.get_grant(self.gid)["zone_changes"]
+        self.owner_sets(False)
+        self.owner_sets(True)
+        self.assertEqual(before, seen())
+        self.assertGreater(self.store.get_grant(self.gid)["zone_changes"], count)
+        reach = sys.modules["garrick_remote_tools.file_reach"]
+        url = self.out()["link"]
+        with self.store.txn() as db:                                 # as a store from before it, or one that lost it: the count is 0, and a link made under another one is dead
+            del db["grants"][self.gid]["zone_changes"]
+        self.assertEqual(0, reach.kept_now(self.gid)[-1])
+        self.dead(self.http.get(url))
+        url = self.out()["link"]
+        self.assertEqual(200, self.http.get(url).status_code)
+        self.owner_sets(True)
+        self.assertEqual(1, self.store.get_grant(self.gid)["zone_changes"])
+        self.dead(self.http.get(url))
 
     def test_an_answer_during_a_pause_ends_the_links(self):
         with unittest.mock.patch.object(type(self.links), "watch", lambda *a: None):

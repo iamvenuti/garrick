@@ -46,7 +46,8 @@ def line(when: float, kind: str, where: str, state: str) -> str:
 
 
 def where_of(verb: str, f: dict, file: str = "") -> str:
-    """The place of a change, from its fields: names the connection sent itself, kept with the record. Never the words of a note or a line."""
+    """The place of a change, from its fields: names the connection sent itself, kept with the record. Never the words of a note or a line,
+    and of a rename or a move the place it had, not the new one: what a preview showed is not kept once there is a receipt."""
     if file:                                                                    # a note known by its id: the folder it lies in
         bits = file.split("/")
         return "/".join((bits[0], bits[2])) if len(bits) > 3 and bits[1] == "Threads" else bits[0]
@@ -57,10 +58,6 @@ def where_of(verb: str, f: dict, file: str = "") -> str:
         place = [f.get("name")]
     elif verb == "new-thread":
         place = [f.get("project"), f.get("name")]
-    elif verb == "rename":
-        place = [f.get("project"), f.get("to")] if f.get("thread") else [f.get("to")]
-    elif verb == "move":
-        place = [f.get("to"), f.get("thread")]
     elif verb.startswith("todo-"):
         place = [f.get("target") or "the Todo list"]
     return "/".join(str(p) for p in place if isinstance(p, str) and p)

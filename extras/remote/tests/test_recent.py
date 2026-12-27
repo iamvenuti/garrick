@@ -113,6 +113,11 @@ class TheRecord(Recent):
         self.assertEqual(set(), set(manifest.served_verbs(manifest.load())) - set(recent.KINDS) - {"check-name"})
 
 
+    def test_a_rename_and_a_move_keep_the_place_it_had(self):
+        for verb in ("rename", "move"):
+            self.assertEqual("Acme Review/Pricing", recent.where_of(verb, {"project": "Acme Review", "thread": "Pricing", "to": "Rates"}))
+
+
 class TheWalls(Recent):
     def test_a_change_in_another_zone_it_holds_has_no_place_and_no_number(self):
         self.change("todo-add", "Home", text="Sweep the yard", target="Cedar")

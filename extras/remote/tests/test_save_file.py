@@ -412,8 +412,8 @@ class ASave(Way):
         told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}["save_file"]
         self.assertIn("does not read inside any other kind", told)
         detail = next(r["detail"] for r in mod("switches").ROWS if r["key"] == "files")
-        self.assertIn("The wall check does not read inside an Excel, Word or PowerPoint file, or a picture.", detail)
-        self.assertLessEqual(detail.count(". ") + 1, 3)
+        self.assertIn("the wall check does not read inside an Excel, Word or PowerPoint file, or a picture.", detail)
+        self.assertLessEqual(detail.count(". ") + 1, 2)
 
     def test_the_same_request_again_is_the_same_file(self):
         op = uuid.uuid4().hex

@@ -614,6 +614,19 @@ class Switches(Entries):
             self.assertFalse(self.sw.on(self.gid, "seeded"))
         self.assertFalse(self.sw.on(self.gid, "seeded"))
 
+    def test_the_switch_for_files_says_of_each_kind_what_it_gives_it_and_no_more(self):
+        looks, reader = self.fresh("Looks", classes=("read",)), self.fresh("Reader", "reader", ("read",))
+        rows = {gid: next(r for r in self.card(gid)["switches"] if r["key"] == "files") for gid in (self.gid, looks, reader)}
+        self.assertEqual("May save whole files, and give links to files", rows[self.gid]["title"])
+        self.assertIn("save a file it made", rows[self.gid]["detail"])
+        for gid in (looks, reader):
+            self.assertEqual(("May give links to files", ""), (rows[gid]["title"], rows[gid]["cannot"]))
+            for word in ("save", "write", "send"):
+                self.assertNotIn(word, rows[gid]["detail"])
+        for r in rows.values():
+            self.assertEqual(2, len(r["detail"].split(". ")), r["detail"])
+            self.assertIn("whoever has it can use it while it works, and the wall check does not read inside", r["detail"])
+
     def test_the_reason_fits_the_kind_that_it_is_not_for(self):
         with unittest.mock.patch.object(self.sw, "ROWS", [dict(self.ROW, kinds=("reader",))]):
             self.assertEqual("This is only for a connection that only reads.", self.card(self.gid)["switches"][0]["cannot"])

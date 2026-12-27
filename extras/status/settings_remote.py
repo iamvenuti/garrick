@@ -199,6 +199,7 @@ CSS = r"""
 #remote-settings .rcols>b{overflow-wrap:anywhere}
 #remote-settings .rcols>.st{justify-self:start}
 #remote-settings .rcols>.rchk{margin-left:0}
+#remote-settings .rcols>.rchk:has(input:disabled){color:var(--muted)}
 #remote-settings .rcols>.rnotice,#remote-settings .rcols>.rconfirm{grid-column:1/-1}
 #remote-settings .rnozone{font-size:var(--fs-meta);color:var(--ink)}
 #remote-settings .rdigits{font-size:var(--fs-h3);letter-spacing:.25em}

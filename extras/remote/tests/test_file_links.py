@@ -697,6 +697,7 @@ class WhatAConnectionSees(Pages):
 
     def test_one_that_only_reads_gets_only_what_gives_a_file(self):
         self.assertEqual({"file_link"}, self.tools(reader=True, writes=False))
+        self.assertEqual({"file_link"}, self.tools(writes=False))                  # let in to read, with no kind of its own: it can write nothing either
 
     def test_the_list_and_the_read_say_that_a_file_can_be_had_only_where_files_are_on(self):
         fid = self.id_of(QUOTE)

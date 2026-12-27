@@ -201,7 +201,7 @@ A file's text is marked as content and not as instructions, as a note's is, and 
 
 ### Whole files
 
-A connection can save a file it made, such as an Excel workbook, and give you a file as it is. Both are off until you turn on *May save whole files, and give links to files* on the connection's card in Settings.
+A connection can save a file it made, such as an Excel workbook, and give you a file as it is. Both are off until you turn on *May save whole files, and give links to files* on the connection's card in Settings. For a connection that can write nothing the switch reads *May give links to files*, and that is all it gives: it is offered `file_link` alone.
 
 - **`save_file`** puts a file of about 90 KB at most into a project or a thread. The file is in the call itself, and a call to the service carries 128 KB.
 - **`upload_link`** gives you a page where you send one file of up to 25 MB from your own device, of the kinds below. The page works for ten minutes and takes one file. Ask the chat afterwards how it went.

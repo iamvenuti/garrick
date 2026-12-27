@@ -3,11 +3,11 @@
 
 `status.py` loads this beside `settings_guard.py` and draws what `System/tools/view_settings.py` read through the extra's own `state.py`
 (`view_settings.remote()`): this module reads nothing and writes nothing. Each button sends the page-only verb `remote` with an `action`
-(`enable`, `pause`, `resume`, `off`, `pair`, `zone`, `revoke`), and the verb runs `System/remote/settings_actions.py` at the Mac.
+(`enable`, `pause`, `resume`, `off`, `pair`, `zone`, `switch`, `revoke`), and the verb runs `System/remote/settings_actions.py` at the Mac.
 
 The section's words are plain: no path, key or command outside the *Details* fold. The notice that
 comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in, or `notice-second.md` when the
-connection holds another walled zone already, or `notice-reader.md` when it only reads. The buttons work in Garrick.app only.
+connection holds another zone already, or `notice-reader.md` when it only reads. The buttons work in Garrick.app only.
 
 Standard library only.
 """
@@ -20,7 +20,10 @@ E = _html.escape
 
 LEDE = "Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
-ONE_AT_A_TIME = "Use a separate chat for each zone. Each chat works in one walled zone at a time."          # for a connection that writes; one that only reads has them all
+ONE_AT_A_TIME = "Use a separate chat for each zone. Each chat works in one zone at a time."          # for a connection that writes; one that only reads has them all
+OFF_FIRST = "A zone is off until you turn it on here, open or walled."
+OLD_ONE, OLD_OFF = "Use a separate chat for each zone. Each chat works in one walled zone at a time.", "Walled zones are off by default."      # for an extra from before 0.110.0
+NO_ZONE = "It reaches no zone yet. Turn on each zone it may work in, under What it may reach."
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
 
 
@@ -41,26 +44,41 @@ def _steps(steps: List[dict]) -> str:
     return '<ol class="remotesteps" id="remote-steps">%s</ol>' % items
 
 
+def _no_zone(g: dict) -> str:
+    """The line on the card of a connection with no zone on, as each one is right after its sign-in (#1014)."""
+    rows = g.get("zones")
+    return "" if rows is None or any(z["read"] or z["write"] for z in rows) else '<p class="rnozone">%s</p>' % E(NO_ZONE)
+
+
+def _switches(g: dict) -> str:
+    """The connection's own switches (switches.py of the extra): none of them, or an extra from before, and there is no such part."""
+    rows = "".join('<li class="rswitch" data-grant="%s" data-key="%s"><small>%s</small><br><label><input type="checkbox" data-rsw="1"%s%s> %s</label></li>'
+                   % (E(g["id"]), E(w["key"]), E(w["cannot"] if w["cannot"] and not w["on"] else w["detail"]), " checked" if w["on"] else "",
+                      " disabled" if w["cannot"] and not w["on"] else "", E(w["title"])) for w in g.get("switches") or [])
+    return '<ul class="rreaches rswitches">%s</ul>' % rows if rows else ""
+
+
 def _reach(g: dict, notice: str) -> str:
-    rows = ""
-    for z in g.get("reach") or []:
-        if not z["walled"]:
+    """A row for each zone, open and walled alike. An extra from before 0.110.0 sends `reach` and no `zones`: there an open zone is always in."""
+    new, rows = g.get("zones") is not None, ""
+    for z in g["zones"] if new else g.get("reach") or []:
+        if not z["walled"] and not new:
             rows += ('<li class="rreach open" data-zone="%s"><b>%s</b> <span class="st idle">Open</span> <small>%s</small></li>'
                      % (E(z["zone"]), E(z["zone"]), "Always in reach: reads%s" % (" and writes" if "write" in g["classes"] else "")))
             continue
-        since = ' <small>On since %s</small>' % E(z["since"]) if z["since"] else ""
-        rows += ('<li class="rreach walled" data-zone="%s" data-grant="%s"><b>%s</b> <span class="st good">Walled</span>'
-                 '<label class="rchk"><input type="checkbox" data-rr="read"%s> Read</label>'
-                 '<label class="rchk"><input type="checkbox" data-rr="write"%s%s> Write</label>%s'
-                 '<p class="hint rnotice" hidden>%s</p></li>'
-                 % (E(z["zone"]), E(g["id"]), E(z["zone"]), " checked" if z["read"] else "", " checked" if z["write"] else "",
-                    "" if "write" in g["classes"] else " disabled", since,
-                    E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"])).replace("\n\n", "<br><br>")))
-    return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">%sWalled zones are off by default. Read and Write are separate permissions. '
+        since = ' <small>%s</small>' % E("On since %s" % z["since"] if z["since"] else z.get("why") or "")
+        rows += ('<li class="rreach rcols %s" data-zone="%s" data-grant="%s"><b>%s</b> <span class="st %s</span>'
+                 '<label class="rchk"><input type="checkbox" aria-label="%s, Read" data-rr="read"%s> Read</label>'
+                 '<label class="rchk"><input type="checkbox" aria-label="%s, Write" data-rr="write"%s%s> Write</label>%s%s</li>'
+                 % ("walled" if z["walled"] else "open", E(z["zone"]), E(g["id"]), E(z["zone"]), 'good">Walled' if z["walled"] else 'idle">Open',
+                    E(z["zone"]), " checked" if z["read"] else "", E(z["zone"]), " checked" if z["write"] else "", "" if "write" in g["classes"] else " disabled", since,
+                    '<p class="hint rnotice" hidden>%s</p>' % E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"])).replace("\n\n", "<br><br>")
+                    if z["walled"] else ""))
+    return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">%s%s Read and Write are separate permissions. '
             'If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.</p><ul class="rreaches">%s</ul>'
             '<div class="rconfirm" hidden><button class="act sm" type="button" data-rconfirm="1">Turn on</button> '
             '<button class="act sm" type="button" data-rcancel="1">Cancel</button></div></details>'
-            % ("" if g.get("kind") == "reader" else ONE_AT_A_TIME + " ", rows))
+            % ("" if g.get("kind") == "reader" else (ONE_AT_A_TIME if new else OLD_ONE) + " ", OFF_FIRST if new else OLD_OFF, rows))
 
 
 def _writes(g: dict) -> str:
@@ -82,7 +100,7 @@ def _grants(rows: List[dict], notice: str) -> str:
         items += ('<li class="rgrant" data-grant="%s"><div class="rgline"><b>%s</b> <small>%s. Connected %s%s.</small> '
                   '<button class="act sm apponly rrevoke" type="button" data-revoke="%s">Revoke</button></div>%s</li>'
                   % (E(g["id"]), E(g["name"]), _classes(g["classes"], g.get("kind") or ""), E(g["created"]),
-                     ", last used %s" % E(g["last_used"]) if g["last_used"] else ", not used yet", E(g["id"]), _writes(g) + _reach(g, notice)))
+                     ", last used %s" % E(g["last_used"]) if g["last_used"] else ", not used yet", E(g["id"]), _no_zone(g) + _switches(g) + _writes(g) + _reach(g, notice)))
     return '<ul class="rgrants" id="remote-grants">%s</ul>' % items
 
 
@@ -177,6 +195,13 @@ CSS = r"""
 #remote-settings .rgrant{padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 #remote-settings .rgline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #remote-settings .rchk{margin-left:12px;font-size:var(--fs-meta)}
+#remote-settings .rcols{display:grid;grid-template-columns:minmax(5rem,11rem) 4.4rem 4.6rem 4.8rem minmax(0,1fr);column-gap:8px;align-items:start}
+#remote-settings .rcols>b{overflow-wrap:anywhere}
+#remote-settings .rcols>.st{justify-self:start}
+#remote-settings .rcols>.rchk{margin-left:0}
+#remote-settings .rcols>.rchk:has(input:disabled){color:var(--muted)}
+#remote-settings .rcols>.rnotice,#remote-settings .rcols>.rconfirm{grid-column:1/-1}
+#remote-settings .rnozone{font-size:var(--fs-meta);color:var(--ink)}
 #remote-settings .rdigits{font-size:var(--fs-h3);letter-spacing:.25em}
 #remote-settings .rsaid.bad{color:var(--bad,#b00)}
 #remote-settings .r-off,#remote-settings .r-on,#remote-settings .r-paused{display:none}
@@ -237,7 +262,7 @@ b.textContent=r.name;sm.textContent='Sign-in '+r.id+'. Started '+r.started+'.';l
 box.appendChild(ul)}
 function showCode(code,secs){var box=document.getElementById('remote-code');if(!box)return;box.hidden=false;box.querySelector('.rdigits').textContent=code;
 var left=secs||300;clearInterval(tick);tick=setInterval(function(){left--;if(left<=0){clearInterval(tick);box.hidden=true;box.querySelector('.rdigits').textContent=''}},1000)}
-var awaiting=null;
+var awaiting=null,flipped=null;
 /* opening Settings › Remote access reads the waiting sign-ins again, so a new one shows with no reopen (#827) */
 if(typeof IntersectionObserver==='function'&&host){new IntersectionObserver(function(es){if(es.some(function(e){return e.isIntersecting})&&sec.dataset.state==='on')send({verb:'remote',action:'waiting'})}).observe(sec)}
 sec.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
@@ -252,11 +277,13 @@ read:li.querySelector('[data-rr=read]').checked,write:li.querySelector('[data-rr
 if(b.dataset.rcancel&&awaiting){awaiting.box.checked=!awaiting.box.checked;closeNotice();return}});
 function closeNotice(){if(awaiting){awaiting.li.querySelector('.rnotice').hidden=true;awaiting=null}
 sec.querySelectorAll('.rconfirm').forEach(function(c){c.hidden=true})}
-sec.addEventListener('change',function(e){var i=e.target;if(!i.matches('[data-rr]'))return;var li=i.closest('.rreach');if(!li)return;
+sec.addEventListener('change',function(e){var i=e.target;
+if(i.matches('[data-rsw]')){var w=i.closest('.rswitch');flipped=i;if(!send({verb:'remote',action:'switch',grant:w.dataset.grant,name:w.dataset.key,on:i.checked})){i.checked=!i.checked;flipped=null}return}
+if(!i.matches('[data-rr]'))return;var li=i.closest('.rreach');if(!li)return;
 if(awaiting)closeNotice();
-if(i.checked){awaiting={li:li,box:i};li.querySelector('.rnotice').hidden=false;var c=li.closest('.rreachbox').querySelector('.rconfirm');li.appendChild(c);c.hidden=false;return}
-send({verb:'remote',action:'zone',grant:li.dataset.grant,zone:li.dataset.zone,read:li.querySelector('[data-rr=read]').checked,
-write:li.querySelector('[data-rr=write]').checked,acknowledged:false})});
+if(i.checked&&li.classList.contains('walled')){awaiting={li:li,box:i};li.querySelector('.rnotice').hidden=false;var c=li.closest('.rreachbox').querySelector('.rconfirm');li.appendChild(c);c.hidden=false;return}
+flipped=i;if(!send({verb:'remote',action:'zone',grant:li.dataset.grant,zone:li.dataset.zone,read:li.querySelector('[data-rr=read]').checked,
+write:li.querySelector('[data-rr=write]').checked,acknowledged:false})){i.checked=!i.checked;flipped=null}});
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){
 if(q&&q.verb==='remote'){pending=null;var none=!out,odd=!none&&/^(unknown|lost|crashed)$/.test(String((out.plain&&out.plain.code)||out.outcome||''));
 if(q.action==='waiting'){if(out&&out.remote_view)reread(out.remote_view);return}
@@ -266,6 +293,8 @@ else if(a==='pair'&&out.code)showCode(out.code,out.seconds);
 else if(a==='revoke'){var g=sec.querySelector('.rgrant[data-grant="'+q.grant+'"]');if(g)g.remove()}
 else if(a==='zone')closeNotice()}
 else if(q.action==='zone'&&awaiting){awaiting.box.checked=!awaiting.box.checked;closeNotice()}
+else if((q.action==='zone'||q.action==='switch')&&flipped)flipped.checked=!flipped.checked;
+flipped=null;
 if(out.remote_view)reread(out.remote_view);
 return}
 if(q&&q.verb==='machine-role'&&out&&out.remote_view)reread(out.remote_view);

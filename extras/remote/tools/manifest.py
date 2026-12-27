@@ -33,9 +33,10 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE.parent / "manifest.json"
 DISPOSITIONS = ("served", "owner-approval", "at-the-mac", "not-yet", "internal")
-KINDS = ("verb", "skill", "read-tool")
+KINDS = ("verb", "skill", "read-tool", "file-tool")
 RELEASES = ("now", "next", "later", "none")
-READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "list_files", "read_file")
+READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file")
+FILE_TOOLS = ("save_file", "upload_link", "file_link")          # a whole file in or out (#1017, #951): off for a connection until the owner turns files on
 WHEN = {"now": "now", "next": "in the next release", "later": "in a later release"}
 
 
@@ -112,6 +113,8 @@ def check(manifest: dict, declared, skills=()) -> list:
     tools = {r.get("name") for r in manifest.get("rows", []) if r.get("kind") == "read-tool"}
     if tools != set(READ_TOOLS):
         bad.append("the read tools in the manifest are not the ones the service has")
+    if {r.get("name") for r in manifest.get("rows", []) if r.get("kind") == "file-tool"} != set(FILE_TOOLS):
+        bad.append("the file tools in the manifest are not the ones the service has")
     return bad
 
 

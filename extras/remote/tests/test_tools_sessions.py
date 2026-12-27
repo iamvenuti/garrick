@@ -214,6 +214,7 @@ class TestRefused(Case):
 
     def test_a_walled_zone_the_connection_holds_but_this_chat_does_not_work_in(self):
         self.s.holds = lambda z: "Personal" if str(z).casefold() == "personal" else ""
+        self.s.names = lambda: ["Personal", "Work"]
         self.refused(ss.preview(self.s, "Personal"), common.CHANGE_ZONE)
 
     def test_a_roaming_mac(self):

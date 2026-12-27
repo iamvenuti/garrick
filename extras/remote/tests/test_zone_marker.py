@@ -39,7 +39,9 @@ class Marked(WritesCase):
         return self.act.run(self.root, {"action": "zone", "grant": self.gid, "zone": "Work", "read": read, "write": write, "acknowledged": True})
 
     def live(self):
-        return self.ctx.session_for(self.root, self.gid)
+        """The session of a chat that works in Work where the connection holds it, and of one with no zone where it does not."""
+        s = self.ctx.session_for(self.root, self.gid)
+        return s.within("Work") if s.holds("Work") else s
 
     def remade(self):
         """Work removed and made again under the same name, with the same files: the old folder is still there while the new one is made,

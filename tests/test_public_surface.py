@@ -222,9 +222,21 @@ def only_adds_choices(before, after):
     return set(old) <= set(new)
 
 
+def only_asks_for_less(key, before, after):
+    """True when a tool's parameter that had to be sent may now be left out, and nothing else of it changed: every old call still works. Of the tool
+    itself, when what it requires is part of what it required."""
+    if not key.startswith("remote ") or after is None:
+        return False
+    if before.startswith("required: ") and after.startswith("required: "):
+        old, new = ({w for w in spec[len("required: "):].split(", ") if w} for spec in (before, after))
+        return new < old
+    return " = " not in before and after == before + " | None = None"
+
+
 def unannounced(previous, candidate):
     return [key for key in changed(previous["items"], candidate["items"]) if key not in previous["deprecations"]
-            and not only_adds_choices(previous["items"][key], candidate["items"].get(key))]
+            and not only_adds_choices(previous["items"][key], candidate["items"].get(key))
+            and not only_asks_for_less(key, previous["items"][key], candidate["items"].get(key))]
 
 
 def bad_notices(saved, docs):
@@ -307,6 +319,15 @@ class PublicSurface(unittest.TestCase):
         for spec in ("choices=('a',) default='a'", "choices=('a', 'b', 'c') default='b'", "choices=('b', 'c') default='a'",
                      "choices=('a', 'b')", "default='a'"):
             self.assertEqual([key], unannounced(old, now(spec)), spec)
+
+    def test_a_parameter_that_may_be_left_out_now_passes_and_every_other_change_needs_a_notice(self):
+        one = lambda key, spec: {"items": {key: spec}, "deprecations": {}}
+        for key, before, after, passes in (
+                ("remote status operation_id", "str", "str | None = None", True), ("remote status", "required: operation_id", "required: ", True),
+                ("remote status operation_id", "str | None = None", "str", False), ("remote status", "required: ", "required: operation_id", False),
+                ("remote status", "required: a, b", "required: b, c", False), ("remote status operation_id", "str", "int | None = None", False),
+                ("remote status operation_id", "str = 'a'", "str = 'a' | None = None", False), ("cli tool.py --old", "str", "str | None = None", False)):
+            self.assertEqual([] if passes else [key], unannounced(one(key, before), one(key, after)), (before, after))
 
     def test_a_warning_and_the_old_interface_must_ship_together(self):
         key = "cli tool.py --old"

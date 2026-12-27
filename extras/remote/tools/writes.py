@@ -40,7 +40,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import checkpoint_shape, common, line_check, manifest, marks, revise, run_op, wrap_verb
+from . import checkpoint_shape, common, line_check, manifest, marks, recent, revise, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -53,6 +53,7 @@ DONE_KEEP = 7 * 86400           # and how long a receipt is kept: longer than an
 UNKNOWN_AFTER = 30              # seconds before a running operation with no worker is called unknown
 LINE_WAIT = 20                  # seconds the look for a Todo line may take
 NOT_FOUND = "There is no such operation."
+SAVED_AS = {"todo-add": "Saved as a to-do in", "note-add": "Saved as a note, not a to-do, in"}
 
 # What each verb takes, besides `zone`, and what it must have.
 TAKES = {
@@ -327,10 +328,8 @@ class Writes:
         if verb not in self.verbs:
             return None, None, say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
-        if canonical is None and self.knowledge_from_behind_a_wall(zone):
-            return None, None, common.write_reach_refusal()
-        if canonical is None:
-            return None, None, common.said(common.NO_ZONE)
+        if canonical not in self.session.names():
+            return None, None, common.reach_refusal(self.session, zone)
         if common.elsewhere(self.session, canonical):
             return None, None, common.change_zone_refusal()
         if not self.may_write(canonical):
@@ -367,6 +366,7 @@ class Writes:
                 "hash": digest, "state": "prepared", "created": time.time(),
                 "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
                 "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
+                "where": recent.where_of(verb, fields, self.ws / "Zones" / canonical), "folder": recent.folder_of(self.session, canonical),           # for `status` with no id (#1020)
                 "origin": marks.origin(self.session, canonical, self.ws)}
 
     def lines_refused(self, zone, changes):
@@ -446,12 +446,13 @@ class Writes:
         return bool(now) and rec.get("reach") != now
 
     def of_another_zone(self, rec) -> bool:
-        """Whether a record is of a chat in another walled zone than this one, or in none (#908). Such a record is neither run, settled nor shown here: its
-        words may hold what that chat read. A record from before this was kept says no zone: it is this chat's when nothing changed
+        """Whether a record is of a chat in another zone than this one (#908). Such a record is neither run, settled nor shown here: its words may
+        hold what that chat read. A chat from before 0.110.0 could work in the open zones alone: its record is of the zone it was for. A record
+        from before this was kept says no zone: it is this chat's when nothing changed
         since, when it is for the zone the chat works in, or when the connection holds no walled zone and reaches the record's."""
         at, here, zone = rec.get("at"), self.session.zone.casefold(), str(rec.get("zone") or "")
         if at is not None:
-            return at != here
+            return (at or zone.casefold()) != here
         if rec.get("reach") == self.reach_now() or (here and zone.casefold() == here):
             return False
         return bool(marks.walled_held(self.session)) or not (self.session.zone_allowed(zone) or self.session.zone_allowed(zone, True))
@@ -469,7 +470,9 @@ class Writes:
             if held:                                          # the read that was taken away has its own sentence (N6)
                 return lifecycle.NEEDS_READ if held == lifecycle.NEEDS_READ else lifecycle.NOT_A_PLACE     # else a link, or a place outside the zone, now
         if verb in revise.VERBS:
-            return revise.check(self, rec)
+            why = revise.check(self, rec)
+            rec["where"] = recent.where_of(verb, {}, self.ws / "Zones" / zone, str((rec.get("note") or {}).get("file") or ""))
+            return why
         zdir = self.ws / "Zones" / zone
         if verb == "wrap" and not wrap_verb.inside(zdir, fields):
             return "That project or thread is not a folder of this zone. Nothing was changed."
@@ -620,8 +623,10 @@ class Writes:
             return fresh
         return rec
 
-    def status(self, operation_id):
+    def status(self, operation_id=None):
         self.store.tidy()
+        if operation_id in (None, ""):
+            return recent.answer(self, time.time())
         from . import saves
         whole = saves.Saves(self).status(operation_id)        # the id of a save, which holds a receipt for each of its changes
         return self.look(operation_id) if whole is None else whole
@@ -648,6 +653,8 @@ class Writes:
                          if rec["verb"] in lifecycle.CONFIRMED else "Prepared. Nothing has changed yet. Execute it to go ahead. ") + rec.get("would", ""),
             "running": "It is running. Ask for its status in a moment.",
         }.get(state) or receipt.get("say") or ""
+        if state == "saved" and rec["verb"] in SAVED_AS:                            # which of the two it became, first: an assistant that chose the wrong one hears it (#1021)
+            words = "%s %s. %s" % (SAVED_AS[rec["verb"]], ", ".join(p for p in (rec["zone"], rec.get("where")) if p), words)
         out = {"operation_id": rec["id"], "verb": rec["verb"], "zone": rec["zone"], "state": state, "saved": state == "saved",
                "say": words}
         if state == "prepared":

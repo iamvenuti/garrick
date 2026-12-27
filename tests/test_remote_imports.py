@@ -35,8 +35,8 @@ urllib uu uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xdr
 STDLIB = (set(getattr(sys, "stdlib_module_names", ())) or FALLBACK) | {"__future__"}
 
 # The service code runs in the extra's own runtime; it may import these packages, which the lock pins.
-RUNTIME_PACKAGES = {"mcp", "starlette", "uvicorn", "pydantic", "mcp_types", "anyio", "httpx2", "typing_extensions"}
-SERVICE_ONLY = {"service.py", "provider.py", "consent.py"}
+RUNTIME_PACKAGES = {"mcp", "starlette", "uvicorn", "pydantic", "mcp_types", "anyio", "httpx2", "typing_extensions", "python_multipart"}
+SERVICE_ONLY = {"service.py", "provider.py", "consent.py", "file_pages.py"}
 STDLIB_EXTRA_FILES = ("state.py", "settings_actions.py", "context.py", "address.py", "launchagent.py", "setup_runtime.py", "store.py", "logs.py",
                       "limits.py")
 
@@ -89,7 +89,7 @@ class Imports(unittest.TestCase):
 
     def test_the_lock_holds_every_package_the_service_imports(self):
         lock = (EXTRA / "requirements.lock").read_text().lower().replace("_", "-")
-        for name in ("mcp", "starlette", "uvicorn", "pydantic"):
+        for name in ("mcp", "starlette", "uvicorn", "pydantic", "python-multipart"):
             self.assertIn("\n%s==" % name, "\n" + lock)
 
     def test_no_stdlib_module_of_the_extra_imports_a_service_module(self):

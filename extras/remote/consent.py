@@ -29,10 +29,11 @@ PAGE_HEADERS = dict(HEADERS, **{"Referrer-Policy": "same-origin"})       # the p
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
        "form-action 'self' https://claude.ai https://claude.com https://chatgpt.com http://127.0.0.1:* http://localhost:*")
 LOOK = ("body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}"
-        "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}input,button{color:#eee;background:#222;border-color:#666}}"
+        ".muted{color:#595959}"                                                          # the greys of file_pages.py: every line here is one to read
+        "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}.muted{color:#b0b0b0}input,button{color:#eee;background:#222;border-color:#666}}"
         "h1{font-size:1.3rem}label{display:block;margin:.5rem 0}input[type=text]{font-size:1.4rem;letter-spacing:.3em;width:8em;"
         "padding:.3rem;border:1px solid #888;border-radius:6px}input.name[type=text]{font-size:1rem;letter-spacing:normal;width:100%;box-sizing:border-box}button{font-size:1rem;padding:.5rem 1.2rem;border-radius:6px;"
-        "border:1px solid #888;cursor:pointer}.say{border-left:4px solid #b00;padding-left:.7rem}.muted{color:#777}")
+        "border:1px solid #888;cursor:pointer}.say{border-left:4px solid #b00;padding-left:.7rem}")
 
 
 def page(body: str, status: int = 200) -> Response:
@@ -53,7 +54,7 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "", label:
             '%s'
             '<form method="post" action="/consent"><input type="hidden" name="p" value="%s">'
             '<p>What may it do?</p>'
-            '<label><input type="checkbox" name="read" value="1" checked> Read what your open zones hold</label>'
+            '<label><input type="checkbox" name="read" value="1" checked> Read in the zones I turn on for it</label>'
             '<label><input type="checkbox" name="write" value="1"> Save notes and actions in them</label>'
             '<label><input type="checkbox" name="reader" value="1"> Instead, only read, in every zone I give it, and never save anything</label>'
             '<p><label for="label">A name for this connection, if you want one, so that you know it in Settings later</label>'
@@ -63,7 +64,7 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "", label:
             '<p><input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" '
             'aria-label="Code from your Mac" required autofocus></p>'
             '<p><button type="submit">Connect</button></p></form>'
-            '<p class="muted">Zones that are walled stay out of reach unless you turn them on in Settings.</p>'
+            '<p class="muted">After this it reaches no zone, open or walled, until you turn one on in Settings, under Remote access. Until then it can look in Knowledge and in the pages about Garrick.</p>'
             % (note, html.escape(name), ago_words(ago), ID % html.escape(rid) if rid else "", html.escape(pid, quote=True), html.escape(label, quote=True)))
 
 

@@ -158,16 +158,69 @@ class SeveralZones(Case):
         import settings_remote
         v = view_settings.remote(self.root)                                  # what the window reads, too
         phone, reader = [settings_remote._reach(next(g for g in v["grants"] if g["name"] == n), v["notice"]) for n in ("Phone", "Reader")]
-        self.assertIn("Turning on Personal gives this connection one more walled zone.", phone)
+        self.assertIn("Turning on Personal gives this connection one more zone.", phone)
         self.assertIn("Turning on Work lets a connected assistant see what this zone holds.", phone)
-        advice = "Use a separate chat for each zone. Each chat works in one walled zone at a time."
+        advice = "Use a separate chat for each zone. Each chat works in one zone at a time."
         self.assertIn('<p class="hint">' + advice, phone)
         self.assertIn("stays off until you turn it on here again", phone)
         self.assertIn("disk", phone)
         self.assertNotIn("before this version", phone)
         self.assertIn(advice, phone)
         self.assertNotIn(advice, reader)
-        self.assertNotIn("one more walled zone", reader)
+        self.assertNotIn("one more zone", reader)
+
+    def test_an_open_zone_has_the_same_row_and_a_connection_with_none_says_so(self):                                       # #1014
+        self.install()
+        self.turn_on()
+        (self.root / "System" / "context.md").write_text("# Context\n\n## Zones\n\n| Zone | Holds | Walled |\n|---|---|---|\n| Work | Client work | yes |\n"
+                                                         "| Home | The house | no |\n", encoding="utf-8")
+        (self.root / "Zones" / "Home").mkdir(exist_ok=True)
+        gid = self.store.create_grant("client-a", "Phone", ["read", "write"], None)
+        sys.path.insert(0, str(REPO / "extras" / "status"))
+        self.addCleanup(sys.path.remove, str(REPO / "extras" / "status"))
+        import settings_remote
+
+        def card():
+            return next(g for g in view_settings.remote(self.root)["grants"] if g["id"] == gid)
+
+        def drawn(g):
+            return settings_remote._grants([g], "The notice for {zone}.")
+        page = drawn(dict(card(), switches=[]))
+        self.assertIn(settings_remote.NO_ZONE, page)
+        self.assertEqual(2, page.count('data-rr="read"'))
+        self.assertEqual(1, page.count("rnotice"))                                # the walled one only
+        self.assertNotIn("Always in reach", page)
+        self.assertNotIn("rswitches", page)                                      # no switch in the list, no such part
+        self.assertTrue(mod("settings_actions").run(self.root, {"action": "zone", "grant": gid, "zone": "Home", "read": True})["ok"])
+        page = drawn(card())
+        self.assertNotIn(settings_remote.NO_ZONE, page)
+        self.assertIn('data-rr="read" checked', page)
+        self.assertEqual(2, page.count('<li class="rreach rcols '))               # one set of columns for every row
+        self.assertIn('aria-label="Home, Read"', page)
+        self.assertIn('aria-label="Work, Write"', page)
+        context = self.root / "System" / "context.md"
+        was, mod("context").SETTLED = mod("context").SETTLED, 0                      # a list saved a moment ago drops nothing yet
+        self.addCleanup(setattr, mod("context"), "SETTLED", was)
+        context.write_text(context.read_text(encoding="utf-8").replace("| The house | no |", "| The house | yes |"), encoding="utf-8")
+        page = drawn(card())
+        self.assertEqual(1, page.count("<small>Off since it became walled</small>"))
+        self.assertIn('<p class="rnozone">', page)                                # not a hint: the page draws those in its light grey
+        reads = self.store.create_grant("client-b", "Looks", ["read"], None, "reader")
+        page = drawn(next(g for g in view_settings.remote(self.root)["grants"] if g["id"] == reads))
+        self.assertIn("> May give links to files</label>", page)                  # the extra's own words for one that can write nothing
+        self.assertNotIn("save a file", page)
+        self.assertEqual(2, page.count('data-rr="write" disabled'))
+        self.assertIn(".rchk:has(input:disabled)", Path(settings_remote.__file__).read_text(encoding="utf-8"))
+        row = {"key": "seeded", "title": "Do <it>", "detail": "What it gives away.", "on": True, "cannot": ""}
+        page = drawn(dict(card(), switches=[row]))
+        self.assertIn('data-key="seeded"', page)
+        self.assertIn("Do &lt;it&gt;", page)
+        before = {k: v for k, v in card().items() if k not in ("zones", "switches")}                                      # an extra from before 0.110.0
+        before["reach"] = [{"zone": "Home", "walled": False, "read": True, "write": True, "since": ""}, {"zone": "Work", "walled": True, "read": False, "write": False, "since": ""}]
+        page = drawn(before)
+        self.assertIn("Always in reach: reads and writes", page)
+        self.assertIn("one walled zone at a time", page)
+        self.assertNotIn(settings_remote.NO_ZONE, page)
 
 
     def test_a_connection_starts_a_session_only_when_its_switch_is_turned_on(self):                                      # #952

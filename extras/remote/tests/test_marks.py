@@ -242,7 +242,7 @@ class TestAWalledConnectionNeverWritesToKnowledge(MarkCase):
             for zone in ("Knowledge", "knowledge", " Knowledge ", "docs"):
                 out = self.w.prepare(verb, zone, **fields)
                 self.assertEqual(common.NEW_REACH, out.get("error"), (verb, zone, out))
-                self.assertEqual(common.WRITE_REACH_SAY, out["say"])
+                self.assertEqual(common.REACH_SAY, out["say"])
                 for name in ("Personal", "Birch", "personal"):
                     self.assertNotIn(name, json.dumps(out))
         self.assertEqual([], list(self.w.store.all()))

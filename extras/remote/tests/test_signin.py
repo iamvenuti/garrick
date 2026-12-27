@@ -9,6 +9,7 @@ Plus the four pieces the SDK leaves to the provider, each on its own.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 import unittest
@@ -141,10 +142,10 @@ class Credentials(Case):
         self.assertNotIn("Work", ctx.session_for(self.ws, gid).readable)
         ack = {"action": "zone", "grant": gid, "zone": "Work", "read": True, "write": False, "acknowledged": True}
         self.assertTrue(self.act.run(self.ws, ack)["ok"])
-        self.assertIn("Work", ctx.session_for(self.ws, gid).readable)
-        self.assertNotIn("Work", ctx.session_for(self.ws, gid).writable)
+        self.assertIn("Work", ctx.session_for(self.ws, gid).within("Work").readable)
+        self.assertNotIn("Work", ctx.session_for(self.ws, gid).within("Work").writable)
         self.act.run(self.ws, dict(ack, read=False))
-        self.assertNotIn("Work", ctx.session_for(self.ws, gid).readable)
+        self.assertEqual("", ctx.session_for(self.ws, gid).holds("Work"))
 
     def test_the_pause_and_the_off_block_the_next_call_and_resume_opens_it(self):
         tokens = self.raw.sign_in()
@@ -1217,6 +1218,26 @@ class AssistantPairs(ServiceCase):
         sources = mod("consent").CSP.split("form-action ")[1].split(";")[0].split()
         self.assertEqual({"'self'", "https://claude.ai", "https://claude.com", "https://chatgpt.com",
                           "http://127.0.0.1:*", "http://localhost:*"}, set(sources))
+
+
+    def test_every_secondary_line_of_the_sign_in_page_can_be_read_in_both_themes(self):
+        consent, pages = mod("consent"), mod("file_pages")
+        look = consent.LOOK
+        light, _, dark = look.partition("@media(prefers-color-scheme:dark)")
+        greys = [re.findall(r"\.muted\{color:(#[0-9a-f]+)", part) for part in (light, dark)]
+        self.assertEqual([["#595959"], ["#b0b0b0"]], greys)                    # one in each, the dark one after the light one, so that it wins
+        self.assertEqual(greys, [re.findall(r"\.muted\{color:(#[0-9a-f]+)", part) for part in pages.LOOK.partition("@media(prefers-color-scheme:dark)")[::2]])
+
+        def lum(c):
+            c = c[1:] if len(c) == 7 else "".join(2 * x for x in c[1:])
+            v = [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            r, g, b = (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        for part, (grey,) in zip((light, dark), greys):
+            ground = re.search(r"body\{[^}]*background:(#[0-9a-f]+)", part).group(1)
+            hi, lo = sorted((lum(ground), lum(grey)), reverse=True)
+            self.assertGreaterEqual((hi + 0.05) / (lo + 0.05), 4.5, (grey, ground))
+        self.assertNotIn("#777", look)
 
 
 class Logs(Case):

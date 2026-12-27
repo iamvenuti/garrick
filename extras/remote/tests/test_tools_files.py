@@ -177,7 +177,7 @@ class TheWalls(Files):
         out = self.open(fid)
         self.unknown(out)
         self.nowhere(named, bare, out, self.list("Acme Review"))
-        self.unknown(self.open(fid, h=self.chat(self.srv)))                     # nor in a chat that works in no walled zone
+        self.assertEqual("choose_zone", self.open(fid, h=self.chat(self.srv))["error"])      # and a chat that works in none is asked which
 
     def test_an_id_of_another_connection_or_an_earlier_reach_is_unknown(self):
         self.put_file("Quote.txt")
@@ -731,7 +731,7 @@ class OnlyReads(Files):
 class TheLog(Files):
     def test_a_list_and_a_read_count_against_the_day(self):
         from tools import manifest
-        self.assertEqual(set(manifest.READ_TOOLS) - {"places"}, set(mod("limits").READ_TOOLS))
+        self.assertEqual((set(manifest.READ_TOOLS) - {"places"}) | {"file_link"}, set(mod("limits").READ_TOOLS))
 
     def test_a_line_for_each_list_and_read_with_no_name_in_it(self):
         from tools import register

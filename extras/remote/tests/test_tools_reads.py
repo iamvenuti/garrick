@@ -124,10 +124,12 @@ class TestTheWallsHoldThroughTheTools(support.ToolsCase):
         self.r = reads.Reads(self.session())
 
     def test_a_walled_zone_named_outright_outside_the_reach_is_new_context_required(self):
-        for out in (self.r.places("Personal"), self.r.thread_state("Personal"), self.r.search("pallet", place="Personal"),
-                    self.r.thread_state("personal/Birch Entry")):
+        for asked in ("Personal", "Nowhere"):                                    # the same words for a name that is no zone (#1014)
+            self.assertEqual({"text": common.NOT_THERE}, self.r.thread_state(asked))
+            self.assertEqual({"text": common.NOT_THERE}, self.r.search("pallet", place=asked + "/Birch Entry"))
+        for out in (self.r.places("Personal"), self.r.places("Nowhere"), self.r.thread_state("personal/Birch Entry/Market Sizing")):
             self.assertEqual(common.NEW_REACH, out.get("error"), out)
-            self.assertIn("reach", out["say"])
+            self.assertIn("holds no zone of that name", out["say"])
             self.assertNotIn("context", out["say"].lower())
 
     def test_a_project_or_thread_outside_the_reach_is_a_place_that_is_not_there(self):
@@ -186,9 +188,9 @@ class TestTheWallsHoldThroughTheTools(support.ToolsCase):
 
     def test_an_empty_reach_returns_nothing_and_names_nothing(self):
         r = reads.Reads(self.session(readable=("Knowledge", "docs")))
-        self.assertEqual("No projects.", r.places()["text"])
-        self.assertEqual("0 items.", r.owed()["text"])
-        self.assertEqual({"text": common.NOT_THERE}, r.thread_state("Pricing"))
+        self.assertEqual(common.NO_ZONES_SAY, r.places()["text"])
+        for out in (r.owed(), r.thread_state("Pricing"), r.search("pallet", place="Pricing"), r.search("pallet", kind="meetings")):
+            self.assertEqual({"error": common.CHOOSE_ZONE, "say": common.NO_ZONES_SAY}, out)
 
 
 class TestGrantsWithDifferentReaches(support.ToolsCase):

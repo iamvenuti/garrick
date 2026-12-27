@@ -576,6 +576,13 @@
    "reason": ""
   },
   {
+   "name": "browse",
+   "kind": "read-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
    "name": "list_files",
    "kind": "read-tool",
    "disposition": "served",
@@ -588,6 +595,27 @@
    "disposition": "served",
    "release": "now",
    "reason": ""
+  },
+  {
+   "name": "save_file",
+   "kind": "file-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": "Off for a connection until the owner turns files on in Settings."
+  },
+  {
+   "name": "upload_link",
+   "kind": "file-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": "Off for a connection until the owner turns files on in Settings."
+  },
+  {
+   "name": "file_link",
+   "kind": "file-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": "Off for a connection until the owner turns files on in Settings."
   },
   {
    "name": "intake",

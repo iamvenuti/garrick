@@ -26,10 +26,10 @@ TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. 
         "The commit check does not see a chat.")
 
 SECOND_TEXT = ("Use a separate chat for each zone. A chat remembers what it read before a change of zone. "
-               "Turning on {zone} gives this connection one more walled zone. Chats already open on this connection are refused at their next "
+               "Turning on {zone} gives this connection one more zone. Chats already open on this connection are refused at their next "
                "request, and the assistant is told: \"Start a new chat.\" It can still carry on inside the same chat, which remembers what it read, so close those chats yourself. "
-               "A chat must now name a zone to reach any walled zone. "
-               "Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. "
+               "A chat must name the zone it works in. "
+               "Each chat works in one zone at a time. This helps against honest mistakes. It is not a barrier. "
                "You can ask the assistant to switch zones. It can also switch without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
 SECOND = (NOTICE.parent / "notice-second.md")
 READER = (NOTICE.parent / "notice-reader.md")
@@ -81,7 +81,7 @@ class SecondNotice(unittest.TestCase):
     """#908: the notice before one more walled zone is turned on for a connection that writes."""
 
     def test_it_says_what_a_chat_remembers_and_advises_a_new_chat_for_each_zone(self):
-        self.assertTrue(SECOND.is_file(), "a second walled zone has no notice of its own")
+        self.assertTrue(SECOND.is_file(), "a further zone has no notice of its own")
         notice = SECOND.read_text(encoding="utf-8").strip()
         self.assertEqual(squash(notice), SECOND_TEXT)
         self.assertGreaterEqual(len(notice.split("\n\n")), 4)
@@ -91,7 +91,7 @@ class SecondNotice(unittest.TestCase):
     def test_the_docs_carry_the_same_words(self):
         page = DOCS.read_text(encoding="utf-8")
         block = re.search(r"<!-- notice-second -->(.*?)<!-- /notice-second -->", page, re.S)
-        self.assertIsNotNone(block, "the docs page has no notice block for a second walled zone")
+        self.assertIsNotNone(block, "the docs page has no notice block for a further zone")
         self.assertEqual(squash(re.sub(r"^>\s?", "", block.group(1), flags=re.M)), SECOND_TEXT)
 
 

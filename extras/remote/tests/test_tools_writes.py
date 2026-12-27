@@ -83,7 +83,7 @@ class TestPrepare(WritesCase):
         for zone in ("Personal", "personal"):
             out = self.w.prepare("todo-add", zone, text="x")
             self.assertEqual(common.NEW_REACH, out["error"])
-            self.assertIn("reach", out["say"])
+            self.assertEqual(common.REACH_SAY, out["say"])
         self.assertEqual([], list(self.w.store.all()))
 
     def test_a_read_only_grant_cannot_prepare_a_write(self):
@@ -91,7 +91,7 @@ class TestPrepare(WritesCase):
         self.assertEqual(common.NEW_REACH, w.prepare("todo-add", "Work", text="x")["error"])
 
     def test_a_zone_that_does_not_exist(self):
-        self.assertEqual({"text": common.NO_ZONE}, self.w.prepare("todo-add", "Nowhere", text="x"))
+        self.assertEqual(common.reach_refusal(), self.w.prepare("todo-add", "Nowhere", text="x"))
 
     def test_no_field_the_model_could_use_to_confirm_or_aim_is_taken(self):
         for field in ("confirm", "file", "key", "destination", "op", "via", "keys"):
@@ -792,11 +792,32 @@ class TestWhatIsSentAndKept(WritesCase):
         for p in sorted((support.REPO / "extras" / "remote" / "tools").glob("*.py")):
             text = p.read_text()
             self.assertNotRegex(text, r"(?m)^\s*(import|from)\s+page_action", p.name)
-            self.assertNotIn("exec_module", text, p.name)
-            self.assertNotIn("spec_from_file_location", text, p.name)
+            if p.name == "file_save.py":                               # a process of its own that saves a file: it loads the page action in one place, and only its Save asks for that
+                loads = text[text.index("\ndef load(ws"): text.index("\ndef size_said")]
+                for word in ("exec_module", "spec_from_file_location"):
+                    self.assertEqual((1, 1), (text.count(word), loads.count(word)), word)
+                self.assertEqual(1, len(re.findall(r"(?<!def )\bload\(", text)))
+            elif p.name != "file_reach.py":                            # which loads the extra's own modules, by the keys that service.py keeps them under
+                self.assertNotIn("exec_module", text, p.name)
+                self.assertNotIn("spec_from_file_location", text, p.name)
             for m in re.finditer(r"page_action", text):
                 line = text[text.rfind("\n", 0, m.start()) + 1: text.find("\n", m.start())]
                 self.assertRegex(line, r'page_action\.py|^\s*(#|""")|^[A-Za-z`*"\' ]', p.name + ": " + line)
+
+    def test_no_module_of_the_service_imports_what_saves_a_file(self):
+        """file_save.py puts its folder on the path of its own process: the service starts it, and never holds it."""
+        remote = support.REPO / "extras" / "remote"
+        for p in sorted(remote.glob("*.py")) + sorted((remote / "tools").glob("*.py")):
+            if p.name != "file_save.py":
+                self.assertNotRegex(p.read_text(), r"(?m)^\s*(?:import|from)\b.*\bfile_save\b|import_module\(.*file_save", p.name)
+        code = ("import importlib.util, sys\nbefore = list(sys.path)\n"
+                "spec = importlib.util.spec_from_file_location('garrick_remote_tools', %r, submodule_search_locations=[%r])\n"
+                "sys.modules['garrick_remote_tools'] = served = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(served)\n"
+                "import garrick_remote_tools.files_in\nprint([p for p in sys.path if p not in before], "
+                "sorted(set(sys.modules) & {'file_reach', 'file_text', 'made', 'marks', 'run_op', 'file_save', 'garrick_remote_tools.file_save'}))"
+                % (str(remote / "tools" / "__init__.py"), str(remote / "tools")))          # loaded as service.py loads them
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual("[] []", done.stdout.strip(), done.stderr[-600:])
 
     def test_the_service_log_holds_no_text(self):
         with self.assertLogs("garrick.remote.tools", level="INFO") as logs:
@@ -828,8 +849,8 @@ class TestWhatIsSentAndKept(WritesCase):
         from tools import register
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
-        self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
-                          "session_preview", "session_start", "session_list", "session_end"], names)
+        self.assertEqual(["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
+                          "session_preview", "session_start", "session_list", "session_end", "save_file", "upload_link", "file_link"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)
         self.assertFalse(listed["execute"].annotations.read_only_hint)

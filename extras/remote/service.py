@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from contextvars import ContextVar
+import hashlib
 import importlib.util
 import json
 import sys
@@ -99,17 +100,23 @@ class Guard:
     SLOW_SECONDS = 1.5
 
     def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time,
-                 mcp_body: Callable[[], int] = lambda: 128 * 1024):
+                 mcp_body: Callable[[], int] = lambda: 128 * 1024, known: Callable[[str, str], bool] = lambda kind, secret: False,
+                 end_links: Callable[[], None] = lambda: None):
         self.app, self.active, self.trust, self.clock, self.mcp_body = app, active, trust_forwarded, clock, mcp_body
         self.limits = _sib("limits").routes()
+        self.file_pages, self.of_a_file = _sib("limits").file_pages(), _sib("limits").FILE_PAGES
+        self.good_links, self.known = _sib("limits").good_links(), known
+        self.end_links = end_links
         self.address = _sib("address")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        if not self.active():
-            return await self._say(send, 503, b'{"error":"unavailable"}')
         path, method = scope.get("path", ""), scope.get("method", "GET")
+        if not self.active():
+            if path.startswith(self.of_a_file):
+                await asyncio.to_thread(self.end_links)          # a pause ends every link, and this answer is the first to know of it
+            return await self._say(send, 503, b'{"error":"unavailable"}')
         if path == MCP_PATH and method in ("POST", "PUT", "PATCH"):
             # The tool endpoint (#736): no request over the limit is read into a parser, whatever its Content-Length says, and none is
             # asked who sent it before it is counted: the body is small, or the answer is 413.
@@ -173,6 +180,18 @@ class Guard:
                 return await self._say(send, 429, b'{"error":"slow_down"}', [(b"retry-after", str(int(wait) + 1).encode())])
             if verdict == "slow":
                 await asyncio.sleep(self.SLOW_SECONDS)
+        if path.startswith(self.of_a_file):                  # a link's page (#951, #1017): counted here, and its body is limited where it is received, piece by piece
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            kind, _, secret = path[1:].partition("/")
+            if self.known(kind, secret):                         # a link that is there is counted by itself, so a flood of others never shuts it
+                verdict, wait = self.good_links.hit(hashlib.sha256(path.encode("utf-8", "replace")).hexdigest(), self.clock())
+            else:
+                caller = self.address.caller((scope.get("client") or ("", 0))[0], headers, self.trust())
+                verdict, wait = self.file_pages.hit(caller, self.clock())
+            if verdict == "refuse":
+                return await self._say(send, 429, b'{"error":"slow_down"}', [(b"retry-after", str(int(wait) + 1).encode())])
+            if verdict == "slow":
+                await asyncio.sleep(self.SLOW_SECONDS)
         return await self.app(scope, receive, send)
 
     @staticmethod
@@ -230,6 +249,10 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     why = refusal(ws)
     if why:
         raise RuntimeError(why)
+    try:
+        ctx.carry_over(ws)                                  # the zones that each connection from before 0.110.0 reaches, once (#1014)
+    except Exception:
+        pass                                                # a connection that did not get them gets them at its next request, or at the next start
     cfg = st.settings()
     address = _sib("address")
     issuer = cfg["address"]["url"]
@@ -360,6 +383,23 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
 
     server.middleware.append(session_view)
 
+    async def file_view(call_ctx, call_next):
+        """The tools for a whole file (#1017, #951) are listed only for a connection the owner turned files on for, and to one that can write nothing
+        only what gives a file. One that is called all the same refuses by itself."""
+        result = await call_next(call_ctx)
+        tok = get_access_token() if getattr(call_ctx, "method", "") == "tools/list" else None
+        files_in = _of_the_tools("files_in")
+        if tok is None or files_in is None:
+            return result
+        grant = store.get_grant(tok.subject) or {}
+        out = files_in.unlisted(tok.subject, grant.get("kind") == "reader" or "write" not in grant.get("classes", ()))
+        name = lambda t: t.get("name") if isinstance(t, dict) else getattr(t, "name", "")
+        if isinstance(result, dict):
+            return dict(result, tools=[t for t in result.get("tools", []) if name(t) not in out])
+        return result.model_copy(update={"tools": [t for t in result.tools if name(t) not in out]})
+
+    server.middleware.append(file_view)
+
     budget = _sib("limits").Budget(st.limits, clock)
 
     async def within_limits(call_ctx, call_next):
@@ -410,6 +450,10 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         tools_note = "no-tools"
     logs.write(tools_note, "-", "started", 0)
 
+    def _of_the_tools(name: str):
+        """A module of the tools that are served, or None where they have none of that name (a test's own)."""
+        return sys.modules.get("%s.%s" % (getattr(served, "__name__", ""), name))
+
     host = urlsplit(issuer).netloc
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -459,8 +503,14 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         return response
 
     app.router.routes.insert(0, Route("/authorize", endpoint=authorize, methods=["GET", "POST"]))
+    known, end_links = (lambda kind, secret: False), (lambda: None)
+    if _of_the_tools("files_in") is not None:                # the two pages of a link: no sign-in, so they come after Guard and before nothing else
+        files_in, file_links = _of_the_tools("files_in"), _of_the_tools("file_links")
+        file_links.LINKS.start(issuer, active, clock, files_in.link_ended)
+        known, end_links = file_links.LINKS.known, file_links.LINKS.sweep
+        app.router.routes[0:0] = _sib("file_pages").routes(files_in, file_links, logs)
     app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
-                       mcp_body=lambda: st.limits()["body_kb"] * 1024)
+                       mcp_body=lambda: st.limits()["body_kb"] * 1024, known=known, end_links=end_links)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,
                  port=cfg["port"])
 
@@ -494,6 +544,9 @@ def main(argv: Optional[list] = None) -> int:
     files = sys.modules.get("garrick_remote_tools.files")
     if files is not None:
         files.clear_left_over()                             # what a service that was stopped while it read a file left behind
+    files_in = sys.modules.get("garrick_remote_tools.files_in")
+    if files_in is not None:
+        files_in.clear_left_over()                          # and what an upload or a save did (#1017)
     threading.Thread(target=end_left_over, daemon=True).start()        # beside the service: it waits for a session to go
     logs.write("service", "-", "started", 0)
     uvicorn.run(built.app, host=HOST, port=built.port, log_level="critical", log_config=None, access_log=False, server_header=False,

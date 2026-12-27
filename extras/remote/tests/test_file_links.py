@@ -508,7 +508,7 @@ class AnUpload(Pages):
             for name in ("Acme", "Pricing", "Work", "Deliverables"):
                 self.assertNotIn(name, shown)
             self.assertEqual(200, self.send(got["link"], name="Offer.xlsx").status_code)
-            self.assertEqual(folder, self.receipt(got)["place"])            # and there it went
+            self.assertIn(" in Work, %s. " % folder, self.receipt(got)["say"])            # and there it went
         told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}["upload_link"]
         self.assertIn("say it beside the link", told)
 

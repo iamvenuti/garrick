@@ -268,7 +268,8 @@ class AnOfficeFile(Case):
                                   kinds={"docProps/app.xml": K + "extended-properties+xml"})
         self.refused(self.m.OUTSIDE, base("file://server/"), of="what is put before each link")
         self.fine(base("https://example.com/"))
-        self.fine(sheet('<hyperlinks><hyperlink ref="A1" location="Sheet1!A1:B2"/><hyperlink ref="A2" location="A1:B2"/></hyperlinks>'))
+        self.fine(sheet('<hyperlinks><hyperlink ref="A1" location="Sheet1!A1:B2"/><hyperlink ref="A2" location="A1:B2"/><hyperlink ref="A3" location="MK:MZ"/></hyperlinks>'))
+        self.refused(self.m.OUTSIDE, sheet('<hyperlinks><hyperlink ref="A1" location="java&#9;script:x"/></hyperlinks>'), of="a tab in the scheme")
         for cell in ('"=HYPERLINK(""file:///a"",""x"")"\n', "=HYPERLINK(A1)\n"):
             self.refused(self.m.OUTSIDE, cell.encode(), "List.csv", of=cell)
         self.fine(b'"=HYPERLINK(""https://example.com"",""x"")"\n', "List.csv", note=self.m.FORMULAS)

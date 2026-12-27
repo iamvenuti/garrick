@@ -181,7 +181,7 @@ class SeveralZones(Case):
         import settings_remote
 
         def card():
-            return view_settings.remote(self.root)["grants"][0]
+            return next(g for g in view_settings.remote(self.root)["grants"] if g["id"] == gid)
 
         def drawn(g):
             return settings_remote._grants([g], "The notice for {zone}.")

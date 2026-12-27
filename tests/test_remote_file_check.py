@@ -294,6 +294,17 @@ class PicturesAndText(Case):
         self.refused(self.m.DAMAGED, png()[:-6], "Lift.png", of="cut off")
         self.refused(self.m.DAMAGED, JPG[:22], "Lift.jpg", of="a photo cut off")
 
+    def test_what_stands_after_a_photo(self):
+        """Phones write more whole pictures after the first one, and one maker a small tail with a list of what is in it."""
+        piece = b"\0\0\x01\x0a\x0e\0\0\0Image_UTC_Data1700000000000"
+        tail = lambda piece, long=None: piece + b"SEFH" + struct.pack("<IIHHII", 106, 1, 0, 0x0a01, len(piece), len(piece) if long is None else long) + struct.pack("<I", 24) + b"SEFT"
+        for of, file in (("a second picture", JPG + JPG), ("a gap, then two", JPG + b"\0" * 9 + JPG + JPG), ("a phone's tail", JPG + tail(piece)), ("a picture and the tail", JPG + JPG + tail(piece))):
+            self.fine(file, "Lift.jpg", of=of)
+        for of, more in (("a zip", package()), ("a program", b"MZ" + b"\0" * 90), ("a page", b"<script>alert(1)</script>"), ("a film", b"\0\0\0\x18ftypmp42" + b"\0" * 40), ("after a second picture", JPG + b"PK\x03\x04"),
+                         ("a tail that leaves bytes out", tail(piece, 9)), ("bytes before the tail", b"words" + tail(piece)), ("a tail too long", tail(piece + b"\0" * 20000))):
+            self.refused(getattr(self.m, "BEHIND", "a reason that names what is behind it"), JPG + more, "Lift.jpg", of=of)
+        self.refused(self.m.DAMAGED, JPG + JPG[:20], "Lift.jpg", of="a second picture cut off")
+
     def test_text_is_utf_8(self):
         for name in ("Note.txt", "List.csv"):
             self.refused(self.m.NOT_UTF8, b"a\x00b", name, of="a NUL")

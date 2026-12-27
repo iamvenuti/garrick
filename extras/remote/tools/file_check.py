@@ -73,6 +73,8 @@ class Say(Exception):
 
 # ---------------------------------------------------------------- an Office file
 
+BEHIND = "That picture has something else behind it, such as the film of a live photo. Save it again as a plain picture."
+TAIL_MOST = 16384                   # the small tail that some phones write after a photo
 PROGRAM = (b"MZ", b"\x7fELF", b"\xfe\xed\xfa", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"#!", b"PK\x03\x04", b"PK\x05\x06",
            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"%PDF-", b"Rar!", b"7z\xbc\xaf")
 MAIN = {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml": "xlsx",
@@ -475,21 +477,53 @@ def png(data: bytes) -> None:
             return
 
 
-def jpg(data: bytes) -> None:
+def after_jpg(data: bytes) -> int:
+    """Where the first picture in a JPG ends, by its own markers."""
     at = 2
     while True:
         while data[at:at + 2] == b"\xff\xff":
             at += 1
-        if at + 4 > len(data) or data[at] != 0xff:
+        if at + 2 > len(data) or data[at] != 0xff:
             raise Say(DAMAGED)
-        mark, size = data[at + 1], struct.unpack(">H", data[at + 2:at + 4])[0]
-        if mark == 0xda:
-            break
-        if mark in (0x00, 0xd8, 0xd9) or size < 2:
+        mark = data[at + 1]
+        if mark == 0xd9:
+            return at + 2
+        if mark in (0x00, 0xd8) or 0xd0 <= mark <= 0xd7 or at + 4 > len(data) or struct.unpack(">H", data[at + 2:at + 4])[0] < 2:
             raise Say(DAMAGED)
-        at += 2 + size
-    if b"\xff\xd9" not in data[at:]:
-        raise Say(DAMAGED)
+        at += 2 + struct.unpack(">H", data[at + 2:at + 4])[0]
+        if mark == 0xda:                                            # the picture itself: up to the next marker that is not a part of it
+            m = re.compile(rb"\xff+[^\x00\xd0-\xd7\xff]").search(data, at)
+            if m is None:
+                raise Say(DAMAGED)
+            at = m.start()
+
+
+def phone_tail(data: bytes) -> bool:
+    """Whether these bytes are the small tail that one maker's phones write after a photo: pieces, and a list that accounts for every byte of them."""
+    if not 24 <= len(data) <= TAIL_MOST or data[-4:] != b"SEFT":
+        return False
+    size = struct.unpack("<I", data[-8:-4])[0]
+    top = len(data) - 8 - size
+    if size < 12 or top < 0 or data[top:top + 4] != b"SEFH" or size != 12 + 12 * struct.unpack("<I", data[top + 8:top + 12])[0]:
+        return False
+    at, pieces = 0, sorted((top - back, long) for back, long in (struct.unpack("<II", data[i + 4:i + 12]) for i in range(top + 12, top + size, 12)))
+    for start, long in pieces:
+        if start != at or long < 8 or data[start:start + 2] != b"\0\0":
+            return False
+        at = start + long
+    return at == top
+
+
+def jpg(data: bytes) -> None:
+    """A photo, and what phones write after it: more whole JPGs (the light of an HDR photo, its depth, a small copy) and one maker's small tail."""
+    at = 0
+    while data[at:at + 3] == b"\xff\xd8\xff" or not at:
+        at += after_jpg(data[at:])
+        more = data[at:].lstrip(b"\0")
+        if not more or more.startswith(b"\xff\xd8\xff"):           # padding
+            at = len(data) - len(more)
+    if at < len(data) and not phone_tail(data[at:]):
+        raise Say(BEHIND)
 
 
 def text_of(data: bytes) -> str:

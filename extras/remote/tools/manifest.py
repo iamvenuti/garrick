@@ -35,7 +35,7 @@ MANIFEST = HERE.parent / "manifest.json"
 DISPOSITIONS = ("served", "owner-approval", "at-the-mac", "not-yet", "internal")
 KINDS = ("verb", "skill", "read-tool", "file-tool")
 RELEASES = ("now", "next", "later", "none")
-READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "list_files", "read_file")
+READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file")
 FILE_TOOLS = ("save_file", "upload_link", "file_link")          # a whole file in or out (#1017, #951): off for a connection until the owner turns files on
 WHEN = {"now": "now", "next": "in the next release", "later": "in a later release"}
 

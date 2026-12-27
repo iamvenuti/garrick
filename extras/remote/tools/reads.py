@@ -10,7 +10,7 @@ and the service never holds that module (the writes run as processes of their ow
 * A chat that has named no zone yet reads the library and Garrick's docs, from a read server that opens nothing else
   (`--public`). `places` asks it which zone. Everything else it asks for gets that same question.
 * A zone, project, thread or record id in a request is checked against the Session first, and the check fails
-  closed. A zone named outright outside the reach gets `new_context_required`. A project, thread or id
+  closed. A zone that the connection does not hold gets `new_context_required`, as a name that is no zone does. A project, thread or id
   outside the reach gets the words Ask uses for a place that is not there, and nothing about it changes any count.
 * `note-read` and Ask's `propose` are not here.
 * Each answer carries a handle that the Session mints, and each request that carries one is checked.
@@ -250,8 +250,8 @@ class Reads:
 
     def find_place(self, place):
         """(zone, the full name of the place, "") for the one place in the reach that a name stands for, else
-        (None, None, a refusal dict, or the words for a place that is not there). A zone named outright
-        outside the reach is `new_context_required`. A project or a thread outside the reach is a place that is not
+        (None, None, a refusal dict, or the words for a place that is not there). A zone this connection does not hold gets the
+        words of a name that is no zone. A project or a thread outside the reach is a place that is not
         there, whatever the zone: only the zones of the reach are ever asked."""
         bits = [b.strip() for b in str(place or "").split("/") if b.strip()]
         if not bits:
@@ -264,8 +264,12 @@ class Reads:
             return None, None, common.choose_zone_refusal(self.session)
         if first is not None and common.elsewhere(self.session, first):
             return None, None, common.change_zone_refusal()
+        if first not in self.session.names():                        # a zone it does not hold is a name like any other: nothing tells that it is there
+            first = None
+        if first is None and len(bits) == 3:
+            return None, None, common.reach_refusal(self.session, bits[0])
         if first is not None and not self.session.zone_allowed(first, False):
-            return None, None, common.reach_refusal()
+            return None, None, common.refusal(common.NEW_REACH, WRITE_ONLY % first)
         found = set()
         for z in self.reach_zones():
             rows = self.projects(z)
@@ -299,12 +303,12 @@ class Reads:
         handle is good for asking again with the zone's name. A connection that only reads lists all of its zones, or the one it names."""
         if zone:
             z = self.zone_named(zone)
-            if z is None:
-                return common.said(common.no_such_zone(self.session, zone))
+            if z not in self.session.names():
+                return common.reach_refusal(self.session, zone)
             if z not in NOT_ZONES and z == self.session.zone and self.session.zone_allowed(z, True) and not self.session.zone_allowed(z, False):
                 return {"text": self.zone_note() + "\n\n" + WRITE_ONLY % z}
             if z in NOT_ZONES or not self.session.zone_allowed(z, False):
-                return common.reach_refusal()
+                return common.reach_refusal(self.session, zone)
             zones = [z]
         elif common.nowhere(self.session):
             return {"text": common.ask_zone(self.session)}
@@ -365,8 +369,9 @@ class Reads:
                 return why
             zones, args["place"] = [zone], full
         want = self.kinds(args.get("kind"))
+        only = self.only_public() if zones == [PUBLIC] else ""
         if want == []:
-            return {"text": "0 records returned."}
+            return {"text": only + "0 records returned."}
         try:
             most = max(1, min(MOST_SEARCH, int(limit or LIMIT)))
         except (TypeError, ValueError):
@@ -400,7 +405,13 @@ class Reads:
         for (z, block), head_line, said in zip(picked, heads, revise.linked(self.ws, paths)):
             lines += [head_line] + block[1:] + (["    " + said] if said else [])
         extra = " " + INDEX_DOWN if INDEX_DOWN in notes else ""
-        return common.seen_in({"text": head + extra + ("\n" + "\n".join(lines) if lines else "")}, [(z if z != PUBLIC else KNOWLEDGE, "") for z in zones])
+        return common.seen_in({"text": only + head + extra + ("\n" + "\n".join(lines) if lines else "")}, [(z if z != PUBLIC else KNOWLEDGE, "") for z in zones])
+
+    def only_public(self) -> str:
+        """The line that opens a search which looked in no zone: what it left out, and what to do about it (#1014)."""
+        if self.session.zone:
+            return WRITE_ONLY % self.session.zone + " This looked in the library and Garrick's docs only.\n"
+        return "This chat has no zone yet, so this looked in the library and Garrick's docs only. %s\n" % common.ask_zone(self.session)
 
     @staticmethod
     def public_kinds(want) -> list:

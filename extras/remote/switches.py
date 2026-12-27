@@ -36,6 +36,12 @@ ROWS: List[Dict[str, Any]] = [
 
 FILE, LOCK, GRANTS = "switches.json", "switches.lock", "auth.json"
 NOT_FOR = "This is not for a connection that only reads."
+ONLY_FOR = "This is only for a connection that only reads."
+
+
+def not_for(line: Dict[str, Any]) -> str:
+    """Why a switch cannot be on for a connection of another kind than its `kinds`."""
+    return NOT_FOR if "write" in line["kinds"] else ONLY_FOR
 
 
 def _state():
@@ -139,4 +145,4 @@ def put(grant_id: Any, key: Any, on: Any, root=None) -> bool:
 def shown(grant: Dict[str, Any], root=None) -> List[Dict[str, Any]]:
     """The rows of one connection's card: each switch, whether it is on, and why it cannot be turned on, or ""."""
     return [{"key": line["key"], "title": line["title"], "detail": line["detail"], "on": on(grant.get("id"), line["key"], root),
-             "cannot": "" if kind_of(grant) in line["kinds"] else NOT_FOR} for line in ROWS]
+             "cannot": "" if kind_of(grant) in line["kinds"] else not_for(line)} for line in ROWS]

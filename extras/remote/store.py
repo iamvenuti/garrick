@@ -426,13 +426,17 @@ def carry(gid: str, marks: Dict[str, str], now: Optional[float] = None) -> bool:
         day = today(now)
         write = day if "write" in g.get("classes", ()) and g.get("kind") != READER else ""
         zones = dict(g.get("zones") or {})
-        for zone, marker in marks.items():                     # an entry from when the zone was walled stood for nothing while it is open: this one takes its place
-            zones[zone] = {"read": day, "write": write, "marker": "", "open_marker": marker, "several": True}
+        for zone, marker in marks.items():
+            old = zones.get(zone)
+            if isinstance(old, dict) and old.get("marker") == marker and old.get("read") and (old.get("write") or not write):
+                zones[zone] = dict(old, several=True)          # turned on with the notice while it was walled, and nothing is added: that yes stands
+            else:
+                zones[zone] = {"read": day, "write": write, "marker": "", "open_marker": marker, "several": True}
         g["zones"], g["carried"] = zones, day
         return True
 
 
-def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] = None, marker: str = "", held=None, opened: bool = False) -> bool:
+def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] = None, marker: str = "", held=None, opened: bool = False, settled: bool = True) -> bool:
     """Turn a zone's reads and writes on or off for a grant, with the day of the change and the marker of the zone's folder. Both off takes
     the zone out. Turning a zone on needs a marker: without one nothing is stored and False comes back. An earlier entry whose marker is
     not this one belongs to another folder, so it counts for nothing and the days start again. `opened` says that the zone is open, so that
@@ -449,7 +453,8 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
             return False
         if (read or write) and g.get("kind") == READER and write:
             return False                                       # a reader never writes
-        g["carried"] = g.get("carried") or today(now)          # the owner has set this connection's zones: nothing is carried over to it later
+        if settled:                                            # False while the zones it had before 0.110.0 are still to come
+            g["carried"] = g.get("carried") or today(now)      # the owner has set this connection's zones: nothing is carried over to it later
         if g.get("kind") != READER:
             g["walled_zone"] = ""                              # the one zone for life that an older Garrick kept here: it holds nothing now
             for name, entry in list(g["zones"].items()):

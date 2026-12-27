@@ -46,7 +46,7 @@ DOCS = "docs"
 HANDLE_SECONDS = 12 * 3600
 HANDLE_WORDS = "That chat belongs to an earlier setting. Start a new chat."
 NEW_CONTEXT_REQUIRED = "new_context_required"          # the machine code a client may match; its spoken sentence says reach
-NEW_CONTEXT_SAY = "That is outside what this connection may reach. The owner sets that at the Mac."
+NEW_CONTEXT_SAY = "This connection holds no zone of that name. The owner turns zones on at the Mac, in Settings, Remote access."
 
 
 def _sib(name: str):
@@ -231,24 +231,75 @@ def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, Any]:
     return {"readable": frozenset({KNOWLEDGE, DOCS}), "writable": frozenset(), "classes": classes, "marks": (), "held": held, "walls": walls}
 
 
+SETTLED = 2.0           # seconds since the last save of `System/context.md`, before its list of zones is taken as whole
+NOT_READ = "Garrick could not read the list of zones just now, so nothing was changed. Try again in a moment."
+NOT_MARKED = "The folder of %s could not be read, and this connection had that zone before the update, so nothing was changed. Make the folder readable, then try again."
+
+
+def _stamp(ws: Path):
+    """What tells one save of the list of zones from another, or None where it cannot be read or was saved a moment ago: a file that is being
+    written can show fewer zones than it has, or an open one as walled, and nothing in the text says so."""
+    try:
+        st = os.stat(str(Path(ws).joinpath(*_lib(ws).CONTEXT_FILE)))            # the file that the workspace's own zone function reads
+    except (OSError, AttributeError, TypeError):
+        return None
+    return None if 0 <= time.time() - st.st_mtime < SETTLED else (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def no_folder(ws: Path, zone: str) -> bool:
+    """Whether there is surely no folder of this name: nothing at all is there, or a file. A folder that cannot be looked at, and a link to a disk
+    that is away, are not that."""
+    try:
+        st = os.lstat(str(Path(ws) / "Zones" / str(zone)))
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return True
+    except OSError:
+        return False
+    return not (stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode))
+
+
+def to_carry(ws: Path):
+    """({open zone: marker}, "") for the zones that connections from before 0.110.0 reach now, or ({}, why it cannot be said yet). A zone in the list
+    with no folder holds nothing, and one on a disk that keeps no creation time can never be turned on: each is left out and holds up nothing."""
+    before = _stamp(ws)
+    now = zones(ws)
+    if not now or before is None or before != _stamp(ws):
+        return {}, NOT_READ
+    marks = {}
+    for zone in (z["zone"] for z in now if not z["walled"]):
+        mark = zone_marker(ws, zone)
+        if mark:
+            marks[zone] = mark
+        elif not (no_folder(ws, zone) or keeps_no_birth_time(ws, zone)):
+            return {}, NOT_MARKED % zone
+    return marks, ""
+
+
 def carry_over(ws: Path, gid: str = "") -> int:
     """Give each connection from before 0.110.0 an entry for each open zone it reaches at this moment, with the write it has today, once (#1014).
     How many connections got theirs. `gid` names one; without it, every one that has not had it.
 
     The service does it when it starts and Settings when it is read, and a request of a connection that has not had it does it first, so no
     connection is without its zones for a moment in which it is asked. All of one connection is one write, with the note that it was done
-    (`carried`), under the store's lock: a stop leaves all of it or none, and of two processes the second finds it done. When the zones cannot
-    be read, or one of them cannot be marked, nothing is written for that connection and the next look tries again. A connection made since is
+    (`carried`), under the store's lock: a stop leaves all of it or none, and of two processes the second finds it done. While something is in the
+    way (`to_carry`: a list that is empty, not read whole or saved a moment ago, a folder that is there and cannot be read), nothing is written
+    and the next look tries again. A list that is read and has no open zone to give is an answer: it is noted as done, with no entry, so a zone
+    opened later does not come by itself. A connection made since is
     born with the note, and one that an older Garrick makes later has none, so it gets its zones as that Garrick told its owner."""
     store = _sib("store")
     waiting = [g for g in store.uncarried() if not gid or g == gid]
     if not waiting:
         return 0
-    now = zones(ws)
-    marks = {z["zone"]: zone_marker(ws, z["zone"]) for z in now if not z["walled"]}
-    if not now or not all(marks.values()):
+    marks, why = to_carry(ws)
+    if why:
         return 0
     return sum(1 for g in waiting if store.carry(g, marks))
+
+
+def carry_waits(ws: Path, gid: str) -> str:
+    """Why this connection still waits for the zones it reached before 0.110.0, or "": they can be given now, or they were. Until then
+    the owner turns no zone on for it, because that would mark it as done (settings_actions._zone)."""
+    return to_carry(ws)[1] if gid in _sib("store").uncarried() else ""
 
 
 WRITE_TOOLS = ("save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end")   # the tools a connection that only reads does not list and is refused

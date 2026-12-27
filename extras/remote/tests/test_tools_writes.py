@@ -83,7 +83,7 @@ class TestPrepare(WritesCase):
         for zone in ("Personal", "personal"):
             out = self.w.prepare("todo-add", zone, text="x")
             self.assertEqual(common.NEW_REACH, out["error"])
-            self.assertIn("reach", out["say"])
+            self.assertEqual(common.REACH_SAY, out["say"])
         self.assertEqual([], list(self.w.store.all()))
 
     def test_a_read_only_grant_cannot_prepare_a_write(self):
@@ -91,7 +91,7 @@ class TestPrepare(WritesCase):
         self.assertEqual(common.NEW_REACH, w.prepare("todo-add", "Work", text="x")["error"])
 
     def test_a_zone_that_does_not_exist(self):
-        self.assertEqual({"text": common.NO_ZONE}, self.w.prepare("todo-add", "Nowhere", text="x"))
+        self.assertEqual(common.reach_refusal(), self.w.prepare("todo-add", "Nowhere", text="x"))
 
     def test_no_field_the_model_could_use_to_confirm_or_aim_is_taken(self):
         for field in ("confirm", "file", "key", "destination", "op", "via", "keys"):
@@ -829,7 +829,7 @@ class TestWhatIsSentAndKept(WritesCase):
         from tools import register
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
-        self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
+        self.assertEqual(["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
                           "session_preview", "session_start", "session_list", "session_end", "save_file", "upload_link", "file_link"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)

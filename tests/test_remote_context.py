@@ -22,6 +22,8 @@ class Case(RemoteCase):
     def setUp(self):
         super().setUp()
         self.ctx = mod("context")
+        was, self.ctx.SETTLED = self.ctx.SETTLED, 0             # the fixture writes the list of zones a moment before each look
+        self.addCleanup(setattr, self.ctx, "SETTLED", was)
         self.act = mod("settings_actions")
         self.turn_on()
 
@@ -470,7 +472,7 @@ class Handles(Case):
 
     def test_the_machine_code_and_the_spoken_words(self):
         self.assertEqual(self.ctx.NEW_CONTEXT_REQUIRED, "new_context_required")
-        self.assertIn("reach", self.ctx.NEW_CONTEXT_SAY)
+        self.assertIn("holds no zone of that name", self.ctx.NEW_CONTEXT_SAY)
         self.assertNotIn("context", self.ctx.NEW_CONTEXT_SAY.lower())
 
 

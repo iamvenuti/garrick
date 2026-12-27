@@ -36,7 +36,7 @@ from fixtures import project_hub, thread_note, write  # noqa: E402
 sys.path.insert(0, str(EXTRA))
 from tools import manifest  # noqa: E402
 
-READS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
+READS = ["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file"]
 WRITES = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end"]
 
 

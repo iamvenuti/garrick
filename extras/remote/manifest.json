@@ -576,6 +576,13 @@
    "reason": ""
   },
   {
+   "name": "browse",
+   "kind": "read-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": ""
+  },
+  {
    "name": "list_files",
    "kind": "read-tool",
    "disposition": "served",

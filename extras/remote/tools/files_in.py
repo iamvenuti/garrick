@@ -113,7 +113,7 @@ class Coming:
 
     def begin(self, op, zone, digest, about) -> dict:
         """The record of a save that waits for its file or runs, in the form every operation has. The caller holds its lock."""
-        rec = self.w.record(op, VERB, zone, {}, digest, {"would": "Save a file."})
+        rec = self.w.record(op, VERB, zone, {"place": about["place"]}, digest, {"would": "Save a file."})
         rec.update(state="running", started=time.time(), file=about)
         rec.pop("would")
         self.store.write(op, rec)
@@ -218,7 +218,7 @@ class Coming:
         link = file_links.Link(file_links.IN, self.session, zone, self.session.new_handle(), place=parts)
         self.store.tidy()
         with self.store.locked(link.id):                            # the record first: a link that works always has one
-            rec = self.w.record(link.id, VERB, zone, {}, writes.payload_hash(VERB, zone, {"place": parts, "link": link.id}), {"would": "Save a file."})
+            rec = self.w.record(link.id, VERB, zone, {"place": parts}, writes.payload_hash(VERB, zone, {"place": parts, "link": link.id}), {"would": "Save a file."})
             rec.pop("would")
             rec.update(state="waiting", file={"place": parts}, receipt={"ok": False, "say": WAITING})
             self.store.write(link.id, rec)

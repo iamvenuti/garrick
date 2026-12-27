@@ -374,6 +374,15 @@ class ASave(Way):
         self.assertEqual(("Work", "Acme Review/Threads/Pricing/Quote.xlsx", self.head()), (entry["zone"], entry["file"], entry["commit"]))
         self.assertIn("Quote.xlsx", self.list()["text"])
 
+    def test_a_saved_file_and_a_refused_one_are_in_the_list_of_changes(self):
+        self.done()
+        (self.work / ".git" / "MERGE_HEAD").write_text(self.head() + "\n")
+        self.assertFalse(self.end(self.give("Second.xlsx")).get("saved"))
+        text = self.call(self.srv, "status", {}, self.h)["text"]
+        where = " | a file | %s | " % PLACE.split("/", 1)[1]
+        self.assertRegex(text, re.escape(where) + "saved")
+        self.assertRegex(text, re.escape(where) + "not saved")
+
     def test_the_same_request_again_is_the_same_file(self):
         op = uuid.uuid4().hex
         first, again = self.done(op=op), self.give(op=op)

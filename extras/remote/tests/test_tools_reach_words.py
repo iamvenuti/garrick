@@ -23,7 +23,6 @@ class ReachWords(unittest.TestCase):
     def test_the_code_and_the_sentence_are_contexts(self):
         self.assertEqual(self.constant("NEW_CONTEXT_REQUIRED"), common.NEW_REACH)
         self.assertEqual(self.constant("NEW_CONTEXT_SAY"), common.REACH_SAY)
-        self.assertEqual(common.REACH_SAY, common.WRITE_REACH_SAY)
 
     def test_the_handle_words_are_contexts(self):
         self.assertEqual(self.constant("HANDLE_WORDS"), common.NEW_CHAT_SAY)

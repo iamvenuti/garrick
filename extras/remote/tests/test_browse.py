@@ -224,6 +224,12 @@ class ByTheChat(Browsing):
         for name in ("AGENTS.md", "Agents.local.md", "CLAUDE.md", "claude .md", "ＡＧＥＮＴＳ.md", "Claudette.md", "agents list.md", "a.agents.md", "Notes.md"):
             self.assertEqual(lib.is_instruction_name(name), browse.instruction(name), name)
 
+    def test_a_project_and_one_part_too_many_is_a_place_that_is_not_there(self):
+        for place in ("Acme Review/Pricing/raw", "acme review/Pricing/Sources", "Acme Review/Nowhere/x"):
+            self.assertEqual({"text": common.NOT_THERE}, self.look(place), place)
+        for place in ("Vault/Cellar/Rack", "Attic/Cellar/Rack", "Birch/Lease/x"):                          # a zone's name, held or not, and a project of another zone
+            self.assertIn("holds no zone of that name", self.look(place).get("say", ""), place)
+
     def test_a_zone_that_is_not_held_and_a_name_that_is_none_get_one_answer_for_every_form_of_place(self):
         forms = ("%s", "%s/", " %s ", "%s/Knowledge", "%s/knowledge", " %s / Knowledge ", "%s/Meetings", "%s/meetings", "%s/Cellar", "%s/Acme Review",
                  "%s/Cellar/Rack", "%s/Knowledge/Notes", "%s/Meetings/Notes", "%s~f-0011", "%s/Cellar~f-0011")

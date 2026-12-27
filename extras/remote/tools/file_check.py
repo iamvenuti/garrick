@@ -109,6 +109,7 @@ WEB = re.compile(WEB_START.pattern + r"[^\s\\]+\Z")
 SHEET = r"""(?:'(?:[^'\[\]/\\:*?]|'')+'|[^'!\[\]/\\:*?"<>|\#]+)"""
 PLACE = re.compile(r"""\#?(?:%s!)?(?:(?ai:\$?[A-Z]{1,3}\$?[0-9]{1,7}(?::\$?[A-Z]{1,3}\$?[0-9]{1,7})?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]{1,7}:\$?[0-9]{1,7})|[^\W\d][\w.]*|\#REF!)\Z""" % SHEET)
 MARK = re.compile(r"[^\[\]/\\:<>\x00-\x1f]*\Z")                       # a bookmark of a document, which may be called as its heading is
+SHEETS = re.compile(r"(?i)'(?!(?:[a-z]|file|https?|ftps?|sftp|smb|cifs|afp|nfs|davs?|webdavs?|data|javascript):)[^\[\]/\\:]+:[^\[\]/\\:]+'\Z")   # 'Jan 2026:Mar 2026', and no disk or address
 ELSEWHERE = re.compile(r"""(?://|\\|:/)[^\s"']*!""")                 # a path before a sheet or a name, with no quotes
 BOOK_SHEET = re.compile(r"""(?:'(?:[^']|'')*'|(?!:)[^\s"'(),;+*/&=<>^{}\[\]-]*)![\w$'\#]""")
 NOT_CLOSED = re.compile(r"""[\[\]/\\:][^!\r\n]{0,400}'\s*[!\#]|\][^\s"'(),;+*&=<>^-]{0,400}!""")
@@ -262,13 +263,16 @@ def formula(text: str, cell: bool = False, named: bool = False) -> None:
 
 def other_book(text: str, whole: bool, named: bool, words: bool) -> bool:
     """Whether it names a sheet of another file. No sheet's name holds a bracket, a slash of either kind or a colon, and a bracket that a sheet follows is a workbook, but for
-    [1], which is a number in the file's own list, and that list is refused. A bracket of a table has no sheet behind it."""
+    [1], which is a number in the file's own list, and that list is refused: with a slash before it, it is the end of a path. One colon is a range over
+    sheets, 'Jan 2026:Mar 2026'. A bracket of a table has no sheet behind it."""
     if not whole and NOT_CLOSED.search(text):
         return True
     asks = re.search(r"(?i)(?<![\w.])INDIRECT\s*\(", text)
     for m in QUOTED.finditer(text):
         said, after = m.group(), text[m.end():m.end() + 400]
-        if said[0] == "'" and re.search(r"[/\\:]" if named else r"[\[\]/\\:]", said) and (whole and not words or re.match(r"\s*[!#]|\.\$?[A-Za-z]", after)):
+        if said[0] == "'" and re.search(r"[/\\:]" if named else r"[\[\]/\\:]", said) and not (SHEETS.match(said) and after[:1] == "!") and (whole and not words or re.match(r"\s*[!#]|\.\$?[A-Za-z]", after)):
+            return True
+        if said[0] == "[" and not words and text[max(m.start() - 1, 0):m.start()] in ("/", "\\") and BOOK_SHEET.match(after):
             return True
         if said[0] == "[" and not named and not re.match(r"\[[0-9]+\]\Z", said):
             table = m.start() and re.match(r"[\w.]", text[m.start() - 1])               # with a space behind it: where two ranges meet

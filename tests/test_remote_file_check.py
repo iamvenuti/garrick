@@ -276,7 +276,8 @@ class AnOfficeFile(Case):
 
     OTHER_BOOKS = (r"'\\host.example\share\[b.xlsx]S'!A1", "'file:///x/[b.xlsx]S'!A1", "'https://a.example/[b.xlsx]S'!A1", "'smb://host.example/s/[b.xlsx]S'!A1", "'/Volumes/x/[b.xlsx]S'!A1", "'[b.xlsx]S'!A1",
                    "[b.xlsx]S!A1", "SUM(1,[b.xlsx]S!A1:B2)", "[b.xlsx]!Total", "[b.xlsx] S!A1", "[b.xlsx]'S'!A1", r"'C:\x\b.xlsx'!Total", r"C:\x\[b.xlsx]S!A1", r"\\host.example\share\b.xlsx!Total",
-                   "'file:///etc/hosts'#$Sheet1.A1", "'It''s/[b.xlsx]S'!A1", 'INDIRECT("\'[b.xlsx]S\'!A1")', r"""INDIRECT("'\\host.example\s\[b.xlsx]S'!A1")""", "T['#x]+'file:///x/[b.xlsx]S'!A1")
+                   "'file:///etc/hosts'#$Sheet1.A1", "'It''s/[b.xlsx]S'!A1", 'INDIRECT("\'[b.xlsx]S\'!A1")', r"""INDIRECT("'\\host.example\s\[b.xlsx]S'!A1")""", "T['#x]+'file:///x/[b.xlsx]S'!A1",
+                   r"\\host.example\share\[1]S!A1", "https://a.example/[1]S!A1", r"C:\x\[1]S!A1", "SUM(/Volumes/x/[1]S!A1)", "'C:b.xlsx'!A1", "'smb:host'!A1", "'Jan 2026:Mar 2026'#$S.A1", "'[1]Jan 2026:Mar 2026'!A1")
 
     def test_a_formula_that_names_another_workbook(self):
         for text in self.OTHER_BOOKS:
@@ -288,7 +289,7 @@ class AnOfficeFile(Case):
             self.refused(self.m.OUTSIDE, sheet(tag % "'file:///x/[b.xlsx]S'!A1"), of=tag)
 
     def test_ordinary_formulas(self):
-        for text in ("SUM(A1:B2)/C1", "Sheet2!A1", "'My Sheet'!$A$1:$B$2", "'It''s here'!A1+'a & b (2)'!B2", "SUM(Jan:Dec!A1)", "SUM(Table1[Column])", "Table1[[#This Row],[Net price]]*Table1[@Qty]", "[@Qty]*[@[Net price]]",
+        for text in ("SUM(A1:B2)/C1", "Sheet2!A1", "'My Sheet'!$A$1:$B$2", "'It''s here'!A1+'a & b (2)'!B2", "SUM(Jan:Dec!A1)", "SUM('Jan 2026:Mar 2026'!B2)", "[@Qty]/[@Price]", "AVERAGE('It''s 1:Week 2'!A1:B2)", "SUM(Table1[Column])", "Table1[[#This Row],[Net price]]*Table1[@Qty]", "[@Qty]*[@[Net price]]",
                      "SUM(Table1[[#Headers],[a]:[b]])", "Table1[Col'[1']]+1", "Table1[a]/Sheet2!B1", "Table1[a]*'My Sheet'!B1", "Table1[a] Sheet2!B:B", "[0]!Total", "XLOOKUP(A1,Table1[a],Table1[b])", "A1#", "SUM(Sheet2!A1#)",
                      'IF(A1="a/b [c]!","https://x: \\\\y","it\'s")', 'TEXT(A1,"dd/mm/yyyy hh:mm")', 'INDIRECT("\'"&A1&"\'!B2")', 'INDIRECT("Table1[a]")', "#REF!+Sheet1!#REF!", "{1,2;3,4}", "A1:INDEX(B:B,3)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)",
                      "'Caff\u00e8 1.2'!A1", "SUM('My Sheet'!A:A)-SUM(Table1[a])", "1/2*(3-4)^2&\"!\""):

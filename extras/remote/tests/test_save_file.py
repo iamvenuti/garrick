@@ -126,9 +126,12 @@ class WhoMay(Way):
             self.nothing(out)
 
     def test_not_in_another_walled_zone(self):
-        out = self.nothing(self.give(place="Personal/Birch/Entry"))
-        self.assertEqual("", git(self.root / "Zones" / "Personal", "status", "--porcelain"))
-        self.assertNotIn("Entry", json.dumps(out))
+        self.assertTrue((self.root / "Zones" / "Personal" / "Birch Entry" / "Threads" / "Market Sizing").is_dir(), "the place is not there: this proves nothing")
+        for place in ("Personal/Birch Entry/Market Sizing", "Birch Entry/Market Sizing", "Market Sizing"):
+            out = self.nothing(self.give(place=place))
+            self.assertEqual("", git(self.root / "Zones" / "Personal", "status", "--porcelain"))
+            for word in ("Birch", "Market", "Personal"):
+                self.assertNotIn(word, out["say"] if "say" in out else out["text"], place)
 
     def test_what_the_owner_turns_off_while_a_save_waits_counts(self):
         pa, _ = file_save.load(self.root)
@@ -248,6 +251,17 @@ class NothingIsLeft(Way):
         out = self.nothing(self.give())
         self.assertIn(out["say"], (pa.wall_refusal(self.root), run_op.WALL_SAYS))
         self.assertIn("A wall holds some material back", out["say"])
+
+    def test_the_real_wall_check_reads_a_text_and_lets_an_ordinary_file_through(self):
+        _, lib = file_save.load(self.root)
+        hook = self.work / ".git" / "hooks" / "pre-commit"
+        hook.write_text(lib.wall_hook_texts()["pre-commit"])
+        hook.chmod(0o755)
+        for name, text in (("Notes.txt", "See `Zones/Personal/Birch Entry/Birch Entry.md` for the terms.\n"), ("Notes.csv", "a,[[Birch Entry/Birch Entry]]\n")):
+            with self.subTest(name):
+                out = self.nothing(self.give(name, text.encode()), "A wall holds some material back")
+                self.assertNotIn("Birch", json.dumps(out))
+        self.assertEqual("Quote.xlsx", self.done()["file"])
 
     def test_a_hook_that_refuses_for_another_reason(self):
         stand_in_hook(self.work, "echo 'the secret words of a hook' >&2\nexit 1\n")

@@ -140,6 +140,42 @@ class AnOpenZoneNeedsAnEntry(Entries):
             self.assertEqual({}, self.why(gid))
             self.wall("Home", False)
 
+    def test_a_list_of_zones_read_half_saved_drops_no_entry_and_grants_nothing_meanwhile(self):
+        path = self.root / "System" / "context.md"
+        whole = path.read_text()
+        row = next(ln for ln in whole.splitlines(True) if ln.startswith("| Home |"))
+        for half in (whole[:whole.index("| Home |")], whole.replace(row, "| Home | The ho"), whole.replace(row, "")):
+            gid = self.fresh()
+            for zone in ("Work", "Home"):
+                self.assertTrue(self.zone(gid, zone, read=True)["ok"])
+            with unittest.mock.patch.object(self.ctx, "SETTLED", 60):
+                path.write_text(half)
+                self.assertNotIn("Home", self.held_names(gid))
+                self.assertFalse(self.rows(gid).get("Home", (False, False))[0])
+                self.assertNotIn("Home", str(self.ctx.reach_of(self.root, self.store.get_grant(gid))["held"]))
+                path.write_text(whole)
+                self.assertEqual(["Home", "Work"], self.held_names(gid))
+            path.write_text(half)                                                                          # saved for good: now it goes
+            self.assertNotIn("Home", self.held_names(gid))
+            path.write_text(whole)
+            self.assertNotIn("Home", self.held_names(gid))
+
+    def test_a_change_in_settings_on_a_half_saved_list_drops_no_old_entry(self):
+        path = self.root / "System" / "context.md"
+        whole = path.read_text()
+        gid = self.fresh()
+        self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
+        with self.store.txn() as db:
+            del db["grants"][gid]["zones"]["Vault"]["several"]                                             # the one zone of an older Garrick
+        with unittest.mock.patch.object(self.ctx, "SETTLED", 60):
+            path.write_text("".join(ln for ln in whole.splitlines(True) if not ln.startswith("| Vault |")))
+            out = self.zone(gid, "Work", read=True)
+            self.assertEqual((False, self.ctx.NOT_READ), (out["ok"], out["say"]))
+            path.write_text(whole)
+            self.assertEqual(["Vault"], self.held_names(gid))
+            self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
+        self.assertEqual(["Vault", "Work"], self.held_names(gid))
+
     def test_the_reach_is_the_same_with_and_without_the_reason(self):
         for kind, classes in (("", ("read", "write")), ("reader", ("read",))):
             gid = self.fresh("Phone", kind, classes)

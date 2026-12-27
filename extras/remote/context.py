@@ -310,8 +310,12 @@ READER_PLACES = "The projects and threads this connection may reach, with their 
 
 def _gone(ws: Path, grant: Optional[Dict[str, Any]]) -> bool:
     """Take out the entries of a grant that can never count again: for a zone the workspace no longer has, and for one turned on while it was open
-    that is walled now. Nothing goes when the zone list cannot be read. True when something went."""
+    that is walled now. Nothing goes when the zone list cannot be read, or was saved a moment ago: one read half saved lacks zones and shows open ones as
+    walled (`_stamp`). Such an entry reaches nothing meanwhile (`_live`), and the next look takes it out. True when something went."""
+    before = _stamp(ws)
     known = {z["zone"]: z["walled"] for z in zones(ws)}
+    if before is None or before != _stamp(ws):
+        return False
     held = (grant or {}).get("zones") or {}
     if not known or not (any(z not in known or (known[z] and was_open(e)) for z, e in held.items())
                          or any(not known.get(z) for z in _sib("store").went_walled(grant))):

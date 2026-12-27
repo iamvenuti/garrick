@@ -224,6 +224,18 @@ class ByTheChat(Browsing):
         for name in ("AGENTS.md", "Agents.local.md", "CLAUDE.md", "claude .md", "ＡＧＥＮＴＳ.md", "Claudette.md", "agents list.md", "a.agents.md", "Notes.md"):
             self.assertEqual(lib.is_instruction_name(name), browse.instruction(name), name)
 
+    def test_a_zone_that_is_not_held_and_a_name_that_is_none_get_one_answer_for_every_form_of_place(self):
+        forms = ("%s", "%s/", " %s ", "%s/Knowledge", "%s/knowledge", " %s / Knowledge ", "%s/Meetings", "%s/meetings", "%s/Cellar", "%s/Acme Review",
+                 "%s/Cellar/Rack", "%s/Knowledge/Notes", "%s/Meetings/Notes", "%s~f-0011", "%s/Cellar~f-0011")
+        reader = self.server(self.grant("Reader", ("Work", "Home"), ("read",), "reader"))
+        for srv, h in ((self.srv, self.h), (self.srv, self.chat(self.srv)), (reader, self.chat(reader))):
+            for form in forms:
+                for how in (str, str.lower):
+                    for offset in (None, 20):
+                        real, made_up = (self.call(srv, "browse", dict({"place": form % how(z)}, **({"offset": offset} if offset else {})), h) for z in ("Vault", "Attic"))
+                        self.assertEqual(str(made_up).replace("Attic", "Vault").replace("attic", "vault"), str(real), form)
+            self.assertIn("Knowledge", self.call(srv, "browse", {"place": "Work/Knowledge"}, h)["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

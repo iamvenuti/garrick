@@ -113,9 +113,12 @@ class TheRecord(Recent):
         self.assertEqual(set(), set(manifest.served_verbs(manifest.load())) - set(recent.KINDS) - {"check-name"})
 
 
-    def test_a_rename_and_a_move_keep_the_place_it_had(self):
-        for verb in ("rename", "move"):
-            self.assertEqual("Acme Review/Pricing", recent.where_of(verb, {"project": "Acme Review", "thread": "Pricing", "to": "Rates"}))
+    def test_a_rename_is_named_by_its_receipt_and_its_preview_is_not_kept(self):
+        made = self.call(self.srv, "prepare", {"verb": "rename", "zone": "Work", "project": "Acme Review", "thread": "Pricing", "to": "Rates"}, self.h["Work"])
+        self.call(self.srv, "execute", {"operation_id": made["operation_id"], "confirmation": made["confirmation"]}, self.h["Work"])
+        self.assertTrue(self.finished(self.srv, made["operation_id"], self.h["Work"])["saved"])
+        self.assertEqual("", next(iter(self.ops().all()))["where"])
+        self.assertRegex(self.lines()[0], r"^a rename \| Renamed .*Pricing.* to .*Rates.* \| saved$")
 
 
 class TheWalls(Recent):

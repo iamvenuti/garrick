@@ -46,12 +46,12 @@ def line(when: float, kind: str, where: str, state: str) -> str:
 
 
 def where_of(verb: str, f: dict, file: str = "") -> str:
-    """The place of a change, from its fields: names the connection sent itself, kept with the record. Never the words of a note or a line,
-    and of a rename or a move the place it had, not the new one: what a preview showed is not kept once there is a receipt."""
+    """The place of a change, from its fields: names the connection sent itself, kept with the record. Never the words of a note or a line.
+    Nothing of a rename or a move: what a preview showed is not kept once there is a receipt, and the receipt names both places (`place_said`)."""
     if file:                                                                    # a note known by its id: the folder it lies in
         bits = file.split("/")
         return "/".join((bits[0], bits[2])) if len(bits) > 3 and bits[1] == "Threads" else bits[0]
-    if verb == "undo":
+    if verb in ("undo", "rename", "move"):
         return ""
     place = [f.get("project"), f.get("thread")]
     if verb == "new-project":
@@ -61,6 +61,12 @@ def where_of(verb: str, f: dict, file: str = "") -> str:
     elif verb.startswith("todo-"):
         place = [f.get("target") or "the Todo list"]
     return "/".join(str(p) for p in place if isinstance(p, str) and p)
+
+
+def place_said(rec: dict) -> str:
+    """The place of a change that is listed: the one kept with it, or for a rename and a move the first sentence of the receipt."""
+    said = str((rec.get("receipt") or {}).get("say") or "") if rec.get("verb") in ("rename", "move") and rec.get("state") == "saved" else ""
+    return str(rec.get("where") or "") or said.split(". ")[0].rstrip(".")[:200]
 
 
 def folder_of(session, zone: str) -> str:
@@ -109,7 +115,7 @@ def answer(w, now: float) -> dict:
         state, commit = str(now_is.get("state") or "unknown"), str(now_is.get("commit") or "")
         if state == "saved" and len(commit) >= 7 and any(sha.startswith(commit) for sha in gone):
             state = "undone"
-        rows.append(line(when, str(rec.get("verb") or ""), rec.get("where") or "", state))
+        rows.append(line(when, str(rec.get("verb") or ""), place_said(rec), state))
     head = HEAD % (here, DAYS, datetime.date.fromtimestamp(since).isoformat()) + (MANY % MOST if len(mine) > MOST else "")
     out = [head] + (rows or [NONE]) + ([ELSEWHERE] if elsewhere else []) + [LEFT_OUT]
     return {"text": "\n".join(out)}

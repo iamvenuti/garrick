@@ -40,7 +40,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import checkpoint_shape, common, line_check, manifest, marks, revise, run_op, wrap_verb
+from . import checkpoint_shape, common, line_check, manifest, marks, recent, revise, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -365,6 +365,7 @@ class Writes:
                 "hash": digest, "state": "prepared", "created": time.time(),
                 "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
                 "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
+                "where": recent.where_of(verb, fields), "folder": recent.folder_of(self.session, canonical),           # for `status` with no id (#1020)
                 "origin": marks.origin(self.session, canonical, self.ws)}
 
     def lines_refused(self, zone, changes):
@@ -468,7 +469,9 @@ class Writes:
             if held:                                          # the read that was taken away has its own sentence (N6)
                 return lifecycle.NEEDS_READ if held == lifecycle.NEEDS_READ else lifecycle.NOT_A_PLACE     # else a link, or a place outside the zone, now
         if verb in revise.VERBS:
-            return revise.check(self, rec)
+            why = revise.check(self, rec)
+            rec["where"] = recent.where_of(verb, {}, str((rec.get("note") or {}).get("file") or ""))
+            return why
         zdir = self.ws / "Zones" / zone
         if verb == "wrap" and not wrap_verb.inside(zdir, fields):
             return "That project or thread is not a folder of this zone. Nothing was changed."
@@ -619,8 +622,10 @@ class Writes:
             return fresh
         return rec
 
-    def status(self, operation_id):
+    def status(self, operation_id=None):
         self.store.tidy()
+        if operation_id in (None, ""):
+            return recent.answer(self, time.time())
         from . import saves
         whole = saves.Saves(self).status(operation_id)        # the id of a save, which holds a receipt for each of its changes
         return self.look(operation_id) if whole is None else whole

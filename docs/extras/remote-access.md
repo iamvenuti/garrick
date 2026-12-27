@@ -122,6 +122,12 @@ Asking again with the same operation id gives the first result, so asking twice 
 
 An assistant cannot change what it may see, cannot change a grant and cannot change a setting. Those change only in Settings, at the Mac.
 
+### What did you really change?
+
+An assistant can say that it saved something when it sent nothing. Ask it "what did you really change?", and it calls `status` with no id. The answer comes from Garrick's own record of the changes this connection sent, never from the chat. It lists the last ten changes in the zone the chat works in, newest first: when, what kind, in which project or thread, and whether each was saved, undone or not saved. A change that was undone at the Mac is shown as undone too. No words of a note or a to-do are in it.
+
+The record goes back seven days, and the answer gives the date. With nothing in it, the answer says so. If the connection changed something in another zone it still holds, the answer says "in another zone", with no place and no number, and says nothing of a zone it holds no more. Another connection's changes are never there, nor hinted at. A request that was refused before it ran leaves no record. Settings shows you the last changes of each connection in all its zones.
+
 ### Correcting a note
 
 Say "correct that note" and the assistant changes it, or makes a draft for you to settle. Which one depends on who made the note.

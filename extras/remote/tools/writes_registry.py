@@ -96,8 +96,8 @@ def register(server, run, data):
     async def execute(ctx: Context, operation_id: str, confirmation: str | None = None, handle: str | None = None) -> dict:
         return await run(ctx, "execute", handle, lambda s: writes.Writes(s).execute(operation_id, confirmation), more=look)
 
-    @tool("status", WRITE_STATUS, "The receipt of a change, or of each change of a save: whether it was saved, and what was saved. Safe to ask again." + common.NEEDS_HANDLE)
-    async def status(ctx: Context, operation_id: str, handle: str | None = None) -> dict:
+    @tool("status", WRITE_STATUS, "With an `operation_id`: the receipt of that change, or of each change of a save. With none: what this connection really changed in the chat's zone, from Garrick's own record, the last ten. Ask it with none when the owner asks what was done, or whether something was saved, and answer from it, never from the chat. Safe to ask again." + common.NEEDS_HANDLE)
+    async def status(ctx: Context, operation_id: str | None = None, handle: str | None = None) -> dict:
         return await run(ctx, "status", handle, lambda s: writes.Writes(s).status(operation_id))
 
     return ["save", "check_name", "prepare", "execute", "status"]

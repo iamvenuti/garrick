@@ -270,7 +270,7 @@ def link_out(session, id):
     links = file_links.LINKS
     if not links.base:
         return common.refusal("not_available", NO_ADDRESS)
-    link = file_links.Link(file_links.OUT, session, zone, session.new_handle(), file=str(id), sha256=got["sha256"], size=got["size"], name=got["file"], kind=got["kind"])
+    link = file_links.Link(file_links.OUT, session, zone, session.new_handle(), file=str(id), sha256=got["sha256"], size=got["size"], name=got["file"])
     url = links.make(link)
     if not url:
         return common.refusal("too_many", TOO_MANY)

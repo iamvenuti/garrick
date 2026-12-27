@@ -344,6 +344,11 @@ class ASave(Way):
         self.assertTrue(other.is_file())
         self.wait_for(lambda: not self.standing(), "the bytes were kept")
 
+    def test_the_service_never_holds_the_page_action(self):
+        sys.modules.pop("garrick_page_action", None)
+        self.done()
+        self.assertNotIn("garrick_page_action", sys.modules)
+
     def test_who_wrote_it_is_in_the_receipt_the_commit_and_the_record(self):
         out = self.done()
         rec = writes.Store().read(out["operation_id"])

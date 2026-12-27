@@ -531,7 +531,9 @@ def main(argv: Optional[list] = None) -> int:
     files = sys.modules.get("garrick_remote_tools.files")
     if files is not None:
         files.clear_left_over()                             # what a service that was stopped while it read a file left behind
-        sys.modules["garrick_remote_tools.files_in"].clear_left_over()      # and what an upload or a save did (#1017)
+    files_in = sys.modules.get("garrick_remote_tools.files_in")
+    if files_in is not None:
+        files_in.clear_left_over()                          # and what an upload or a save did (#1017)
     threading.Thread(target=end_left_over, daemon=True).start()        # beside the service: it waits for a session to go
     logs.write("service", "-", "started", 0)
     uvicorn.run(built.app, host=HOST, port=built.port, log_level="critical", log_config=None, access_log=False, server_header=False,

@@ -299,8 +299,8 @@ class ADownload(Pages):
         self.dead(self.http.post(url))
 
     def test_a_download_stops_when_the_owner_revokes(self):
-        self.put_file("Long.txt", b"x" * (40 * 1024 * 1024))
-        url = urlsplit(self.out("Long.txt")["link"])
+        self.put_file("Long.bin", b"x" * (40 * 1024 * 1024))
+        url = urlsplit(self.out("Long.bin")["link"])
         s = socket.socket()
         self.addCleanup(s.close)
         s.settimeout(30)
@@ -493,6 +493,45 @@ class AnUpload(Pages):
         self.half(self.page()["link"])
         for path in self.standing():
             self.assertEqual(0, os.stat(path).st_mode & 0o077, path)
+
+
+class InABrowser(Pages):
+    """The two pages under their own strict policy, in the headless shell of tools/render.py. It skips where there is none, as test_browser does."""
+
+    def setUp(self):
+        super().setUp()
+        import test_browser as shell
+        tool = shell.render_tool()
+        try:
+            exe = tool.find_browser()
+        except tool.NoBrowser as e:
+            self.skipTest("no headless shell: %s" % str(e).splitlines()[0])
+        self.browser = shell.Browser(tool, exe)
+        self.addCleanup(self.browser.close)
+
+    def says(self, words):
+        self.wait_for(lambda: words in (self.browser.run("document.body ? document.body.innerText : ''") or ""), "the page never says: " + words, 60)
+
+    def test_a_person_sends_a_file(self):
+        b, got, mine = self.browser, self.page(), Path(self._tmp.name) / "From the phone.xlsx"
+        mine.write_bytes(self.book)
+        b.go(got["link"])
+        root = b.cdp.call("DOM.getDocument", {}, b.session)["root"]["nodeId"]
+        box = b.cdp.call("DOM.querySelector", {"nodeId": root, "selector": "input[type=file]"}, b.session)["nodeId"]
+        b.cdp.call("DOM.setFileInputFiles", {"files": [str(mine)], "nodeId": box}, b.session)
+        b.run("document.querySelector('button').click();1")
+        self.says("The file was saved")
+        self.assertEqual(self.book, (self.thread / "From the phone.xlsx").read_bytes())
+
+    def test_a_person_gets_a_file(self):
+        b, got = self.browser, self.out()
+        folder = Path(self._tmp.name) / "downloads"
+        folder.mkdir()
+        b.cdp.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(folder)})
+        b.go(got["link"])
+        self.says("A file for you")
+        b.run("document.querySelector('button').click();1")
+        self.wait_for(lambda: any(p.suffix == ".xlsx" and p.read_bytes() == self.book for p in folder.iterdir()), "nothing was downloaded", 60)
 
 
 class WhatAConnectionSees(Pages):

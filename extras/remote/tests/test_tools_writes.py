@@ -792,8 +792,9 @@ class TestWhatIsSentAndKept(WritesCase):
         for p in sorted((support.REPO / "extras" / "remote" / "tools").glob("*.py")):
             text = p.read_text()
             self.assertNotRegex(text, r"(?m)^\s*(import|from)\s+page_action", p.name)
-            self.assertNotIn("exec_module", text, p.name)
-            self.assertNotIn("spec_from_file_location", text, p.name)
+            if p.name not in ("file_save.py", "file_reach.py"):        # a process of its own that saves a file, and what it and the service load of the extra: test_save_file holds that the service has no page_action
+                self.assertNotIn("exec_module", text, p.name)
+                self.assertNotIn("spec_from_file_location", text, p.name)
             for m in re.finditer(r"page_action", text):
                 line = text[text.rfind("\n", 0, m.start()) + 1: text.find("\n", m.start())]
                 self.assertRegex(line, r'page_action\.py|^\s*(#|""")|^[A-Za-z`*"\' ]', p.name + ": " + line)
@@ -829,7 +830,7 @@ class TestWhatIsSentAndKept(WritesCase):
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
         self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
-                          "session_preview", "session_start", "session_list", "session_end"], names)
+                          "session_preview", "session_start", "session_list", "session_end", "save_file", "upload_link", "file_link"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)
         self.assertFalse(listed["execute"].annotations.read_only_hint)

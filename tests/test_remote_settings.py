@@ -185,7 +185,7 @@ class SeveralZones(Case):
 
         def drawn(g):
             return settings_remote._grants([g], "The notice for {zone}.")
-        page = drawn(card())
+        page = drawn(dict(card(), switches=[]))
         self.assertIn(settings_remote.NO_ZONE, page)
         self.assertEqual(2, page.count('data-rr="read"'))
         self.assertEqual(1, page.count("rnotice"))                                # the walled one only

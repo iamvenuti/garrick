@@ -428,8 +428,9 @@ def carry(gid: str, marks: Dict[str, str], now: Optional[float] = None) -> bool:
         zones = dict(g.get("zones") or {})
         for zone, marker in marks.items():
             old = zones.get(zone)
-            if isinstance(old, dict) and old.get("marker") == marker and old.get("read") and (old.get("write") or not write):
-                zones[zone] = dict(old, several=True)          # turned on with the notice while it was walled, and nothing is added: that yes stands
+            if isinstance(old, dict) and old.get("several") is True and old.get("marker") == marker and old.get("read") and (old.get("write") or not write):
+                zones[zone] = dict(old)                        # turned on with the notice while it was walled, and nothing is added: that yes stands. Not one
+                                                              # from before `several`: of two of those none counts, and the update makes neither count (#908)
             else:
                 zones[zone] = {"read": day, "write": write, "marker": "", "open_marker": marker, "several": True}
         g["zones"], g["carried"] = zones, day

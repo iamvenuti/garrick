@@ -81,7 +81,7 @@ class Browse:
             return self.folder(said, start)
         bits = [b.strip() for b in said.split("/") if b.strip()]
         wiki = bits[-1].casefold() if bits and len(bits) < 3 else ""
-        if wiki == KNOWLEDGE.casefold() and (len(bits) == 1 or self.r.zone_named(bits[0])) and KNOWLEDGE in self.session.readable:
+        if wiki == KNOWLEDGE.casefold() and (len(bits) == 1 or self.r.zone_named(bits[0]) in self.session.names()) and KNOWLEDGE in self.session.readable:
             return self.knowledge((), start)
         if common.nowhere(self.session):
             return common.choose_zone_refusal(self.session)

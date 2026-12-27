@@ -35,7 +35,7 @@ MANIFEST = HERE.parent / "manifest.json"
 DISPOSITIONS = ("served", "owner-approval", "at-the-mac", "not-yet", "internal")
 KINDS = ("verb", "skill", "read-tool")
 RELEASES = ("now", "next", "later", "none")
-READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "list_files", "read_file")
+READ_TOOLS = ("places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file")
 WHEN = {"now": "now", "next": "in the next release", "later": "in a later release"}
 
 

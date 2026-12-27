@@ -2335,9 +2335,9 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
         text = val(items, "set-remote-notice")
         assert val(items, "set-remote-reach-advice-g1").startswith("Use a separate chat for each zone."), "new chat advice is not first"
         assert "stays off until you turn it on here again" in val(items, "set-remote-reach-advice-g1")
-        assert "A chat must now name a zone to reach any walled zone." in text
+        assert "A chat must name the zone it works in." in text
         assert text.startswith("Use a separate chat for each zone. A chat remembers what it read before a change of zone."), text
-        assert "Turning on Personal gives this connection one more walled zone." in text and "{zone}" not in text, text
+        assert "Turning on Personal gives this connection one more zone." in text and "{zone}" not in text, text
         assert sent(d) == [], "a walled zone was turned on without its notice"
         for width in SIZES:
             for dark in (False, True):
@@ -2358,6 +2358,143 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
     finally:
         shut_folds(d)
         clean(d)
+
+
+# voice-01100 (#1014): a row for every zone, open and walled; also the design gate's seeds.
+CARD_ZONES = (("Home", False), ("Studio", False), ("Work", True), ("Acme", True))
+
+
+def zones_view(held=(), kind="", switches=(), walls=()):
+    """Remote access on, with one connection that holds these zones: {name: (read, write)}. `walls` are the open ones of CARD_ZONES that are walled now."""
+    here = Path(__file__).resolve().parent.parent / "extras" / "remote"
+    words = {n: (here / ("notice%s.md" % n)).read_text(encoding="utf-8").strip() for n in ("", "-second", "-reader")}
+    held, rows = dict(held), []
+    for name, walled in CARD_ZONES:
+        read, write = held.get(name, (False, False))
+        walled = walled or name in walls
+        row = {"zone": name, "walled": walled, "read": read, "write": write, "since": "2026-12-08" if read or write else ""}
+        if walled and not kind and set(held) - {name}:
+            row["notice"] = words["-second"]
+        rows.append(row)
+    v = named_view(notice=words[""])
+    g = dict(v["grants"][0], zones=rows, reach=[r for r in rows if r["walled"]], switches=list(switches), kind=kind)
+    if kind:
+        g.update(classes=["read"], notice=words["-reader"])
+    v["grants"] = [g]
+    return v
+
+
+def zone_boxes(items):
+    return {z: (on(items, "set-remote-g1-%s-read" % z), on(items, "set-remote-g1-%s-write" % z)) for z, _ in CARD_ZONES}
+
+
+CARD_STATES = (("no zone", {}, ""), ("one zone", {"Home": (True, True)}, ""),
+               ("four zones", {"Home": (True, True), "Studio": (True, False), "Work": (True, True), "Acme": (False, True)}, ""),
+               ("a zone that became walled", {"Work": (True, True)}, "Home"))
+
+
+CARD_SIZES = (LEAST, 840, 1280)
+
+
+def open_reach(d):
+    """What it may reach, open: a new seed leaves the fold as the last one had it."""
+    if val(ax_wait(d, "set-fold-reach-g1"), "set-fold-reach-g1") == "0":
+        fold(d, "reach-g1", "set-remote-g1-Home-read")
+    return ax_wait(d, "set-remote-g1-Home-read")
+
+
+def case_settings_remote_access_has_the_same_row_for_every_zone(d, fx, base):
+    """#1014: an open zone has the boxes a walled one has and is off until it is turned on; it goes on at once, a walled one after its notice; a connection with none says so."""
+    need_screen()
+    try:
+        shut_folds(d)
+        for name, held, walled in CARD_STATES:
+            feed(d, seed(fx, remote=zones_view(held, walls=(walled,))))
+            view(d, "remote", 1280, 1400, False)
+            open_reach(d)
+            for width in CARD_SIZES:
+                for dark in (False, True):
+                    d.ask("settingsact", do="size", width=width, height=1400, dark=dark)
+                    time.sleep(0.5)
+                    items = ax_wait(d, "set-remote-g1-Home-read")
+                    held_inside(items, width)
+                    assert zone_boxes(items) == {z: held.get(z, (False, False)) for z, _ in CARD_ZONES}, (name, zone_boxes(items))
+                    assert bool([i for i in items if i.endswith("remote-nozone-g1")]) == (not held), "%s: the line for no zone is wrong: %s" % (name, sorted(items))
+                    assert "A zone is off until you turn it on here, open or walled." in val(items, "set-remote-reach-advice-g1")
+                    assert not [i for i in items if i.startswith("set-remote-switch-")], "a part for switches with none in the list"
+                    if SHOTS["dir"]:
+                        shoot(d, "V4 card, " + name, dark, width)
+            feed(d, seed(fx, remote=zones_view()))
+        view(d, "remote", 1280, 1400, False)
+        open_reach(d)
+        sent(d)
+        press(d, "set-remote-g1-Home-read")
+        assert "set-remote-notice" not in ax(d), "an open zone shows a notice"
+        assert sent(d) == [{"verb": "remote", "action": "zone", "grant": "g1", "zone": "Home", "read": True, "write": False, "acknowledged": False}]
+        press(d, "set-remote-g1-Work-read")
+        assert val(ax_wait(d, "set-remote-notice"), "set-remote-notice").startswith("Turning on Work lets a connected assistant see")
+        assert sent(d) == [], "a walled zone was turned on without its notice"
+        press(d, "set-remote-cancel")
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx, base):
+    """#1014: each switch the extra lists has a box, with what it gives away above it; the box sends its key. A connection that only reads has the rows, and the
+    reason a switch is not for it."""
+    need_screen()
+    row = lambda on_, cannot="": {"key": "seeded", "title": "It may do the seeded thing", "detail": "What it gives away.", "on": on_, "cannot": cannot}
+    try:
+        shut_folds(d)
+        for name, kind, was, cannot in (("switch off", "", False, ""), ("switch on", "", True, ""), ("reader", "reader", False, "This is not for a connection that only reads.")):
+            feed(d, seed(fx, remote=zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot)])))
+            view(d, "remote", 1280, 1400, False)
+            open_reach(d)
+            for width in CARD_SIZES:
+                for dark in (False, True):
+                    d.ask("settingsact", do="size", width=width, height=1400, dark=dark)
+                    time.sleep(0.5)
+                    items = ax_wait(d, "set-remote-switch-g1-seeded")
+                    held_inside(items, width)
+                    assert on(items, "set-remote-switch-g1-seeded") == was, name
+                    assert val(items, "set-remote-switch-detail-g1-seeded") == (cannot or "What it gives away."), val(items, "set-remote-switch-detail-g1-seeded")
+                    assert val(items, "set-remote-reach-advice-g1").startswith("A zone is off" if kind else "Use a separate chat for each zone."), name
+                    if SHOTS["dir"]:
+                        shoot(d, "V4 card, " + name, dark, width)
+            sent(d)
+            if not kind:
+                press(d, "set-remote-switch-g1-seeded")
+                assert sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "seeded", "on": not was}]
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+def case_settings_remote_access_draws_an_older_extra_as_it_was(d, fx, base):
+    """#1014: an extra from before 0.110.0 sends no `zones`: an open zone is always in its reach, so it has no box, and the words are those of before."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=remote_view("on")))
+        view(d, "remote", 1280, 1400, False)
+        fold(d, "reach-g1", "set-remote-g1-Work-read")
+        items = ax(d)
+        advice = val(items, "set-remote-reach-advice-g1")
+        assert "set-remote-g1-Example-read" not in items, "an open zone of an older extra has a box that does nothing"
+        assert "Walled zones are off by default." in advice and "one walled zone at a time" in advice, advice
+        assert not [i for i in items if i.endswith("remote-nozone-g1")]
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+CASES_VOICE_01100 = [
+    ("Settings, Remote access has the same row for every zone, open and walled", case_settings_remote_access_has_the_same_row_for_every_zone),
+    ("Settings, Remote access shows a connection's switches, and a reader", case_settings_remote_access_shows_a_connections_switches_and_a_reader),
+    ("Settings, Remote access draws an older extra as it was", case_settings_remote_access_draws_an_older_extra_as_it_was),
+]
+CASES.extend(CASES_VOICE_01100)
 
 
 CASES_REMOTE_0990 = [

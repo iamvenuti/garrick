@@ -230,6 +230,10 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     why = refusal(ws)
     if why:
         raise RuntimeError(why)
+    try:
+        ctx.carry_over(ws)                                  # the zones that each connection from before 0.110.0 reaches, once (#1014)
+    except Exception:
+        pass                                                # a connection that did not get them gets them at its next request, or at the next start
     cfg = st.settings()
     address = _sib("address")
     issuer = cfg["address"]["url"]

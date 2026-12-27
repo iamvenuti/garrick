@@ -141,10 +141,10 @@ class Credentials(Case):
         self.assertNotIn("Work", ctx.session_for(self.ws, gid).readable)
         ack = {"action": "zone", "grant": gid, "zone": "Work", "read": True, "write": False, "acknowledged": True}
         self.assertTrue(self.act.run(self.ws, ack)["ok"])
-        self.assertIn("Work", ctx.session_for(self.ws, gid).readable)
-        self.assertNotIn("Work", ctx.session_for(self.ws, gid).writable)
+        self.assertIn("Work", ctx.session_for(self.ws, gid).within("Work").readable)
+        self.assertNotIn("Work", ctx.session_for(self.ws, gid).within("Work").writable)
         self.act.run(self.ws, dict(ack, read=False))
-        self.assertNotIn("Work", ctx.session_for(self.ws, gid).readable)
+        self.assertEqual("", ctx.session_for(self.ws, gid).holds("Work"))
 
     def test_the_pause_and_the_off_block_the_next_call_and_resume_opens_it(self):
         tokens = self.raw.sign_in()

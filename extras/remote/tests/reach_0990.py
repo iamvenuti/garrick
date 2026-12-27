@@ -26,10 +26,20 @@ def fixed_zone(grant):
     return str(held[0]) if len(held) == 1 and len(grant.get("zones") or {}) == 1 else ""
 
 
+def entry_holds(ctx, ws, zone, entry):
+    if not isinstance(entry, dict):
+        return False
+    stored = entry.get("marker")
+    if not isinstance(stored, str) or not stored:
+        return False
+    now = ctx.zone_marker(ws, zone)
+    return bool(now) and hmac.compare_digest(stored, now)
+
+
 def _live(ctx, ws, grant, known):
     out = {}
     for zone, entry in (grant.get("zones") or {}).items():
-        if known.get(zone) and isinstance(entry, dict) and (entry.get("read") or entry.get("write")) and ctx.entry_holds(ws, zone, entry):
+        if known.get(zone) and isinstance(entry, dict) and (entry.get("read") or entry.get("write")) and entry_holds(ctx, ws, zone, entry):
             out[zone] = entry
     return out
 

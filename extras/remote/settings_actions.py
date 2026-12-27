@@ -2,7 +2,7 @@
 """settings_actions.py: the changes Settings makes to remote access, at the Mac.
 
 `run(ws, req)` is the one door. The page-only verb `remote` sends its `action` here: `enable`, `pause`, `resume`, `off`, `pair`,
-`zone`, `revoke`, `rename`, `sessions` and `sessions-end`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
+`zone`, `revoke`, `rename`, `sessions`, `sessions-end` and `switch`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
 page-only, so a request that came from a chat or a remote client never reaches it.
 
 Each answer is a dict: {"ok": bool, "say": one plain sentence, ...}. `pair` also returns `code` and `seconds`: the code is shown once
@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, Optional
 
 sys.dont_write_bytecode = True
 
-ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end")
+ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end", "switch")
 
 
 def _sib(name: str):
@@ -200,19 +200,14 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     if grant is None:
         return _no("That connection is not active.")
     known = ctx.zones(ws)
-    if known:
-        store.prune_zones(gid, [z["zone"] for z in known])
-        grant = store.get_grant(gid) or grant
+    ctx.carry_over(ws, gid)                                                 # the zones it reached before 0.110.0 first, so that a change of one keeps the others
+    ctx.prune_absent(ws, gid)
+    grant = store.get_grant(gid) or grant
     held = ctx.live_zones(ws, grant)
     found = [z for z in known if z["zone"].casefold() == name.casefold()]
     if not found:
         return _no("That zone is not in this workspace.")
     zone = found[0]
-    if not zone["walled"] and not (_flag(req.get("read")) or _flag(req.get("write"))) and (grant.get("zones") or {}).get(zone["zone"]):
-        store.set_zone(gid, zone["zone"], False, False, held=held)           # an old entry for a zone that is open now: clear it
-        return {"ok": True, "say": "%s is open, and its old setting for this connection is cleared." % zone["zone"]}
-    if not zone["walled"]:
-        return _no("%s is open, so every connection already reaches it." % zone["zone"])
     read, write = _flag(req.get("read")), _flag(req.get("write"))
     marker = ctx.zone_marker(ws, zone["zone"])
     stored = (grant.get("zones") or {}).get(zone["zone"], {})
@@ -221,7 +216,7 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     reader = grant.get("kind") == "reader"
     if turning_on and reader and write:
         return _no(ctx.READS_ONLY % zone["zone"])
-    if turning_on and not _flag(req.get("acknowledged")):
+    if turning_on and zone["walled"] and not _flag(req.get("acknowledged")):   # an open zone has no notice of its own
         return _no("Read the notice first. Nothing was changed.")
     if write and "write" not in grant["classes"]:
         return _no("This connection was not allowed to write, so it cannot write in %s." % zone["zone"])
@@ -231,7 +226,11 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
                        "again under the same name, so it was not turned on. Keep the zone on a disk that records it, such as the "
                        "Mac's own disk." % zone["zone"])
         return _no("%s could not be read, so it was not turned on." % zone["zone"])
-    if not store.set_zone(gid, zone["zone"], read, write, marker=marker, held=held):
+    waits = ctx.carry_waits(ws, gid)
+    if waits and (read or write or zone["zone"] not in held):                 # turning one off that it holds always goes, and leaves the rest to come
+        return _no(waits)
+    opened = not zone["walled"] and (turning_on or ctx.was_open(now))          # what the owner agreed to for a walled zone stays agreed while nothing is added
+    if not store.set_zone(gid, zone["zone"], read, write, marker=marker, held=held, opened=opened, settled=not waits):
         return _no("That connection is not active.")
     if not (read or write):
         return {"ok": True, "say": "%s is out of reach for this connection." % zone["zone"]}
@@ -265,6 +264,23 @@ def _sessions(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     start.allow(row["id"], req["on"], state.home())
     return {"ok": True, "say": "This connection can now start a Claude Code session on this Mac, in a zone it can write." if req["on"]
             else "This connection can no longer start a session. One that is open goes on until it is ended."}
+
+
+def _switch(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
+    """One of the connection's own switches (switches.ROWS), on or off: `name` is its key."""
+    store, switches = _sib("store"), _sib("switches")
+    grant, line = store.get_grant(str(req.get("grant") or "")), switches.row(req.get("name"))
+    if not isinstance(req.get("on"), bool):
+        return _no("Say on or off.")
+    if grant is None:
+        return _no("That connection is not active.")
+    if line is None:
+        return _no("Remote access has no such switch.")
+    if req["on"] and switches.kind_of(grant) not in line["kinds"]:
+        return _no(switches.not_for(line))
+    if not switches.put(grant["id"], line["key"], req["on"]):
+        return _no("That could not be changed. Try again in a moment.")
+    return {"ok": True, "say": "That is on for this connection now." if req["on"] else "That is off for this connection now."}
 
 
 def _rename(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
@@ -305,7 +321,7 @@ def _sessions_end(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
 
 _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
     "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke,
-    "rename": _rename, "sessions": _sessions, "sessions-end": _sessions_end}
+    "rename": _rename, "sessions": _sessions, "sessions-end": _sessions_end, "switch": _switch}
 
 
 def view(ws) -> Dict[str, Any]:

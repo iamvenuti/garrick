@@ -177,7 +177,7 @@ class TheWalls(Files):
         out = self.open(fid)
         self.unknown(out)
         self.nowhere(named, bare, out, self.list("Acme Review"))
-        self.unknown(self.open(fid, h=self.chat(self.srv)))                     # nor in a chat that works in no walled zone
+        self.assertEqual("choose_zone", self.open(fid, h=self.chat(self.srv))["error"])      # and a chat that works in none is asked which
 
     def test_an_id_of_another_connection_or_an_earlier_reach_is_unknown(self):
         self.put_file("Quote.txt")

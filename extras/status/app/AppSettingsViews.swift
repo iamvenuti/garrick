@@ -1467,7 +1467,11 @@ struct RemoteSettingsView: View {
 							           typing: { m.typing = $0 }) { m.remote("rename", ["grant": id, "name": $0]) }
 						}
 					}
+					if let zones = g["zones"] as? [SetJSON], !zones.contains(where: { $0["read"] as? Bool == true || $0["write"] as? Bool == true }) {
+						Note(id: "remote-nozone-" + id, text: "It reaches no zone yet. Turn on each zone it may work in, under What it may reach.")
+					}
 					sessions(g, id)
+					switches(g, id)
 					writes(g)
 					Fold(m, "reach-" + id, "What it may reach") { reach(g, classes) }
 				}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
@@ -1554,6 +1558,27 @@ struct RemoteSettingsView: View {
 	static let sessionsWarning = "A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. What your Claude Code settings allow runs without asking."
 	static let sessionsHint = "Turning this off ends no session that is open."
 
+	// What else the owner lets this connection do: a row for each switch the extra lists (switches.py), with what it gives away above the box. No list, no part.
+	@ViewBuilder func switches(_ g: SetJSON, _ id: String) -> some View {
+		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, w in
+			let key: String = w["key"] as? String ?? ""
+			let title: String = w["title"] as? String ?? ""
+			let on: Bool = w["on"] as? Bool == true
+			let cannot: String = w["cannot"] as? String ?? ""
+			let shut: Bool = !on && !cannot.isEmpty
+			VStack(alignment: .leading, spacing: 6) {
+				Text(verbatim: shut ? cannot : (w["detail"] as? String ?? "")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
+				HStack(alignment: .top, spacing: 8) {
+					Check(id: "remote-switch-" + id + "-" + key, label: title, on: on, disabled: shut, greyed: shut) {
+						m.remote("switch", ["grant": id, "name": key, "on": $0])
+					}
+					Text(verbatim: title).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+				}
+			}
+		}
+	}
+
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {
 			if rows.isEmpty {
@@ -1574,19 +1599,21 @@ struct RemoteSettingsView: View {
 		let id = g["id"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 4) {
 			let only: Bool = (g["kind"] as? String) == "reader"
-			Text((only ? "" : "Use a separate chat for each zone. Each chat works in one walled zone at a time. ")
-				+ "Walled zones are off by default. Read and Write are separate permissions. If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.")
+			// An extra from before 0.110.0 sends `reach` alone, and there an open zone is always in reach: its rows and its words stay as they were.
+			let entries: Bool = g["zones"] != nil
+			Text((only ? "" : "Use a separate chat for each zone. Each chat works in one " + (entries ? "" : "walled ") + "zone at a time. ")
+				+ (entries ? "A zone is off until you turn it on here, open or walled." : "Walled zones are off by default.") + " Read and Write are separate permissions. If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 				.accessibilityIdentifier("set-remote-reach-advice-\(id)")
-			ForEach(Array((g["reach"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, z in
+			ForEach(Array(zoneRows(g).enumerated()), id: \.offset) { _, z in
 				let zone = z["zone"] as? String ?? ""
 				let walled = z["walled"] as? Bool == true
 				let read = z["read"] as? Bool == true, write = z["write"] as? Bool == true
-				if !walled {
+				if !walled && !entries {
 					HStack(spacing: 8) { Text(zone).bold(); Text("Open").font(PageMeasure.font(PageMeasure.meta)); Text("Always in reach: reads" + (classes.contains("write") ? " and writes" : "")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 				} else {
 					HStack(spacing: 8) {
-						Text(zone).bold(); Text("Walled").font(PageMeasure.font(PageMeasure.meta))
+						Text(zone).bold(); Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta))
 						Check(id: "remote-\(id)-\(zone)-read", label: "Read", on: read) { zoneChange(g, zone, read: $0, write: write) }
 						Text("Read")
 						Check(id: "remote-\(id)-\(zone)-write", label: "Write", on: write, disabled: !classes.contains("write")) { zoneChange(g, zone, read: read, write: $0) }
@@ -1610,12 +1637,14 @@ struct RemoteSettingsView: View {
 		}
 	}
 
-	// Turning a walled zone off goes at once; turning it on shows the notice first and waits for the yes.
+	func zoneRows(_ g: SetJSON) -> [SetJSON] { (g["zones"] ?? g["reach"]) as? [SetJSON] ?? [] }
+
+	// Turning a zone off goes at once, and so does turning an open one on; a walled one shows the notice first and waits for the yes.
 	func zoneChange(_ g: SetJSON, _ zone: String, read: Bool, write: Bool) {
 		let id = g["id"] as? String ?? ""
-		let was = ((g["reach"] as? [SetJSON] ?? []).first { ($0["zone"] as? String) == zone })
+		let was = zoneRows(g).first { ($0["zone"] as? String) == zone }
 		let turnedOn = (read && was?["read"] as? Bool != true) || (write && was?["write"] as? Bool != true)
-		if turnedOn { m.zonePending = ["grant": id, "zone": zone, "read": read, "write": write] }
+		if turnedOn && was?["walled"] as? Bool != false { m.zonePending = ["grant": id, "zone": zone, "read": read, "write": write] }
 		else { m.zonePending = nil; m.remote("zone", ["grant": id, "zone": zone, "read": read, "write": write, "acknowledged": false]) }
 	}
 }

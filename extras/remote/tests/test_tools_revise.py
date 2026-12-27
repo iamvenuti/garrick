@@ -436,7 +436,7 @@ class TestAnEdit(ReviseCase):
 
     def test_a_connection_that_reaches_a_walled_zone_says_so_in_what_it_changes(self):
         path = self.added()
-        self.s.marks = (("Personal", "m"),)
+        self.s.marks, self.s.walls = (("Personal", "m"),), frozenset(("Personal",))
         note = self.id_of(path)
         for words in ("First.", "> Written remotely by Nobody on 2026-01-01.\n\nSecond."):
             self.assertTrue(self.edit(note, words)["saved"])

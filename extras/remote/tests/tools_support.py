@@ -37,8 +37,10 @@ class StubSession:
         self.grant_id = grant_id
         self.name = name                        # what Settings shows for the connection
         self.marks = tuple(marks)               # (zone, marker) of the walled zone the connection reaches: what makes its writes outside it say so
-        self.held, self.zone = (), ""           # the walled zones a connection holds and the one its chat works in (#908): the real Session's, in test_several_zones
+        self.held = ()                          # the zones a connection holds (#908, #1014): the real Session's, in test_several_zones and test_zones_by_entry
         self.kind = kind                        # "reader": a connection that only reads (#735)
+        self.zone = "" if kind == "reader" else next((z for z in sorted(set(readable) | set(writable)) if z not in ("Knowledge", "docs")), "")   # a chat that has chosen
+        self.walls = frozenset(m[0] for m in self.marks)
         self.workspace = str(workspace)
         self.readable = frozenset(readable)
         self.writable = frozenset(writable)
@@ -62,6 +64,9 @@ class StubSession:
 
     def holds(self, zone):
         return ""
+
+    def names(self):
+        return sorted((self.readable | self.writable) - {"Knowledge", "docs"})
 
     def ids_id(self):
         return ""

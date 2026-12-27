@@ -145,6 +145,14 @@ class ServiceCase(RemoteCase):
     def serve(self, tools=None, fetch=None, port: int = 0, clock=None) -> Served:
         return Served(self, tools, fetch, port, clock)
 
+    def turn_on(self, zone="Home", gid=None, write=True):
+        """The owner turns a zone on in Settings for a connection, or for every one: a sign-in gives none (#1014)."""
+        for g in self.store.listing():
+            if gid in (None, g["id"]):
+                made = mod("settings_actions").run(self.ws, {"action": "zone", "grant": g["id"], "zone": zone, "read": True,
+                                                             "write": write and g.get("kind") != "reader", "acknowledged": True})
+                assert made["ok"], made
+
 
 class Raw:
     """The sign-in by hand, one step at a time, over plain requests: for the tests that attack it."""

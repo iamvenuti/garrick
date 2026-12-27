@@ -20,7 +20,7 @@ import anyio
 from mcp.server.mcpserver import Context
 from mcp_types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
-from . import common, files, manifest, reads
+from . import browse as browsing, common, files, manifest, reads
 
 sys.dont_write_bytecode = True
 
@@ -49,6 +49,11 @@ WAIT = 8.0              # seconds that `save` and `execute` wait for a change to
 PACE = 0.2              # and how often they look
 
 
+# What a chat may call before it has named its zone (#1014): `places`, which asks and chooses, and `search`, `read` and `browse`, which then give Knowledge and
+# Garrick's docs and nothing of a zone. Every other tool is refused here, before its own code runs, a new one too. A tool still checks the zone itself.
+WITHOUT_A_ZONE = ("places", "search", "read", "browse")
+
+
 class Runner:
     """What every tool does around its own work: the grant, the handle, the thread, the log line."""
 
@@ -72,7 +77,8 @@ class Runner:
         return again
 
     async def run(self, ctx, name, handle, work, with_handle=True, zone=None, more=None):
-        """`zone` is the one `places` was asked for: where the connection holds it, the answer's handle works in it (#908). `more` looks again
+        """`zone` is the one `places` was asked for: where the connection holds it, the answer's handle works in it (#908). A chat with no zone gets
+        the question which one, for every tool that is not in WITHOUT_A_ZONE. `more` looks again
         at a change that still runs, for WAIT seconds at most. The wait is the event loop's, so it holds no thread and no other call."""
         started = time.monotonic()
         grant, outcome = "", "refused"
@@ -89,6 +95,8 @@ class Runner:
                 session = session.within(session.holds(zone))
             if name in common.WRITE_TOOLS and getattr(session, "kind", "") == "reader":
                 return sent(common.refusal("read_only", common.READ_ONLY_SAY))
+            if name not in WITHOUT_A_ZONE and common.nowhere(session):
+                return sent(common.choose_zone_refusal(session))
             try:
                 result = await anyio.to_thread.run_sync(work, session)
                 until = time.monotonic() + WAIT
@@ -125,9 +133,9 @@ def register(server, session_for, on_read=None):
         return server.tool(name=name, description=description, annotations=annotations)
 
     if "places" in served:
-        @add("places", READ, "The projects and threads this connection may reach, with their status. Name a zone to list only that one. "
-                             "A chat works in the open zones and in one walled zone at a time. To choose a walled zone, call this with its name: "
-                             "the handle it gives works in that zone. Change to another zone only when the owner asks for it.")
+        @add("places", READ, "The zone this chat works in, with its projects and threads and their status. A chat works in one zone at a time, and a new chat in none: "
+                             "call this first, ask the owner which of the zones it names to work in, then call it with that zone's name. The handle it gives works in "
+                             "that zone. Change to another zone the same way, only when the owner asks for it.")
         async def places(ctx: Context, zone: str | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "places", handle, lambda s: reads.Reads(s).places(zone), zone=zone)
 
@@ -139,7 +147,7 @@ def register(server, session_for, on_read=None):
 
     if "search" in served:
         @add("search", READ, "Look for records: meetings, the library, threads and Garrick's docs. Returns ids, dates, sources and titles "
-                             "with a snippet. Name a project or a thread in `place` to narrow it." + common.NEEDS_HANDLE)
+                             "with a snippet. Name a project or a thread in `place` to narrow it. Before the chat has chosen its zone it looks in the library and the docs alone." + common.NEEDS_HANDLE)
         async def search(ctx: Context, words: str, place: str | None = None, kind: str | None = None, order: str | None = None,
                          limit: int | None = None, after: str | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "search", handle, lambda s: reads.Reads(s).search(words, place, kind or "all", order, limit, after))
@@ -156,6 +164,14 @@ def register(server, session_for, on_read=None):
         async def owed(ctx: Context, period: str | None = None, party: str | None = None, waiting: bool | None = None,
                        handle: str | None = None) -> dict:
             return await run(ctx, "owed", handle, lambda s: reads.Reads(s).owed(period, party, waiting))
+
+    if "browse" in served:
+        @add("browse", READ, "What there is, by name, when the owner does not know the words to look for. With no `place`: the projects of the chat's zone, "
+                             "Meetings and Knowledge. With one: what is in it. `place` is a name as an answer gave it, such as Acme Review, Acme Review/Pricing, "
+                             "Meetings or Knowledge, or the id of a folder. Never a path. At most 20 lines: the answer says how many are left and the offset to go "
+                             "on from. A page's id is for read, a file's for read_file." + common.NEEDS_HANDLE)
+        async def browse(ctx: Context, place: str | None = None, offset: int | None = None, handle: str | None = None) -> dict:
+            return await run(ctx, "browse", handle, lambda s: browsing.Browse(s).open(place, offset))
 
     if "list_files" in served:
         @add("list_files", READ, "The files in a thread's or a project's own folder: name, kind, size, date and an id, newest first. Name the place as "

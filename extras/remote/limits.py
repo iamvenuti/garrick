@@ -89,6 +89,7 @@ READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts 
 
 
 READ_TOOLS += ("list_files", "read_file")                    # and so does a list of files, and a read of one (#951)
+READ_TOOLS += ("browse",)                                    # and a list of names (#1019)
 LIST_SAY = "That list holds more changes than this connection may make in a minute. Nothing was saved. Send fewer at once."
 MOST_CHANGES = 10                # the most changes one `save` takes: saves.MOST, held equal by a test
 

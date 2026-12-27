@@ -349,7 +349,7 @@ def create_grant(client_id: str, name: str, classes: List[str], now: Optional[fl
         db["grants"][gid] = {"client_id": client_id, "name": str(name or "An assistant")[:80], "classes": chosen,
                              "created": today(now), "last_used": "", "revoked": False, "zones": {}, "walled_zone": "",
                              "kind": READER if kind == READER else "", "label": clean_label(label)[:LABEL_MOST].strip(), "host": _host(host),
-                             "created_at": now}
+                             "created_at": now, "carried": today(now)}             # born with no zone (#1014): nothing is carried over to it
         if client_id in db["clients"]:
             db["clients"][client_id]["done"] = True
     return gid
@@ -411,12 +411,38 @@ def revoke(gid: str, now: Optional[float] = None) -> bool:
         return True
 
 
-def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] = None, marker: str = "", held=None) -> bool:
+def uncarried() -> List[str]:
+    """The live grants from before 0.110.0 that have no entry for the open zones they reached yet. Reads; writes nothing."""
+    return sorted(gid for gid, g in peek()["grants"].items() if isinstance(g, dict) and not g.get("revoked") and not g.get("carried"))
+
+
+def carry(gid: str, marks: Dict[str, str], now: Optional[float] = None) -> bool:
+    """Turn on, for one grant from before 0.110.0, each open zone in `marks` (zone to marker), with the write it was let in with, and note that
+    it was done: one write, whole or not at all. False when it was done already, or the grant is not live."""
+    with txn(now) as db:
+        g = db["grants"].get(gid)
+        if not g or g.get("revoked") or g.get("carried"):
+            return False
+        day = today(now)
+        write = day if "write" in g.get("classes", ()) and g.get("kind") != READER else ""
+        zones = dict(g.get("zones") or {})
+        for zone, marker in marks.items():
+            old = zones.get(zone)
+            if isinstance(old, dict) and old.get("marker") == marker and old.get("read") and (old.get("write") or not write):
+                zones[zone] = dict(old, several=True)          # turned on with the notice while it was walled, and nothing is added: that yes stands
+            else:
+                zones[zone] = {"read": day, "write": write, "marker": "", "open_marker": marker, "several": True}
+        g["zones"], g["carried"] = zones, day
+        return True
+
+
+def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] = None, marker: str = "", held=None, opened: bool = False, settled: bool = True) -> bool:
     """Turn a zone's reads and writes on or off for a grant, with the day of the change and the marker of the zone's folder. Both off takes
     the zone out. Turning a zone on needs a marker: without one nothing is stored and False comes back. An earlier entry whose marker is
-    not this one belongs to another folder, so it counts for nothing and the days start again.
+    not this one belongs to another folder, so it counts for nothing and the days start again. `opened` says that the zone is open, so that
+    the owner saw no notice for it: the entry does not count when the zone is walled later (context.was_open).
 
-    A writing connection may hold several walled zones (#908). Each entry turned on for one carries `several`, which an older Garrick passes over: it
+    A writing connection may hold several zones (#908). Each entry turned on for one carries `several`, which an older Garrick passes over: it
     gives a connection with two live entries none of them. `held` is the zones the connection holds now, as context.live_zones says: an entry from an
     older Garrick that is among them is kept as one of the several, and one that counted for nothing goes, so that no change can bring it back."""
     with txn(now) as db:
@@ -427,6 +453,8 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
             return False
         if (read or write) and g.get("kind") == READER and write:
             return False                                       # a reader never writes
+        if settled:                                            # False while the zones it had before 0.110.0 are still to come
+            g["carried"] = g.get("carried") or today(now)      # the owner has set this connection's zones: nothing is carried over to it later
         if g.get("kind") != READER:
             g["walled_zone"] = ""                              # the one zone for life that an older Garrick kept here: it holds nothing now
             for name, entry in list(g["zones"].items()):
@@ -437,11 +465,13 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
                 else:
                     del g["zones"][name]
         old = g["zones"].get(zone, {})
-        if old.get("marker") != marker:
+        if (old.get("marker") or old.get("open_marker")) != marker:
             old = {}
         day = today(now)
         entry = {"read": (old.get("read") or day) if read else "", "write": (old.get("write") or day) if write else "",
-                 "marker": marker}
+                 "marker": "" if opened else marker}
+        if opened:
+            entry["open_marker"] = marker
         if g.get("kind") != READER:
             entry["several"] = True
         if entry["read"] or entry["write"]:
@@ -451,13 +481,15 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
         return True
 
 
-def prune_zones(gid: str, known) -> None:
-    """Drop the walled-zone entries of a grant whose zone is not among `known` any more, so a later zone of the same name starts with nothing."""
-    names = set(known)
+def prune_zones(gid: str, known, walled=()) -> None:
+    """Drop the entries of a grant whose zone is not among `known` any more, so a later zone of the same name starts with nothing, and those that
+    were turned on while the zone was open and that is among `walled` now."""
+    names, walls = set(known), set(walled)
     with txn() as db:
         g = db["grants"].get(gid)
         if g:
-            for zone in [z for z in g["zones"] if z not in names]:
+            for zone in [z for z, e in g["zones"].items() if z not in names
+                         or (z in walls and isinstance(e, dict) and not e.get("marker") and e.get("open_marker"))]:
                 del g["zones"][zone]
 
 

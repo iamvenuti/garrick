@@ -36,7 +36,7 @@ REASONS = ("bad_request", "cancelled", "internal", "not_signed_in", "read_only",
            "sessions_off", "not_this_mac", "bad_name", "too_many", "no_claude", "needs_the_mac", "not_started", "no_session")
 # The code a tool's refusal carries (`{"error": code}`), as the reason it is logged under. A code that is not here is a refusal, nothing more.
 REFUSAL_REASON = {"not_signed_in": "not_signed_in", "read_only": "read_only", "needs_confirmation": "needs_confirmation",
-                  "not_confirmed": "not_confirmed", "new_context_required": "new_context", "change_zone": "new_context", "other_zone": "new_context",
+                  "not_confirmed": "not_confirmed", "new_context_required": "new_context", "change_zone": "new_context", "choose_zone": "new_context", "other_zone": "new_context",
                   "start_new_chat": "stale_handle",
                   "call_places_first": "no_handle", "failed": "internal"}
 # A Claude Code session that did not start, or was not there to end (#952): each code is its own fixed word.

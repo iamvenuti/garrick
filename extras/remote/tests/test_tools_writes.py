@@ -792,12 +792,32 @@ class TestWhatIsSentAndKept(WritesCase):
         for p in sorted((support.REPO / "extras" / "remote" / "tools").glob("*.py")):
             text = p.read_text()
             self.assertNotRegex(text, r"(?m)^\s*(import|from)\s+page_action", p.name)
-            if p.name not in ("file_save.py", "file_reach.py"):        # a process of its own that saves a file, and what it and the service load of the extra: test_save_file holds that the service has no page_action
+            if p.name == "file_save.py":                               # a process of its own that saves a file: it loads the page action in one place, and only its Save asks for that
+                loads = text[text.index("\ndef load(ws"): text.index("\ndef size_said")]
+                for word in ("exec_module", "spec_from_file_location"):
+                    self.assertEqual((1, 1), (text.count(word), loads.count(word)), word)
+                self.assertEqual(1, len(re.findall(r"(?<!def )\bload\(", text)))
+            elif p.name != "file_reach.py":                            # which loads the extra's own modules, by the keys that service.py keeps them under
                 self.assertNotIn("exec_module", text, p.name)
                 self.assertNotIn("spec_from_file_location", text, p.name)
             for m in re.finditer(r"page_action", text):
                 line = text[text.rfind("\n", 0, m.start()) + 1: text.find("\n", m.start())]
                 self.assertRegex(line, r'page_action\.py|^\s*(#|""")|^[A-Za-z`*"\' ]', p.name + ": " + line)
+
+    def test_no_module_of_the_service_imports_what_saves_a_file(self):
+        """file_save.py puts its folder on the path of its own process: the service starts it, and never holds it."""
+        remote = support.REPO / "extras" / "remote"
+        for p in sorted(remote.glob("*.py")) + sorted((remote / "tools").glob("*.py")):
+            if p.name != "file_save.py":
+                self.assertNotRegex(p.read_text(), r"(?m)^\s*(?:import|from)\b.*\bfile_save\b|import_module\(.*file_save", p.name)
+        code = ("import importlib.util, sys\nbefore = list(sys.path)\n"
+                "spec = importlib.util.spec_from_file_location('garrick_remote_tools', %r, submodule_search_locations=[%r])\n"
+                "sys.modules['garrick_remote_tools'] = served = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(served)\n"
+                "import garrick_remote_tools.files_in\nprint([p for p in sys.path if p not in before], "
+                "sorted(set(sys.modules) & {'file_reach', 'file_text', 'made', 'marks', 'run_op', 'file_save', 'garrick_remote_tools.file_save'}))"
+                % (str(remote / "tools" / "__init__.py"), str(remote / "tools")))          # loaded as service.py loads them
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual("[] []", done.stdout.strip(), done.stderr[-600:])
 
     def test_the_service_log_holds_no_text(self):
         with self.assertLogs("garrick.remote.tools", level="INFO") as logs:

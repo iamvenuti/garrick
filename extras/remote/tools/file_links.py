@@ -31,6 +31,7 @@ DOWNLOADS = 5                       # times a file is sent from one link; one th
 ATTEMPTS = 5                        # uploads begun on one link; one that breaks off leaves it open
 SECRET = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 OUT, IN = "file", "upload"          # the two kinds, and the first part of their addresses
+MOST = {OUT: DOWNLOADS, IN: ATTEMPTS}
 
 
 class Link:
@@ -95,29 +96,40 @@ class Links:
         if self.session(link) is None:
             self.drop(link)
             return None
-        return None if link.busy else link
+        return None if link.busy or link.uses >= MOST[kind] else link
+
+    def known(self, kind, secret) -> bool:
+        """Whether an address is one of a link that is kept: one digest and one look, and nothing of the settings. For the count of requests alone."""
+        if not isinstance(secret, str) or not SECRET.match(secret):
+            return False
+        link = self.kept.get(self.digest(secret))
+        return link is not None and link.kind == kind
 
     def take(self, link) -> bool:
-        """Count one use, before anything is sent or received. The last one a link has ends it for everybody after."""
+        """Count one use, before anything is sent or received, so that no two take the last one."""
         with self.lock:
-            if link not in self.kept.values() or link.busy:
+            if link not in self.kept.values() or link.busy or link.uses >= MOST[link.kind]:
                 return False
             link.uses += 1
-            if link.kind == IN:
-                link.busy = True
-            elif link.uses >= DOWNLOADS:
-                self.kept = self.without(link)
+            link.busy = link.kind == IN
             return True
+
+    def sent(self, link) -> None:
+        """A download has its copy: from here its use is gone, and the last one ends the link."""
+        if link.uses >= DOWNLOADS:
+            self.spend(link)
 
     def without(self, link) -> dict:
         for key in [k for k, v in self.kept.items() if v is link]:
             del self.kept[key]
         return self.kept
 
-    def give_back(self, link) -> None:
-        """An upload that broke off leaves the link open, for as many as it may have."""
-        link.busy = False
-        if link.uses >= ATTEMPTS:
+    def give_back(self, link, used=True) -> None:
+        """An upload that broke off leaves the link open, for as many as it may have. `used` is False where this Mac was busy: that use does not count."""
+        with self.lock:
+            link.busy = False
+            link.uses -= 0 if used else 1
+        if link.kind == IN and link.uses >= ATTEMPTS:
             self.drop(link)
 
     def spend(self, link) -> bool:

@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -37,7 +38,7 @@ from test_several_zones import git  # noqa: E402
 sys.path.insert(0, str(REPO / "tests"))
 try:
     from test_remote_file_check import package, png  # noqa: E402
-    from tools import file_check, file_links, file_reach, file_save, files_in, made, run_op, writes  # noqa: E402
+    from tools import file_check, file_links, file_reach, file_save, files_in, made, marks, run_op, writes  # noqa: E402
 except ImportError:                 # a Garrick before #1017: each test says so in setUp
     files_in = None
 
@@ -382,6 +383,27 @@ class ASave(Way):
         where = " | a file | %s | " % PLACE.split("/", 1)[1]
         self.assertRegex(text, re.escape(where) + "saved")
         self.assertRegex(text, re.escape(where) + "not saved")
+
+    def test_a_connection_that_reaches_a_walled_zone_says_what_was_not_read(self):
+        unread = "The wall check did not read inside this file, and this connection also reaches a walled zone. Look at it at the Mac."
+        note = "This connection also reaches a walled zone. Check it at the Mac."
+        real = marks.origin
+        with unittest.mock.patch.object(marks, "origin", lambda *a: dict(real(*a), outside=False)):
+            self.assertNotIn("walled zone", self.done()["say"])
+        with unittest.mock.patch.object(marks, "origin", lambda *a: dict(real(*a), outside=True)):
+            for name, data, says, never in (("Second.xlsx", None, unread, note), ("List.csv", b"a,b\n", note, unread), ("Note.txt", b"words\n", note, unread)):
+                with self.subTest(name):
+                    said = self.done(name, data)["say"]
+                    self.assertIn(says, said)
+                    self.assertNotIn(never, said)
+                    self.assertIn(says, " ".join(git(self.work, "log", "-1", "--format=%B").split()))
+
+    def test_the_chat_and_the_owner_are_told_what_the_wall_check_does_not_read(self):
+        told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}["save_file"]
+        self.assertIn("does not read inside any other kind", told)
+        detail = next(r["detail"] for r in mod("switches").ROWS if r["key"] == "files")
+        self.assertIn("The wall check does not read inside an Excel, Word, PowerPoint or PDF file, or a picture.", detail)
+        self.assertLessEqual(detail.count(". ") + 1, 3)
 
     def test_the_same_request_again_is_the_same_file(self):
         op = uuid.uuid4().hex

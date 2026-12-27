@@ -42,6 +42,7 @@ FLOOR = 0.25                        # seconds a dead link's answer takes at leas
 IDLE = 30                           # seconds an upload may stand still
 AGAIN = 1.0                         # seconds between two looks at whether the link is alive while bytes go by
 PIECE = 256 * 1024
+HEADS = 16                          # headers of the one part of a form
 FRAME = 64 * 1024                   # what a form adds to a file
 SAVE_WAIT = 90                      # seconds the page waits for the save
 CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
@@ -84,6 +85,7 @@ def says(words: str) -> str:
 
 
 ONE_FILE = "Send one file. The page takes one at a time."
+MAC_BUSY = "This Mac is busy with other files. Nothing was saved. The page still works: send the file again in a minute."
 CHOOSE = "Choose a file first."
 CUT_OFF = "The file did not arrive whole. Nothing was saved. Try again."
 TOO_LARGE = "That file is too large. The page takes a file of up to 25 MB. Nothing was saved."
@@ -114,7 +116,8 @@ class Form:
         self.field, self.value, self.headers = b"", b"", {}
         self.parser = MultipartParser(boundary, {
             "on_part_begin": self.begin, "on_part_data": self.data, "on_header_field": lambda d, a, b: self.head("field", d[a:b]),
-            "on_header_value": lambda d, a, b: self.head("value", d[a:b]), "on_header_end": self.header, "on_headers_finished": self.opened, "on_end": self.end})
+            "on_header_value": lambda d, a, b: self.head("value", d[a:b]), "on_header_end": self.header, "on_headers_finished": self.opened, "on_end": self.end},
+            max_header_count=HEADS)
 
     def begin(self):
         self.parts += 1
@@ -203,7 +206,14 @@ def routes(files_in, file_links, logs):
     async def sent(request, link, began) -> Response:
         if not links.take(link):
             return await dead_at(began)
-        copy, why = await off_loop(files_in.copy_of, link)
+        copy, why = None, ""
+        try:
+            copy, why = await off_loop(files_in.copy_of, link)
+        finally:
+            if copy is None:                                    # nothing was sent, so the use is not gone
+                links.give_back(link, used=False)
+            else:
+                links.sent(link)
         if copy is None:
             if why == "gone":                                   # not given to this connection any more, or not the same file: the link is dead
                 links.drop(link)
@@ -267,7 +277,7 @@ def routes(files_in, file_links, logs):
                 total += len(piece)
                 if total > files_in.MOST + FRAME:
                     return None, TOO_LARGE
-                form.feed(piece)
+                await off_loop(form.feed, piece)
                 if form.why:
                     return None, form.why
                 if time.monotonic() - looked > AGAIN:
@@ -287,7 +297,7 @@ def routes(files_in, file_links, logs):
         try:
             name, why = await received(request, link, path)
         except OSError:
-            why = files_in.file_save.FULL
+            why = files_in.file_reach.FULL
         finally:                                                # also when the client went away in the middle
             if name is None:
                 files_in.put_away(link.id)
@@ -298,6 +308,21 @@ def routes(files_in, file_links, logs):
                 return await dead_at(began)
             return upload_form(why, 413 if why == TOO_LARGE else 400)
         session = await off_loop(links.session, link)
+        got = {}
+        if session is not None:                                 # looked at before the link is spent, and nobody else can use the link meanwhile
+            coming = files_in.Coming(session)
+            try:
+                clean, got = await off_loop(coming.looked_at, path, name)
+            except BaseException:
+                files_in.put_away(link.id)
+                links.give_back(link)
+                raise
+            if got.get("say") == files_in.files.BUSY:
+                files_in.put_away(link.id)
+                links.give_back(link, used=False)
+                wrote(link, "error", began, "refused")
+                return upload_form(MAC_BUSY, 503)
+            session = await off_loop(links.session, link)
         if session is None:                                     # the owner took it away while the last bytes came
             files_in.put_away(link.id)
             links.drop(link)
@@ -307,8 +332,7 @@ def routes(files_in, file_links, logs):
             files_in.put_away(link.id)
             wrote(link, "refused", began)
             return await dead_at(began)
-        coming = files_in.Coming(session)
-        why = await off_loop(coming.arrived, link, path, name)
+        why = await off_loop(coming.arrived, link, path, clean, got)
         got = {}
         until = time.monotonic() + SAVE_WAIT
         while not why:

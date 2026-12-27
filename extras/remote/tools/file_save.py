@@ -41,24 +41,22 @@ import file_text  # noqa: E402
 import made  # noqa: E402
 import marks  # noqa: E402
 import run_op  # noqa: E402
+from file_reach import DENIED, FULL, NOT_WRITTEN, OPEN  # noqa: E402
 
-VERB = "save-file"
 KEEPS = "deliverables"
 TRIES = 200
-DENIED = "This connection may not save a file there any more, so nothing was saved."
 GONE_PLACE = "That place is not a folder of this zone any more, so nothing was saved."
 LEFT_OUT = "That folder is left out of the zone's history, so nothing was saved there."
 BUSY_ZONE = "The zone is in the middle of a merge or another change to its history. Nothing was saved. Finish that at the Mac, then try again."
 NO_CHECK = "The zone's wall check would not run, so nothing was saved. Check the zone at the Mac."
 NOT_TAKEN = "The zone's history did not take the file, so nothing was saved. Check the zone at the Mac."
 TOO_SLOW = "The zone's wall check took too long, so nothing was saved. Try again later."
-FULL = "The disk is full, so nothing was saved."
-NOT_WRITTEN = "The file could not be written, so nothing was saved."
 CHANGED = "The file changed on its way, so nothing was saved."
 NO_NAME = "Too many files there have that name. Nothing was saved. Give another name."
 BUSY = "Another change in this zone is still running, so nothing was saved. Try again in a moment."
 STOPPED = "The save did not finish, and nothing was saved. Try again with a new operation id."
-OPEN = ("running", "unknown")       # `unknown` is what `status` says of a save whose process is gone, before it was settled
+UNREAD = "The wall check did not read inside this file, and this connection also reaches a walled zone. Look at it at the Mac."
+READ_INSIDE = (".csv", ".txt")      # what the wall check reads; of every other kind it reads the name alone
 MIDDLE = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer")
 
 
@@ -265,7 +263,7 @@ class Save:
         where = "/".join(walk.place)
         ops = self.pa.ops_lib(self.ws)
         trailer = ops.trailers(self.op, a["hash"]) if ops is not None else "Garrick-Op: %s" % self.op
-        message = "%s: file %s in %s\n\n%s\n\n%s" % (self.zone, name, where, marks.line(o), trailer)
+        message = "%s: file %s in %s\n\n%s\n\n%s" % (self.zone, name, where, self.origin(o, name), trailer)
         code, why = self.pa.committing(self.zdir, ":(literal)" + rel, message)
         commit = self.commit_of()
         if code != 0 and not commit:
@@ -292,8 +290,15 @@ class Save:
         where = " / ".join(bits[:1] + (bits[2:] if bits[1:2] == ["Threads"] else bits[1:]))
         note = " " + a["note"] if a.get("note") else ""
         made.remember_file(self.state, {"workspace": str(self.ws), "zone": self.zone, "grant": a["short"], "id": self.op}, commit, rel, a["sha256"])
-        self.end("saved", "Saved as \"%s\" in %s, %s. %s, SHA-256 %s. %s%s" % (name, self.zone, where, size_said(a["size"]), a["sha256"], marks.line(a["origin"]), note),
+        self.end("saved", "Saved as \"%s\" in %s, %s. %s, SHA-256 %s. %s%s" % (name, self.zone, where, size_said(a["size"]), a["sha256"], self.origin(a["origin"], name), note),
                  commit=commit, file=name, place=where, sha256=a["sha256"], size=a["size"])
+
+    @staticmethod
+    def origin(o: dict, name: str) -> str:
+        """Who wrote it, as a note says it. Where a note says that the connection also reaches a walled zone, a file that the wall check does not read inside says that too."""
+        if o.get("outside") and os.path.splitext(name)[1].lower() not in READ_INSIDE:
+            return "%s %s" % (marks.line(dict(o, outside=False)), UNREAD)
+        return marks.line(o)
 
     def settle(self) -> None:
         """A save whose process died: done where the history says so, else taken away again."""

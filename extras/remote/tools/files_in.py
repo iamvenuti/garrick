@@ -34,11 +34,12 @@ import threading
 import time
 from pathlib import Path
 
-from . import common, file_check, file_links, file_reach, file_save, files, reads, run_op, saves, writes
+from . import common, file_check, file_links, file_reach, files, reads, run_op, saves, writes
 
 sys.dont_write_bytecode = True
 
-VERB = file_save.VERB
+VERB = file_reach.VERB
+SAVER = Path(__file__).resolve().with_name("file_save.py")           # started by its path, and never imported here
 INLINE = 90 * 1024                  # the most one call carries: base64 and the rest of the request stay under the 128 KB of limits.BODY_KB
 MOST = file_check.FILE_LIMIT        # and the most an upload does
 NAMES = ("save_file", "upload_link", "file_link")
@@ -177,7 +178,7 @@ class Coming:
                 self.take(rec, path, handle or self.session.new_handle())
             except OSError as e:
                 put_away(op)
-                words = file_save.FULL if e.errno in (errno.ENOSPC, errno.EDQUOT) else file_save.NOT_WRITTEN
+                words = file_reach.FULL if e.errno in (errno.ENOSPC, errno.EDQUOT) else file_reach.NOT_WRITTEN
                 if self.store.exists(op):                           # the process did not start
                     ended(self.store, op, "refused", words)
                 return writes.say("not_saved", words)
@@ -230,11 +231,24 @@ class Coming:
                 "say": "Give the owner this link. The page takes one file of up to 25 MB for %s, and works for ten minutes. Whoever has the link can use it, "
                        "so give it to nobody else. Ask for the status with this operation id to hear what arrived." % full}
 
-    def arrived(self, link, path, given) -> str:
-        """The one file an upload page received, whole, at `path`: "" when it is on its way into the zone, else why not. The link is spent already."""
-        op = link.id
+    def looked_at(self, path, given) -> tuple:
+        """(the name it gets, what the check says) of a file that stands whole at `path`. Before the link is spent: a Mac that is busy uses up nothing."""
         clean, why = file_reach.clean_name(self.w.ws, given)
-        got = {"say": why} if why else self.checked(path, clean)
+        return clean, {"say": why} if why else self.checked(path, clean)
+
+    def arrived(self, link, path, clean, got) -> str:
+        """The one file an upload page received, whole, at `path`, and what `looked_at` said of it: "" when it is on its way into the zone, else why not.
+        The link is spent already, so whatever goes wrong here ends the record too."""
+        try:
+            return self.on_its_way(link, path, clean, got)
+        except Exception as e:
+            words = file_reach.FULL if isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT) else file_reach.NOT_WRITTEN
+            put_away(link.id)
+            finish(self.store, link.id, "refused", words)
+            return words
+
+    def on_its_way(self, link, path, clean, got) -> str:
+        op = link.id
         if "say" in got:
             put_away(op)
             finish(self.store, op, "refused", got["say"] + " Nothing was saved.")
@@ -248,7 +262,7 @@ class Coming:
             rec = self.store.read(op)
             if not rec or rec.get("state") != "waiting":
                 put_away(op)
-                return file_save.DENIED
+                return file_reach.DENIED
             rec.update(state="running", started=time.time(), receipt=None,
                        file={"place": link.what["place"], "name": clean, "sha256": sha.hexdigest(), "size": size, "note": got.get("note", "")})
             self.store.write(op, rec)
@@ -299,7 +313,7 @@ def copy_of(link):
 def started(ask):
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "USER", "GARRICK_JOBS_DIR", "GARRICK_REMOTE_HOME", "GIT_CONFIG_GLOBAL",
                                       "GIT_CONFIG_NOSYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL") if k in os.environ}
-    p = subprocess.Popen([run_op.python(), "-B", str(Path(file_save.__file__).resolve())], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+    p = subprocess.Popen([run_op.python(), "-B", str(SAVER)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True, env=env, cwd=ask["workspace"])
     try:
         p.stdin.write(json.dumps(ask).encode("utf-8"))
@@ -313,7 +327,7 @@ def after(store, op, worker) -> None:
     worker.wait()
     for _ in range(5):
         rec = store.read(op)
-        if not rec or rec.get("state") not in file_save.OPEN:
+        if not rec or rec.get("state") not in file_reach.OPEN:
             break
         settle(store, rec)
         time.sleep(1)
@@ -360,7 +374,7 @@ def clear_left_over() -> None:
             continue
         if rec.get("state") == "waiting":
             finish(store, rec["id"], "refused", ENDED)
-        elif rec.get("state") in file_save.OPEN:
+        elif rec.get("state") in file_reach.OPEN:
             cut_off.append(rec)
     for left in incoming().iterdir():
         if re.fullmatch(r"[0-9a-f]{16}", left.name) and store.worker_alive(left.name):

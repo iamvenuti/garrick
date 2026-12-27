@@ -32,7 +32,8 @@ def register(server, run, data):
               "Save a file you made, such as an Excel workbook, into a project or a thread. Not for a note or a to-do: use save. `content` is the whole file in base64, "
               "of " + files_in.HOW_LARGE + " at most; for a larger one call upload_link. `name` is its file name: .xlsx, .docx, .pptx, .pdf, .png, .jpg, .csv or .txt. "
               "`place` is Project, Project/Thread or Zone/Project/Thread; Garrick chooses the folder and says it. A file that is there is never replaced: a name in use gets -v2. "
-              "A file with a macro, an embedded program or a link to an outside file is refused. `operation_id` is an id you make up, 8 to 64 letters and digits. When an "
+              "A file with a macro, an embedded program or a link to an outside file is refused. The wall check reads a .csv or .txt, and does not read inside any other kind: put nothing "
+              "from another zone in it. `operation_id` is an id you make up, 8 to 64 letters and digits. When an "
               "answer did not arrive, send the same request with the same id again: it never saves twice. For the status, use the operation id that the answer gives.")
         async def save_file(ctx: Context, place: str, name: str, content: str, operation_id: str, handle: str | None = None) -> dict:
             return await run(ctx, "save_file", handle, lambda s: files_in.Coming(s).save(place, name, content, operation_id),

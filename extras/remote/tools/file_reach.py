@@ -22,6 +22,11 @@ OFF = "Files are off for this connection. The owner turns them on in Settings, o
 BAD_NAME = "That is not a name a file can have. Give the file's own name with its ending, such as Quote.xlsx, and no folder."
 BAD_ENDING = "That kind of file cannot be saved. The name ends in .xlsx, .docx, .pptx, .pdf, .png, .jpg, .csv or .txt."
 RULES_NAME = "That is the name of a file an assistant takes its instructions from, so it cannot be saved."
+VERB = "save-file"                  # a save as an operation, and how it may end: what file_save.py and files_in.py both say. The service never imports file_save.py
+OPEN = ("running", "unknown")       # `unknown` is what `status` says of a save whose process is gone, before it was settled
+DENIED = "This connection may not save a file there any more, so nothing was saved."
+FULL = "The disk is full, so nothing was saved."
+NOT_WRITTEN = "The file could not be written, so nothing was saved."
 OF_AN_ASSISTANT = ("claude", "agents", "skill", "gemini", "copilot-instructions")
 
 

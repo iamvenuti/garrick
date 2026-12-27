@@ -257,7 +257,7 @@ class AnOfficeFile(Case):
                      "T['#x]+HYPERLINK(A1)+T['#y]", "'a\"b'!A1+T['#x]+HYPERLINK(A1)+T['#y]", "_xleta.HYPERLINK", 'A1&"+HYPERLINK(A1)'):
             self.refused(self.m.OUTSIDE, formula(self.safe(text)), of=text)
         self.refused(self.m.CONNECTED, formula("T['#x]+WEBSERVICE(A1)+T['#y]"), of="another call behind a column's sign")
-        for text in ('HYPERLINK("#\'"&B2&"\'!A1","go")', 'HYPERLINK("https://example.com/?q="&A1,B1)', 'IF(A1="HYPERLINK(x)",1,2)', "SUM(T[[#This Row],[A b]])", "SUM(Hyperlink!A1)"):
+        for text in ('HYPERLINK("https://example.com/?q="&A1,B1)', 'IF(A1="HYPERLINK(x)",1,2)', "SUM(T[[#This Row],[A b]])", "SUM(Hyperlink!A1)"):
             self.fine(formula(self.safe(text)), of=text)
         for of, data in (("from another field", field("begin", "HYPERLINK ", "begin", "QUOTE x", "end", "separate", "end")), ("cut into runs", field("begin", "HYPER", 'LINK "fi', 'le:///a"', "separate", "end")),
                          ("no target", field("begin", "HYPERLINK", "separate", "end")), ("two", field("begin", 'HYPERLINK "https://example.com" file:///a', "separate", "end")),
@@ -274,10 +274,90 @@ class AnOfficeFile(Case):
             self.refused(self.m.OUTSIDE, cell.encode(), "List.csv", of=cell)
         self.fine(b'"=HYPERLINK(""https://example.com"",""x"")"\n', "List.csv", note=self.m.FORMULAS)
 
+    OTHER_BOOKS = (r"'\\host.example\share\[b.xlsx]S'!A1", "'file:///x/[b.xlsx]S'!A1", "'https://a.example/[b.xlsx]S'!A1", "'smb://host.example/s/[b.xlsx]S'!A1", "'/Volumes/x/[b.xlsx]S'!A1", "'[b.xlsx]S'!A1",
+                   "[b.xlsx]S!A1", "SUM(1,[b.xlsx]S!A1:B2)", "[b.xlsx]!Total", "[b.xlsx] S!A1", "[b.xlsx]'S'!A1", r"'C:\x\b.xlsx'!Total", r"C:\x\[b.xlsx]S!A1", r"\\host.example\share\b.xlsx!Total",
+                   "'file:///etc/hosts'#$Sheet1.A1", "'It''s/[b.xlsx]S'!A1", 'INDIRECT("\'[b.xlsx]S\'!A1")', r"""INDIRECT("'\\host.example\s\[b.xlsx]S'!A1")""", "T['#x]+'file:///x/[b.xlsx]S'!A1")
+
+    def test_a_formula_that_names_another_workbook(self):
+        for text in self.OTHER_BOOKS:
+            self.refused(self.m.OUTSIDE, formula(self.safe(text)), of="xlsx: " + text)
+            self.refused(self.m.OUTSIDE, ('a,b\n"=%s",1\n' % text.replace('"', '""')).encode(), "List.csv", of="csv: " + text)
+        for text in ("+'file:///x/[b.xlsx]S'!A1", "-[b.xlsx]S!A1", "@'file:///etc/hosts'#$Sheet1.A1"):
+            self.refused(self.m.OUTSIDE, ('a;"%s"\n' % text).encode(), "List.csv", of="csv: " + text)
+        for tag in ("<definedNames><definedName name=\"a\">%s</definedName></definedNames>", "<dataValidations><dataValidation><formula1>%s</formula1></dataValidation></dataValidations>"):
+            self.refused(self.m.OUTSIDE, sheet(tag % "'file:///x/[b.xlsx]S'!A1"), of=tag)
+
+    def test_ordinary_formulas(self):
+        for text in ("SUM(A1:B2)/C1", "Sheet2!A1", "'My Sheet'!$A$1:$B$2", "'It''s here'!A1+'a & b (2)'!B2", "SUM(Jan:Dec!A1)", "SUM(Table1[Column])", "Table1[[#This Row],[Net price]]*Table1[@Qty]", "[@Qty]*[@[Net price]]",
+                     "SUM(Table1[[#Headers],[a]:[b]])", "Table1[Col'[1']]+1", "Table1[a]/Sheet2!B1", "Table1[a]*'My Sheet'!B1", "Table1[a] Sheet2!B:B", "[0]!Total", "XLOOKUP(A1,Table1[a],Table1[b])", "A1#", "SUM(Sheet2!A1#)",
+                     'IF(A1="a/b [c]!","https://x: \\\\y","it\'s")', 'TEXT(A1,"dd/mm/yyyy hh:mm")', 'INDIRECT("\'"&A1&"\'!B2")', 'INDIRECT("Table1[a]")', "#REF!+Sheet1!#REF!", "{1,2;3,4}", "A1:INDEX(B:B,3)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)",
+                     "'Caff\u00e8 1.2'!A1", "SUM('My Sheet'!A:A)-SUM(Table1[a])", "1/2*(3-4)^2&\"!\""):
+            self.fine(formula(self.safe(text)), of="xlsx: " + text)
+            self.fine(('a,b\n"=%s",1\n' % text.replace('"', '""')).encode(), "List.csv", note=self.m.FORMULAS, of="csv: " + text)
+        for text in ("- [x] done!", "- [ ] call the 'a/b' team!", "- see https://example.com/a!", "- don't use C:\\old\\path", "+39 051 123/456", "@acme: see [notes]", "- a hyperlink, or two", "- it's [here]: yes!"):
+            self.fine(('a,b\n"%s",1\n' % text).encode(), "List.csv", note=self.m.FORMULAS, of="words: " + text)
+
+    def test_a_formula_longer_than_any_program_takes(self):
+        self.refused(self.m.TOO_LARGE, formula("1+" * 40000 + "1"))
+        self.refused(self.m.TOO_LARGE, b"=" + b"'a" * 40000, "List.csv", of="csv")
+        self.fine(formula("1+" * 4000 + "1"))
+
+    def test_the_numbers_of_a_chart_may_say_what_their_workbook_was_called(self):
+        chart = lambda book, text: package(book, {"%s/charts/chart1.xml" % {"docx": "word", "pptx": "ppt", "xlsx": "xl"}[book]: HEAD + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:f>%s</c:f></c:chartSpace>' % text},
+                                           {"%s/charts/chart1.xml" % {"docx": "word", "pptx": "ppt", "xlsx": "xl"}[book]: K + "drawingml.chart+xml"})
+        for book in ("docx", "pptx"):
+            self.fine(chart(book, "[Chart in Microsoft PowerPoint]Sheet1!$A$1"), "a." + book, of=book)
+            self.fine(chart(book, "'[Book 1.xlsx]Sheet1'!$A$1"), "a." + book, of=book + ", quoted")
+            self.refused(self.m.OUTSIDE, chart(book, "'file:///x/[b.xlsx]S'!$A$1"), "a." + book, of=book + ", a path")
+        self.refused(self.m.OUTSIDE, chart("xlsx", "'[b.xlsx]S'!$A$1"), of="xlsx")
+
+    def test_a_call_that_is_handed_on_as_a_value(self):
+        for text in ('LET(f,HYPERLINK,f("file:///x"))', 'IF(1,HYPERLINK)("file:///x")', 'APPLY(HYPERLINK,"file:///x")', '(HYPERLINK)("file:///x")', '_xlfn.LET(_xlpm.f,_xlfn.HYPERLINK,_xlpm.f("file:///x"))'):
+            self.refused(self.m.OUTSIDE, formula(self.safe(text)), of="xlsx: " + text)
+            for sign in "=+-@":
+                self.refused(self.m.OUTSIDE, ('"%s%s"\n' % (sign, text.replace('"', '""'))).encode(), "List.csv", of="csv: " + sign + text)
+        for text in ('LET(f,WEBSERVICE,f("https://a.example"))', '_xleta.WEBSERVICE', 'IMPORTXML("https://a.example","//a")', 'IMPORTDATA("https://a.example")'):
+            self.refused(self.m.CONNECTED, formula(self.safe(text)), of=text)
+
+    NO_PLACE = ("file:///etc/hosts", r"'\\host.example\share\[b.xlsx]S'!A1", "[//host.example/share/b.xlsx]S!A1", "[b.xlsx]S!A1", "smb:host", "calculator:", "x-apple.systempreferences:", "tel:1", "/etc/hosts", "~/x", "javascript:alert(1)")
+    A_PLACE = ("Sheet1!A1", "'My Sheet'!$A$1:$B$2", "My Sheet!A1", "'It''s'!A1", "A1", "MK:MZ", "Sheet1!3:4", "Total_2026", "Sheet1!Total", "#REF!", "Sheet1!#REF!")
+
+    def test_a_place_in_the_same_workbook(self):
+        for to in self.NO_PLACE:
+            self.refused(self.m.OUTSIDE, formula(self.safe('HYPERLINK("#%s","x")' % to)), of="a formula: #" + to)
+            self.refused(self.m.OUTSIDE, sheet('<hyperlinks><hyperlink ref="A1" location="%s"/></hyperlinks>' % self.safe(to)), of="a cell's link: " + to)
+        for to in self.A_PLACE:
+            self.fine(formula(self.safe('HYPERLINK("#%s","x")' % to)), of="a formula: #" + to)
+            self.fine(sheet('<hyperlinks><hyperlink ref="A1" location="%s"/></hyperlinks>' % self.safe(to)), of="a cell's link: " + to)
+        for text in ('HYPERLINK("#"&A1)', 'HYPERLINK("#\'"&B2&"\'!A1","go")', 'HYPERLINK("#A1"&B2)'):
+            self.refused(self.m.OUTSIDE, formula(self.safe(text)), of=text)
+        page = package("xlsx", {"xl/worksheets/sheet1.xml": HEAD + '<worksheet xmlns="%s" xmlns:r="%s"><hyperlinks><hyperlink ref="A1" r:id="r0" location="/a/b:c"/></hyperlinks></worksheet>' % (S, R[:-1]),
+                                "xl/worksheets/_rels/sheet1.xml.rels": rels(("hyperlink", "https://example.com/x", True))}, {"xl/worksheets/sheet1.xml": K + "spreadsheetml.worksheet+xml"})
+        self.fine(page, of="a place in a web page")
+
+    def test_a_link_that_says_no_mode_names_a_part_of_the_file(self):
+        for to in ("other.docx", "/etc/hosts", "%2e%2e/x", "#file:///x"):
+            for book in ("xlsx", "docx", "pptx"):
+                self.refused(self.m.OUTSIDE, linked("hyperlink", to, False, book), "a." + book, of="%s: %s" % (book, to))
+        self.fine(linked("hyperlink", "document.xml", False, "docx"), "a.docx")
+        self.fine(linked("hyperlink", "#Heading 1", False, "docx"), "a.docx")
+
+    def test_letters_that_only_look_like_a_scheme(self):
+        for to in ("http\u017f://a.example", "ma\u0131lto:a@b.example"):
+            self.refused(self.m.OUTSIDE, linked("hyperlink", to), of="a link: " + to)
+            self.refused(self.m.OUTSIDE, formula(self.safe('HYPERLINK("%s")' % to)), of="a formula: " + to)
+
+    def test_signs_that_nobody_sees(self):
+        for sign in ("\u200b", "\u200d", "\ufeff", "\u00ad", "\u2060", "\u034f", "\u00a0"):
+            self.refused(self.m.OUTSIDE, field("begin", sign + 'HYPER%sLINK "file:///x"' % sign.strip(), "separate", "end"), "a.docx", of="a link: %r" % sign)
+            self.refused(self.m.CONNECTED, field("begin", sign + 'INCLUDETEXT "file:///x"', "separate", "end"), "a.docx", of="another file: %r" % sign)
+        self.refused(self.m.OUTSIDE, field("begin", 'HYPERLINK "ht\u200btps://example.com"', "separate", "end"), "a.docx", of="in the scheme")
+        self.refused(self.m.OUTSIDE, field("begin", 'HYPERLINK \\l "file:///x"', "separate", "end"), "a.docx", of="as a bookmark")
+
     def test_a_link_of_a_slide_that_opens_a_file(self):
         p = lambda action: package("pptx", {"ppt/presentation.xml": HEAD + '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
                                                                     '<a:hlinkClick action="%s"/></p:presentation>' % action})
-        for action in ("ppaction://hlinkfile", "ppaction://program", "ppaction://hlinkpres?slideindex=1", "ppaction://ole?verb=0"):
+        for action in ("ppaction://hlinkfile", "ppaction://program", "ppaction://hlinkpres?slideindex=1", "ppaction://ole?verb=0", " ppaction://program", "\u200bppaction://program", "program"):
             self.refused(self.m.OUTSIDE, p(action), "a.pptx", of=action)
         self.fine(p("ppaction://hlinksldjump"), "a.pptx")
 
@@ -336,9 +416,13 @@ class APdf(Case):
         m, body = self.m, b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
         self.assertEqual("A PDF cannot be saved this way yet. Put it in the project's folder at the Mac.", m.PDF)
         for name, data in (("Plan.pdf", body), ("Plan.PDF", body), ("Plan.pdf", b"words"), ("Plan.pdf", png()), ("Note.txt", body), ("List.csv", body), ("Lift.png", body), ("Lift.jpg", body), ("Quote.xlsx", body),
-                           ("Note.txt", b"some words first\n" + body), ("Offer.docx", b"\0\1" * 300 + body)):
+                           ("Note.txt", b"\n\n  \r\n" + body), ("List.csv", b"\n" + body), ("Note.txt", b"\xef\xbb\xbf" + body), ("Offer.docx", b"\n" + body)):
             self.refused(m.PDF, data, name, of="%s %r" % (name, data[:12]))
-        self.fine(b"what a PDF is, and %PDF- as a word\n", "Note.txt")
+        self.assertNotIn("let through", self.why(b"\0\1" * 300 + body, "Offer.docx"))
+
+    def test_words_about_one_are_words(self):
+        self.fine(b"The first line of such a file is %PDF-1.7\n", "Note.txt")
+        self.fine(b"name,kind\nreport,%PDF-1.4\n", "Log.csv")
 
     def test_no_words_and_no_code_of_a_kind_that_is_not_taken(self):
         self.assertNotIn(".pdf", self.m.KINDS)

@@ -292,6 +292,37 @@ class Walk:
         return data, st
 
 
+KEEPS = "deliverables"
+
+
+def folder_said(place) -> str:
+    """A folder of a zone as the owner is told of it."""
+    bits = list(place)
+    return " / ".join(bits[:1] + (bits[2:] if bits[1:2] == ["Threads"] else bits[1:]))
+
+
+def way_in(ws, zone, place, lib=None):
+    """(the Walk, the folder open) where a file for this place goes, the best first: the thread's own Deliverables, the project's, then the place itself.
+    The save asks, and the page before it, so that what the owner is told is what happens."""
+    place = list(place)
+    for at, deliverables in [(place, True)] + [(place[:1], True)] * (len(place) > 1) + [(place, False)]:
+        walk = Walk(ws, zone, at, lib)
+        fd = walk.folder()
+        if not deliverables:
+            return walk, fd
+        try:
+            found = [n for n in os.listdir(fd) if unicodedata.normalize("NFC", n).casefold() == KEEPS]
+        finally:
+            os.close(fd)
+        for name in found:
+            try:
+                inner = Walk(ws, zone, at + [name], lib)
+                return inner, inner.folder()
+            except Gone:
+                continue                                            # a link, a file, or a repository of its own: not a folder of this zone
+    raise Gone()
+
+
 # ---------------------------------------------------------------- text
 
 def no_doctype(data: bytes) -> None:

@@ -42,7 +42,7 @@ def register(server, run, data):
     if "upload_link" in served:
         @tool("upload_link", LINK,
               "A page where the owner sends one file of up to 25 MB from their own device into a project or a thread: for a file that is too large for save_file, or one that "
-              "you do not have. `place` is as for save_file. It works for ten minutes and takes one file, of the kinds that save_file takes: no PDF. When you know the file's name, give it as `name`: one that cannot be saved is refused before there is a page. Ask for the status with the operation id to hear what arrived." + NOT_YOURS)
+              "you do not have. `place` is as for save_file. The page does not name the place: say it beside the link, as the answer gives it, with the project or the thread and the folder. It works for ten minutes and takes one file, of the kinds that save_file takes: no PDF. When you know the file's name, give it as `name`: one that cannot be saved is refused before there is a page. Ask for the status with the operation id to hear what arrived." + NOT_YOURS)
         async def upload_link(ctx: Context, place: str, name: str | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "upload_link", handle, lambda s: files_in.Coming(s).page(place, name))
 

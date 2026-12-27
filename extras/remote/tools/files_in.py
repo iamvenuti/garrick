@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import common, file_check, file_links, file_reach, files, reads, run_op, saves, writes
+from . import common, file_check, file_links, file_reach, file_text, files, reads, run_op, saves, writes
 
 sys.dont_write_bytecode = True
 
@@ -51,6 +51,7 @@ NOT_BASE64 = "content is the whole file in base64. Nothing was saved."
 OTHER_CONTENT = "That operation id belongs to another file, name or place. Nothing was saved. Use a new one."
 WAITING = "Nothing has arrived yet. The upload page works for ten minutes from when it was made."
 ENDED = "The upload page has ended, and no file arrived. Nothing was saved. Ask for a new one."
+GONE_FOLDER = "That place is not there any more, or it is no plain folder. No page was made."
 TOO_MANY = "This connection has %d links open, which is the most at once. Each ends by itself in ten minutes." % file_links.OPEN
 NO_ADDRESS = "Remote access has no address, so there is no link to give."
 
@@ -217,6 +218,12 @@ class Coming:
             why = file_reach.clean_name(self.w.ws, name)[1]
             if why:
                 return writes.say("not_saved", why + " No page was made.")
+        try:
+            walk, fd = file_text.way_in(str(self.w.ws), zone, parts)
+            os.close(fd)
+        except (file_text.Gone, OSError):
+            return writes.say("not_saved", GONE_FOLDER)
+        folder = file_text.folder_said(walk.place)
         links = file_links.LINKS
         if not links.base:
             return common.refusal("not_available", NO_ADDRESS)
@@ -231,9 +238,10 @@ class Coming:
         if not url:
             finish(self.store, link.id, "refused", TOO_MANY)
             return common.refusal("too_many", TOO_MANY)
-        return {"link": url, "operation_id": link.id, "place": full, "minutes": file_links.SECONDS // 60,
-                "say": "Give the owner this link. The page takes one file of up to 25 MB for %s, and works for ten minutes. Whoever has the link can use it, "
-                       "so give it to nobody else. Ask for the status with this operation id to hear what arrived." % full}
+        return {"link": url, "operation_id": link.id, "place": full, "folder": folder, "minutes": file_links.SECONDS // 60,
+                "say": "Give the owner this link, and say beside it, in the same message: \"The file goes to %s, in the folder %s.\" The page names no place, because whoever has the "
+                       "link sees it, and it tells the owner to look for the place beside the link. It takes one file of up to 25 MB and works for ten minutes. Whoever has the link can use it, "
+                       "so give it to nobody else. Ask for the status with this operation id to hear what arrived." % (full, folder)}
 
     def looked_at(self, path, given) -> tuple:
         """(the name it gets, what the check says) of a file that stands whole at `path`. Before the link is spent: a Mac that is busy uses up nothing."""

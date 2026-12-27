@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-27
+
 A chat on your phone now chooses its zone first, and no zone is in a connection unless you turned it on. Files can go in and out of a chat, both wikis can be browsed by name, and "what did you really change?" is answered from Garrick's own record.
 
 **What to do once, after the update.** Start a new chat: one from before the update is told to. Then open Settings, *Remote access*, *What it may reach*, and look at which zones are on. Your connections keep the open zones they reach today, now with a box of their own. Turn off what a connection does not need.

@@ -313,7 +313,8 @@ def _gone(ws: Path, grant: Optional[Dict[str, Any]]) -> bool:
     that is walled now. Nothing goes when the zone list cannot be read. True when something went."""
     known = {z["zone"]: z["walled"] for z in zones(ws)}
     held = (grant or {}).get("zones") or {}
-    if not known or not any(z not in known or (known[z] and was_open(e)) for z, e in held.items()):
+    if not known or not (any(z not in known or (known[z] and was_open(e)) for z, e in held.items())
+                         or any(not known.get(z) for z in _sib("store").went_walled(grant))):
         return False
     _sib("store").prune_zones(grant["id"], known, [z for z, walled in known.items() if walled])
     return True
@@ -324,9 +325,12 @@ def prune_absent(ws: Path, gid: str) -> None:
     _gone(ws, _grant(gid))
 
 
+WENT_WALLED = "Off since it became walled"
+
+
 def reach_rows(ws: Path, gid: str) -> List[Dict[str, Any]]:
     """What Settings shows of a grant's reach: each zone, whether it is walled, whether the grant reads it and writes it, and the day the
-    owner turned it on. Every zone has the same row, and one that nobody turned on is off."""
+    owner turned it on. Every zone has the same row, and one that nobody turned on is off. `why` says it of one that was on and is walled now."""
     carry_over(ws, gid)
     prune_absent(ws, gid)
     grant = _grant(gid)
@@ -335,10 +339,13 @@ def reach_rows(ws: Path, gid: str) -> List[Dict[str, Any]]:
     out = []
     now = zones(ws)
     counts = _counts(ws, grant, {z["zone"]: z["walled"] for z in now})
+    went = _sib("store").went_walled(grant)
     for z in now:
         entry = counts.get(z["zone"], {})                                 # an old entry, or another folder of that name: off until turned on again
         out.append({"zone": z["zone"], "walled": z["walled"], "read": bool(entry.get("read")), "write": bool(entry.get("write")),
                     "since": str(entry.get("read") or entry.get("write") or "")})
+        if not entry and z["walled"] and went.get(z["zone"]) and went[z["zone"]] == zone_marker(ws, z["zone"]):
+            out[-1]["why"] = WENT_WALLED
     return out
 
 

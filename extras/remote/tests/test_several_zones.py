@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -69,6 +70,9 @@ class Zones(support.ToolsCase):
             git(z, "add", "-A")
             git(z, "commit", "-q", "--allow-empty", "-m", "start")
         self.ctx, self.store, self.act = mod("context"), mod("store"), mod("settings_actions")
+        held = unittest.mock.patch.object(self.ctx, "SETTLED", 0, create=True)          # the fixture writes the list of zones a moment before each look
+        held.start()
+        self.addCleanup(held.stop)
 
     # ---- a connection and what it holds
 
@@ -359,7 +363,7 @@ class KnowledgeStaysClosed(Zones):                                              
             h = self.chat(several, zone)
             for named in ("Knowledge", "knowledge", "docs"):
                 out = self.call(several, "prepare", {"verb": "todo-add", "zone": named, "text": "x"}, h)
-                self.assertEqual(common.write_reach_refusal(), out, (zone, named))
+                self.assertEqual(common.reach_refusal(), out, (zone, named))
         self.assertEqual([], list(writes.Store().all()))
 
     def test_the_check_at_execute_looks_at_what_is_held_too(self):

@@ -470,7 +470,7 @@ class Handles(Case):
 
     def test_the_machine_code_and_the_spoken_words(self):
         self.assertEqual(self.ctx.NEW_CONTEXT_REQUIRED, "new_context_required")
-        self.assertIn("reach", self.ctx.NEW_CONTEXT_SAY)
+        self.assertIn("holds no zone of that name", self.ctx.NEW_CONTEXT_SAY)
         self.assertNotIn("context", self.ctx.NEW_CONTEXT_SAY.lower())
 
 

@@ -327,10 +327,8 @@ class Writes:
         if verb not in self.verbs:
             return None, None, say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
-        if canonical is None and self.knowledge_from_behind_a_wall(zone):
-            return None, None, common.write_reach_refusal()
-        if canonical is None:
-            return None, None, common.said(common.NO_ZONE)
+        if canonical not in self.session.names():
+            return None, None, common.reach_refusal(self.session, zone)
         if common.elsewhere(self.session, canonical):
             return None, None, common.change_zone_refusal()
         if not self.may_write(canonical):

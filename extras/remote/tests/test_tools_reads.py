@@ -124,10 +124,12 @@ class TestTheWallsHoldThroughTheTools(support.ToolsCase):
         self.r = reads.Reads(self.session())
 
     def test_a_walled_zone_named_outright_outside_the_reach_is_new_context_required(self):
-        for out in (self.r.places("Personal"), self.r.thread_state("Personal"), self.r.search("pallet", place="Personal"),
-                    self.r.thread_state("personal/Birch Entry")):
+        for asked in ("Personal", "Nowhere"):                                    # the same words for a name that is no zone (#1014)
+            self.assertEqual({"text": common.NOT_THERE}, self.r.thread_state(asked))
+            self.assertEqual({"text": common.NOT_THERE}, self.r.search("pallet", place=asked + "/Birch Entry"))
+        for out in (self.r.places("Personal"), self.r.places("Nowhere"), self.r.thread_state("personal/Birch Entry/Market Sizing")):
             self.assertEqual(common.NEW_REACH, out.get("error"), out)
-            self.assertIn("reach", out["say"])
+            self.assertIn("holds no zone of that name", out["say"])
             self.assertNotIn("context", out["say"].lower())
 
     def test_a_project_or_thread_outside_the_reach_is_a_place_that_is_not_there(self):

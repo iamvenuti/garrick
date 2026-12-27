@@ -226,8 +226,11 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
                        "again under the same name, so it was not turned on. Keep the zone on a disk that records it, such as the "
                        "Mac's own disk." % zone["zone"])
         return _no("%s could not be read, so it was not turned on." % zone["zone"])
+    waits = ctx.carry_waits(ws, gid)
+    if waits and (read or write or zone["zone"] not in held):                 # turning one off that it holds always goes, and leaves the rest to come
+        return _no(waits)
     opened = not zone["walled"] and (turning_on or ctx.was_open(now))          # what the owner agreed to for a walled zone stays agreed while nothing is added
-    if not store.set_zone(gid, zone["zone"], read, write, marker=marker, held=held, opened=opened):
+    if not store.set_zone(gid, zone["zone"], read, write, marker=marker, held=held, opened=opened, settled=not waits):
         return _no("That connection is not active.")
     if not (read or write):
         return {"ok": True, "say": "%s is out of reach for this connection." % zone["zone"]}
@@ -274,7 +277,7 @@ def _switch(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     if line is None:
         return _no("Remote access has no such switch.")
     if req["on"] and switches.kind_of(grant) not in line["kinds"]:
-        return _no(switches.NOT_FOR)
+        return _no(switches.not_for(line))
     if not switches.put(grant["id"], line["key"], req["on"]):
         return _no("That could not be changed. Try again in a moment.")
     return {"ok": True, "say": "That is on for this connection now." if req["on"] else "That is off for this connection now."}

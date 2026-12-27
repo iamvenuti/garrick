@@ -80,7 +80,7 @@ class AnOpenZoneNeedsAnEntry(Entries):
             self.assertEqual([], self.held_names(g))
             self.assertEqual((False, False), self.rows(g)["Home"])
 
-    def test_one_turned_on_while_open_does_not_count_once_it_is_walled_and_does_not_come_back(self):
+    def test_one_turned_on_while_open_is_off_while_it_is_walled_and_goes_at_the_next_look(self):
         gid = self.fresh()
         self.assertTrue(self.zone(gid, "Home", read=True, write=True)["ok"])
         server = self.server(gid)
@@ -158,6 +158,86 @@ class TheZonesItHadBefore(Entries):
         self.assertEqual(kept, self.store.peek()["grants"][gid])
         self.assertEqual(["Home", "Yard"], self.held_names(gid))
 
+    def test_a_zone_with_no_folder_or_on_a_disk_with_no_creation_time_holds_up_no_other(self):
+        gid, second = self.before(zones=("Work",)), self.before("Second")
+        path = self.root / "System" / "context.md"
+        row = "| Home | The house | | open |\n"
+        path.write_text(path.read_text().replace(row, row + "| Ghost | No folder | | open |\n"))
+        self.assertEqual(["Home", "Work"], self.held_names(gid))
+        self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
+        (self.root / "Zones" / "Ghost").mkdir()
+        self.assertEqual(["Home", "Vault", "Work"], self.held_names(gid))
+        self.add_zone("Yard")
+        real, none = self.ctx.zone_marker, self.ctx.keeps_no_birth_time
+        with unittest.mock.patch.object(self.ctx, "zone_marker", side_effect=lambda ws, z: "" if z == "Yard" else real(ws, z)), \
+                unittest.mock.patch.object(self.ctx, "keeps_no_birth_time", side_effect=lambda ws, z: z == "Yard" or none(ws, z)):
+            self.assertEqual(["Ghost", "Home"], self.held_names(second))
+
+    def test_while_the_carry_is_owed_a_zone_is_turned_off_but_none_on_and_nothing_is_lost(self):
+        """One folder that cannot be read never makes the loss final, and never shuts the owner out: a zone goes off and a connection is revoked."""
+        self.add_zone("Yard")
+        gid = self.before(zones=("Work",))
+        real = self.ctx.zone_marker
+        with unittest.mock.patch.object(self.ctx, "zone_marker", side_effect=lambda ws, z: "" if z == "Yard" else real(ws, z)):
+            for zone in ("Vault", "Home"):
+                out = self.zone(gid, zone, read=True)
+                self.assertFalse(out["ok"], zone)
+                self.assertIn("The folder of Yard could not be read", out["say"])
+            self.assertFalse(self.zone(gid, "Home")["ok"])                                                 # it is not off for good yet, so the answer does not say so
+            self.assertTrue(self.zone(gid, "Work")["ok"])
+            self.assertEqual([], self.held_names(gid))
+            other = self.before("Other")
+            self.assertTrue(self.act.run(self.root, {"action": "revoke", "grant": other})["ok"])
+        self.assertEqual(["Home", "Yard"], self.held_names(gid))
+        self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
+
+    def test_a_folder_that_is_away_with_its_disk_is_not_one_that_is_not_there(self):
+        gid = self.before()
+        link = self.root / "Zones" / "Yard"
+        self.add_zone("Yard")
+        link.rename(self.root / "yard-disk")
+        link.symlink_to(self.root / "yard-disk")
+        (self.root / "yard-disk").rename(self.root / "away")
+        self.assertEqual([], self.held_names(gid))
+        (self.root / "away").rename(self.root / "yard-disk")
+        self.assertEqual(["Home", "Yard"], self.held_names(gid))
+
+    def test_a_list_of_zones_saved_a_moment_ago_or_with_no_open_zone_is_not_recorded_as_done(self):
+        gid, path = self.before(), self.root / "System" / "context.md"
+        whole = path.read_text()
+        with unittest.mock.patch.object(self.ctx, "SETTLED", 60, create=True):
+            path.write_text(whole[:whole.index("| Home |")])
+            self.assertEqual([], self.held_names(gid))
+            self.assertFalse(self.zone(gid, "Vault", read=True)["ok"])
+            path.write_text(whole)
+        self.wall("Home", True)
+        self.assertEqual([], self.held_names(gid))
+        self.assertIn(gid, self.store.uncarried())
+        path.write_text(whole)
+        self.assertEqual(["Home"], self.held_names(gid))
+
+    def test_with_every_zone_walled_the_owner_still_turns_one_on(self):
+        gid = self.before()
+        self.wall("Home", True)
+        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
+        self.assertEqual(["Work"], self.held_names(gid))
+
+    def test_a_yes_given_with_the_notice_stands_when_the_zone_is_open_at_the_update(self):
+        gid = self.before(zones=("Vault", "Work"))
+        self.wall("Vault", False)
+        self.assertEqual(["Home", "Vault", "Work"], self.held_names(gid))
+        self.wall("Vault", True)
+        self.assertEqual(["Home", "Vault", "Work"], self.held_names(gid))
+
+    def test_a_write_that_the_notice_was_never_shown_for_does_not_outlive_the_open_zone(self):
+        gid = self.before(zones=("Vault",))
+        with self.store.txn() as db:
+            db["grants"][gid]["zones"]["Vault"]["write"] = ""
+        self.wall("Vault", False)
+        self.assertEqual((True, True), self.rows(gid)["Vault"])                                            # what it does today, while it is open
+        self.wall("Vault", True)
+        self.assertEqual((False, False), self.rows(gid)["Vault"])
+
     def test_two_at_once_write_it_once(self):
         gid, start, done = self.before(), threading.Barrier(6), []
 
@@ -202,7 +282,7 @@ class AChatWithNoZone(Entries):
             self.assertEqual({"error": "choose_zone", "say": "Which zone should this chat work in: Home or Work? When the owner has said it, call places with its name."},
                              said(made), name)
         self.assertEqual([], ran)
-        self.assertEqual(("places", "search", "read"), registry.WITHOUT_A_ZONE)
+        self.assertEqual(("places", "search", "read", "browse"), registry.WITHOUT_A_ZONE)
 
     def test_the_question_names_the_zones_it_holds_and_no_other(self):
         for held, words in ((("Work",), "Should it work in Work?"), ((), "holds no zone. The owner turns one on at the Mac, in Settings"),
@@ -237,10 +317,30 @@ class AChatWithNoZone(Entries):
 
     def test_a_near_name_gets_a_hint_from_the_zones_it_holds_only(self):
         server = self.server(self.grant(held=("Work", "Personal")))
-        for asked, words in (("Persnal", "No such zone. Did you mean Personal?"), ("Wrk", "No such zone. Did you mean Work?"), ("person", "No such zone. Did you mean Personal?"),
-                             ("Vaullt", "No such zone."), ("Hom", "No such zone."), ("Attic", "No such zone.")):
-            out = self.call(server, "places", {"zone": asked})
-            self.assertEqual(words, out["text"], asked)
+        plain = "This connection holds no zone of that name. The owner turns zones on at the Mac, in Settings, Remote access."
+        for asked, hint in (("Persnal", " Did you mean Personal?"), ("Wrk", " Did you mean Work?"), ("person", " Did you mean Personal?"),
+                            ("Vaullt", ""), ("Hom", ""), ("Attic", "")):
+            self.assertEqual({"error": common.NEW_REACH, "say": plain + hint}, self.call(server, "places", {"zone": asked}), asked)
+
+    def test_a_zone_it_does_not_hold_and_a_name_that_is_none_get_one_answer_from_every_tool(self):
+        server = self.server(self.grant(held=("Work", "Personal")))
+        h = self.chat(server, "Work")
+        for name, args in (("places", lambda z: {"zone": z}), ("thread_state", lambda z: {"place": z}), ("thread_state", lambda z: {"place": z + "/Cellar"}),
+                           ("thread_state", lambda z: {"place": z + "/Cellar/Rack"}), ("search", lambda z: {"words": "pallet", "place": z}),
+                           ("list_files", lambda z: {"place": z + "/Cellar"}), ("prepare", lambda z: {"verb": "todo-add", "zone": z, "text": "x"}),
+                           ("check_name", lambda z: {"zone": z, "kind": "project", "name": "Maple"}),
+                           ("save", lambda z: {"zone": z, "operation_id": "a-save-0001", "changes": [{"verb": "todo-add", "text": "x"}]})):
+            real, made_up = (self.call(server, name, args(z), h) for z in ("Vault", "Attic"))
+            self.assertEqual(made_up, real, name)
+            self.assertNotIn("handle", real, name)
+
+    def test_a_search_with_no_zone_says_that_it_looked_in_no_zone(self):
+        server = self.server(self.grant(held=("Work", "Home")))
+        h = self.chat(server)
+        for words in ("pallet", "zzzznothing"):
+            text = self.call(server, "search", {"words": words}, h)["text"]
+            self.assertTrue(text.startswith("This chat has no zone yet, so this looked in the library and Garrick's docs only. Which zone should this chat work in: Home or Work?"), text)
+        self.assertNotIn("no zone yet", self.call(server, "search", {"words": "pallet"}, self.chat(server, "Home"))["text"])
 
 
 class OneOpenZoneAtATime(Entries):
@@ -364,6 +464,10 @@ class Switches(Entries):
             self.store.revoke(self.gid)
             self.assertFalse(self.sw.on(self.gid, "seeded"))
         self.assertFalse(self.sw.on(self.gid, "seeded"))
+
+    def test_the_reason_fits_the_kind_that_it_is_not_for(self):
+        with unittest.mock.patch.object(self.sw, "ROWS", [dict(self.ROW, kinds=("reader",))]):
+            self.assertEqual("This is only for a connection that only reads.", self.card(self.gid)["switches"][0]["cannot"])
 
     def test_with_no_line_in_the_list_there_is_no_such_part_on_the_card(self):
         self.assertEqual([], [r for r in self.sw.ROWS if r["key"] == "work"])

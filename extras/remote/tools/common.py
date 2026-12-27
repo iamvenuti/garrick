@@ -21,13 +21,12 @@ OTHER_ZONE = "other_zone"                                            # a prepare
 NOT_THERE = "No such place. places() lists the projects and threads."      # the words Ask uses for a place that is not there
 NOT_GIVEN = "That id was not given to this connection."                    # and for an id that was never handed out; the chats of one connection in one zone share its ids
 ASK_NOT_GIVEN = "That id was not given in this conversation."              # Ask's own words for it, which these tools say as NOT_GIVEN
-NO_ZONE = "No such zone."
 
 # The machine code and the spoken sentence are context.py's (NEW_CONTEXT_REQUIRED, NEW_CONTEXT_SAY). One copy is kept here, because this
 # module cannot load context.py on its own; test_tools_reach_words.py fails when the two differ.
-REACH_SAY = "That is outside what this connection may reach. The owner sets that at the Mac."
+REACH_SAY = "This connection holds no zone of that name. The owner turns zones on at the Mac, in Settings, Remote access."        # one answer for a zone it does not hold and for a name that is no zone (#1014)
 NEW_CHAT_SAY = "That chat belongs to an earlier setting. Start a new chat."
-WRITE_REACH_SAY = REACH_SAY
+WRITE_REACH_SAY = "This connection may not write there. The owner sets that at the Mac, in Settings, Remote access."       # a zone it holds, and only then
 CHANGE_ZONE_SAY = ("This chat works in one zone at a time, and that is not the one. Nothing was changed. "
                    "When the owner asks for that zone, call places with its name and use the handle it gives.")
 OTHER_ZONE_SAY = ("That change was prepared for another zone, or before the owner changed what this connection may reach. "
@@ -101,8 +100,11 @@ def refusal(code: str, say: str) -> dict:
     return Refused({"error": code, "say": say})
 
 
-def reach_refusal() -> dict:
-    return refusal(NEW_REACH, REACH_SAY)
+def reach_refusal(session=None, name="") -> dict:
+    """The one answer for a zone that this connection does not hold and for a name that is no zone, so that neither tells which it is. Where the
+    connection holds a zone of a near name, it is offered."""
+    near = near_held(session, name) if session is not None else []
+    return refusal(NEW_REACH, REACH_SAY + (" Did you mean %s?" % spoken(near) if near else ""))
 
 
 def write_reach_refusal() -> dict:
@@ -132,13 +134,12 @@ def choose_zone_refusal(session) -> dict:
     return refusal(CHOOSE_ZONE, ask_zone(session))
 
 
-def no_such_zone(session, name) -> str:
-    """The words for a zone name that is no zone, with the one that was meant where the connection holds one of a near name. Whether the workspace
-    has another zone of a near name is never said, nor hinted."""
+def near_held(session, name) -> list:
+    """The zones this connection holds whose names are near this one. No other zone is ever compared, so none is hinted at."""
     want = clean_zone_name(name).casefold()
     names = {n.casefold(): n for n in session.names()}
     near = [n for n in names if len(want) > 2 and (n.startswith(want) or want.startswith(n))] or difflib.get_close_matches(want, list(names), 2, CLOSE)
-    return "%s Did you mean %s?" % (NO_ZONE, spoken(names[n] for n in sorted(near))) if near else NO_ZONE
+    return [names[n] for n in sorted(near)]
 
 
 def change_zone_refusal() -> dict:

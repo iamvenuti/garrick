@@ -369,15 +369,15 @@ def plan_of(s, zone, project, thread):
         return None, common.refusal("bad_name", "A thread needs its project. Nothing was started.")
     w = writes.Writes(s)
     real = w.zone_named(zone or "")
-    if real is None:
-        return None, common.said(common.NO_ZONE)
+    if real not in s.names():
+        return None, common.reach_refusal(s, zone or "")
     if common.elsewhere(s, real):
         return None, common.change_zone_refusal()
     if not w.may_write(real) or not s.zone_allowed(real):
         return None, common.write_reach_refusal()
     where = Path(s.workspace).resolve() / "Zones" / real
     if where.is_symlink() or not where.is_dir():
-        return None, common.said(common.NO_ZONE)
+        return None, common.said("The folder of that zone cannot be used. Nothing was started.")
     found = [real, None, None]
     if project:
         z, full, bad = reads.Reads(s).find_place("/".join(x for x in (real, project, thread) if x))

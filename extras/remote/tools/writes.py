@@ -53,6 +53,7 @@ DONE_KEEP = 7 * 86400           # and how long a receipt is kept: longer than an
 UNKNOWN_AFTER = 30              # seconds before a running operation with no worker is called unknown
 LINE_WAIT = 20                  # seconds the look for a Todo line may take
 NOT_FOUND = "There is no such operation."
+SAVED_AS = {"todo-add": "Saved as a to-do in", "note-add": "Saved as a note, not a to-do, in"}
 
 # What each verb takes, besides `zone`, and what it must have.
 TAKES = {
@@ -652,6 +653,8 @@ class Writes:
                          if rec["verb"] in lifecycle.CONFIRMED else "Prepared. Nothing has changed yet. Execute it to go ahead. ") + rec.get("would", ""),
             "running": "It is running. Ask for its status in a moment.",
         }.get(state) or receipt.get("say") or ""
+        if state == "saved" and rec["verb"] in SAVED_AS:                            # which of the two it became, first: an assistant that chose the wrong one hears it (#1021)
+            words = "%s %s. %s" % (SAVED_AS[rec["verb"]], ", ".join(p for p in (rec["zone"], rec.get("where")) if p), words)
         out = {"operation_id": rec["id"], "verb": rec["verb"], "zone": rec["zone"], "state": state, "saved": state == "saved",
                "say": words}
         if state == "prepared":

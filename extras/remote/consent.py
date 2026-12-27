@@ -53,7 +53,7 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "", label:
             '%s'
             '<form method="post" action="/consent"><input type="hidden" name="p" value="%s">'
             '<p>What may it do?</p>'
-            '<label><input type="checkbox" name="read" value="1" checked> Read what your open zones hold</label>'
+            '<label><input type="checkbox" name="read" value="1" checked> Read in the zones I turn on for it</label>'
             '<label><input type="checkbox" name="write" value="1"> Save notes and actions in them</label>'
             '<label><input type="checkbox" name="reader" value="1"> Instead, only read, in every zone I give it, and never save anything</label>'
             '<p><label for="label">A name for this connection, if you want one, so that you know it in Settings later</label>'
@@ -63,7 +63,7 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "", label:
             '<p><input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" '
             'aria-label="Code from your Mac" required autofocus></p>'
             '<p><button type="submit">Connect</button></p></form>'
-            '<p class="muted">Zones that are walled stay out of reach unless you turn them on in Settings.</p>'
+            '<p class="muted">After this it reaches no zone, open or walled, until you turn one on in Settings, under Remote access. Until then it can look in Knowledge and in the pages about Garrick.</p>'
             % (note, html.escape(name), ago_words(ago), ID % html.escape(rid) if rid else "", html.escape(pid, quote=True), html.escape(label, quote=True)))
 
 

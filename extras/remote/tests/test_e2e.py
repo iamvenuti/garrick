@@ -40,6 +40,7 @@ class StubTools:
         @server.tool(name="stub-note", description="Save a note once for each operation id.")
         def stub_note(operation: str, zone: str, text: str) -> dict:
             session = session_for(None)
+            session = session.within(session.holds(zone))
             if not session.zone_allowed(zone, write=True):
                 return {"error": ctx.NEW_CONTEXT_REQUIRED, "say": ctx.NEW_CONTEXT_SAY}
             target = session.workspace / "Zones" / zone / ("note-%s.md" % operation)
@@ -111,6 +112,8 @@ class EndToEnd(ServiceCase):
 
             async def go():
                 async with client:
+                    await client.list_tools()
+                    self.turn_on("Home")
                     await client.call_tool("stub-note", {"operation": "op9", "zone": "Home", "text": "x"})
 
             asyncio.run(go())

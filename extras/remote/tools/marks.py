@@ -96,8 +96,8 @@ def unknown(today=None) -> dict:
 
 
 def walled_held(session) -> set:
-    """The walled zones a connection holds, in lower case: every one, whichever this chat works in."""
-    return {str(h[0]).casefold() for h in session.held} | {str(m[0]).casefold() for m in session.marks}
+    """The walled zones a connection holds, in lower case: every one, whichever this chat works in. An open zone it holds is not one (#1014)."""
+    return {str(z).casefold() for z in session.walls}
 
 
 def origin(session, zone, ws, today=None) -> dict:

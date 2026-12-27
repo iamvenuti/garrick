@@ -1,0 +1,379 @@
+"""A zone is in a connection's reach only when the owner turned it on, open or walled (#1014).
+
+Run with the extra's runtime:  python -m unittest test_zones_by_entry       (from extras/remote/tests)
+
+The fixture is that of test_several_zones: Work, Personal and Vault walled, Home open. Here: the entry of an open zone, what a change of the wall
+does to it, the zones that connections from before 0.110.0 keep, the question a chat with no zone gets, what such a chat can read, that no answer in
+one zone holds a record of another open one, and the switches of a connection.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import threading
+import unittest
+import unittest.mock
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import reach_0990 as old  # noqa: E402
+from mcp.server.mcpserver import MCPServer  # noqa: E402
+from remote_fixture import mod  # noqa: E402
+from test_several_zones import BEHIND, DAY, IDS, WALLED, Zones, said, write  # noqa: E402
+from tools import common, reads, registry  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+class Entries(Zones):
+    def fresh(self, name="Phone", kind="", classes=("read", "write")):
+        return self.store.create_grant("client-" + name, name, list(classes), None, kind)
+
+    def held_names(self, gid):
+        return self.ctx.session_for(self.root, gid).names()
+
+    def rows(self, gid):
+        return {r["zone"]: (r["read"], r["write"]) for r in self.ctx.reach_rows(self.root, gid)}
+
+    def wall(self, zone, walled):
+        path = self.root / "System" / "context.md"
+        rows = path.read_text().splitlines(True)
+        n = next(i for i, r in enumerate(rows) if r.startswith("| %s |" % zone))
+        rows[n] = rows[n].replace("| open |", "| walled |") if walled else rows[n].replace("| walled |", "| open |")
+        path.write_text("".join(rows))
+
+    def add_zone(self, name, walled="open"):
+        path = self.root / "System" / "context.md"
+        row = "| Home | The house | | open |\n"
+        self.assertIn(row, path.read_text())
+        path.write_text(path.read_text().replace(row, row + "| %s | More | | %s |\n" % (name, walled)))
+        write(self.root / "Zones" / name / "Todo.md", "# %s\n\n## Inbox\n\n- [ ] Shed: %sMARK pallet\n\n## Done\n" % (name, name.upper()))
+
+
+class AnOpenZoneNeedsAnEntry(Entries):
+    def test_a_new_connection_reaches_no_zone_and_an_open_one_only_after_the_owner_turned_it_on(self):
+        gid = self.fresh()
+        self.assertEqual([], self.held_names(gid))
+        self.assertEqual({z: (False, False) for z in WALLED + ("Home",)}, self.rows(gid))
+        self.assertTrue(self.zone(gid, "Home", read=True, ack=False)["ok"])                              # it has no notice of its own
+        self.assertEqual((True, False), self.rows(gid)["Home"])
+        chat = self.ctx.session_for(self.root, gid).within("Home")
+        self.assertTrue(chat.zone_allowed("Home"))
+        self.assertFalse(chat.zone_allowed("Home", write=True))                                          # read and write are two choices
+        self.assertTrue(self.zone(gid, "Home", write=True)["ok"])
+        self.assertEqual((False, True), self.rows(gid)["Home"])
+        self.assertTrue(self.zone(gid, "Home")["ok"])
+        self.assertEqual([], self.held_names(gid))
+
+    def test_a_new_open_zone_and_one_made_again_come_to_no_connection(self):
+        gid, reader = self.fresh(), self.fresh("Reader", "reader", ("read",))
+        for g in (gid, reader):
+            self.assertTrue(self.zone(g, "Home", read=True)["ok"])
+        self.add_zone("Yard")
+        for g in (gid, reader):
+            self.assertEqual(["Home"], self.held_names(g))
+        self.remake("Home")
+        for g in (gid, reader):
+            self.assertEqual([], self.held_names(g))
+            self.assertEqual((False, False), self.rows(g)["Home"])
+
+    def test_one_turned_on_while_open_does_not_count_once_it_is_walled_and_does_not_come_back(self):
+        gid = self.fresh()
+        self.assertTrue(self.zone(gid, "Home", read=True, write=True)["ok"])
+        server = self.server(gid)
+        h = self.chat(server, "Home")
+        self.wall("Home", True)
+        self.assertEqual(common.NEW_CHAT, self.call(server, "owed", {}, h)["error"])
+        self.assertEqual([], self.held_names(gid))
+        self.assertEqual((False, False), self.rows(gid)["Home"])                                          # and Settings shows it off
+        self.wall("Home", False)
+        self.assertEqual([], self.held_names(gid))
+        self.wall("Home", True)
+        self.assertFalse(self.zone(gid, "Home", read=True, ack=False)["ok"])                             # it is a walled one now: the notice first
+        self.assertTrue(self.zone(gid, "Home", read=True)["ok"])
+
+    def test_one_turned_on_while_walled_still_counts_once_it_is_open(self):
+        self.wall("Home", True)
+        gid = self.fresh()
+        self.assertTrue(self.zone(gid, "Home", read=True)["ok"])
+        self.wall("Home", False)
+        self.assertEqual(["Home"], self.held_names(gid))
+        self.wall("Home", True)                                                                           # the owner read the notice for it
+        self.assertEqual(["Home"], self.held_names(gid))
+
+    def test_an_older_garrick_takes_the_entry_of_an_open_zone_for_none(self):
+        gid = self.fresh()
+        self.assertTrue(self.zone(gid, "Home", read=True, write=True)["ok"])
+        self.wall("Home", True)
+        self.assertNotIn("Home", old.session_for(self.ctx, self.store, self.root, gid)["readable"])
+
+
+class TheZonesItHadBefore(Entries):
+    """Decision 4: a connection from before 0.110.0 gets an entry for each open zone, once."""
+
+    def before(self, name="Old", kind="", classes=("read", "write"), zones=()):
+        gid = self.fresh(name, kind, classes)
+        with self.store.txn() as db:
+            g = db["grants"][gid]
+            g.pop("carried", None)
+            g["zones"] = {z: {"read": DAY, "write": DAY, "marker": self.ctx.zone_marker(self.root, z), "several": True} for z in zones}
+        return gid
+
+    def test_each_keeps_the_open_zones_with_the_write_it_had(self):
+        self.add_zone("Yard")
+        phone, look = self.before(zones=("Work",)), self.before("Look", classes=("read",))
+        reader = self.before("Reader", "reader", ("read",))
+        self.assertEqual(3, self.ctx.carry_over(self.root))
+        self.assertEqual({"Home": (True, True), "Yard": (True, True), "Work": (True, True), "Personal": (False, False), "Vault": (False, False)}, self.rows(phone))
+        for gid in (look, reader):
+            self.assertEqual({"Home": (True, False), "Yard": (True, False), "Work": (False, False), "Personal": (False, False), "Vault": (False, False)}, self.rows(gid))
+        self.assertEqual(0, self.ctx.carry_over(self.root))
+
+    def test_it_is_done_once_so_a_zone_turned_off_stays_off_and_a_later_one_does_not_come(self):
+        gid = self.before()
+        self.assertEqual(["Home"], self.held_names(gid))                                                       # its own request does it, when nothing did before
+        self.assertTrue(self.zone(gid, "Home")["ok"])
+        self.add_zone("Yard")
+        self.assertEqual(0, self.ctx.carry_over(self.root))
+        self.assertEqual([], self.held_names(gid))
+
+    def test_the_first_change_in_settings_keeps_the_other_open_zones(self):
+        self.add_zone("Yard")
+        gid = self.before()
+        self.assertTrue(self.zone(gid, "Yard")["ok"])
+        self.assertEqual(["Home"], self.held_names(gid))
+
+    def test_nothing_is_written_when_the_zones_or_one_marker_cannot_be_read_and_the_next_look_tries_again(self):
+        self.add_zone("Yard")
+        gid = self.before()
+        kept = self.store.peek()["grants"][gid]
+        real = self.ctx.zone_marker
+        with unittest.mock.patch.object(self.ctx, "zone_marker", side_effect=lambda ws, z: "" if z == "Yard" else real(ws, z)):
+            self.assertEqual([], self.held_names(gid))
+        with unittest.mock.patch.object(self.ctx, "zones", return_value=[]):
+            self.assertEqual([], self.held_names(gid))
+        self.assertEqual(kept, self.store.peek()["grants"][gid])
+        self.assertEqual(["Home", "Yard"], self.held_names(gid))
+
+    def test_two_at_once_write_it_once(self):
+        gid, start, done = self.before(), threading.Barrier(6), []
+
+        def run():
+            start.wait(20)
+            done.append(self.ctx.carry_over(self.root))
+        threads = [threading.Thread(target=run) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        self.assertEqual(1, sum(done))
+        self.assertEqual(["Home"], self.held_names(gid))
+
+    def test_a_revoked_one_and_a_store_that_does_not_read_are_left_as_they_are(self):
+        gid = self.before()
+        self.store.revoke(gid)
+        self.assertEqual(0, self.ctx.carry_over(self.root))
+        self.assertNotIn("Home", (self.store.peek()["grants"].get(gid) or {}).get("zones") or {})
+        path = next(p for p in self.remote.rglob("auth.json"))
+        path.write_text("{broken")
+        self.assertEqual(0, self.ctx.carry_over(self.root))
+        self.assertEqual("{broken", path.read_text())
+
+    def test_the_service_and_settings_do_it(self):
+        source = (REPO / "extras" / "remote" / "service.py").read_text()
+        self.assertLess(source.index("ctx.carry_over(ws)"), source.index("def build(") + 4000)
+        gid = self.before()
+        with unittest.mock.patch.object(self.ctx, "session_for", side_effect=AssertionError):
+            card = next(g for g in mod("state").view(self.root)["grants"] if g["id"] == gid)
+        self.assertEqual({"Home"}, {z["zone"] for z in card["zones"] if z["read"]})
+
+
+class AChatWithNoZone(Entries):
+    def test_every_tool_but_the_three_gets_the_question_a_new_one_too_and_its_code_does_not_run(self):
+        ran, gid = [], self.grant(held=("Work", "Home"))
+        run = registry.Runner(lambda ctx: self.ctx.session_for(self.root, gid))
+        handle = self.ctx.session_for(self.root, gid).new_handle()
+        for name in common.WRITE_TOOLS + ("thread_state", "owed", "list_files", "read_file", "a_tool_of_tomorrow"):
+            made = asyncio.run(run.run(None, name, handle, lambda s: ran.append(name) or {"text": "ran"}))
+            self.assertTrue(made.is_error, name)
+            self.assertEqual({"error": "choose_zone", "say": "Which zone should this chat work in: Home or Work? When the owner has said it, call places with its name."},
+                             said(made), name)
+        self.assertEqual([], ran)
+        self.assertEqual(("places", "search", "read"), registry.WITHOUT_A_ZONE)
+
+    def test_the_question_names_the_zones_it_holds_and_no_other(self):
+        for held, words in ((("Work",), "Should it work in Work?"), ((), "holds no zone. The owner turns one on at the Mac, in Settings"),
+                            (("Work", "Vault", "Home"), "Home, Vault or Work?")):
+            text = self.call(self.server(self.grant("+".join(held) or "None", held=held)), "places")["text"]
+            self.assertIn(words, text)
+            for zone in WALLED + ("Home",):
+                self.assertEqual(zone in held, zone in text, (held, zone))
+
+    def test_search_and_read_give_the_library_and_the_docs_and_nothing_of_a_zone(self):
+        write(self.root / "System" / "garrick-docs" / "walls.md", "# Walls\n\nA pallet of words about walls.\n")
+        for held in ((), ("Work", "Home")):
+            server = self.server(self.grant("+".join(held) or "None", held=held))
+            h = self.chat(server)
+            out = self.call(server, "search", {"words": "pallet"}, h)
+            ids = IDS.findall(out["text"])
+            self.assertTrue(ids, out)
+            self.assertIn("Library", out["text"])
+            for word in ("Acme", "Birch", "Meeting", "Thread", "HOMEMARK", "VAULTMARK"):
+                self.assertNotIn(word, out["text"])
+            for i in ids:
+                self.assertNotEqual({"text": common.NOT_GIVEN}, self.call(server, "read", {"id": i}, h))
+            for more in ({"kind": "meetings"}, {"kind": "threads"}, {"place": "Home"}):
+                self.assertEqual("choose_zone", self.call(server, "search", dict(more, words="pallet"), h).get("error"), more)
+
+    def test_an_id_from_a_zone_is_not_read_before_the_chat_chose_it(self):
+        server = self.server(self.grant(held=("Work", "Home")))
+        mine = self.ids(server, self.chat(server, "Home"))
+        self.assertTrue(mine)
+        for start in (None, "Work"):
+            self.assertEqual({"text": common.NOT_GIVEN}, self.call(server, "read", {"id": mine[0]}, self.chat(server, start)))
+
+    def test_a_near_name_gets_a_hint_from_the_zones_it_holds_only(self):
+        server = self.server(self.grant(held=("Work", "Personal")))
+        for asked, words in (("Persnal", "No such zone. Did you mean Personal?"), ("Wrk", "No such zone. Did you mean Work?"), ("person", "No such zone. Did you mean Personal?"),
+                             ("Vaullt", "No such zone."), ("Hom", "No such zone."), ("Attic", "No such zone.")):
+            out = self.call(server, "places", {"zone": asked})
+            self.assertEqual(words, out["text"], asked)
+
+
+class OneOpenZoneAtATime(Entries):
+    """An open zone is in no answer of a chat in another zone: its threads, its to-dos and its meetings."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_zone("Yard")
+        for zone, mark in (("Home", "HOMEMEET"), ("Yard", "YARDMEET"), ("Work", "WORKMEET")):
+            for n in range(6):
+                write(self.root / "Wikis/Meetings/wiki/sources" / ("2604%02d-%s-call.md" % (n + 1, zone.lower())),
+                      "---\ntitle: %s call %d\ndate: 2026-04-%02d\nzone: %s\nparties: []\n---\n%s pallet talk.\n" % (zone, n, n + 1, zone, mark))
+        self.gid = self.grant(held=("Work", "Home"))
+        self.put(self.gid, ("Work",))
+        mark = self.ctx.zone_marker(self.root, "Yard")
+        with self.store.txn() as db:
+            db["grants"][self.gid]["zones"]["Yard"] = {"read": DAY, "write": DAY, "marker": "", "open_marker": mark, "several": True}
+        self.srv = self.server(self.gid)
+
+    def test_no_search_of_one_zone_holds_a_record_or_a_number_of_another(self):
+        marks = {"Home": ("HOMEMARK", "HOMEMEET", "Cedar"), "Yard": ("YARDMARK", "YARDMEET", "Shed"), "Work": ("Acme", "WORKMEET")}
+        for zone in marks:
+            h = self.chat(self.srv, zone)
+            for more in ({}, {"kind": "meetings"}, {"kind": "threads"}, {"order": "newest"}):
+                text = self.call(self.srv, "search", dict(more, words="pallet"), h)["text"]
+                for far in marks:
+                    for word in marks[far]:
+                        if far != zone:
+                            self.assertNotIn(word, text, (zone, far, more))
+                if more.get("kind") == "meetings":
+                    self.assertIn(marks[zone][1], text)
+            owed = self.call(self.srv, "owed", {}, h)["text"]
+            for far in marks:
+                if far != zone:
+                    self.assertNotIn(marks[far][0], owed, (zone, far))
+
+    def test_the_answer_is_the_same_with_and_without_the_other_zones_records(self):
+        h = self.chat(self.srv, "Home")
+        ask = {"words": "pallet", "kind": "meetings", "order": "newest"}
+        strip = lambda t: IDS.sub("", t)
+        first = strip(self.call(self.srv, "search", ask, h)["text"])
+        for p in (self.root / "Wikis/Meetings/wiki/sources").glob("*-yard-call.md"):
+            p.unlink()
+        self.assertEqual(first, strip(self.call(self.srv, "search", ask, h)["text"]))
+
+    def test_a_page_moved_to_another_zone_since_it_was_found_is_not_read(self):
+        h = self.chat(self.srv, "Home")
+        found = self.call(self.srv, "search", {"words": "pallet", "kind": "meetings"}, h)["text"]
+        first = IDS.findall(found)[0]
+        self.assertIn("HOMEMEET", self.call(self.srv, "read", {"id": first}, h)["text"])
+        for p in (self.root / "Wikis/Meetings/wiki/sources").glob("*-home-call.md"):
+            p.write_text(p.read_text().replace("zone: Home", "zone: Yard"))
+        self.assertNotIn("HOMEMEET", self.call(self.srv, "read", {"id": first}, h)["text"])
+
+    def test_every_tool_that_names_another_open_zone_is_told_to_change(self):
+        h = self.chat(self.srv, "Work")
+        for name, args in (("thread_state", {"place": "Home/Cedar"}), ("list_files", {"place": "Home/Cedar"}), ("search", {"words": "pallet", "place": "Home"}),
+                           ("check_name", {"zone": "Home", "kind": "project", "name": "Maple"}), ("prepare", {"verb": "todo-add", "zone": "Home", "text": "x"}),
+                           ("save", {"zone": "Home", "operation_id": "a-save-0001", "changes": [{"verb": "todo-add", "text": "x"}]})):
+            out = self.call(self.srv, name, args, h)
+            self.assertEqual("change_zone", out.get("error"), (name, out))
+            for word in BEHIND["Home"]:
+                self.assertNotIn(word, json.dumps(out), name)
+        self.assertEqual({"text": common.NOT_THERE}, self.call(self.srv, "thread_state", {"place": "Cedar"}, h))
+
+
+class TheReadServer(Entries):
+    """zone_reads.py: Ask's read server with no zone, asked past the tools that would not ask it these."""
+
+    def test_the_public_server_gives_no_zone_whatever_it_is_asked(self):
+        r = reads.Reads(self.ctx.session_for(self.root, self.grant()))
+        for tool, args in (("places", {}), ("places", {"zone": "Home"}), ("owed", {}), ("thread_state", {"place": "Kitchen"}), ("search", {"words": "pallet"}),
+                           ("search", {"words": "pallet", "kind": "threads"}), ("search", {"words": "pallet", "kind": "meetings"}),
+                           ("search", {"words": "pallet", "kind": "library", "place": "Home"})):
+            text, _ = r.conv_call(reads.PUBLIC, tool, args)
+            self.assertNotEqual("That did not work.", text, (tool, args))
+            for word in ("Acme", "Birch", "Cedar", "Kitchen", "Cellar", "Home", "Work"):
+                self.assertNotIn(word, text, (tool, args))
+
+
+class Switches(Entries):
+    """switches.py: what the owner lets one connection do besides its zones."""
+    ROW = {"key": "seeded", "title": "Do the seeded thing", "detail": "What it gives away.", "kinds": ("write",)}
+
+    def setUp(self):
+        super().setUp()
+        self.sw = mod("switches")
+        self.gid = self.fresh()
+
+    def seeded(self):
+        return unittest.mock.patch.object(self.sw, "ROWS", [self.ROW])
+
+    def card(self, gid):
+        return next(g for g in mod("state").view(self.root)["grants"] if g["id"] == gid)
+
+    def test_it_is_off_until_the_owner_turns_it_on_and_counts_at_the_next_look(self):
+        with self.seeded():
+            self.assertFalse(self.sw.on(self.gid, "seeded"))
+            self.assertEqual([dict({k: self.ROW[k] for k in ("key", "title", "detail")}, on=False, cannot="")], self.card(self.gid)["switches"])
+            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": "seeded", "on": True})["ok"])
+            self.assertTrue(self.sw.on(self.gid, "seeded"))
+            self.assertTrue(self.card(self.gid)["switches"][0]["on"])
+            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": "seeded", "on": False})["ok"])
+            self.assertFalse(self.sw.on(self.gid, "seeded"))
+
+    def test_it_is_off_for_what_cannot_be_read_a_revoked_one_a_wrong_kind_and_a_key_that_is_not_there(self):
+        reader = self.fresh("Reader", "reader", ("read",))
+        with self.seeded():
+            self.assertFalse(self.act.run(self.root, {"action": "switch", "grant": reader, "name": "seeded", "on": True})["ok"])
+            self.assertEqual(self.sw.NOT_FOR, self.card(reader)["switches"][0]["cannot"])
+            for bad in ({"name": "other", "on": True}, {"name": "seeded", "on": "yes"}, {"on": True}, {"name": "seeded"}):
+                self.assertFalse(self.act.run(self.root, dict(bad, action="switch", grant=self.gid))["ok"], bad)
+            self.assertTrue(self.sw.put(self.gid, "seeded", True))
+            path = self.remote / "switches.json"
+            self.assertEqual(0o600, path.stat().st_mode & 0o777)
+            kept = path.read_text()
+            path.write_text("{broken")
+            self.assertFalse(self.sw.on(self.gid, "seeded"))
+            path.write_text(kept)
+            self.assertTrue(self.sw.on(self.gid, "seeded"))
+            self.store.revoke(self.gid)
+            self.assertFalse(self.sw.on(self.gid, "seeded"))
+        self.assertFalse(self.sw.on(self.gid, "seeded"))
+
+    def test_with_no_line_in_the_list_there_is_no_such_part_on_the_card(self):
+        self.assertEqual([], [r for r in self.sw.ROWS if r["key"] == "work"])
+        with unittest.mock.patch.object(self.sw, "ROWS", []):
+            self.assertEqual([], self.card(self.gid)["switches"])
+
+    def test_no_tool_turns_one_on(self):
+        for p in (REPO / "extras" / "remote" / "tools").rglob("*.py"):
+            self.assertNotIn("switches.put", p.read_text(), p.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

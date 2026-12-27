@@ -446,12 +446,13 @@ class Writes:
         return bool(now) and rec.get("reach") != now
 
     def of_another_zone(self, rec) -> bool:
-        """Whether a record is of a chat in another walled zone than this one, or in none (#908). Such a record is neither run, settled nor shown here: its
-        words may hold what that chat read. A record from before this was kept says no zone: it is this chat's when nothing changed
+        """Whether a record is of a chat in another zone than this one (#908). Such a record is neither run, settled nor shown here: its words may
+        hold what that chat read. A chat from before 0.110.0 could work in the open zones alone: its record is of the zone it was for. A record
+        from before this was kept says no zone: it is this chat's when nothing changed
         since, when it is for the zone the chat works in, or when the connection holds no walled zone and reaches the record's."""
         at, here, zone = rec.get("at"), self.session.zone.casefold(), str(rec.get("zone") or "")
         if at is not None:
-            return at != here
+            return (at or zone.casefold()) != here
         if rec.get("reach") == self.reach_now() or (here and zone.casefold() == here):
             return False
         return bool(marks.walled_held(self.session)) or not (self.session.zone_allowed(zone) or self.session.zone_allowed(zone, True))

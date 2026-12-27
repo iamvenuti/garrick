@@ -54,8 +54,8 @@ class TestDeclared(RemoteVerbCase):
         self.assertIn("remote", pa.VERBS)
         self.assertNotIn("remote", pa.ops_lib(self.root).RECORDED)
 
-    def test_the_actions_are_the_ten_and_the_extras_own(self):
-        self.assertEqual(("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end"), pa.REMOTE_ACTIONS)
+    def test_the_actions_are_the_eleven_and_the_extras_own(self):
+        self.assertEqual(("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename", "sessions", "sessions-end", "switch"), pa.REMOTE_ACTIONS)
         from test_remote_names import mod
         self.assertEqual(pa.REMOTE_ACTIONS, mod("settings_actions").ACTIONS)
 
@@ -112,6 +112,7 @@ class TestDispatch(RemoteVerbCase):
                     {"action": "rename", "grant": "g1", "name": "Claude, personal account"},
                     {"action": "sessions", "grant": "g1", "on": True},
                     {"action": "sessions-end", "grant": "g1"},
+                    {"action": "switch", "grant": "g1", "name": "files", "on": True},
                     {"action": "revoke", "grant": "g1"}):
             with self.subTest(req=req):
                 self.assertTrue(self.go(req)["ok"], req)

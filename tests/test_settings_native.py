@@ -176,7 +176,7 @@ DESIGN_PINS = [
     # 0.104.0, the design notes of 0.103.0: an unreadable settings file's box is grey, and the new-chat advice has one phrasing
     ("AppSettingsViews.swift", "greyed: m.relatedUnreadable"),
     ("AppSettingsViews.swift", "greyed && disabled ? Color.gray.opacity(0.35)"),
-    ("AppSettingsViews.swift", '"Use a separate chat for each zone. Each chat works in one walled zone at a time. "'),
+    ("AppSettingsViews.swift", '"A zone is off until you turn it on here, open or walled."'),
     # remote access: the pill above the button, and the button's words never cut
     ("AppSettingsViews.swift", 'SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {\n\t\t\t\t\tVStack(alignment: .leading, spacing: 6)'),
     ("AppSettingsViews.swift", 'Act(id: "remote-add", title: "Ask my assistant to add it", whole: true)'),

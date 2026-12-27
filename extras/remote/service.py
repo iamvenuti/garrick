@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from contextvars import ContextVar
+import hashlib
 import importlib.util
 import json
 import sys
@@ -99,10 +100,11 @@ class Guard:
     SLOW_SECONDS = 1.5
 
     def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time,
-                 mcp_body: Callable[[], int] = lambda: 128 * 1024):
+                 mcp_body: Callable[[], int] = lambda: 128 * 1024, known: Callable[[str, str], bool] = lambda kind, secret: False):
         self.app, self.active, self.trust, self.clock, self.mcp_body = app, active, trust_forwarded, clock, mcp_body
         self.limits = _sib("limits").routes()
         self.file_pages, self.of_a_file = _sib("limits").file_pages(), _sib("limits").FILE_PAGES
+        self.good_links, self.known = _sib("limits").good_links(), known
         self.address = _sib("address")
 
     async def __call__(self, scope, receive, send):
@@ -176,8 +178,12 @@ class Guard:
                 await asyncio.sleep(self.SLOW_SECONDS)
         if path.startswith(self.of_a_file):                  # a link's page (#951, #1017): counted here, and its body is limited where it is received, piece by piece
             headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-            caller = self.address.caller((scope.get("client") or ("", 0))[0], headers, self.trust())
-            verdict, wait = self.file_pages.hit(caller, self.clock())
+            kind, _, secret = path[1:].partition("/")
+            if self.known(kind, secret):                         # a link that is there is counted by itself, so a flood of others never shuts it
+                verdict, wait = self.good_links.hit(hashlib.sha256(path.encode("utf-8", "replace")).hexdigest(), self.clock())
+            else:
+                caller = self.address.caller((scope.get("client") or ("", 0))[0], headers, self.trust())
+                verdict, wait = self.file_pages.hit(caller, self.clock())
             if verdict == "refuse":
                 return await self._say(send, 429, b'{"error":"slow_down"}', [(b"retry-after", str(int(wait) + 1).encode())])
             if verdict == "slow":
@@ -492,12 +498,14 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         return response
 
     app.router.routes.insert(0, Route("/authorize", endpoint=authorize, methods=["GET", "POST"]))
+    known = lambda kind, secret: False
     if _of_the_tools("files_in") is not None:                # the two pages of a link: no sign-in, so they come after Guard and before nothing else
         files_in, file_links = _of_the_tools("files_in"), _of_the_tools("file_links")
         file_links.LINKS.start(issuer, active, clock, files_in.link_ended)
+        known = file_links.LINKS.known
         app.router.routes[0:0] = _sib("file_pages").routes(files_in, file_links, logs)
     app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
-                       mcp_body=lambda: st.limits()["body_kb"] * 1024)
+                       mcp_body=lambda: st.limits()["body_kb"] * 1024, known=known)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,
                  port=cfg["port"])
 

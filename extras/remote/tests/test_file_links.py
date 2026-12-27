@@ -201,6 +201,23 @@ class ADeadLink(Pages):
             self.assertNotEqual(429, self.http.get(self.served.url + "/authorize").status_code)
             self.assertNotEqual(429, self.http.post(self.served.url + "/mcp", json={}).status_code)
 
+    def test_a_flood_of_bad_links_never_shuts_out_a_good_one(self):
+        out, page = self.each_kind()
+        bad = self.served.url + "/file/x"
+        guard = mod("service").Guard
+        with unittest.mock.patch.object(guard, "SLOW_SECONDS", 0), unittest.mock.patch.object(sys.modules["garrick_remote_file_pages"], "FLOOR", 0):
+            said = [self.http.get(bad).status_code for _ in range(95)]
+            self.assertEqual((404, 429), (said[0], said[-1]))
+            for _ in range(3):
+                self.assertEqual([200, 200], [self.http.get(u).status_code for u in (out, page)])
+            self.assertEqual(200, self.http.post(out).status_code)
+            self.assertEqual(200, self.send(page).status_code)
+            self.assertEqual(429, self.http.get(page).status_code, "a link that is used up is one that is not there")
+            for _ in range(100):                                     # and it is slowed by its own count alone, never refused
+                self.assertEqual(200, self.http.get(out).status_code)
+        limiter = mod("limits").good_links()
+        self.assertEqual("slow", [limiter.hit("a", 1.0)[0] for _ in range(500)][-1])
+
     def test_the_two_kinds_are_the_guard_s(self):
         m = sys.modules["garrick_remote_tools.file_links"]
         self.assertEqual({"/%s/" % m.OUT, "/%s/" % m.IN}, set(mod("limits").FILE_PAGES))
@@ -269,6 +286,18 @@ class ADownload(Pages):
         [t.start() for t in ts]
         [t.join() for t in ts]
         self.assertEqual([200] * 5 + [404] * 4, sorted(got))
+
+    def test_a_mac_that_is_busy_uses_nothing_up(self):
+        url, files = self.out()["link"], sys.modules["garrick_remote_tools.files"]
+        with unittest.mock.patch.object(files, "PATIENCE", 0.05), unittest.mock.patch.object(files, "AT_ONCE", threading.BoundedSemaphore(1)):
+            with files.AT_ONCE:
+                for _ in range(7):
+                    r = self.http.post(url)
+                    self.assertEqual(503, r.status_code)
+                    self.assertIn("The link still works", r.text)
+        for _ in range(5):
+            self.assertEqual(200, self.http.post(url).status_code)
+        self.dead(self.http.post(url))
 
     def test_a_part_of_it_is_the_whole_and_counts(self):
         url = self.out()["link"]
@@ -459,6 +488,39 @@ class AnUpload(Pages):
         self.nothing({"say": ""})
         self.wait_for(lambda: self.http.get(got["link"]).status_code == 200, "the link is lost")
         self.assertEqual(200, self.send(got["link"]).status_code)
+
+    def test_a_mac_that_is_busy_does_not_spend_the_link(self):
+        got, files = self.page(), sys.modules["garrick_remote_tools.files"]
+        with unittest.mock.patch.object(files, "PATIENCE", 0.05), unittest.mock.patch.object(files, "AT_ONCE", threading.BoundedSemaphore(1)):
+            with files.AT_ONCE:
+                for _ in range(7):
+                    r = self.send(got["link"])
+                    self.assertEqual(503, r.status_code)
+                    self.assertIn("The page still works", r.text)
+                    self.assertIn("Your file", r.text)
+        self.assertEqual("waiting", self.call(self.srv, "status", {"operation_id": got["operation_id"]}, self.h)["state"])
+        self.assertEqual([], self.standing())
+        self.assertIn("The file was saved", self.send(got["link"]).text)
+
+    def test_a_fault_after_the_link_is_spent_ends_the_record(self):
+        files_in = sys.modules["garrick_remote_tools.files_in"]
+        for of, fault, say in (("a fault", RuntimeError("x"), "could not be written"), ("a full disk", OSError(28, "x"), "The disk is full")):
+            with self.subTest(of):
+                got = self.page()
+                with unittest.mock.patch.object(files_in, "started", unittest.mock.Mock(side_effect=fault)):
+                    r = self.send(got["link"])
+                self.assertEqual(400, r.status_code)
+                self.assertIn(say, r.text)
+                out = self.receipt(got)
+                self.assertEqual("refused", out["state"])
+                self.nothing(out, say)
+
+    def test_a_part_with_very_many_headers(self):
+        url = self.page()["link"]
+        head = b"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n%s\r\nwords\r\n--B--\r\n"
+        self.assertIn(" 400 ", self.by_hand(url, head % b"".join(b"X-%d: %s\r\n" % (n, b"a" * 900) for n in range(40))))
+        self.assertIn(" 400 ", self.by_hand(url, head % (b"X: a\r\n" * 17)))
+        self.assertIn(" 200 ", self.by_hand(url, head % (b"X: a\r\n" * 15)))
 
     def test_two_at_once_are_one_file(self):
         got, codes = self.page(), []

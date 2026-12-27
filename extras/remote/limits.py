@@ -78,9 +78,15 @@ FILE_PAGES = ("/file/", "/upload/")   # the pages of a link (#951, #1017): file_
 
 
 def file_pages() -> Limiter:
-    """The two public pages of a file, counted together and apart from the sign-in and from the tools, so that a flood on one does not shut another. A
-    secret cannot be guessed at any speed: this keeps the Mac free."""
+    """The requests for a link that is not there, counted together and apart from the sign-in and from the tools, so that a flood on one does not shut
+    another. A secret cannot be guessed at any speed: this keeps the Mac free."""
     return Limiter(soft=30, hard=90, window=60, shared_hard=360)
+
+
+def good_links() -> Limiter:
+    """The requests for a link that is there, counted for each link: past the soft number they wait, and none is refused, so that no flood of others
+    shuts the owner out of a link that works."""
+    return Limiter(soft=30, hard=10 ** 9, window=60, shared_hard=10 ** 9)
 
 
 # The tool endpoint (#736). The sign-in routes above count callers; these count connections, because a valid token reads as fast as the Mac

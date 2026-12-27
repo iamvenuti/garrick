@@ -261,7 +261,7 @@ class NothingIsLeft(Way):
         pa, _ = file_save.load(self.root)
         out = self.nothing(self.give())
         self.assertIn(out["say"], (pa.wall_refusal(self.root), run_op.WALL_SAYS))
-        self.assertIn("A wall holds some material back", out["say"])
+        self.assertIn(run_op.WALL_SAYS, out["say"])
 
     def test_the_real_wall_check_reads_a_text_and_lets_an_ordinary_file_through(self):
         _, lib = file_save.load(self.root)
@@ -270,7 +270,7 @@ class NothingIsLeft(Way):
         hook.chmod(0o755)
         for name, text in (("Notes.txt", "See `Zones/Personal/Birch Entry/Birch Entry.md` for the terms.\n"), ("Notes.csv", "a,[[Birch Entry/Birch Entry]]\n")):
             with self.subTest(name):
-                out = self.nothing(self.give(name, text.encode()), "A wall holds some material back")
+                out = self.nothing(self.give(name, text.encode()), run_op.WALL_SAYS)
                 self.assertNotIn("Birch", json.dumps(out))
         self.assertEqual("Quote.xlsx", self.done()["file"])
 

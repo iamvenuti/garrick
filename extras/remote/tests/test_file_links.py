@@ -496,6 +496,22 @@ class AnUpload(Pages):
                 self.dead(self.http.get(got["link"]))
                 self.nothing(self.receipt(got))
 
+    def test_the_chat_says_where_the_file_goes_and_the_page_names_no_place(self):
+        for made, folder in ((None, "Acme Review / Pricing"), (self.deliverables, "Acme Review / Deliverables"), (self.thread / "Deliverables", "Acme Review / Pricing / Deliverables")):
+            if made:
+                made.mkdir()
+            got = self.page()
+            self.assertEqual((PLACE, folder), (got["place"], got["folder"]))
+            self.assertIn('say beside it, in the same message: "The file goes to %s, in the folder %s."' % (PLACE, folder), got["say"])
+            shown = self.http.get(got["link"]).text
+            self.assertIn("The chat named the place beside this link. If you do not see it there, ask before you send.", shown)
+            for name in ("Acme", "Pricing", "Work", "Deliverables"):
+                self.assertNotIn(name, shown)
+            self.assertEqual(200, self.send(got["link"], name="Offer.xlsx").status_code)
+            self.assertEqual(folder, self.receipt(got)["place"])            # and there it went
+        told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}["upload_link"]
+        self.assertIn("say it beside the link", told)
+
     def test_a_pdf_is_refused_before_there_is_a_page_and_on_the_page(self):
         say = "A PDF cannot be saved this way yet. Put it in the project's folder at the Mac."
         for name in ("Plan.pdf", "Plan.PDF"):
@@ -521,8 +537,8 @@ class AnUpload(Pages):
     def test_the_wall_s_own_sentence(self):
         way.stand_in_hook(self.work, way.WALL_HOOK)
         got = self.page()
-        self.assertIn("A wall holds some material back", self.send(got["link"]).text)
-        self.nothing(self.receipt(got), "A wall holds some material back")
+        self.assertIn(way.run_op.WALL_SAYS, self.send(got["link"]).text)
+        self.nothing(self.receipt(got), way.run_op.WALL_SAYS)
 
     def test_too_large_is_refused_before_and_while_it_comes(self):
         got, most = self.page(), way.files_in.MOST

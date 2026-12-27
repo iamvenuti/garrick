@@ -43,7 +43,6 @@ import marks  # noqa: E402
 import run_op  # noqa: E402
 from file_reach import DENIED, FULL, NOT_WRITTEN, OPEN  # noqa: E402
 
-KEEPS = "deliverables"
 TRIES = 200
 GONE_PLACE = "That place is not a folder of this zone any more, so nothing was saved."
 LEFT_OUT = "That folder is left out of the zone's history, so nothing was saved there."
@@ -107,35 +106,12 @@ class Save:
 
     # ------------------------------------------------------------ the folder
 
-    def folders(self):
-        """The places a file may go, the best first: the thread's own Deliverables, the project's, then the place itself."""
-        place = list(self.ask["place"])
-        yield place, True
-        if len(place) > 1:
-            yield place[:1], True
-        yield place, False
-
     def folder(self):
-        """(the parts of the folder from the zone, the folder open, its Walk)."""
-        for place, deliverables in self.folders():
-            try:
-                walk = file_text.Walk(str(self.ws), self.zone, place, self.lib)
-                fd = walk.folder()
-            except file_text.Gone:
-                raise Stop(GONE_PLACE)
-            if not deliverables:
-                return walk, fd
-            try:
-                found = [n for n in os.listdir(fd) if nfc(n).casefold() == KEEPS]
-            finally:
-                os.close(fd)
-            for name in found:
-                try:
-                    inner = file_text.Walk(str(self.ws), self.zone, place + [name], self.lib)
-                    return inner, inner.folder()
-                except file_text.Gone:
-                    continue                                        # a link, a file, or a repository of its own: not a folder of this zone
-        raise Stop(GONE_PLACE)
+        """(its Walk, the folder open)."""
+        try:
+            return file_text.way_in(str(self.ws), self.zone, self.ask["place"], self.lib)
+        except file_text.Gone:
+            raise Stop(GONE_PLACE)
 
     def git(self, *args) -> bytes:
         return made.git(self.zdir, *args)
@@ -286,8 +262,7 @@ class Save:
     def saved(self, commit: str, rel: str) -> None:
         a = self.ask
         folder, name = rel.rsplit("/", 1)
-        bits = folder.split("/")
-        where = " / ".join(bits[:1] + (bits[2:] if bits[1:2] == ["Threads"] else bits[1:]))
+        where = file_text.folder_said(folder.split("/"))
         note = " " + a["note"] if a.get("note") else ""
         made.remember_file(self.state, {"workspace": str(self.ws), "zone": self.zone, "grant": a["short"], "id": self.op}, commit, rel, a["sha256"])
         self.end("saved", "Saved as \"%s\" in %s, %s. %s, SHA-256 %s. %s%s" % (name, self.zone, where, size_said(a["size"]), a["sha256"], self.origin(a["origin"], name), note),

@@ -101,9 +101,12 @@ BAD_ELEMENTS = {"oleObj": EMBEDDED, "oleObject": EMBEDDED, "oleObjects": EMBEDDE
                 "foreignObject": CONTROL, "subDoc": OUTSIDE, "attachedTemplate": OUTSIDE}
 OFFICE_NS = re.compile(r"schemas\.(?:openxmlformats|microsoft)\.|purl\.oclc\.org/ooxml|schemas-microsoft-com|w3\.org/2000/svg")
 FORMULA = frozenset(("f", "definedName", "formula", "formula1", "formula2", "calculatedColumnFormula", "totalsRowFormula", "FmlaMacro", "FmlaLink", "FmlaRange"))
-ASKS = re.compile(r"(?i)(?<![\w.])(?:_xlfn\.|_xludf\.)*(?:WEBSERVICE|RTD|IMAGE|CALL|REGISTER(?:\.ID)?|EXEC|EVALUATE|SQL\.REQUEST|DDE|INITIATE|EXECUTE|POKE)\s*\(")
+QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+ASKS = re.compile(r"(?i)(?<!\w)(?:_xlfn\.|_xludf\.)*(?:WEBSERVICE|RTD|IMAGE|CALL|REGISTER(?:\.ID)?|EXEC|EVALUATE|SQL\.REQUEST|DDE|INITIATE|EXECUTE|POKE)\s*\(")
 FIELD_BAD = frozenset(("DDE", "DDEAUTO", "LINK", "INCLUDETEXT", "INCLUDEPICTURE", "INCLUDE", "IMPORT", "DATABASE", "RD", "EMBED", "CONTROL", "MACROBUTTON",
                        "HTMLACTIVEX"))
+EVENT = re.compile(r"(?i)on\w{3,}\Z")
+LINKING = frozenset(("hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver"))
 SAFE_ACTION = re.compile(r"(?i)ppaction://(?:hlinksldjump|hlinkshowjump|noaction|media|customshow)(?:\?.*)?\Z")
 WEB = re.compile(r"(?i)(?:https?://[^\s\\]+|mailto:[^\s\\]+)\Z")
 SCHEME = re.compile(r"\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|//|\\\\)")
@@ -194,13 +197,17 @@ class Fields:
 
 def formula(text: str) -> None:
     """A formula that asks another program (`cmd|'/C calc'!A0`) or the web."""
-    bare = re.sub(r'"[^"]*"', " ", text)
-    if "|" in bare or ASKS.search(bare):
+    bare = QUOTED.sub(" ", text)
+    sheets = "".join(m.group() for m in QUOTED.finditer(text) if m.group()[0] == "'")
+    if '"' in bare or "'" in bare:
+        bare = text                                                 # a quote that does not end: nothing is taken out
+    if "|" in bare + sheets or ASKS.search(bare):
         raise Say(CONNECTED)
 
 
-def look_at_xml(body: bytes, svg: bool = False) -> None:
-    """One XML part: no document type, nothing that does something, no formula and no field that asks outside."""
+def look_at_xml(body: bytes, svg: bool = False, outside=frozenset()) -> None:
+    """One XML part: no document type, nothing that does something, no formula and no field that asks outside. `outside` holds the ids of its links to
+    the web, which only a hyperlink may use."""
     fields, words, taken = Fields(), [None], []
 
     def doctype(name, system, public, inside):
@@ -213,8 +220,10 @@ def look_at_xml(body: bytes, svg: bool = False) -> None:
             raise Say(BAD_ELEMENTS[local])
         for key, value in attrs.items():
             short = key.rpartition("}")[2]
-            if short == "macro" and value.strip() or short in ("onLoad", "onAction", "onload", "onclick"):
+            if short == "macro" and value.strip() or short in ("onLoad", "onAction", "onload", "onclick") or EVENT.match(short) and (svg or "vml" in where):
                 raise Say(MACRO)
+            if value in outside and local not in LINKING and (short == "relid" or key.rpartition("}")[0].endswith("/relationships")):
+                raise Say(OUTSIDE)
             if short == "action" and value.strip() and value.lower().startswith("ppaction:") and not SAFE_ACTION.match(value):
                 raise Say(OUTSIDE)
             if short in ("vbProcedure", "xlm") and value.strip().lower() in ("1", "true"):
@@ -261,8 +270,8 @@ def look_at_xml(body: bytes, svg: bool = False) -> None:
         fields.look(left[0])
 
 
-def links(body: bytes, source: str) -> list:
-    """[(its kind, the part it names, or "" for an outside hyperlink)] of one list of links."""
+def links(body: bytes, source: str, outside: set) -> list:
+    """[(its kind, the part it names, or "" for an outside hyperlink)] of one list of links. The ids of the outside ones go into `outside`."""
     found = []
 
     def start(name, attrs):
@@ -277,6 +286,7 @@ def links(body: bytes, source: str) -> list:
             if mode != "External" or not kind.endswith("/hyperlink") or not WEB.match(target.strip()):
                 raise Say(reason_of(kind) or OUTSIDE)
             found.append((kind, ""))
+            outside.add(attrs.get("Id", ""))
             return
         if SCHEME.match(target) or "\\" in target:
             raise Say(OUTSIDE)
@@ -338,13 +348,13 @@ def office(data: bytes, inner: bool = False) -> str:
     if listed is None or "_rels/.rels" not in names:
         raise Say(NOT_TAKEN)                                        # a zip archive, and not an Office file
     kind_of = types_of(unpacked(z, listed))
-    books, main = set(), ""
+    books, main, outside = set(), "", {}
     for low, info in names.items():
         if not low.endswith(".rels"):
             continue
         folder, _, own = info.filename.rpartition("/")
         source = folder[:-len("_rels")] + own[:-len(".rels")] if folder.endswith("_rels") else ""
-        for kind, target in links(unpacked(z, info), source):
+        for kind, target in links(unpacked(z, info), source, outside.setdefault(source.casefold(), set())):
             if kind.endswith("/package"):
                 if inner or kind_of(source) != "application/vnd.openxmlformats-officedocument.drawingml.chart+xml" or kind_of(target) != BOOK:
                     raise Say(EMBEDDED)
@@ -367,16 +377,18 @@ def office(data: bytes, inner: bool = False) -> str:
             if office(body, inner=True) != "xlsx":
                 raise Say(EMBEDDED)
         elif kind == "image/svg+xml" or low.endswith(".svg"):
-            look_at_xml(body, svg=True)
+            look_at_xml(body, svg=True, outside=outside.get(low, ()))
         elif low.endswith((".xml", ".rels", ".vml")) or kind.endswith(("/xml", "+xml")) or kind == VML:
             if reason_of(kind):
                 raise Say(reason_of(kind))
             if not kind:
                 raise Say(UNKNOWN_PART)
-            look_at_xml(body)
+            look_at_xml(body, outside=outside.get(low, ()))
         elif kind.startswith(("image/", "audio/", "video/")) or kind in PLAIN_PARTS:
             if body.startswith(PROGRAM):
                 raise Say(EMBEDDED)
+            if body.startswith((b"\x89PNG", b"\xff\xd8\xff")) or kind in ("image/png", "image/jpeg"):      # either, for some programs give one the other's name
+                (png if body.startswith(b"\x89PNG") else jpg)(body)
         else:
             raise Say(reason_of(kind) or (EMBEDDED if body.startswith(PROGRAM) or low.endswith(".bin") else UNKNOWN_PART))
     kind = MAIN.get(kind_of(main) if main else "")
@@ -817,6 +829,8 @@ def png(data: bytes) -> None:
 def after_jpg(data: bytes) -> int:
     """Where the first picture in a JPG ends, by its own markers."""
     at = 2
+    if data[:3] != b"\xff\xd8\xff":
+        raise Say(DAMAGED)
     while True:
         while data[at:at + 2] == b"\xff\xff":
             at += 1

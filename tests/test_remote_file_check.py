@@ -8,6 +8,7 @@ import binascii
 import importlib.util
 import io
 import json
+import re
 import stat
 import struct
 import subprocess
@@ -269,6 +270,33 @@ class AnOfficeFile(Case):
             self.refused(m.OUTSIDE, linked(kind, target), of="%s %s" % (kind, target))
         self.refused(m.OUTSIDE, linked("image", "file:///etc/hosts", False), of="an outside file that says it is inside")
         self.refused(m.OUTSIDE, linked("image", "../../../a.png", False), of="out of the package")
+
+    def test_a_call_that_hides_between_two_sheet_names(self):
+        for text in ("'a\"b'!A1+cmd|'/c calc'!A0+'c\"d'!A1", "'cmd|/c calc'!A0", "cmd|'/c calc'!A0&\"", "_xlfn._xlws.WEBSERVICE(A1)", "x.WEBSERVICE(A1)"):
+            self.refused(self.m.CONNECTED, formula(text.replace("&", "&amp;").replace("<", "&lt;")), of=text)
+        for text in ("'It''s \"new\"'!A1&\" | \"&B1", "IF(A1=\"it's\",\"a|b\",'Q1 plan'!B2)", "MYIMAGE(A1)"):
+            self.fine(formula(text.replace("&", "&amp;").replace("<", "&lt;")), of=text)
+
+    def test_a_picture_that_a_web_link_names(self):
+        web = "https://example.com/a.png"
+        attr = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+        doc = lambda inside: package("docx", {"word/_rels/document.xml.rels": rels(("hyperlink", web, True)),
+                                              "word/document.xml": '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                                                                   'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:v="urn:schemas-microsoft-com:vml" %s><w:body>%s</w:body></w:document>' % (attr, inside)})
+        named = re.search(r'Id="([^"]+)"', rels(("hyperlink", web, True))).group(1)
+        for inside in ('<a:blip r:link="%s"/>', '<a:blip r:embed="%s"/>', '<a:videoFile r:link="%s"/>', '<v:imagedata r:id="%s"/>', '<v:imagedata o:relid="%s"/>'):
+            self.refused(self.m.OUTSIDE, doc(inside % named), "Plan.docx", of=inside)
+        self.fine(doc('<w:hyperlink r:id="%s"/><a:hlinkClick r:id="%s"/>' % (named, named)), "Plan.docx")
+
+    def test_a_picture_in_a_file_is_a_picture(self):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect %s="x()"/></svg>'
+        kinds = lambda name: {"xl/media/" + name: {"png": "image/png", "jpg": "image/jpeg", "svg": "image/svg+xml"}[name[-3:]]}
+        for of, name, body, say in (("a page", "a.png", b"<html><script>x()</script></html>", self.m.DAMAGED), ("a page as a photo", "a.jpg", b"<html></html>", self.m.DAMAGED),
+                                    ("a zip behind a photo", "a.jpg", JPG + b"PK\x03\x04", getattr(self.m, "BEHIND", "")), ("a script on a drawing", "a.svg", svg % "onmouseover", self.m.MACRO),
+                                    ("another one", "a.svg", svg % "onfocusin", self.m.MACRO)):
+            self.refused(say, package(parts={"xl/media/" + name: body}, kinds=kinds(name)), of=of)
+        for name, body in (("a.png", png()), ("a.jpg", JPG), ("b.png", JPG), ("a.svg", svg % "one")):
+            self.fine(package(parts={"xl/media/" + name: body}, kinds=kinds(name)), of=name)
 
     def test_an_entity_is_never_read(self):
         self.refused(self.m.DAMAGED, package(parts={"xl/workbook.xml": '<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>'}))

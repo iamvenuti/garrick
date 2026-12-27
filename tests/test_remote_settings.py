@@ -199,10 +199,18 @@ class SeveralZones(Case):
         self.assertIn('aria-label="Home, Read"', page)
         self.assertIn('aria-label="Work, Write"', page)
         context = self.root / "System" / "context.md"
+        was, mod("context").SETTLED = mod("context").SETTLED, 0                      # a list saved a moment ago drops nothing yet
+        self.addCleanup(setattr, mod("context"), "SETTLED", was)
         context.write_text(context.read_text(encoding="utf-8").replace("| The house | no |", "| The house | yes |"), encoding="utf-8")
         page = drawn(card())
         self.assertEqual(1, page.count("<small>Off since it became walled</small>"))
         self.assertIn('<p class="rnozone">', page)                                # not a hint: the page draws those in its light grey
+        reads = self.store.create_grant("client-b", "Looks", ["read"], None, "reader")
+        page = drawn(next(g for g in view_settings.remote(self.root)["grants"] if g["id"] == reads))
+        self.assertIn("> May give links to files</label>", page)                  # the extra's own words for one that can write nothing
+        self.assertNotIn("save a file", page)
+        self.assertEqual(2, page.count('data-rr="write" disabled'))
+        self.assertIn(".rchk:has(input:disabled)", Path(settings_remote.__file__).read_text(encoding="utf-8"))
         row = {"key": "seeded", "title": "Do <it>", "detail": "What it gives away.", "on": True, "cannot": ""}
         page = drawn(dict(card(), switches=[row]))
         self.assertIn('data-key="seeded"', page)

@@ -267,6 +267,8 @@ class Reads:
         if first not in self.session.names():                        # a zone it does not hold is a name like any other: nothing tells that it is there
             first = None
         if first is None and len(bits) == 3:
+            if any(low(p) == low(bits[0]) for z in self.reach_zones() for p, _ in self.projects(z)):
+                return None, None, common.said(common.NOT_THERE)                 # a project of this chat and one part too many, not a zone
             return None, None, common.reach_refusal(self.session, bits[0])
         if first is not None and not self.session.zone_allowed(first, False):
             return None, None, common.refusal(common.NEW_REACH, WRITE_ONLY % first)

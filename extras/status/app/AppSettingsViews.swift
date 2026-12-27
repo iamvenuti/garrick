@@ -1614,7 +1614,7 @@ struct RemoteSettingsView: View {
 				if !walled && !entries {
 					HStack(spacing: 8) { Text(zone).bold(); Text("Open").font(PageMeasure.font(PageMeasure.meta)); Text("Always in reach: reads" + (classes.contains("write") ? " and writes" : "")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 				} else {
-					// Columns: every part but the name has a width of its own, and the name takes what is left up to its most, so the boxes of all rows stand under each other.
+					// Columns: every part but the name and the last has a width of its own, and those two share what is left up to their most, whatever they say, so the boxes of all rows stand under each other.
 					// A long name or reason goes on in a second line.
 					let since: String = z["since"] as? String ?? "", why: String = z["why"] as? String ?? ""
 					HStack(alignment: .top, spacing: 8) {
@@ -1626,11 +1626,11 @@ struct RemoteSettingsView: View {
 							Text("Read").accessibilityHidden(true)
 						}.frame(width: 62, alignment: .leading)
 						HStack(spacing: 6) {
-							Check(id: "remote-\(id)-\(zone)-write", label: zone + ", Write", on: write, disabled: !classes.contains("write")) { zoneChange(g, zone, read: read, write: $0) }
-							Text("Write").accessibilityHidden(true)
+							Check(id: "remote-\(id)-\(zone)-write", label: zone + ", Write", on: write, disabled: !classes.contains("write"), greyed: !classes.contains("write")) { zoneChange(g, zone, read: read, write: $0) }
+							Text("Write").foregroundColor(classes.contains("write") ? .primary : PageMeasure.muted).accessibilityHidden(true)
 						}.frame(width: 62, alignment: .leading)
 						Text(verbatim: since.isEmpty ? why : "On since " + since).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(since.isEmpty ? PageMeasure.soft : PageMeasure.muted)
-							.fixedSize(horizontal: false, vertical: true).frame(width: 132, alignment: .leading).accessibilityIdentifier("set-remote-since-\(id)-\(zone)")
+							.fixedSize(horizontal: false, vertical: true).frame(minWidth: 132, maxWidth: 180, alignment: .leading).accessibilityIdentifier("set-remote-since-\(id)-\(zone)")
 					}
 					if let p = m.zonePending, p["grant"] as? String == id, p["zone"] as? String == zone {
 						VStack(alignment: .leading, spacing: 4) {

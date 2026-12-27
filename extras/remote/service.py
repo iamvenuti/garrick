@@ -384,14 +384,15 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     server.middleware.append(session_view)
 
     async def file_view(call_ctx, call_next):
-        """The tools for a whole file (#1017, #951) are listed only for a connection the owner turned files on for, and to one that only reads only
-        what gives a file. One that is called all the same refuses by itself."""
+        """The tools for a whole file (#1017, #951) are listed only for a connection the owner turned files on for, and to one that can write nothing
+        only what gives a file. One that is called all the same refuses by itself."""
         result = await call_next(call_ctx)
         tok = get_access_token() if getattr(call_ctx, "method", "") == "tools/list" else None
         files_in = _of_the_tools("files_in")
         if tok is None or files_in is None:
             return result
-        out = files_in.unlisted(tok.subject, (store.get_grant(tok.subject) or {}).get("kind") == "reader")
+        grant = store.get_grant(tok.subject) or {}
+        out = files_in.unlisted(tok.subject, grant.get("kind") == "reader" or "write" not in grant.get("classes", ()))
         name = lambda t: t.get("name") if isinstance(t, dict) else getattr(t, "name", "")
         if isinstance(result, dict):
             return dict(result, tools=[t for t in result.get("tools", []) if name(t) not in out])

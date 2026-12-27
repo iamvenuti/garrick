@@ -366,7 +366,7 @@ class Writes:
                 "hash": digest, "state": "prepared", "created": time.time(),
                 "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
                 "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
-                "where": recent.where_of(verb, fields), "folder": recent.folder_of(self.session, canonical),           # for `status` with no id (#1020)
+                "where": recent.where_of(verb, fields, self.ws / "Zones" / canonical), "folder": recent.folder_of(self.session, canonical),           # for `status` with no id (#1020)
                 "origin": marks.origin(self.session, canonical, self.ws)}
 
     def lines_refused(self, zone, changes):
@@ -471,7 +471,7 @@ class Writes:
                 return lifecycle.NEEDS_READ if held == lifecycle.NEEDS_READ else lifecycle.NOT_A_PLACE     # else a link, or a place outside the zone, now
         if verb in revise.VERBS:
             why = revise.check(self, rec)
-            rec["where"] = recent.where_of(verb, {}, str((rec.get("note") or {}).get("file") or ""))
+            rec["where"] = recent.where_of(verb, {}, self.ws / "Zones" / zone, str((rec.get("note") or {}).get("file") or ""))
             return why
         zdir = self.ws / "Zones" / zone
         if verb == "wrap" and not wrap_verb.inside(zdir, fields):

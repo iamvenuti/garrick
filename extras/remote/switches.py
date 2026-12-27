@@ -7,6 +7,7 @@ part on the card. A line holds
     key      the name the code asks for, such as "files"
     title    what the owner reads beside the box: one sentence of what it lets the connection do
     detail   what it gives away, in the smaller words under it
+    only_reads   another title and detail, for a connection that can write nothing ("read" and "reader"), where the switch gives it less
     kinds    the connections it is for: "write" (it may save), "read" (it was let in to read), "reader" (it only reads, in every zone)
 
 `on()` is asked at each use, never remembered between two requests: a switch turned off, or a connection revoked, counts for the next one.
@@ -27,10 +28,13 @@ from typing import Any, Dict, Iterator, List, Optional
 
 sys.dont_write_bytecode = True
 
+_LINK = ("A link needs no sign-in, so whoever has it can use it while it works, and the wall check does not read inside an Excel, Word or PowerPoint file, "
+         "or a picture.")
+
 ROWS: List[Dict[str, Any]] = [
     {"key": "files", "title": "May save whole files, and give links to files",
-     "detail": "It may save a file it made where it may write, and give you a link to a file, or a page to send one. A link works for ten minutes with no sign-in, for "
-               "whoever has it, and the company behind the assistant sees it. The wall check does not read inside an Excel, Word or PowerPoint file, or a picture.",
+     "detail": "It may give you a link to a file it can read, and, where it may write too, save a file it made or give you a page to send one. " + _LINK,
+     "only_reads": {"title": "May give links to files", "detail": "It may give you a link to a file it can read. " + _LINK},
      "kinds": ("write", "read", "reader")},
 ]
 
@@ -42,6 +46,12 @@ ONLY_FOR = "This is only for a connection that only reads."
 def not_for(line: Dict[str, Any]) -> str:
     """Why a switch cannot be on for a connection of another kind than its `kinds`."""
     return NOT_FOR if "write" in line["kinds"] else ONLY_FOR
+
+
+def words(line: Dict[str, Any], kind: str) -> Dict[str, str]:
+    """The title and the detail of a switch as they are true for a connection of this kind: what it gives, and no more."""
+    said = line if kind == "write" else line.get("only_reads") or line
+    return {"title": said["title"], "detail": said["detail"]}
 
 
 def _state():
@@ -144,5 +154,5 @@ def put(grant_id: Any, key: Any, on: Any, root=None) -> bool:
 
 def shown(grant: Dict[str, Any], root=None) -> List[Dict[str, Any]]:
     """The rows of one connection's card: each switch, whether it is on, and why it cannot be turned on, or ""."""
-    return [{"key": line["key"], "title": line["title"], "detail": line["detail"], "on": on(grant.get("id"), line["key"], root),
+    return [{"key": line["key"], **words(line, kind_of(grant)), "on": on(grant.get("id"), line["key"], root),
              "cannot": "" if kind_of(grant) in line["kinds"] else not_for(line)} for line in ROWS]

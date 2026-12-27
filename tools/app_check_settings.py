@@ -2405,6 +2405,23 @@ def open_reach(d):
     return ax_wait(d, "set-remote-g1-Home-read")
 
 
+def files_words():
+    """The files switch as the extra says it of a connection that writes ("") and of one that only reads."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("app_check_switches", str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "switches.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return {"": mod.words(mod.row("files"), "write"), "reader": mod.words(mod.row("files"), "reader")}
+
+
+FILES = files_words()
+
+
+def middle(d, items, ident):
+    """The colour in the middle of an empty box."""
+    return seen(d, items, [ident])[ident][0]
+
+
 LONG_ZONE = "Workshop for invented instruments and Unbrokenwordthatdoesnotendanywhere"
 
 
@@ -2437,6 +2454,8 @@ def case_settings_remote_access_has_the_same_row_for_every_zone(d, fx, base):
                     time.sleep(0.5)
                     items = ax_wait(d, "set-remote-g1-Home-read")
                     held_inside(items, width)
+                    if walled and width > LEAST:             # why it is off, on one line
+                        assert frame(items, "set-remote-since-g1-" + walled)[3] <= frame(items, "set-remote-since-g1-Work")[3] + 1, "the reason takes two lines at %d" % width
                     assert zone_boxes(items) == {z: held.get(z, (False, False)) for z, _ in CARD_ZONES}, (name, zone_boxes(items))
                     in_columns(items, [z for z, _ in CARD_ZONES])
                     assert (items["set-remote-g1-Home-read"]["label"], items["set-remote-g1-Work-write"]["label"]) == ("Home, Read", "Work, Write")
@@ -2488,7 +2507,7 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
     try:
         shut_folds(d)
         for name, kind, was, cannot in (("switch off", "", False, ""), ("switch on", "", True, ""), ("reader", "reader", False, "This is not for a connection that only reads.")):
-            feed(d, seed(fx, remote=zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot)])))
+            feed(d, seed(fx, remote=zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])))
             view(d, "remote", 1280, 1400, False)
             open_reach(d)
             for width in CARD_SIZES:
@@ -2498,6 +2517,13 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
                     items = ax_wait(d, "set-remote-switch-g1-seeded")
                     held_inside(items, width)
                     assert on(items, "set-remote-switch-g1-seeded") == was, name
+                    in_columns(items, [z for z, _ in CARD_ZONES])
+                    boxes = ["set-remote-g1-Studio-read", "set-remote-g1-Studio-write"]                 # both off: only what can be pressed looks like it
+                    assert [items[b]["enabled"] for b in boxes] == [True, not kind], (name, [items[b]["enabled"] for b in boxes])
+                    grounds = [middle(d, items, b) for b in boxes]
+                    assert (grounds[0] == grounds[1]) == (not kind), "%s: the Write box looks as the Read box does: %s" % (name, grounds)
+                    assert val(items, "set-remote-switch-detail-g1-files") == FILES[kind]["detail"], name
+                    assert items["set-remote-switch-g1-files"]["label"] == FILES[kind]["title"], name
                     assert val(items, "set-remote-switch-detail-g1-seeded") == (cannot or "What it gives away."), val(items, "set-remote-switch-detail-g1-seeded")
                     assert val(items, "set-remote-reach-advice-g1").startswith("A zone is off" if kind else "Use a separate chat for each zone."), name
                     if SHOTS["dir"]:

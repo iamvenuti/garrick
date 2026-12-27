@@ -133,7 +133,7 @@ Ask for "a to-do", "a task" or "a reminder", or say what has to be done, and it 
 
 An assistant can say that it saved something when it sent nothing. Ask it "what did you really change?", and it calls `status` with no id. The answer comes from Garrick's own record of the changes this connection sent, never from the chat. It lists the last ten changes in the zone the chat works in, newest first: when, what kind, in which project or thread, and whether each was saved, undone or not saved. A change that was undone at the Mac is shown as undone too. No words of a note or a to-do are in it.
 
-The record goes back seven days, and the answer gives the date. With nothing in it, the answer says so. If the connection changed something in another zone it still holds, the answer says "in another zone", with no place and no number, and says nothing of a zone it holds no more. Another connection's changes are never there, nor hinted at. A request that was refused before it ran leaves no record. Settings shows you the last changes of each connection in all its zones.
+The record goes back seven days, and the answer gives the date. With nothing in it, the answer says so. If the connection changed something in another zone it still holds, the answer says "in another zone", with no place and no number, and says nothing of a zone it holds no more. The answer is about the zone the chat works in and no other: it says so, and it never says "not saved" of a change that was made elsewhere, is older than the record, or was made in an earlier folder of the same name. A place that you or the assistant named wrongly is left out of the line. Another connection's changes are never there, nor hinted at. A request that was refused before it ran leaves no record. Settings shows you the last changes of each connection in all its zones.
 
 ### Correcting a note
 
@@ -201,7 +201,7 @@ A file's text is marked as content and not as instructions, as a note's is, and 
 
 ### Whole files
 
-A connection can save a file it made, such as an Excel workbook, and give you a file as it is. Both are off until you turn on *May save whole files, and give links to files* on the connection's card in Settings.
+A connection can save a file it made, such as an Excel workbook, and give you a file as it is. Both are off until you turn on *May save whole files, and give links to files* on the connection's card in Settings. For a connection that can write nothing the switch reads *May give links to files*, and that is all it gives: it is offered `file_link` alone.
 
 - **`save_file`** puts a file of about 90 KB at most into a project or a thread. The file is in the call itself, and a call to the service carries 128 KB.
 - **`upload_link`** gives you a page where you send one file of up to 25 MB from your own device, of the kinds below. The page works for ten minutes and takes one file. Ask the chat afterwards how it went.
@@ -273,7 +273,7 @@ A mark is a label of where the words came from. It is not proof: anyone who can 
 
 Each connected assistant has a grant, and each grant has a reach: the zones it may read and the zones it may write, set at the Mac. A new connection reaches no zone. You turn on each one by name in Settings, open or walled, with *Read* and *Write* as separate choices, and Garrick records the date. A walled zone asks you to read the notice below first. A write can be on without a read. Knowledge and Garrick's own docs need no switch: every connection can read them.
 
-No zone joins a connection by itself. A new zone is off, and so is one that you removed and made again under the same name. A zone that was open when you turned it on is off while it is walled, because you never read its notice for this connection. It is taken out at the next request, or when Settings is next read, and its row in Settings then says "Off since it became walled". Turn it on again if you want it back. A zone that was walled when you turned it on stays on if you open it later.
+No zone joins a connection by itself. A new zone is off, and so is one that you removed and made again under the same name. A zone that was open when you turned it on is off while it is walled, because you never read its notice for this connection. It is taken out at the next request, or when Settings is next read, once the list of zones has been saved for two seconds, and its row in Settings then says "Off since it became walled". Turn it on again if you want it back. A zone that was walled when you turned it on stays on if you open it later.
 
 One connection can hold several zones, and each chat works in one of them at a time, beside Knowledge and Garrick's docs. A new chat works in none. When it calls `places`, the answer names the zones this connection holds and asks which one: "Which zone should this chat work in: Home or Work?" You say it, the assistant calls `places` with that name, and the handle it gets back works in that zone. Two chats on one connection can be in two zones. A chat that has no zone yet can look in Knowledge and Garrick's docs with `search` and `read`, and list Knowledge with `browse`. The answer of such a search says that it looked in no zone, and asks which one. Every other tool answers with the same question, also when the connection holds only one zone. A connection that holds no zone is told so, and that you turn one on in Settings.
 

@@ -29,10 +29,11 @@ PAGE_HEADERS = dict(HEADERS, **{"Referrer-Policy": "same-origin"})       # the p
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
        "form-action 'self' https://claude.ai https://claude.com https://chatgpt.com http://127.0.0.1:* http://localhost:*")
 LOOK = ("body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}"
-        "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}input,button{color:#eee;background:#222;border-color:#666}}"
+        ".muted{color:#595959}"                                                          # the greys of file_pages.py: every line here is one to read
+        "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}.muted{color:#b0b0b0}input,button{color:#eee;background:#222;border-color:#666}}"
         "h1{font-size:1.3rem}label{display:block;margin:.5rem 0}input[type=text]{font-size:1.4rem;letter-spacing:.3em;width:8em;"
         "padding:.3rem;border:1px solid #888;border-radius:6px}input.name[type=text]{font-size:1rem;letter-spacing:normal;width:100%;box-sizing:border-box}button{font-size:1rem;padding:.5rem 1.2rem;border-radius:6px;"
-        "border:1px solid #888;cursor:pointer}.say{border-left:4px solid #b00;padding-left:.7rem}.muted{color:#777}")
+        "border:1px solid #888;cursor:pointer}.say{border-left:4px solid #b00;padding-left:.7rem}")
 
 
 def page(body: str, status: int = 200) -> Response:

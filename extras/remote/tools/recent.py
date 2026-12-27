@@ -29,6 +29,7 @@ KINDS = {
     "todo-edit": "a to-do's words", "todo-retire": "a to-do retired",
     "park": "a park", "wake": "a wake", "checkpoint": "a checkpoint", "wrap": "a wrap",
     "new-project": "a new project", "new-thread": "a new thread", "rename": "a rename", "move": "a move", "undo": "an undo",
+    "save-file": "a file",
 }
 STATES = {"saved": "saved", "undone": "saved, then undone", "refused": "not saved", "failed": "not saved", "running": "still running",
           "unknown": "may or may not be saved: check it at the Mac"}
@@ -58,6 +59,8 @@ def where_of(verb: str, f: dict, file: str = "") -> str:
         place = [f.get("name")]
     elif verb == "new-thread":
         place = [f.get("project"), f.get("name")]
+    elif verb == "save-file":                                                   # the folders from the zone down, as files_in.py keeps them
+        place = [p for n, p in enumerate(f.get("place") or ()) if n != 1]
     elif verb.startswith("todo-"):
         place = [f.get("target") or "the Todo list"]
     return "/".join(str(p) for p in place if isinstance(p, str) and p)

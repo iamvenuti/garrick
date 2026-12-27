@@ -74,6 +74,21 @@ def routes() -> Dict[str, Limiter]:
     }
 
 
+FILE_PAGES = ("/file/", "/upload/")   # the pages of a link (#951, #1017): file_links' two kinds, held equal by a test
+
+
+def file_pages() -> Limiter:
+    """The requests for a link that is not there, counted together and apart from the sign-in and from the tools, so that a flood on one does not shut
+    another. A secret cannot be guessed at any speed: this keeps the Mac free."""
+    return Limiter(soft=30, hard=90, window=60, shared_hard=360)
+
+
+def good_links() -> Limiter:
+    """The requests for a link that is there, counted for each link: past the soft number they wait, and none is refused, so that no flood of others
+    shuts the owner out of a link that works."""
+    return Limiter(soft=30, hard=10 ** 9, window=60, shared_hard=10 ** 9)
+
+
 # The tool endpoint (#736). The sign-in routes above count callers; these count connections, because a valid token reads as fast as the Mac
 # answers. Each is a number the owner may change at the Mac (`state.limits()`); the defaults are far above what a voice session reaches.
 CALLS_PER_MINUTE = 60            # tool calls of one connection in a minute
@@ -89,6 +104,7 @@ READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts 
 
 
 READ_TOOLS += ("list_files", "read_file")                    # and so does a list of files, and a read of one (#951)
+READ_TOOLS += ("file_link",)                                 # and a link to one, which gives all of it
 READ_TOOLS += ("browse",)                                    # and a list of names (#1019)
 LIST_SAY = "That list holds more changes than this connection may make in a minute. Nothing was saved. Send fewer at once."
 MOST_CHANGES = 10                # the most changes one `save` takes: saves.MOST, held equal by a test

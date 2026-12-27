@@ -5,9 +5,10 @@ own code beside it: Ask's read server for what a note may show, `garrick_lib.py`
 
     list   the plain files under a project's or a thread's folder
     read   a part of one file's text, or a picture of one slide
+    whole  the size and the SHA-256 of one file, and on request a copy of it for a download (#951)
 
 It opens every file step by step from the workspace, each step without following a link, so what was checked is what is
-read. It writes only in the folder it is given for a picture, which files.py makes and removes. Standard library only.
+read. It writes only in the folder it is given for a picture or a copy, which files.py makes and removes. Standard library only.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -36,6 +38,7 @@ PLAIN_LIMIT = 4 * MB                # and a table of plain text; a note's is Ask
 PART_LIMIT = 24 * MB                # the most one part of an Office file may unpack to
 PARTS_LIMIT = 64 * MB               # and all the parts that are read, together
 UNPACKED_LIMIT = 512 * MB           # what the whole file says it unpacks to
+WHOLE_LIMIT = 100 * MB              # and a file that is sent whole
 COPY_LIMIT = 96 * MB                # and for a picture, which needs a copy of all of it
 ENTRIES = 10000                     # parts in one Office file
 CPU = 30                            # seconds of work
@@ -46,6 +49,7 @@ TOP_PICTURE = 3 * MB                # a picture larger than this is not sent
 PDF_KIND, NOTE_KINDS, TABLE_KINDS = ".pdf", (".md", ".txt"), (".csv",)
 CALLED = {"word": "Word", "slides": "PowerPoint", "sheets": "Excel"}
 TOO_LARGE = "That file is too large to read here."
+TOO_LARGE_TO_SEND = "That file is too large to send. A link takes a file of up to 100 MB."
 NOT_TEXT = "The text of that kind of file cannot be read here."
 DAMAGED = "That file is damaged, or it is not the kind of file its name says."
 LOCKED = "That file is protected by a password, so its text cannot be read here."
@@ -223,8 +227,8 @@ class Walk:
         out = self.ignored(f[0] for f in found)
         return [f for f in found if f[0] not in out]
 
-    def read(self, parts, limit_of, may) -> tuple:
-        """(the file's bytes, its fstat), from the one file that was opened and checked. `may` is asked before anything is said of the file."""
+    def opened(self, parts, may) -> tuple:
+        """(the one file, open, its fstat), once it was checked. `may` is asked before anything is said of the file."""
         parts = tuple(parts)
         if not parts or any(hidden(p) for p in parts) or (len(self.place) == 1 and parts[0].casefold() == "threads"):
             raise Gone()
@@ -239,9 +243,46 @@ class Walk:
         if not self.fits(st):
             os.close(f)
             raise Gone()
-        with os.fdopen(f, "rb") as fh:
+        fh = os.fdopen(f, "rb")
+        try:
             if not self.in_zone(parts) or self.ignored([parts]) or not may():
                 raise Gone()
+        except BaseException:
+            fh.close()
+            raise
+        return fh, st
+
+    def whole(self, parts, may, to=None) -> tuple:
+        """(the SHA-256 of the one file that was opened and checked, its fstat). The same bytes go to the path `to`, where there is one."""
+        fh, st = self.opened(parts, may)
+        with fh:
+            if st.st_size > WHOLE_LIMIT:
+                raise Say(TOO_LARGE_TO_SEND)
+            sha, size = hashlib.sha256(), 0
+            out = os.fdopen(os.open(str(to), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") if to else None
+            try:
+                while True:
+                    piece = fh.read(MB)
+                    if not piece:
+                        break
+                    size += len(piece)
+                    if size > WHOLE_LIMIT:
+                        raise Say(TOO_LARGE_TO_SEND)
+                    sha.update(piece)
+                    if out:
+                        out.write(piece)
+            finally:
+                if out:
+                    out.close()
+        if size != st.st_size:
+            raise Gone()                                            # it is being written
+        return sha.hexdigest(), st
+
+    def read(self, parts, limit_of, may) -> tuple:
+        """(the file's bytes, its fstat), from the one file that was opened and checked."""
+        parts = tuple(parts)
+        fh, st = self.opened(parts, may)
+        with fh:
             limit = limit_of(parts[-1])
             if st.st_size > limit:
                 raise Say(TOO_LARGE)
@@ -666,8 +707,12 @@ def answer(ask: dict) -> dict:
     def may():
         """A note is shown only where Ask's `read` would show it. Any other gets the words of an id that was never given, whatever its size."""
         return suffix not in NOTE_KINDS or conv.describe("/".join(("Zones", ask["zone"]) + walk.place + parts)) is not None
+    head = {"name": shown(ask_tools.inert, parts), "kind": called(ex, name)}
+    if ask["do"] == "whole":
+        sha, st = walk.whole(parts, may, Path(ask["work"]) / "whole" if ask.get("copy") else None)
+        return dict(head, size=st.st_size, day=day(st.st_mtime), sha256=sha, file=unicodedata.normalize("NFC", name))
     data, st = walk.read(parts, limit_of, may)
-    head = {"name": shown(ask_tools.inert, parts), "kind": called(ex, name), "size": st.st_size, "day": day(st.st_mtime)}
+    head = dict(head, size=st.st_size, day=day(st.st_mtime))
     if ask.get("slide") is not None:
         number = ask["slide"]
         if ex.KINDS.get(suffix) != "slides" or isinstance(number, bool) or not isinstance(number, int):

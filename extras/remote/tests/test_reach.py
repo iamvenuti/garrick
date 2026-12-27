@@ -1,4 +1,4 @@
-"""One walled zone at a time in a chat, a required handle, and a connection that only reads (#735, gate A6 and A16).
+"""One zone at a time in a chat, a required handle, and a connection that only reads (#735, gate A6 and A16).
 
     <runtime python> -m unittest test_reach        (from extras/remote/tests)
 
@@ -80,8 +80,8 @@ class TheHandleIsRequired(RealSessions):
             self.assertNotIn("Personal", json.dumps(said(made)), name)
 
     def test_the_handle_places_gives_opens_the_other_tools(self):
-        server = self.server(self.grant())
-        handle = said(self.call(server, "places"))["handle"]
+        server = self.server(self.grant(zone="Work"))
+        handle = said(self.call(server, "places", {"zone": "Work"}))["handle"]
         for name in ("thread_state", "search", "owed", "status"):
             self.assertNotEqual(common.NEW_CHAT, said(self.call(server, name, handle=handle)).get("error"), name)
 
@@ -97,9 +97,9 @@ class TheHandleIsRequired(RealSessions):
                 self.assertEqual(common.NO_HANDLE if bad == "" else common.NEW_CHAT, said(made)["error"], (name, bad[:20]))      # an empty handle is no handle (M2)
 
     def test_two_chats_of_one_connection_may_each_hold_a_handle_and_neither_sees_the_other_zone_change(self):
-        gid = self.grant()
+        gid = self.grant(zone="Work")
         server = self.server(gid)
-        one, two = said(self.call(server, "places"))["handle"], said(self.call(server, "places"))["handle"]
+        one, two = (said(self.call(server, "places", {"zone": "Work"}))["handle"] for _ in range(2))
         self.assertNotEqual(one, two)
         for h in (one, two):
             self.assertFalse(self.call(server, "owed", handle=h).is_error)
@@ -109,17 +109,17 @@ class TheHandleIsRequired(RealSessions):
             self.assertEqual(common.NEW_CHAT, said(made)["error"])             # both old chats are told to start again
 
     def test_a_handle_of_one_connection_is_refused_on_another(self):
-        a, b = self.grant("Alpha"), self.grant("Beta")
+        a, b = self.grant("Alpha", zone="Work"), self.grant("Beta", zone="Work")
         sa, sb = self.server(a), self.server(b)
-        ha, hb = said(self.call(sa, "places"))["handle"], said(self.call(sb, "places"))["handle"]
+        ha, hb = (said(self.call(s, "places", {"zone": "Work"}))["handle"] for s in (sa, sb))
         self.assertTrue(self.call(sb, "owed", handle=ha).is_error)
         self.assertTrue(self.call(sa, "owed", handle=hb).is_error)
         self.assertFalse(self.call(sa, "owed", handle=ha).is_error)
         self.assertFalse(self.call(sb, "owed", handle=hb).is_error)
 
     def test_a_connection_used_outside_its_reach_is_refused_and_names_nothing(self):
-        a = self.server(self.grant("Alpha"))                                   # reaches Work (open) and not Personal (walled)
-        h = said(self.call(a, "places"))["handle"]
+        a = self.server(self.grant("Alpha", zone="Work"))                      # reaches Work (open) and not Personal (walled)
+        h = said(self.call(a, "places", {"zone": "Work"}))["handle"]
         out = self.call(a, "places", {"zone": "Personal"}, handle=h)
         self.assertEqual(common.NEW_REACH, said(out)["error"])
         self.assertTrue(out.is_error)
@@ -218,7 +218,7 @@ class TheServiceListsToolsByKind(ServiceCase):
                 r = raw.mcp(raw.sign_in(**more)["access_token"])
                 got = {t["name"]: t["description"] for t in r.json()["result"]["tools"]}
                 self.assertEqual(same, got["places"] == was, got["places"])
-                self.assertEqual(not same, "one walled zone at a time" in got["places"])
+                self.assertEqual(not same, "one zone at a time" in got["places"])
 
     def test_ticking_both_boxes_is_refused_on_the_page_and_nothing_connects(self):
         self.raw.register()

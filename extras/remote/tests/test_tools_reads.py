@@ -186,9 +186,9 @@ class TestTheWallsHoldThroughTheTools(support.ToolsCase):
 
     def test_an_empty_reach_returns_nothing_and_names_nothing(self):
         r = reads.Reads(self.session(readable=("Knowledge", "docs")))
-        self.assertEqual("No projects.", r.places()["text"])
-        self.assertEqual("0 items.", r.owed()["text"])
-        self.assertEqual({"text": common.NOT_THERE}, r.thread_state("Pricing"))
+        self.assertEqual(common.NO_ZONES_SAY, r.places()["text"])
+        for out in (r.owed(), r.thread_state("Pricing"), r.search("pallet", place="Pricing"), r.search("pallet", kind="meetings")):
+            self.assertEqual({"error": common.CHOOSE_ZONE, "say": common.NO_ZONES_SAY}, out)
 
 
 class TestGrantsWithDifferentReaches(support.ToolsCase):

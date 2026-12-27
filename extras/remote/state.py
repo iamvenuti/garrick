@@ -396,7 +396,7 @@ def zone_rows(ws: Path) -> List[Dict[str, Any]]:
 
 
 def second_notice() -> str:
-    """What Settings shows before one more walled zone is turned on for a writing connection that holds one already (#908), or "" when it cannot be read."""
+    """What Settings shows before a walled zone is turned on for a writing connection that holds another zone already (#908), or "" when it cannot be read."""
     try:
         return (Path(__file__).resolve().parent / "notice-second.md").read_text(encoding="utf-8").strip()
     except Exception:
@@ -437,7 +437,11 @@ def last_writes(gid: str, most: int = LAST_WRITES) -> List[Dict[str, str]]:
 
 
 def view(ws: Path) -> Dict[str, Any]:
-    """The whole of what Settings shows for remote access: one JSON-serialisable record. Reads; writes nothing."""
+    """The whole of what Settings shows for remote access: one JSON-serialisable record. It reads, but for two things: a connection from before
+    0.110.0 gets the zones it reached (context.carry_over), and an entry that can never count again goes.
+
+    A connection's zones are in `zones`, a row for each. `reach`, which an app from before 0.110.0 draws, has the walled ones only: that app
+    says of every open zone in it that it is always in reach, which is not so any more."""
     ws = Path(ws)
     if not installed(ws):
         return {"installed": False, "name": NAME}
@@ -460,19 +464,29 @@ def view(ws: Path) -> Dict[str, Any]:
             reach = sibling("context").reach_rows(ws, g["id"])
         except Exception:
             reach = []
-        row = dict(g, reach=reach, writes=last_writes(g["id"]), sessions=session_switch(g))
+        notice_of = {}
+        if g.get("kind") != "reader":                      # a writing one shows the second notice for each walled zone beside another zone it holds (#908)
+            on = {z["zone"] for z in reach if z.get("read") or z.get("write")}
+            second = second_notice()
+            notice_of = {z["zone"]: second for z in reach if second and z.get("walled") and on - {z["zone"]}}
+        reach = [dict(z, notice=notice_of[z["zone"]]) if z["zone"] in notice_of else z for z in reach]
+        row = dict(g, zones=reach, reach=[z for z in reach if z.get("walled")], writes=last_writes(g["id"]), sessions=session_switch(g),
+                   switches=switch_rows(g))
         if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
             row["notice"] = reader_notice()
-        else:                                              # and a writing one shows the second notice for each walled zone beside one it holds (#908)
-            on = {z["zone"] for z in reach if z.get("walled") and (z.get("read") or z.get("write"))}
-            second = second_notice()
-            if second:
-                row["reach"] = [dict(z, notice=second) if z.get("walled") and on - {z["zone"]} else z for z in reach]
         rows.append(row)
     return {"installed": True, "name": NAME, "status": cfg["status"], "port": cfg["port"],
             "address": dict(cfg["address"], connector=sibling("address").connector(cfg["address"]["url"])), "role": role(ws), "refusal": refusal, "can_enable": not refusal,
             "steps": steps(ws, cfg, refusal), "grants": rows, "notice": notice,
             "pairing": pairing_state(), "requests": waiting_requests(), "limits": cfg["limits"]}
+
+
+def switch_rows(g: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The connection's switches (switches.ROWS), each off where it cannot be read."""
+    try:
+        return sibling("switches").shown(g, home())
+    except Exception:
+        return []
 
 
 def session_switch(g: Dict[str, Any]) -> Dict[str, Any]:

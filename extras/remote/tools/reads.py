@@ -5,11 +5,12 @@
 grant's reach as the scope. It is a child, not an import, because ask.py loads page_action.py when it is imported,
 and the service never holds that module (the writes run as processes of their own, too):
 
-* A reach of several zones is asked one zone at a time and the answers are joined. One scope is never widened, and
-  one conversation never holds two walled zones, which is the rule Ask keeps. The Session of a writing connection that holds
-  several walled zones reaches the one its chat works in, so no answer here joins two of them (#908).
+* A chat reads in the one zone it works in, walled or open (#1014). A connection that only reads has several: each is asked by
+  itself, for its own records alone, and the answers are joined. The read server runs under `zone_reads.py`, which keeps it to one zone.
+* A chat that has named no zone yet reads the library and Garrick's docs, from a read server that opens nothing else
+  (`--public`). `places` asks it which zone. Everything else it asks for gets that same question.
 * A zone, project, thread or record id in a request is checked against the Session first, and the check fails
-  closed. A walled zone named outright outside the reach gets `new_context_required`. A project, thread or id
+  closed. A zone named outright outside the reach gets `new_context_required`. A project, thread or id
   outside the reach gets the words Ask uses for a place that is not there, and nothing about it changes any count.
 * `note-read` and Ask's `propose` are not here.
 * Each answer carries a handle that the Session mints, and each request that carries one is checked.
@@ -43,9 +44,10 @@ STOPPED = "This conversation has been stopped. Do not answer. Reply with the sin
 NO_PROJECTS = "No projects."
 INDEX_DOWN = "The search index was not available, so this is a plain keyword find."
 WRITE_ONLY = "This connection may write in %s but not read it, so nothing in it is listed."
-IN_ZONE = ("This chat works in %s. Other walled zones it may change to, one at a time, only when the owner asks: %s. "
-           "To change, call places with the zone's name.")
-IN_NONE = "This chat works in no walled zone. It may work in one at a time, when the owner asks: %s. To choose one, call places with its name."
+IN_ZONE = "This chat works in %s."
+MAY_CHANGE = " It may change to %s, one zone at a time, only when the owner asks: call places with the zone's name."
+PUBLIC = "/public/"                      # in place of a zone: the library and Garrick's docs alone. A slash is in no folder's name, so no zone is called this
+ZONE_READS = Path(__file__).resolve().parent / "zone_reads.py"
 LIMIT = 10
 CALL_TIMEOUT = 120
 ENV_KEPT = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "USER", "GARRICK_JOBS_DIR")
@@ -102,8 +104,12 @@ class Reads:
             raise RuntimeError("two zones of the reach have one tag")      # fails closed: nothing is answered
         return zones
 
+    def scopes(self) -> list:
+        """What a search or an id is asked of: the zones this chat reads, or, where it reads none, the library and the docs alone."""
+        return self.reach_zones() or ([PUBLIC] if self.session.readable & set(NOT_ZONES) else [])
+
     def reach_name(self) -> str:
-        """A name that changes when the owner changes the grant's reach, and is the same in every chat of the connection, whichever walled zone the
+        """A name that changes when the owner changes the grant's reach, and is the same in every chat of the connection, whichever zone the
         chat works in (#908): a call of one chat must never clear the ids of another."""
         whole = self.session.ids_id()
         if whole:
@@ -152,8 +158,8 @@ class Reads:
         env = {k: os.environ[k] for k in ENV_KEPT if k in os.environ}
         with _lock_for(folder):
             try:
-                done = subprocess.run([python_for_tools(), "-B", str(self.script), "serve", "--workspace", str(self.ws),
-                                       "--state", str(folder), "--zone", zone],
+                done = subprocess.run([python_for_tools(), "-B", str(ZONE_READS), "--workspace", str(self.ws),
+                                       "--state", str(folder)] + (["--public"] if zone == PUBLIC else ["--zone", zone]),
                                       input="\n".join(json.dumps(m) for m in lines) + "\n", capture_output=True, text=True,
                                       timeout=CALL_TIMEOUT, cwd=str(folder), env=env)
                 got = {}
@@ -244,7 +250,7 @@ class Reads:
 
     def find_place(self, place):
         """(zone, the full name of the place, "") for the one place in the reach that a name stands for, else
-        (None, None, a refusal dict, or the words for a place that is not there). A walled zone named outright
+        (None, None, a refusal dict, or the words for a place that is not there). A zone named outright
         outside the reach is `new_context_required`. A project or a thread outside the reach is a place that is not
         there, whatever the zone: only the zones of the reach are ever asked."""
         bits = [b.strip() for b in str(place or "").split("/") if b.strip()]
@@ -254,6 +260,8 @@ class Reads:
             return None, None, common.said(common.NOT_THERE)
         low = lambda t: " ".join(str(t).split()).casefold()
         first = self.zone_named(bits[0])
+        if common.nowhere(self.session):
+            return None, None, common.choose_zone_refusal(self.session)
         if first is not None and common.elsewhere(self.session, first):
             return None, None, common.change_zone_refusal()
         if first is not None and not self.session.zone_allowed(first, False):
@@ -287,33 +295,38 @@ class Reads:
     # ------------------------------------------------------------ the five
 
     def places(self, zone=None):
+        """The zone this chat works in, first, then its projects and threads. A chat with no zone gets the question which one, as an answer: its
+        handle is good for asking again with the zone's name. A connection that only reads lists all of its zones, or the one it names."""
         if zone:
             z = self.zone_named(zone)
             if z is None:
-                return common.said(common.NO_ZONE)
+                return common.said(common.no_such_zone(self.session, zone))
             if z not in NOT_ZONES and z == self.session.zone and self.session.zone_allowed(z, True) and not self.session.zone_allowed(z, False):
-                return {"text": (WRITE_ONLY % z) + self.zone_note()}
+                return {"text": self.zone_note() + "\n\n" + WRITE_ONLY % z}
             if z in NOT_ZONES or not self.session.zone_allowed(z, False):
                 return common.reach_refusal()
             zones = [z]
+        elif common.nowhere(self.session):
+            return {"text": common.ask_zone(self.session)}
         else:
             zones = self.reach_zones()
+            if not zones:
+                return {"text": self.zone_note() + "\n\n" + WRITE_ONLY % self.session.zone if self.session.zone else common.NO_ZONES_SAY}
         parts = []
         for z in zones:
             text, _ = self.conv_call(z, "places", {"zone": z})
             if text and text != NO_PROJECTS:
                 parts.append(text)
-        return {"text": ("\n".join(parts) or NO_PROJECTS) + self.zone_note()}
+        note = self.zone_note()
+        return {"text": (note + "\n\n" if note else "") + ("\n".join(parts) or NO_PROJECTS)}
 
     def zone_note(self) -> str:
-        """Which walled zone this chat works in and which others it may change to, for a connection that holds several (#908). It names zones the
-        connection holds and says nothing of what is in them."""
-        others = ", ".join(sorted(h[0] for h in self.session.held if h[0] != self.session.zone))
-        if len(self.session.held) < 2:
+        """Which zone this chat works in and which others it may change to (#908, #1014). It names zones the connection holds and says nothing of
+        what is in them. "" for a connection that only reads, whose chats work in no one zone."""
+        if self.session.kind == "reader":
             return ""
-        if self.session.zone:
-            return "\n\n" + IN_ZONE % (self.session.zone, others)
-        return "\n\n" + IN_NONE % others
+        others = [n for n in self.session.names() if n != self.session.zone]
+        return IN_ZONE % self.session.zone + (MAY_CHANGE % common.spoken(others) if others else "")
 
     def thread_state(self, place, offset=None):
         zone, full, why = self.find_place(place)
@@ -343,7 +356,9 @@ class Reads:
         for k, v in (("kind", kind), ("order", order), ("limit", limit), ("after", after), ("raw", raw)):
             if v not in (None, ""):
                 args[k] = v
-        zones = self.reach_zones()
+        if common.nowhere(self.session) and (place or kind in ("meetings", "threads")):
+            return common.choose_zone_refusal(self.session)
+        zones = self.scopes()
         if place:
             zone, full, why = self.find_place(place)
             if zone is None:
@@ -358,7 +373,7 @@ class Reads:
             most = LIMIT
         blocks, notes, seen = [], [], set()
         for z in zones:
-            for k in ([None] if want is None else want):
+            for k in ([None] if want is None else want) if z != PUBLIC else self.public_kinds(want):
                 a = dict(args)
                 if k is not None:
                     a["kind"] = k
@@ -385,11 +400,17 @@ class Reads:
         for (z, block), head_line, said in zip(picked, heads, revise.linked(self.ws, paths)):
             lines += [head_line] + block[1:] + (["    " + said] if said else [])
         extra = " " + INDEX_DOWN if INDEX_DOWN in notes else ""
-        return common.seen_in({"text": head + extra + ("\n" + "\n".join(lines) if lines else "")}, [(z, "") for z in zones])
+        return common.seen_in({"text": head + extra + ("\n" + "\n".join(lines) if lines else "")}, [(z if z != PUBLIC else KNOWLEDGE, "") for z in zones])
+
+    @staticmethod
+    def public_kinds(want) -> list:
+        """The kinds of a search that has no zone to look in: the library and the docs, or the one of them that was asked for."""
+        return [k for k in ("library", "docs") if want is None or k in want]
 
     def read(self, id, offset=None):
         tag, _, rid = str(id or "").partition("~")
-        zone = next((z for z in self.reach_zones() if zone_tag(z) == tag), None)
+        public = [PUBLIC] if self.session.readable & set(NOT_ZONES) else []          # what a chat read before it chose a zone, it may read on
+        zone = next((z for z in self.reach_zones() + public if zone_tag(z) == tag), None)
         if zone is None or not rid:
             return common.said(common.NOT_GIVEN)
         args = {"id": rid}
@@ -407,9 +428,11 @@ class Reads:
         if said:
             first, _, rest = got["text"].partition("\n")
             got["text"] = "%s\n    %s\n%s" % (first, said, rest)
-        return common.seen(got, zone, id)
+        return common.seen(got, zone if zone != PUBLIC else KNOWLEDGE, id)
 
     def owed(self, period=None, party=None, waiting=None):
+        if common.nowhere(self.session):
+            return common.choose_zone_refusal(self.session)
         args = {}
         if period:
             args["period"] = period

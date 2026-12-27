@@ -153,7 +153,11 @@ class RealTools(ServiceCase):
             async def go():
                 async with client:
                     out["names"] = sorted(t.name for t in (await client.list_tools()).tools)
-                    out["places"] = await call("places", {})
+                    out["signed_in"] = await call("places", {})                                # a new connection holds no zone (#1014)
+                    out["early"] = await call("owed", {})
+                    self.turn_on("Home")
+                    out["asked"] = await call("places", {})
+                    out["places"] = await call("places", {"zone": "Home"})
                     if chatgpt:
                         out["owed"] = await call("owed", {})
                     out["state"] = await call("thread_state", {"place": "Kitchen"})
@@ -185,6 +189,7 @@ class RealTools(ServiceCase):
                     out["retry"] = await call("execute", {"operation_id": made["operation_id"]})
                     out["bare"] = await call("search", {"words": "tiles"}, bare=True)
                     out["bare_places"] = await call("places", {}, bare=True)
+                    await call("places", {"zone": "Home"})                                    # that was a new chat, in no zone
                     out["save"] = await call("save", {"zone": "Home", "operation_id": "e2e-save-01", "changes": [
                         {"verb": "note-add", "project": "Cedar", "thread": "Kitchen", "text": "The tiler comes on Friday. E2ESAVE"},
                         {"verb": "todo-add", "text": "Pay the tiler E2ELINE"}, {"verb": "todo-done", "line": "book the plumber"},
@@ -211,6 +216,10 @@ class RealTools(ServiceCase):
             self.assertIn("plumber", out["owed"]["text"])
         self.assertEqual(sorted(READS + WRITES[:5]), out["names"])                                         # the four of a session are off (#952)
         self.assertEqual(sorted(READS), sorted(manifest.served_tools(manifest.load())))
+        self.assertIn("holds no zone", out["signed_in"]["text"])
+        self.assertEqual("choose_zone", out["early"]["error"])
+        self.assertIn("Should it work in Home?", out["asked"]["text"])
+        self.assertNotIn("Cedar", out["asked"]["text"])
         self.assertIn("Cedar", out["places"]["text"])
         self.assertNotIn("Birch", out["places"]["text"])
         self.assertIn("Resume here", out["state"]["text"])
@@ -225,10 +234,10 @@ class RealTools(ServiceCase):
         self.assertEqual(["Home"], [l["zone"] for l in states if "zone" in l])
         self.assertEqual(2, len(states))                                                                   # and the refused one, with no zone
         searches = [l for l in log if l["tool"] == "search" and "zone" in l]                               # (the bare call was refused, with no zone)
-        self.assertTrue(searches and all(l["zone"] in ("Home", "Garden") and l["record"] == "-" for l in searches), searches)
+        self.assertTrue(searches and all(l["zone"] in ("Home", "Knowledge") and l["record"] == "-" for l in searches), searches)
         self.assertEqual(len(searches), len({l["zone"] for l in searches}))                                # one for each zone it asked
         self.assertEqual(out["read_id"], lines[0]["record"])
-        self.assertIn(lines[0]["zone"], ("Home", "Garden"))                                                  # the zone the hit was in
+        self.assertIn(lines[0]["zone"], ("Home", "Knowledge"))                                                  # the zone the hit was in
         self.assertNotIn("TILEMARK", json.dumps(lines))
         self.assertIn("Resume here", out["file"]["text"], out["files"])                                      # #951: a file by its id, and a line for each call
         self.assertEqual("No such place. places() lists the projects and threads.", out["work_files"]["text"])
@@ -416,7 +425,8 @@ class ASession(RealTools):
         self.raw, before = Raw(self.served, self), {g["id"] for g in self.store.listing()}
         token = self.raw.sign_in(**how)["access_token"]
         gid = next(g["id"] for g in self.store.listing() if g["id"] not in before)
-        self.call(token, "places")
+        self.turn_on("Home", gid)
+        self.call(token, "places", zone="Home")
         return token, gid
 
     def listed(self, token):

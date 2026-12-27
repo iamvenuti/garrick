@@ -22,6 +22,8 @@ class Case(RemoteCase):
     def setUp(self):
         super().setUp()
         self.ctx = mod("context")
+        was, self.ctx.SETTLED = self.ctx.SETTLED, 0             # the fixture writes the list of zones a moment before each look
+        self.addCleanup(setattr, self.ctx, "SETTLED", was)
         self.act = mod("settings_actions")
         self.turn_on()
 

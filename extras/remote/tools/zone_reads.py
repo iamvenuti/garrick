@@ -137,6 +137,8 @@ def reader_of(ask):
                     return self.browse(args if isinstance(args, dict) else {}), False
                 except Exception as e:                                       # nothing of the fault's text, as in Ask's own
                     return "That did not work (%s)." % type(e).__name__, True
+            if name == "propose":                                            # Ask's button for a change: no remote tool asks for it, and it is not given here
+                return ask.NAME_A_PLACE, False
             if not self.zone and name not in ("search", "read"):
                 return ask.NAME_A_PLACE, False
             return super().call(name, args)

@@ -231,7 +231,7 @@ def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, Any]:
     return {"readable": frozenset({KNOWLEDGE, DOCS}), "writable": frozenset(), "classes": classes, "marks": (), "held": held, "walls": walls}
 
 
-SETTLED = 2.0           # seconds since the last save of context.md, before its list of zones is taken as whole
+SETTLED = 2.0           # seconds since the last save of `System/context.md`, before its list of zones is taken as whole
 NOT_READ = "Garrick could not read the list of zones just now, so nothing was changed. Try again in a moment."
 NOT_MARKED = "The folder of %s could not be read, and this connection had that zone before the update, so nothing was changed. Make the folder readable, then try again."
 
@@ -240,8 +240,8 @@ def _stamp(ws: Path):
     """What tells one save of the list of zones from another, or None where it cannot be read or was saved a moment ago: a file that is being
     written can show fewer zones than it has, or an open one as walled, and nothing in the text says so."""
     try:
-        st = os.stat(str(Path(ws) / "System" / "context.md"))
-    except OSError:
+        st = os.stat(str(Path(ws).joinpath(*_lib(ws).CONTEXT_FILE)))            # the file that the workspace's own zone function reads
+    except (OSError, AttributeError, TypeError):
         return None
     return None if 0 <= time.time() - st.st_mtime < SETTLED else (st.st_mtime_ns, st.st_size, st.st_ino)
 

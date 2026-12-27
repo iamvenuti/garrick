@@ -421,6 +421,12 @@ class TheReadServer(Entries):
                 self.assertNotIn(word, text, (tool, args))
 
 
+    def test_the_button_for_a_change_is_not_given_in_a_zone_either(self):
+        r = reads.Reads(self.ctx.session_for(self.root, self.grant(held=("Work",))).within("Work"))
+        text, _ = r.conv_call("Work", "propose", {"verb": "todo-add", "zone": "Work", "text": "x"})
+        self.assertEqual("Name the project or thread you mean.", text)
+
+
 class Switches(Entries):
     """switches.py: what the owner lets one connection do besides its zones."""
     ROW = {"key": "seeded", "title": "Do the seeded thing", "detail": "What it gives away.", "kinds": ("write",)}

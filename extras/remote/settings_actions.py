@@ -229,7 +229,8 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     waits = ctx.carry_waits(ws, gid)
     if waits and (read or write or zone["zone"] not in held):                 # turning one off that it holds always goes, and leaves the rest to come
         return _no(waits)
-    if turning_on and ctx._stamp(ws) is None and not reader and any(z not in held and e.get("several") is not True for z, e in (grant.get("zones") or {}).items()):
+    names = {z["zone"] for z in known}
+    if turning_on and ctx._stamp(ws) is None and not reader and any(z not in names and e.get("several") is not True for z, e in (grant.get("zones") or {}).items()):
         return _no(ctx.NOT_READ)                                              # the change would drop an old entry that a half-saved list only seems to lack
     opened = not zone["walled"] and (turning_on or ctx.was_open(now))          # what the owner agreed to for a walled zone stays agreed while nothing is added
     if not store.set_zone(gid, zone["zone"], read, write, marker=marker, held=held, opened=opened, settled=not waits):

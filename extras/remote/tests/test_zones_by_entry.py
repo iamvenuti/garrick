@@ -262,6 +262,17 @@ class TheZonesItHadBefore(Entries):
         self.wall("Vault", True)
         self.assertEqual((False, False), self.rows(gid)["Vault"])
 
+    def test_of_two_walled_ones_from_before_several_the_update_makes_neither_one_of_the_several(self):
+        gid = self.before(zones=("Vault", "Work"))
+        with self.store.txn() as db:
+            for entry in db["grants"][gid]["zones"].values():
+                del entry["several"]
+        self.wall("Vault", False)
+        self.assertEqual(["Home", "Vault", "Work"], self.held_names(gid))                                  # what v0.109.0 reached at that moment
+        self.wall("Vault", True)
+        self.assertEqual(["Home", "Work"], self.held_names(gid))                                           # never two walled ones: Vault came as an open zone
+        self.assertEqual((False, False), self.rows(gid)["Vault"])
+
     def test_two_at_once_write_it_once(self):
         gid, start, done = self.before(), threading.Barrier(6), []
 

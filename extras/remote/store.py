@@ -465,6 +465,8 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
                     entry["several"] = True
                 else:
                     del g["zones"][name]
+        if isinstance(g.get("went_walled"), dict):
+            g["went_walled"].pop(zone, None)                   # the owner has set this zone: why it was off is past
         old = g["zones"].get(zone, {})
         if (old.get("marker") or old.get("open_marker")) != marker:
             old = {}
@@ -484,14 +486,28 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
 
 def prune_zones(gid: str, known, walled=()) -> None:
     """Drop the entries of a grant whose zone is not among `known` any more, so a later zone of the same name starts with nothing, and those that
-    were turned on while the zone was open and that is among `walled` now."""
+    were turned on while the zone was open and that is among `walled` now. Of one of those that was on, `went_walled` keeps the zone's name and the
+    marker of its folder, so that Settings can say why it is off (context.reach_rows). It is no entry: it stands apart from them and nothing that says
+    what a connection holds or reaches looks at it. It goes when the zone is open again or gone, and when the owner sets that zone."""
     names, walls = set(known), set(walled)
     with txn() as db:
         g = db["grants"].get(gid)
         if g:
+            why = {z: m for z, m in went_walled(g).items() if z in names and z in walls}
             for zone in [z for z, e in g["zones"].items() if z not in names
                          or (z in walls and isinstance(e, dict) and not e.get("marker") and e.get("open_marker"))]:
-                del g["zones"][zone]
+                entry = g["zones"].pop(zone)
+                if zone in names and (entry.get("read") or entry.get("write")):
+                    why[zone] = entry["open_marker"]
+            g.pop("went_walled", None)
+            if why:
+                g["went_walled"] = why
+
+
+def went_walled(grant) -> Dict[str, str]:
+    """{zone: marker of its folder} for the zones that were taken out of a grant because they became walled. For the words in Settings only."""
+    kept = (grant or {}).get("went_walled")
+    return {z: m for z, m in kept.items() if isinstance(m, str) and m} if isinstance(kept, dict) else {}
 
 
 # --------------------------------------------------------------------------- sign-in requests and codes

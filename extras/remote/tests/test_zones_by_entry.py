@@ -95,6 +95,78 @@ class AnOpenZoneNeedsAnEntry(Entries):
         self.assertFalse(self.zone(gid, "Home", read=True, ack=False)["ok"])                             # it is a walled one now: the notice first
         self.assertTrue(self.zone(gid, "Home", read=True)["ok"])
 
+    def why(self, gid):
+        return {r["zone"]: r["why"] for r in self.ctx.reach_rows(self.root, gid) if "why" in r}
+
+    def test_one_that_is_off_since_it_became_walled_says_so_until_the_owner_sets_it(self):
+        said = {"Home": "Off since it became walled"}
+        for kind, classes in (("", ("read", "write")), ("reader", ("read",))):
+            for answer in ("on", "off"):
+                gid = self.fresh("Phone", kind, classes)
+                self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
+                self.assertTrue(self.zone(gid, "Home", read=True)["ok"])
+                self.assertEqual({}, self.why(gid))
+                self.wall("Home", True)
+                self.assertEqual(["Work"], self.held_names(gid))                                           # a request may come before Settings
+                self.assertEqual(said, self.why(gid))
+                self.assertFalse(self.zone(gid, "Home", read=True, ack=False)["ok"])                       # refused: nothing was set
+                self.assertTrue(self.zone(gid, "Work", read=True, write=not kind)["ok"])                   # nor by setting another one
+                self.assertEqual(said, self.why(gid))
+                self.assertTrue(self.zone(gid, "Home", read=answer == "on")["ok"])
+                self.assertEqual({}, self.why(gid))
+                self.assertFalse(self.store.get_grant(gid).get("went_walled"))
+                self.wall("Home", False)
+
+    def test_the_reason_goes_when_the_zone_is_open_again_gone_or_another_folder(self):
+        for end in ("open", "gone", "another"):
+            gid = self.fresh()
+            self.assertTrue(self.zone(gid, "Home", read=True)["ok"])
+            self.wall("Home", True)
+            self.assertIn("Home", self.why(gid))
+            path = self.root / "System" / "context.md"
+            whole = path.read_text()
+            if end == "another":
+                self.remake("Home")
+                self.assertEqual({}, self.why(gid))
+            elif end == "gone":
+                path.write_text("".join(ln for ln in whole.splitlines(True) if not ln.startswith("| Home |")))
+                self.assertEqual([], self.held_names(gid))
+                self.assertNotIn("went_walled", self.store.get_grant(gid))
+                path.write_text(whole)
+            self.wall("Home", False)
+            self.assertEqual([], self.held_names(gid))                                                     # it does not come back
+            self.assertNotIn("went_walled", self.store.get_grant(gid))
+            self.wall("Home", True)
+            self.assertEqual({}, self.why(gid))
+            self.wall("Home", False)
+
+    def test_the_reach_is_the_same_with_and_without_the_reason(self):
+        for kind, classes in (("", ("read", "write")), ("reader", ("read",))):
+            gid = self.fresh("Phone", kind, classes)
+            for zone in ("Work", "Home"):
+                self.assertTrue(self.zone(gid, zone, read=True)["ok"])
+            self.wall("Home", True)
+            self.held_names(gid)
+            grant = self.store.get_grant(gid)
+            self.assertEqual({"Home": self.ctx.zone_marker(self.root, "Home")}, grant["went_walled"])
+            bare = {k: v for k, v in grant.items() if k != "went_walled"}
+            every = dict(bare, went_walled={z: self.ctx.zone_marker(self.root, z) for z in WALLED + ("Home",)})
+            for other in (bare, every):
+                self.assertEqual(self.ctx.reach_of(self.root, grant), self.ctx.reach_of(self.root, other))
+                self.assertEqual(["Work"], self.ctx.live_zones(self.root, other))
+            self.assertNotIn("Home", str(self.ctx.reach_of(self.root, grant)))
+            with_it = self.ctx.session_for(self.root, gid)
+            with self.store.txn() as db:
+                del db["grants"][gid]["went_walled"]
+            without = self.ctx.session_for(self.root, gid)
+            self.assertEqual((with_it, with_it.reach_id(), with_it.within("Work")), (without, without.reach_id(), without.within("Work")))
+            self.assertFalse(with_it.zone_allowed("Home"))
+            if not kind:
+                with self.assertRaises(ValueError):
+                    with_it.within("Home")
+            self.assertNotIn("Home", old.session_for(self.ctx, self.store, self.root, gid)["readable"])
+            self.wall("Home", False)
+
     def test_one_turned_on_while_walled_still_counts_once_it_is_open(self):
         self.wall("Home", True)
         gid = self.fresh()

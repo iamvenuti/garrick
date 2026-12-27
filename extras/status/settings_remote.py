@@ -47,7 +47,7 @@ def _steps(steps: List[dict]) -> str:
 def _no_zone(g: dict) -> str:
     """The line on the card of a connection with no zone on, as each one is right after its sign-in (#1014)."""
     rows = g.get("zones")
-    return "" if rows is None or any(z["read"] or z["write"] for z in rows) else '<p class="hint rnozone">%s</p>' % E(NO_ZONE)
+    return "" if rows is None or any(z["read"] or z["write"] for z in rows) else '<p class="rnozone">%s</p>' % E(NO_ZONE)
 
 
 def _switches(g: dict) -> str:
@@ -66,12 +66,12 @@ def _reach(g: dict, notice: str) -> str:
             rows += ('<li class="rreach open" data-zone="%s"><b>%s</b> <span class="st idle">Open</span> <small>%s</small></li>'
                      % (E(z["zone"]), E(z["zone"]), "Always in reach: reads%s" % (" and writes" if "write" in g["classes"] else "")))
             continue
-        since = ' <small>On since %s</small>' % E(z["since"]) if z["since"] else ""
-        rows += ('<li class="rreach %s" data-zone="%s" data-grant="%s"><b>%s</b> <span class="st %s</span>'
-                 '<label class="rchk"><input type="checkbox" data-rr="read"%s> Read</label>'
-                 '<label class="rchk"><input type="checkbox" data-rr="write"%s%s> Write</label>%s%s</li>'
+        since = ' <small>%s</small>' % E("On since %s" % z["since"] if z["since"] else z.get("why") or "")
+        rows += ('<li class="rreach rcols %s" data-zone="%s" data-grant="%s"><b>%s</b> <span class="st %s</span>'
+                 '<label class="rchk"><input type="checkbox" aria-label="%s, Read" data-rr="read"%s> Read</label>'
+                 '<label class="rchk"><input type="checkbox" aria-label="%s, Write" data-rr="write"%s%s> Write</label>%s%s</li>'
                  % ("walled" if z["walled"] else "open", E(z["zone"]), E(g["id"]), E(z["zone"]), 'good">Walled' if z["walled"] else 'idle">Open',
-                    " checked" if z["read"] else "", " checked" if z["write"] else "", "" if "write" in g["classes"] else " disabled", since,
+                    E(z["zone"]), " checked" if z["read"] else "", E(z["zone"]), " checked" if z["write"] else "", "" if "write" in g["classes"] else " disabled", since,
                     '<p class="hint rnotice" hidden>%s</p>' % E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"])).replace("\n\n", "<br><br>")
                     if z["walled"] else ""))
     return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">%s%s Read and Write are separate permissions. '
@@ -195,6 +195,12 @@ CSS = r"""
 #remote-settings .rgrant{padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 #remote-settings .rgline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #remote-settings .rchk{margin-left:12px;font-size:var(--fs-meta)}
+#remote-settings .rcols{display:grid;grid-template-columns:minmax(5rem,11rem) 4.4rem 4.6rem 4.8rem minmax(0,1fr);column-gap:8px;align-items:start}
+#remote-settings .rcols>b{overflow-wrap:anywhere}
+#remote-settings .rcols>.st{justify-self:start}
+#remote-settings .rcols>.rchk{margin-left:0}
+#remote-settings .rcols>.rnotice,#remote-settings .rcols>.rconfirm{grid-column:1/-1}
+#remote-settings .rnozone{font-size:var(--fs-meta);color:var(--ink)}
 #remote-settings .rdigits{font-size:var(--fs-h3);letter-spacing:.25em}
 #remote-settings .rsaid.bad{color:var(--bad,#b00)}
 #remote-settings .r-off,#remote-settings .r-on,#remote-settings .r-paused{display:none}

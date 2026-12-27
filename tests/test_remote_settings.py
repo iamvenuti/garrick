@@ -195,6 +195,14 @@ class SeveralZones(Case):
         page = drawn(card())
         self.assertNotIn(settings_remote.NO_ZONE, page)
         self.assertIn('data-rr="read" checked', page)
+        self.assertEqual(2, page.count('<li class="rreach rcols '))               # one set of columns for every row
+        self.assertIn('aria-label="Home, Read"', page)
+        self.assertIn('aria-label="Work, Write"', page)
+        context = self.root / "System" / "context.md"
+        context.write_text(context.read_text(encoding="utf-8").replace("| The house | no |", "| The house | yes |"), encoding="utf-8")
+        page = drawn(card())
+        self.assertEqual(1, page.count("<small>Off since it became walled</small>"))
+        self.assertIn('<p class="rnozone">', page)                                # not a hint: the page draws those in its light grey
         row = {"key": "seeded", "title": "Do <it>", "detail": "What it gives away.", "on": True, "cannot": ""}
         page = drawn(dict(card(), switches=[row]))
         self.assertIn('data-key="seeded"', page)

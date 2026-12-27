@@ -2375,6 +2375,8 @@ def zones_view(held=(), kind="", switches=(), walls=()):
         row = {"zone": name, "walled": walled, "read": read, "write": write, "since": "2026-12-08" if read or write else ""}
         if walled and not kind and set(held) - {name}:
             row["notice"] = words["-second"]
+        if name in walls and not (read or write):
+            row["why"] = "Off since it became walled"
         rows.append(row)
     v = named_view(notice=words[""])
     g = dict(v["grants"][0], zones=rows, reach=[r for r in rows if r["walled"]], switches=list(switches), kind=kind)
@@ -2403,6 +2405,23 @@ def open_reach(d):
     return ax_wait(d, "set-remote-g1-Home-read")
 
 
+LONG_ZONE = "Workshop for invented instruments and Unbrokenwordthatdoesnotendanywhere"
+
+
+def in_columns(items, zones):
+    """Every zone's Read box is under the one above it, its Write box too, and the day or the reason; no part of a row lies over another."""
+    for part in ("set-remote-g1-%s-read", "set-remote-g1-%s-write", "set-remote-since-g1-%s", "set-remote-zone-g1-%s"):
+        at = {z: round(frame(items, part % z)[0]) for z in zones if part % z in items}
+        assert len(at) == len(zones) or "since" in part, "%s is missing in a row: %s" % (part, sorted(at))       # a zone never turned on has no words there
+        assert len(set(at.values())) < 2, "%s does not line up: %s" % (part, at)
+    bottom = 0
+    for z in zones:
+        name, read, write = (frame(items, i % z) for i in ("set-remote-zone-g1-%s", "set-remote-g1-%s-read", "set-remote-g1-%s-write"))
+        assert name[0] + name[2] <= read[0] and read[0] + read[2] < write[0], "the parts of %s's row lie over each other" % z
+        assert min(name[1], read[1]) >= bottom - 1, "%s's row lies over the one above" % z
+        bottom = max(name[1] + name[3], read[1] + read[3])
+
+
 def case_settings_remote_access_has_the_same_row_for_every_zone(d, fx, base):
     """#1014: an open zone has the boxes a walled one has and is off until it is turned on; it goes on at once, a walled one after its notice; a connection with none says so."""
     need_screen()
@@ -2419,12 +2438,33 @@ def case_settings_remote_access_has_the_same_row_for_every_zone(d, fx, base):
                     items = ax_wait(d, "set-remote-g1-Home-read")
                     held_inside(items, width)
                     assert zone_boxes(items) == {z: held.get(z, (False, False)) for z, _ in CARD_ZONES}, (name, zone_boxes(items))
+                    in_columns(items, [z for z, _ in CARD_ZONES])
+                    assert (items["set-remote-g1-Home-read"]["label"], items["set-remote-g1-Work-write"]["label"]) == ("Home, Read", "Work, Write")
+                    says = {z: val(items, "set-remote-since-g1-" + z) for z, _ in CARD_ZONES if "set-remote-since-g1-" + z in items and val(items, "set-remote-since-g1-" + z)}
+                    assert says == dict({z: "On since 2026-12-08" for z in held}, **({walled: "Off since it became walled"} if walled else {})), (name, says)
+                    if not held:                             # what to do after a sign-in is no hint: it reads as well as the words on sessions, in both themes
+                        ground, ink = seen(d, items, ["set-note-remote-nozone-g1"])["set-note-remote-nozone-g1"]
+                        assert contrast(ground, ink) >= 7, "the line for no zone is too light: %.1f" % contrast(ground, ink)
                     assert bool([i for i in items if i.endswith("remote-nozone-g1")]) == (not held), "%s: the line for no zone is wrong: %s" % (name, sorted(items))
                     assert "A zone is off until you turn it on here, open or walled." in val(items, "set-remote-reach-advice-g1")
                     assert not [i for i in items if i.startswith("set-remote-switch-")], "a part for switches with none in the list"
                     if SHOTS["dir"]:
                         shoot(d, "V4 card, " + name, dark, width)
             feed(d, seed(fx, remote=zones_view()))
+        long = zones_view({"Home": (True, True), "Studio": (True, False)}, walls=("Home",))
+        for row in long["grants"][0]["zones"]:
+            row["zone"] = LONG_ZONE if row["zone"] == "Studio" else row["zone"]
+        feed(d, seed(fx, remote=long))
+        for width in CARD_SIZES:
+            view(d, "remote", width, 1400, False)
+            items = open_reach(d)
+            held_inside(items, width)
+            in_columns(items, ["Home", LONG_ZONE, "Work", "Acme"])
+            assert val(items, "set-remote-zone-g1-" + LONG_ZONE) == LONG_ZONE
+            assert frame(items, "set-remote-zone-g1-" + LONG_ZONE)[3] > 1.8 * frame(items, "set-remote-zone-g1-Home")[3], "the long name does not go on in a second line"
+            if SHOTS["dir"]:
+                shoot(d, "V4 card, a long zone name", False, width)
+        feed(d, seed(fx, remote=zones_view()))
         view(d, "remote", 1280, 1400, False)
         open_reach(d)
         sent(d)

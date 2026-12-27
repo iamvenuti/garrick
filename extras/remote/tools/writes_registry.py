@@ -36,7 +36,7 @@ def register(server, run, data):
                   "The original stays as it is, and only the owner settles the draft, at the Mac. ")
 
     @tool("save", WRITE_EXECUTE, (
-          "A to-do, a task, a reminder or something to be done is a todo-add. "
+          "A to-do, a task, a reminder or something to be done is a todo-add: save the owner's words as the line, and do not do the task yourself. "
           "A note-add is only for words to keep, when the owner asks for a note or to write down what was said, decided or learned. "
           "To remove a to-do, use todo-retire with `line`, the words of the to-do as you sent them, and a `reason`; it needs no search first. "
           "Save a small change, or several, in one call, and get the receipts. Use this for: %s. `changes` is a list of one to %d, all in `zone`, "

@@ -122,6 +122,10 @@ Asking again with the same operation id gives the first result, so asking twice 
 
 An assistant cannot change what it may see, cannot change a grant and cannot change a setting. Those change only in Settings, at the Mac.
 
+### A to-do or a note
+
+Ask for "a to-do", "a task" or "a reminder", or say what has to be done, and it is saved as a line in the zone's Todo list. Ask for "a note", or to write down what was said, and it is saved as a note. The answer names which of the two it became, and where: "Saved as a to-do in Work, the Todo list." or "Saved as a note, not a to-do, in Work, Acme Review/Pricing." If it is the wrong one, say so. "Remove that to-do" retires the line you just added: it leaves the list and goes to the expired list, and nothing is deleted. The assistant chooses between the two, so listen to the answer.
+
 ### What did you really change?
 
 An assistant can say that it saved something when it sent nothing. Ask it "what did you really change?", and it calls `status` with no id. The answer comes from Garrick's own record of the changes this connection sent, never from the chat. It lists the last ten changes in the zone the chat works in, newest first: when, what kind, in which project or thread, and whether each was saved, undone or not saved. A change that was undone at the Mac is shown as undone too. No words of a note or a to-do are in it.

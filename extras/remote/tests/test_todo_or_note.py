@@ -35,7 +35,7 @@ class ToDoOrNote(Zones):
     def test_the_words_of_save_open_with_when_a_to_do_and_when_a_note(self):
         words = next(t for t in asyncio.run(self.srv.list_tools()) if t.name == "save").description
         first, second = words.split(". ")[:2]
-        self.assertTrue(first.startswith("A to-do") and first.endswith("is a todo-add"), first)
+        self.assertTrue(first.startswith("A to-do") and "is a todo-add" in first, first)
         self.assertTrue(second.startswith("A note-add is only for"), second)
         self.assertIn("To remove a to-do, use todo-retire", words)
 

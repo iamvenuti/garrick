@@ -4,6 +4,23 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+A chat on your phone now chooses its zone first, and no zone is in a connection unless you turned it on. Files can go in and out of a chat, both wikis can be browsed by name, and "what did you really change?" is answered from Garrick's own record.
+
+**What to do once, after the update.** Start a new chat: one from before the update is told to. Then open Settings, *Remote access*, *What it may reach*, and look at which zones are on. Your connections keep the open zones they reach today, now with a box of their own. Turn off what a connection does not need.
+
+### Added
+
+- A connection can save a whole file, such as an Excel workbook, into a project or a thread (#1017). Word, PowerPoint, PNG, JPG, CSV and plain text work too. A PDF cannot be saved this way yet: put it in the project's folder at the Mac. A file of about 90 KB goes in with the chat's own request; for one of up to 25 MB, ask for an upload link and send it from your phone. It goes to `Deliverables` where there is one, never replaces a file, and is one commit in the zone. Garrick refuses files with macros, scripts, embedded programs and links to outside data. That is not a virus scan. The wall check cannot read inside Office files or pictures, so look at such a file at the Mac before you rely on it.
+- "Send me that file" gives a link to the original, a PDF included, with its size and SHA-256 (#951). It works for ten minutes and five downloads.
+- Files are off for each connection until you turn them on, on its card in Settings. Whoever has a link can use it while it works, and the assistant's provider sees it. A pause, a revoke, or turning off the zone or the files ends every link at once.
+- "What is in my library?" and "what is in this project?" get an answer: a chat can browse projects, threads, folders and both wikis by name, twenty lines at a time (#1019). Meetings shows only the pages of the zone the chat works in.
+- "What did you really change?" lists the connection's last ten changes in the chat's zone, with when, where, and whether each was saved, undone or not saved (#1020). An assistant can say that it saved something when it sent nothing. This list comes from Garrick's record, which goes back seven days.
+
+### Changed
+
+- No zone is a default in remote access (#1014). Every zone, open or walled, has the same row on a connection, with Read and Write, and all of them are off on a new connection. A new chat works in no zone: it asks which one, and you say it, even when the connection holds only one. Until then it reads only Knowledge and Garrick's docs. A new zone never joins a connection by itself, and an open zone that becomes walled goes off until you turn it on again. A connection that only reads still reads all its zones at once.
+- "Add a to-do" and "make a note" are told apart in what the assistant is told, and the answer says which one it saved and where (#1021).
+
 ## [0.109.0] - 2026-12-26
 
 You can now correct a note from your phone. Scheduled jobs have readable names in macOS's Login Items, an update restarts the Telegram service, and Claude Code is asked to save the work of a long session after it compacts the conversation.

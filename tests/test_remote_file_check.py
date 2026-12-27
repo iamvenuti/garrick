@@ -3,7 +3,6 @@
 The check is a process of its own (extras/remote/tools/file_check.py). Every file here is made here, with invented words.
 """
 
-import base64
 import binascii
 import importlib.util
 import io
@@ -78,55 +77,6 @@ def linked(kind, target, outside=True, book="xlsx"):
     return package(book, {"%s/_rels/%s.rels" % (folder, name): rels((kind, target, outside))})
 
 
-FIRST = (b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [] /Count 0 >>")
-
-
-def raw(body) -> bytes:
-    return body if isinstance(body, bytes) else body.encode("latin-1")
-
-
-def pdf(*objects, trailer="", first=FIRST, head=b"%PDF-1.5\n", start=None) -> bytes:
-    """A whole PDF with a true table: the catalog and the pages, then the objects from number 3 on."""
-    out, places = head, []
-    for n, body in enumerate(tuple(first) + objects, 1):
-        places.append(len(out))
-        out += b"%d 0 obj\n" % n + raw(body) + b"\nendobj\n"
-    rows = b"0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in places)
-    return out + b"xref\n0 %d\n" % (len(places) + 1) + rows + b"trailer\n<< /Size %d /Root 1 0 R %s >>\nstartxref\n%d\n%%%%EOF\n" % (
-        len(places) + 1, raw(trailer), len(out) if start is None else start)
-
-
-SCRIPTED = b"<< /S /JavaScript /JS (app.alert) >>"
-
-
-def hidden(said=b"", filters=b"/FlateDecode", pack=zlib.compress, held=SCRIPTED, more=(), kind=b"/Type /ObjStm") -> bytes:
-    """A PDF that runs what lies in a pack of objects when it is opened, with a table made as a stream, as a reader follows it."""
-    out, places = b"%PDF-1.5\n", {}
-    packed = pack(b"4 0 " + held)
-    bodies = [(1, b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>"), (2, FIRST[1]),
-              (5, b"<< " + kind + b" /N 1 /First 4 /Filter " + filters + b" " + said + b" /Length %d >>\nstream\n" % len(packed) + packed + b"\nendstream")]
-    bodies += list(enumerate(more, 6))
-    for n, body in bodies:
-        places[n] = len(out)
-        out += b"%d 0 obj\n" % n + body + b"\nendobj\n"
-    last = 6 + len(more)
-    places[last] = len(out)
-    row = lambda kind, a, b: bytes([kind]) + struct.pack(">I", a) + bytes([b])
-    rows = b"".join(row(2, 5, 0) if n == 4 else row(1, places[n], 0) if n in places else row(0, 0, 0) for n in range(last + 1))
-    return out + b"%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 1] /Root 1 0 R /Length %d >>\nstream\n" % (last, last + 1, len(rows)) + rows \
-        + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % places[last]
-
-
-def small_window(body) -> bytes:
-    c = zlib.compressobj(9, zlib.DEFLATED, 9)
-    return c.compress(body) + c.flush()
-
-
-def stream(said, body, packed=True) -> bytes:
-    body = zlib.compress(body) if packed else body
-    return b"<< " + said + b" /Length %d >>\nstream\n" % len(body) + body + b"\nendstream"
-
-
 def png(*more) -> bytes:
     piece = lambda name, body: struct.pack(">I", len(body)) + name + body + struct.pack(">I", binascii.crc32(name + body) & 0xffffffff)
     return b"\x89PNG\r\n\x1a\n" + piece(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) + piece(b"IDAT", zlib.compress(b"\0\0")) + piece(b"IEND", b"")
@@ -163,14 +113,14 @@ class Case(unittest.TestCase):
 
 class TheKind(Case):
     def test_each_kind_is_let_through_under_its_own_name(self):
-        for name, data in (("Quote.xlsx", package()), ("Quote.XLSX", package()), ("Offer.docx", package("docx")), ("Talk.pptx", package("pptx")), ("Plan.pdf", pdf()),
+        for name, data in (("Quote.xlsx", package()), ("Quote.XLSX", package()), ("Offer.docx", package("docx")), ("Talk.pptx", package("pptx")),
                            ("Lift.png", png()), ("Lift.jpg", JPG), ("Lift.jpeg", JPG), ("List.csv", b"a,b\n1,2\n"), ("Note.txt", "Caff\u00e8\n".encode())):
             self.fine(data, name)
 
     def test_a_name_that_says_another_kind_is_refused(self):
         m = self.m
-        for name, data, called in (("Quote.xlsx", package("docx"), "docx"), ("Plan.pdf", png(), "png"), ("Lift.png", JPG, "jpg"), ("Note.txt", pdf(), "pdf"),
-                                   ("List.csv", package(), "xlsx"), ("Plan.pdf", b"plain words", "text"), ("Lift.jpg", b"MZ\x90\x00", "program"),
+        for name, data, called in (("Quote.xlsx", package("docx"), "docx"), ("Lift.png", JPG, "jpg"), ("Note.txt", JPG, "jpg"),
+                                   ("List.csv", package(), "xlsx"), ("Lift.jpg", b"MZ\x90\x00", "program"),
                                    ("Quote.xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600, "ole")):
             self.refused(m.NOT_THE_NAME % (name[name.index("."):], m.CALLED[called]), data, name, of="%s is %s" % (name, called))
 
@@ -328,89 +278,18 @@ class AnOfficeFile(Case):
 
 
 class APdf(Case):
-    def test_a_script_an_action_and_a_file(self):
-        m = self.m
-        for say, body in ((m.SCRIPT, "<< /S /JavaScript /JS (app.alert) >>"), (m.SCRIPT, "<< /S /Launch /F (a) >>"), (m.SCRIPT, "<< /S /J#61vaScript >>"), (m.SCRIPT, "<< /XFA 9 0 R >>"),
-                          (m.SCRIPT, "<< /S /SubmitForm >>"), (m.PDF_FILE, "<< /EmbeddedFiles 9 0 R >>"), (m.PDF_FILE, "<< /Type /EmbeddedFile >>"), (m.PDF_FILE, "<< /Subtype /RichMedia >>"),
-                          (m.LOCKED, "<< /Encrypt 9 0 R >>")):
-            self.refused(say, pdf(body), "Plan.pdf", of=body)
+    def test_it_is_refused_in_its_own_words_whatever_it_is_called(self):
+        m, body = self.m, b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+        self.assertEqual("A PDF cannot be saved this way yet. Put it in the project's folder at the Mac.", m.PDF)
+        for name, data in (("Plan.pdf", body), ("Plan.PDF", body), ("Plan.pdf", b"words"), ("Plan.pdf", png()), ("Note.txt", body), ("List.csv", body), ("Lift.png", body), ("Lift.jpg", body), ("Quote.xlsx", body),
+                           ("Note.txt", b"some words first\n" + body), ("Offer.docx", b"\0\1" * 300 + body)):
+            self.refused(m.PDF, data, name, of="%s %r" % (name, data[:12]))
+        self.fine(b"what a PDF is, and %PDF- as a word\n", "Note.txt")
 
-    def test_what_is_hidden_in_a_packed_part(self):
-        m, held = self.m, b"5 0 << /S /JavaScript /JS (x) >>"
-        self.refused(m.SCRIPT, pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", held)), "Plan.pdf", of="packed")
-        self.refused(m.SCRIPT, pdf(stream(b"/N 1 /First 4 /Filter /FlateDecode", held)), "Plan.pdf", of="packed, and it does not say so")
-        self.refused(m.SCRIPT, pdf(stream(b"/Type /ObjStm /N 1 /First 4", held, False)), "Plan.pdf", of="not packed")
-        self.refused(m.SCRIPT, pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter [/ASCIIHexDecode /FlateDecode]", binascii.hexlify(zlib.compress(held)) + b">", False)), "Plan.pdf", of="packed twice")
-        self.refused(m.PDF_SHUT, pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", b"no zlib", False)), "Plan.pdf", of="packed wrongly")
-        self.refused(m.PDF_SHUT, pdf(stream(b"/Type /Obj#53tm /N 1 /First 4 /Filter /LZWDecode", b"x", False)), "Plan.pdf", of="another packing")
-
-    def test_a_script_in_a_pack_that_a_dictionary_disguises(self):
-        m, decoy = self.m, (b"<< /Type /ObjStmNot /Length 0 >>\nstream\n\nendstream",)
-        hexed = lambda body: binascii.hexlify(body) + b">"
-        for of, file in (("a string that says endobj", hidden(b"/X (endobj)", more=decoy)), ("another subtype", hidden(b"/Subtype /Y", more=decoy)),
-                         ("both", hidden(b"/X (endobj) /Subtype /Y", more=decoy)), ("a small window", hidden(b"/X (endobj)", pack=small_window, more=decoy)),
-                         ("in hex", hidden(b"/X (endobj)", b"/ASCIIHexDecode", hexed, more=decoy)), ("in hex, then packed", hidden(b"/X (endobj)", b"[/FlateDecode /ASCIIHexDecode]", lambda b: zlib.compress(hexed(b)), more=decoy)),
-                         ("in base 85", hidden(b"/X (endobj)", b"/ASCII85Decode", lambda b: base64.a85encode(b) + b"~>", more=decoy)),
-                         ("a comment that says endobj", hidden(b"%endobj\n/X 1", more=decoy)), ("a hex string", hidden(b"/X <656e646f626a> /Y (\\) endobj (x) stream)", more=decoy)),
-                         ("a long dictionary", hidden(b"/X (" + b"endobj " * 3000 + b")", more=decoy)), ("the kind in escapes", hidden(kind=b"/T#79pe /Obj#53tm", more=decoy)),
-                         ("the name in escapes", hidden(held=b"<< /S /J#61vaScript /J#53 (x) >>")), ("packed twice", hidden(b"/X (endobj)", b"[/FlateDecode /FlateDecode]", lambda b: zlib.compress(zlib.compress(b)), more=decoy))):
-            self.refused(m.SCRIPT, file, "Plan.pdf", of=of)
-
-    def test_what_is_not_read_whole_is_refused(self):
-        m = self.m
-        run = lambda body: bytes([len(body) - 1]) + body + b"\x80"
-        for of, file in (("a packing not read here", hidden(filters=b"/RunLengthDecode", pack=run, held=b"<< /S /GoTo >>")), ("a short name for a packing", hidden(filters=b"/Fl")),
-                         ("a key twice", hidden(b"/Filter /ASCIIHexDecode")), ("a pack that does not say it is one", hidden(kind=b"/Type /Other", held=b"<< /S /GoTo >>")),
-                         ("a picture's packing on a pack", hidden(filters=b"[/FlateDecode /DCTDecode]", held=b"<< /S /GoTo >>")),
-                         ("a stream that lies in another file", pdf(b"<< /F (other) /Length 0 >>\nstream\n\nendstream")),
-                         ("a stream cut short", pdf(b"<< /Filter /FlateDecode /Length 6 >>\nstream\n" + zlib.compress(b"words" * 9)[:6] + b"\nendstream")),
-                         ("a length that is not true", pdf(b"<< /Length 3 >>\nstream\nmore words\nendstream")), ("no length", pdf(b"<< /X 1 >>\nstream\nwords\nendstream")),
-                         ("a length two objects give", pdf(b"<< /Length 4 0 R >>\nstream\nwords\nendstream", b"5", b"<< /X (4 0 obj 9 endobj) >>")),
-                         ("a dictionary that does not end", pdf(b"<< /X [ (a) >>")), ("a string that does not end", pdf(b"<< /X (a >>")), ("a word that is none", pdf(b"<< /X maybe >>")),
-                         ("an escape that is none", pdf(b"<< /X#ZZ 1 >>")), ("too deep", pdf(b"[" * 200 + b"]" * 200)), ("words between objects", pdf(head=b"%PDF-1.5\nwords\n")),
-                         ("a table elsewhere", pdf(start=9))):
-            self.refused(m.PDF_SHUT, file, "Plan.pdf", of=of)
-        with self.subTest("a table that points into a string"):
-            whole = pdf(b"<< /X (9 0 obj << /S /GoTo >> endobj) >>")
-            at = whole.index(b"9 0 obj")
-            self.assertEqual(m.PDF_SHUT, self.why(whole.replace(b"%010d" % whole.index(b"3 0 obj"), b"%010d" % at), "Plan.pdf"))
-
-    def test_a_script_in_a_later_or_an_older_part_of_the_file(self):
-        plain, asks = pdf(), pdf(SCRIPTED)
-        add = lambda before, body: before + b"3 0 obj\n" + body + b"\nendobj\nxref\n3 1\n%010d 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n" % (
-            len(before), before.index(b"xref\n0"), len(before) + len(body) + 16)
-        self.fine(add(plain, b"<< /S /GoTo >>"), "Plan.pdf", of="changed after it was made")
-        self.refused(self.m.SCRIPT, add(plain, SCRIPTED), "Plan.pdf", of="added later")
-        self.refused(self.m.SCRIPT, add(asks, b"<< /S /GoTo >>"), "Plan.pdf", of="taken out later, and still there")
-        self.refused(self.m.SCRIPT, plain + asks, "Plan.pdf", of="two files in one")
-        self.refused(self.m.LOCKED, pdf(trailer="/Encrypt << /Filter /Standard >>"), "Plan.pdf", of="a password")
-        self.refused(self.m.LOCKED, hidden(b"/Encrypt 7 0 R", held=b"<< >>"), "Plan.pdf", of="a password, said elsewhere")
-
-    def test_an_object_where_a_reader_that_repairs_the_file_finds_it(self):
-        """A table that a reader finds broken is made again from the bytes, by the words that start an object, wherever they stand."""
-        packed = binascii.hexlify(zlib.compress(b"9 0 " + SCRIPTED)) + b">"
-        inner = b"8 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter [/ASCIIHexDecode /FlateDecode] /Length %d >>\nstream\n" % len(packed) + packed + b"\nendstream\nendobj\n"
-        for of, body in (("in a string", b"<< /X (\n" + inner + b") >>"), ("in a plain stream", b"<< /Length %d >>\nstream\n" % len(inner) + inner + b"\nendstream"),
-                         ("with a comment between", b"<< /X (8 0 %x\nobj) >>"), ("with no gap", b"<< /X (8 0obj) >>"), ("with a comment before the second number", b"<< /X (8 %x\n0 obj) >>"), ("in a comment", b"<< >> % 8 0 obj << >>\n"),
-                         ("after a long gap", b"<< /X (8 0" + b" " * 400 + b"obj) >>"), ("a trailer", b"<< /X (trailer << /Root 3 0 R >>) >>")):
-            self.refused(self.m.PDF_SHUT, pdf(body), "Plan.pdf", of=of)
-        self.refused(self.m.PDF_SHUT, pdf() + b"%startxref\n%9\n", "Plan.pdf", of="a place of a table in a comment")
-        self.fine(pdf(b"<< /Title (An object, an obj and 12 objects) >>"), "Plan.pdf")
-
-    def test_a_photo_in_a_pdf(self):
-        said = b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /Filter /DCTDecode"
-        self.fine(pdf(stream(said, JPG, False)), "Plan.pdf")
-        self.refused(self.m.PDF_SHUT, pdf(stream(said, SCRIPTED.replace(b"JavaScript", b"Other"), False)), "Plan.pdf", of="no photo")
-
-    def test_an_ordinary_one(self):
-        self.fine(pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", b"5 0 << /Type /Page >>"), stream(b"/Filter /FlateDecode", b"BT (words) Tj ET"),
-                      "<< /S /URI /URI (https://example.com) >>", "<< /S /GoTo /D [1 0 R /Fit] >>"), "Plan.pdf")
-        self.fine(hidden(held=b"<< /S /GoTo /D [2 0 R /Fit] >>"), "Plan.pdf", of="its objects in a pack, as most programs write them")
-        self.assertNotIn("let through", self.why(b"%PDF-1.5\nwords", "Plan.pdf"))
-
-    def test_one_that_unpacks_to_too_much(self):
-        big = zlib.compress(b"\0" * (self.m.PART_LIMIT + 1))
-        self.refused(self.m.TOO_LARGE, pdf(b"<< /Filter /FlateDecode /Length %d >>\nstream\n" % len(big) + big + b"\nendstream"), "Plan.pdf")
+    def test_no_words_and_no_code_of_a_kind_that_is_not_taken(self):
+        self.assertNotIn(".pdf", self.m.KINDS)
+        self.assertNotIn("pdf", self.m.CALLED)
+        self.assertNotIn(".pdf", self.m.NOT_TAKEN)
 
 
 class PicturesAndText(Case):

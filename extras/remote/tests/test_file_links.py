@@ -496,6 +496,28 @@ class AnUpload(Pages):
                 self.dead(self.http.get(got["link"]))
                 self.nothing(self.receipt(got))
 
+    def test_a_pdf_is_refused_before_there_is_a_page_and_on_the_page(self):
+        say = "A PDF cannot be saved this way yet. Put it in the project's folder at the Mac."
+        for name in ("Plan.pdf", "Plan.PDF"):
+            out = self.call(self.srv, "upload_link", {"place": PLACE, "name": name}, self.h)
+            self.assertNotIn("link", out)
+            self.assertIn(say, out["say"])
+        self.assertEqual({}, self.links.kept)
+        self.assertIn("link", self.call(self.srv, "upload_link", {"place": PLACE, "name": "Offer.xlsx"}, self.h))
+        for name, data in (("Plan.pdf", b"%PDF-1.7\n%%EOF\n"), ("Note.txt", b"%PDF-1.7\n%%EOF\n")):
+            got = self.page()
+            self.assertNotIn(".pdf", self.http.get(got["link"]).text)
+            r = self.send(got["link"], data, name)
+            self.assertEqual(400, r.status_code)
+            self.assertIn(say.replace("'", "&#x27;"), r.text)
+            self.nothing(self.receipt(got), say)
+
+    def test_a_pdf_of_the_owner_s_can_still_be_had(self):
+        body = b"%PDF-1.7\nany words\n%%EOF\n"
+        self.put_file("Plan.pdf", body)
+        r = self.http.post(self.out("Plan.pdf")["link"])
+        self.assertEqual((200, body, "application/pdf"), (r.status_code, r.content, r.headers["content-type"]))
+
     def test_the_wall_s_own_sentence(self):
         way.stand_in_hook(self.work, way.WALL_HOOK)
         got = self.page()

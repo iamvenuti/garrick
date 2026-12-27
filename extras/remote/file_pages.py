@@ -94,8 +94,8 @@ TOO_LARGE = "That file is too large. The page takes a file of up to 25 MB. Nothi
 def upload_form(say: str = "", status: int = 200) -> Response:
     return page("Send a file to Garrick", (says(say) if say else "")
                 + '<form method="post" enctype="multipart/form-data"><label for="file">Your file</label><input type="file" id="file" name="file" required '
-                  'accept=".xlsx,.docx,.pptx,.pdf,.png,.jpg,.jpeg,.csv,.txt"><button type="submit">Send</button></form>'
-                  '<p class="muted">Excel, Word, PowerPoint, PDF, PNG, JPG, CSV or plain text, up to 25 MB. The chat that gave you this link chose where the file goes.</p>'
+                  'accept=".xlsx,.docx,.pptx,.png,.jpg,.jpeg,.csv,.txt"><button type="submit">Send</button></form>'
+                  '<p class="muted">Excel, Word, PowerPoint, PNG, JPG, CSV or plain text, up to 25 MB. A PDF cannot be sent here yet. The chat that gave you this link chose where the file goes.</p>'
                   '<p class="muted">The page takes one file and works for ten minutes. Keep it open until it says that the file was saved.</p>', status)
 
 

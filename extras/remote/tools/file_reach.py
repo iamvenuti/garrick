@@ -17,10 +17,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 SWITCH = "files"
-ENDINGS = (".xlsx", ".docx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt")                # file_check.KINDS, held equal by a test
+ENDINGS = (".xlsx", ".docx", ".pptx", ".png", ".jpg", ".jpeg", ".csv", ".txt")                # file_check.KINDS, held equal by a test
 OFF = "Files are off for this connection. The owner turns them on in Settings, on this connection's card."
 BAD_NAME = "That is not a name a file can have. Give the file's own name with its ending, such as Quote.xlsx, and no folder."
-BAD_ENDING = "That kind of file cannot be saved. The name ends in .xlsx, .docx, .pptx, .pdf, .png, .jpg, .csv or .txt."
+BAD_ENDING = "That kind of file cannot be saved. The name ends in .xlsx, .docx, .pptx, .png, .jpg, .csv or .txt."
+PDF = "A PDF cannot be saved this way yet. Put it in the project's folder at the Mac."                 # file_check.PDF, held equal by a test
 RULES_NAME = "That is the name of a file an assistant takes its instructions from, so it cannot be saved."
 VERB = "save-file"                  # a save as an operation, and how it may end: what file_save.py and files_in.py both say. The service never imports file_save.py
 OPEN = ("running", "unknown")       # `unknown` is what `status` says of a save whose process is gone, before it was settled
@@ -99,7 +100,7 @@ def clean_name(ws, given) -> tuple:
     text = " ".join(re.sub(r'[:*?"<>|]+', " ", text).split()).strip(" .").lstrip("._~$ ")
     stem, ending = os.path.splitext(text)
     if ending.lower() not in ENDINGS:
-        return "", BAD_ENDING
+        return "", PDF if ending.lower() == ".pdf" else BAD_ENDING
     stem = stem.strip(" .")[:80]
     while len(stem.encode("utf-8")) > 200:
         stem = stem[:-1]

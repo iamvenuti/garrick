@@ -227,6 +227,16 @@ class WhatIsInIt(Way):
         with unittest.mock.patch.object(files, "WAIT", 0.0), unittest.mock.patch.object(files, "LOOK", 0.001):
             self.nothing(self.give())
 
+    def test_a_pdf_has_one_plain_refusal(self):
+        self.assertEqual(file_check.PDF, file_reach.PDF)
+        for name, data in (("Plan.pdf", b"%PDF-1.7\n%%EOF\n"), ("Plan.PDF", b"words"), ("Note.txt", b"%PDF-1.7\n%%EOF\n"), ("Quote.xlsx", b"%PDF-1.7\n%%EOF\n")):
+            out = self.nothing(self.give(name, data))
+            self.assertEqual(file_reach.PDF + " Nothing was saved.", out["say"], name)
+        told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}
+        self.assertIn("not a PDF", told["save_file"])
+        self.assertIn("no PDF", told["upload_link"])
+        self.assertNotIn("PDF", next(r["detail"] for r in mod("switches").ROWS if r["key"] == "files"))
+
     def test_a_file_that_is_too_large_or_not_base64(self):
         self.nothing(self.give("a.txt", b"a" * (files_in.INLINE + 1)), files_in.TOO_BIG)
         for content in ("", "no base64!", "YQ", "a" * 300000):
@@ -402,7 +412,7 @@ class ASave(Way):
         told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}["save_file"]
         self.assertIn("does not read inside any other kind", told)
         detail = next(r["detail"] for r in mod("switches").ROWS if r["key"] == "files")
-        self.assertIn("The wall check does not read inside an Excel, Word, PowerPoint or PDF file, or a picture.", detail)
+        self.assertIn("The wall check does not read inside an Excel, Word or PowerPoint file, or a picture.", detail)
         self.assertLessEqual(detail.count(". ") + 1, 3)
 
     def test_the_same_request_again_is_the_same_file(self):

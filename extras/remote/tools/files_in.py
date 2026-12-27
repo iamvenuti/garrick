@@ -205,7 +205,7 @@ class Coming:
 
     # ------------------------------------------------------------ an upload page
 
-    def page(self, place) -> dict:
+    def page(self, place, name=None) -> dict:
         """`upload_link`: an address for one file and one place, and the operation that waits for it."""
         why = self.refused()
         if why is not None:
@@ -213,6 +213,10 @@ class Coming:
         zone, parts, full, why = self.place(place)
         if why is not None:
             return why
+        if name:                                                    # what the owner is about to send, where the chat knows it: refused before there is a link
+            why = file_reach.clean_name(self.w.ws, name)[1]
+            if why:
+                return writes.say("not_saved", why + " No page was made.")
         links = file_links.LINKS
         if not links.base:
             return common.refusal("not_available", NO_ADDRESS)

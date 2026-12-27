@@ -936,6 +936,7 @@
     "remote thread_state place": "str",
     "remote upload_link": "required: place",
     "remote upload_link handle": "str | None = None",
+    "remote upload_link name": "str | None = None",
     "remote upload_link place": "str",
     "trigger intake check the inbox": "phrase",
     "trigger intake file my mail": "phrase",

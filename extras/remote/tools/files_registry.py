@@ -30,7 +30,7 @@ def register(server, run, data):
     if "save_file" in served:
         @tool("save_file", WRITE_EXECUTE,
               "Save a file you made, such as an Excel workbook, into a project or a thread. Not for a note or a to-do: use save. `content` is the whole file in base64, "
-              "of " + files_in.HOW_LARGE + " at most; for a larger one call upload_link. `name` is its file name: .xlsx, .docx, .pptx, .pdf, .png, .jpg, .csv or .txt. "
+              "of " + files_in.HOW_LARGE + " at most; for a larger one call upload_link. `name` is its file name: .xlsx, .docx, .pptx, .png, .jpg, .csv or .txt; not a PDF, which the owner puts in the project's folder at the Mac. "
               "`place` is Project, Project/Thread or Zone/Project/Thread; Garrick chooses the folder and says it. A file that is there is never replaced: a name in use gets -v2. "
               "A file with a macro, an embedded program or a link to an outside file is refused. The wall check reads a .csv or .txt, and does not read inside any other kind: put nothing "
               "from another zone in it. `operation_id` is an id you make up, 8 to 64 letters and digits. When an "
@@ -42,9 +42,9 @@ def register(server, run, data):
     if "upload_link" in served:
         @tool("upload_link", LINK,
               "A page where the owner sends one file of up to 25 MB from their own device into a project or a thread: for a file that is too large for save_file, or one that "
-              "you do not have. `place` is as for save_file. It works for ten minutes and takes one file. Ask for the status with the operation id to hear what arrived." + NOT_YOURS)
-        async def upload_link(ctx: Context, place: str, handle: str | None = None) -> dict:
-            return await run(ctx, "upload_link", handle, lambda s: files_in.Coming(s).page(place))
+              "you do not have. `place` is as for save_file. It works for ten minutes and takes one file, of the kinds that save_file takes: no PDF. When you know the file's name, give it as `name`: one that cannot be saved is refused before there is a page. Ask for the status with the operation id to hear what arrived." + NOT_YOURS)
+        async def upload_link(ctx: Context, place: str, name: str | None = None, handle: str | None = None) -> dict:
+            return await run(ctx, "upload_link", handle, lambda s: files_in.Coming(s).page(place, name))
 
     if "file_link" in served:
         @tool("file_link", LINK,

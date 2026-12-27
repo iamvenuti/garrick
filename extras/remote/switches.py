@@ -30,7 +30,7 @@ sys.dont_write_bytecode = True
 ROWS: List[Dict[str, Any]] = [
     {"key": "files", "title": "May save whole files, and give links to files",
      "detail": "It may save a file it made where it may write, and give you a link to a file, or a page to send one. A link works for ten minutes with no sign-in, for "
-               "whoever has it, and the company behind the assistant sees it. The wall check does not read inside an Excel, Word, PowerPoint or PDF file, or a picture.",
+               "whoever has it, and the company behind the assistant sees it. The wall check does not read inside an Excel, Word or PowerPoint file, or a picture.",
      "kinds": ("write", "read", "reader")},
 ]
 

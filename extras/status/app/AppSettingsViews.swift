@@ -1468,7 +1468,9 @@ struct RemoteSettingsView: View {
 						}
 					}
 					if let zones = g["zones"] as? [SetJSON], !zones.contains(where: { $0["read"] as? Bool == true || $0["write"] as? Bool == true }) {
-						Note(id: "remote-nozone-" + id, text: "It reaches no zone yet. Turn on each zone it may work in, under What it may reach.")
+						// The one thing to do after a sign-in: in the normal ink, not a hint's grey.
+						Text("It reaches no zone yet. Turn on each zone it may work in, under What it may reach.").font(PageMeasure.font(PageMeasure.meta))
+							.fixedSize(horizontal: false, vertical: true).padding(.vertical, 2).accessibilityIdentifier("set-note-remote-nozone-" + id)
 					}
 					sessions(g, id)
 					switches(g, id)
@@ -1612,13 +1614,23 @@ struct RemoteSettingsView: View {
 				if !walled && !entries {
 					HStack(spacing: 8) { Text(zone).bold(); Text("Open").font(PageMeasure.font(PageMeasure.meta)); Text("Always in reach: reads" + (classes.contains("write") ? " and writes" : "")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 				} else {
-					HStack(spacing: 8) {
-						Text(zone).bold(); Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta))
-						Check(id: "remote-\(id)-\(zone)-read", label: "Read", on: read) { zoneChange(g, zone, read: $0, write: write) }
-						Text("Read")
-						Check(id: "remote-\(id)-\(zone)-write", label: "Write", on: write, disabled: !classes.contains("write")) { zoneChange(g, zone, read: read, write: $0) }
-						Text("Write")
-						if let since = z["since"] as? String, !since.isEmpty { Text("On since \(since)").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
+					// Columns: every part but the name has a width of its own, and the name takes what is left up to its most, so the boxes of all rows stand under each other.
+					// A long name or reason goes on in a second line.
+					let since: String = z["since"] as? String ?? "", why: String = z["why"] as? String ?? ""
+					HStack(alignment: .top, spacing: 8) {
+						Text(verbatim: zone).bold().fixedSize(horizontal: false, vertical: true).frame(minWidth: 80, maxWidth: 180, alignment: .leading)
+							.accessibilityIdentifier("set-remote-zone-\(id)-\(zone)")
+						Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta)).frame(width: 46, alignment: .leading)
+						HStack(spacing: 6) {
+							Check(id: "remote-\(id)-\(zone)-read", label: zone + ", Read", on: read) { zoneChange(g, zone, read: $0, write: write) }
+							Text("Read").accessibilityHidden(true)
+						}.frame(width: 62, alignment: .leading)
+						HStack(spacing: 6) {
+							Check(id: "remote-\(id)-\(zone)-write", label: zone + ", Write", on: write, disabled: !classes.contains("write")) { zoneChange(g, zone, read: read, write: $0) }
+							Text("Write").accessibilityHidden(true)
+						}.frame(width: 62, alignment: .leading)
+						Text(verbatim: since.isEmpty ? why : "On since " + since).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(since.isEmpty ? PageMeasure.soft : PageMeasure.muted)
+							.fixedSize(horizontal: false, vertical: true).frame(width: 132, alignment: .leading).accessibilityIdentifier("set-remote-since-\(id)-\(zone)")
 					}
 					if let p = m.zonePending, p["grant"] as? String == id, p["zone"] as? String == zone {
 						VStack(alignment: .leading, spacing: 4) {

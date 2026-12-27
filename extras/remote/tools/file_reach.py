@@ -56,7 +56,7 @@ def switched_on(grant_id) -> bool:
 
 def kept_now(grant_id) -> tuple:
     """Which settings file and which file of switches are kept at this moment, by their number on the disk and the time they were written, and how often a zone of
-    this connection was set (store.set_zone; 0 where nothing was counted yet). Each change of the owner's makes this another, so a pause, or a zone that was
+    this connection was set (`zone_changes` in its record; 0 where nothing was counted yet). Each change of the owner's makes this another, so a pause, or a zone that was
     off, that was over before anybody looked still shows here: what was made before it is not from now."""
     home, out = extra("state").home(), []
     for name in (extra("state").SETTINGS_FILE, extra("switches").FILE):

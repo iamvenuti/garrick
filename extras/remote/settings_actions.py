@@ -203,7 +203,7 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     ctx.carry_over(ws, gid)                                                 # the zones it reached before 0.110.0 first, so that a change of one keeps the others
     ctx.prune_absent(ws, gid)
     grant = store.get_grant(gid) or grant
-    held = ctx.live_zones(ws, grant)
+    held = sorted(ctx._counts(ws, grant, {z["zone"]: z["walled"] for z in known}))   # from the same look at the list as all the rest
     found = [z for z in known if z["zone"].casefold() == name.casefold()]
     if not found:
         return _no("That zone is not in this workspace.")

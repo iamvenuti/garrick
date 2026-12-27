@@ -176,6 +176,33 @@ class AnOpenZoneNeedsAnEntry(Entries):
             self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
         self.assertEqual(["Vault", "Work"], self.held_names(gid))
 
+    def test_a_list_saved_in_the_middle_of_a_change_in_settings_turns_on_nothing_else(self):
+        path = self.root / "System" / "context.md"
+        whole = path.read_text()
+        half = "".join(ln for ln in whole.splitlines(True) if not ln.startswith("| Vault |"))
+        real = self.ctx.zones
+        for moment in range(1, 9):                                                                         # saved after the first look at the list, the second, and so on
+            path.write_text(whole)
+            gid = self.fresh("Phone %d" % moment)
+            for zone in ("Work", "Vault"):
+                self.assertTrue(self.zone(gid, zone, read=True)["ok"])
+            with self.store.txn() as db:
+                for zone in ("Work", "Vault"):
+                    del db["grants"][gid]["zones"][zone]["several"]                                         # two zones of an older Garrick: it holds neither
+            self.assertEqual([], self.held_names(gid))
+            looks = []
+
+            def zones(ws):
+                got = real(ws)
+                looks.append(1)
+                if len(looks) == moment:
+                    path.write_text(half)
+                return got
+            with unittest.mock.patch.object(self.ctx, "SETTLED", 60), unittest.mock.patch.object(self.ctx, "zones", zones):
+                self.zone(gid, "Home", read=True)
+            path.write_text(whole)
+            self.assertLessEqual(set(self.held_names(gid)), {"Home"}, moment)
+
     def test_the_reach_is_the_same_with_and_without_the_reason(self):
         for kind, classes in (("", ("read", "write")), ("reader", ("read",))):
             gid = self.fresh("Phone", kind, classes)

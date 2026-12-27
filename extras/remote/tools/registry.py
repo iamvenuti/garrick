@@ -176,4 +176,6 @@ def register(server, session_for, on_read=None):
     state["names"] += writes_registry.register(server, run, data)
     from . import session_registry
     state["names"] += session_registry.register(server, run, data)
+    from . import files_registry
+    state["names"] += files_registry.register(server, run, data)
     return state["names"]

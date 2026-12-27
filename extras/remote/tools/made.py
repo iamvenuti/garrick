@@ -93,6 +93,36 @@ def spelled(zone, rel) -> str:
     return "/".join(out)
 
 
+def add(state, grant, row) -> None:
+    """One more entry of a connection, written whole under the lock."""
+    path = file_of(state, grant)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(str(path.parent), 0o700)
+    lock = os.open(str(path) + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        rows = entries(state, grant) + [row]
+        tmp = path.with_name("%s.tmp-%d" % (path.name, os.getpid()))
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"notes": rows[-KEPT:]}, f, ensure_ascii=False)
+        os.replace(str(tmp), str(path))
+    finally:
+        os.close(lock)
+
+
+def remember_file(state, rec, commit, rel, sha256) -> bool:
+    """Record a file that is not a note (#1017): a mark cannot go into it, so its origin is here, in the receipt and in the commit's own words.
+    Its `created` is no note's, so an entry like this never lets a connection edit anything."""
+    try:
+        if not COMMIT.match(str(commit)):
+            return False
+        add(state, rec["grant"], {"zone": rec["zone"], "file": rel, "commit": commit, "created": "file", "op": rec["id"], "sha256": sha256})
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def remember(state, rec, commit) -> bool:
     """Record the one note that the operation's commit made. False, and nothing written, when the commit does not say which one."""
     try:
@@ -106,20 +136,7 @@ def remember(state, rec, commit) -> bool:
         said = re.search(r'(?m)^created: "?([^"\n]+?)"?$', text.split("\n---", 1)[0])
         if not said:
             return False
-        path = file_of(state, rec["grant"])
-        path.parent.mkdir(mode=0o700, exist_ok=True)
-        os.chmod(str(path.parent), 0o700)
-        lock = os.open(str(path) + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            rows = entries(state, rec["grant"]) + [{"zone": rec["zone"], "file": spelled(zone, files[0]), "commit": commit, "created": said.group(1), "op": rec["id"]}]
-            tmp = path.with_name("%s.tmp-%d" % (path.name, os.getpid()))
-            fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"notes": rows[-KEPT:]}, f, ensure_ascii=False)
-            os.replace(str(tmp), str(path))
-        finally:
-            os.close(lock)
+        add(state, rec["grant"], {"zone": rec["zone"], "file": spelled(zone, files[0]), "commit": commit, "created": said.group(1), "op": rec["id"]})
         return True
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return False

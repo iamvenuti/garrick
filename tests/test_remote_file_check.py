@@ -1,0 +1,334 @@
+"""The check of a file that a chat sends, before it may come into the workspace (#1017): what it refuses, and the ordinary files it lets through.
+
+The check is a process of its own (extras/remote/tools/file_check.py). Every file here is made here, with invented words.
+"""
+
+import binascii
+import importlib.util
+import io
+import json
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+import zlib
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+WORKER = Path(__file__).resolve().parent.parent / "extras" / "remote" / "tools" / "file_check.py"
+K = "application/vnd.openxmlformats-officedocument."
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+MAIN = {"xlsx": ("xl/workbook.xml", K + "spreadsheetml.sheet.main+xml"), "docx": ("word/document.xml", K + "wordprocessingml.document.main+xml"),
+        "pptx": ("ppt/presentation.xml", K + "presentationml.presentation.main+xml")}
+
+
+def rels(*items) -> str:
+    return HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(
+        '<Relationship Id="r%d" Type="%s" Target="%s"%s/>' % (n, kind if ":" in kind else R + kind, target, ' TargetMode="External"' if out else "")
+        for n, (kind, target, out) in enumerate(items)) + "</Relationships>"
+
+
+def package(kind="xlsx", parts=None, kinds=None, more="", ends="", pack=zipfile.ZIP_DEFLATED, after=None) -> bytes:
+    """An Office file of one of the three kinds. `parts` is written over it, `kinds` gives content types by part name."""
+    main, main_kind = MAIN[kind]
+    body = {"xlsx": '<workbook xmlns="%s"><sheets/></workbook>' % S, "docx": '<w:document xmlns:w="%s"><w:body/></w:document>' % W,
+            "pptx": '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>'}[kind]
+    held = {"_rels/.rels": rels(("officeDocument", main, False)), main: HEAD + body}
+    held.update(parts or {})
+    kinds = dict({main: main_kind}, **(kinds or {}))
+    held.setdefault("[Content_Types].xml", HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>%s'
+                    % ends + "".join('<Override PartName="/%s" ContentType="%s"/>' % (n, k) for n, k in kinds.items()) + more + "</Types>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", pack) as z:
+        for name, data in held.items():
+            z.writestr(name, data)
+        if after:
+            after(z)
+    return buf.getvalue()
+
+
+def sheet(inside, **kw):
+    return package("xlsx", {"xl/worksheets/sheet1.xml": HEAD + '<worksheet xmlns="%s">%s</worksheet>' % (S, inside)}, {"xl/worksheets/sheet1.xml": K + "spreadsheetml.worksheet+xml"}, **kw)
+
+
+def formula(text):
+    return sheet("<sheetData><row><c><f>%s</f></c></row></sheetData>" % text)
+
+
+def words(inside):
+    return package("docx", {"word/document.xml": HEAD + '<w:document xmlns:w="%s"><w:body><w:p>%s</w:p></w:body></w:document>' % (W, inside)})
+
+
+def field(*runs):
+    return words("".join('<w:r><w:fldChar w:fldCharType="%s"/></w:r>' % r if r in ("begin", "separate", "end") else "<w:r><w:instrText>%s</w:instrText></w:r>" % r for r in runs))
+
+
+def linked(kind, target, outside=True, book="xlsx"):
+    folder, name = MAIN[book][0].split("/")
+    return package(book, {"%s/_rels/%s.rels" % (folder, name): rels((kind, target, outside))})
+
+
+def pdf(*objects, trailer="") -> bytes:
+    out = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n"
+    for n, body in enumerate(objects, 3):
+        out += b"%d 0 obj\n" % n + (body if isinstance(body, bytes) else body.encode("latin-1")) + b"\nendobj\n"
+    return out + ("xref\n0 1\ntrailer << /Root 1 0 R %s >>\nstartxref\n9\n%%%%EOF\n" % trailer).encode("latin-1")
+
+
+def stream(said, body, packed=True) -> bytes:
+    body = zlib.compress(body) if packed else body
+    return b"<< " + said + b" /Length %d >>\nstream\n" % len(body) + body + b"\nendstream"
+
+
+def png(*more) -> bytes:
+    piece = lambda name, body: struct.pack(">I", len(body)) + name + body + struct.pack(">I", binascii.crc32(name + body) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + piece(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) + piece(b"IDAT", zlib.compress(b"\0\0")) + piece(b"IEND", b"")
+
+
+JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\xff\xda\x00\x02" + b"\x12\x34" + b"\xff\xd9"
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(WORKER.is_file(), "no process checks what is in a file from a chat")
+        spec = importlib.util.spec_from_file_location("file_check_under_test", str(WORKER))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+
+    def why(self, data, name="Quote.xlsx"):
+        try:
+            return "let through: %s" % self.m.check(data, name)
+        except self.m.Say as e:
+            return str(e)
+
+    def refused(self, say, data, name="Quote.xlsx", of=""):
+        with self.subTest(of or say):
+            self.assertEqual(say, self.why(data, name))
+
+    def fine(self, data, name="Quote.xlsx", note="", of=""):
+        with self.subTest(of or name):
+            try:
+                got = self.m.check(data, name)
+            except self.m.Say as e:
+                self.fail("refused: %s" % e)
+            self.assertEqual(note, got["note"])
+
+
+class TheKind(Case):
+    def test_each_kind_is_let_through_under_its_own_name(self):
+        for name, data in (("Quote.xlsx", package()), ("Quote.XLSX", package()), ("Offer.docx", package("docx")), ("Talk.pptx", package("pptx")), ("Plan.pdf", pdf()),
+                           ("Lift.png", png()), ("Lift.jpg", JPG), ("Lift.jpeg", JPG), ("List.csv", b"a,b\n1,2\n"), ("Note.txt", "Caff\u00e8\n".encode())):
+            self.fine(data, name)
+
+    def test_a_name_that_says_another_kind_is_refused(self):
+        m = self.m
+        for name, data, called in (("Quote.xlsx", package("docx"), "docx"), ("Plan.pdf", png(), "png"), ("Lift.png", JPG, "jpg"), ("Note.txt", pdf(), "pdf"),
+                                   ("List.csv", package(), "xlsx"), ("Plan.pdf", b"plain words", "text"), ("Lift.jpg", b"MZ\x90\x00", "program"),
+                                   ("Quote.xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600, "ole")):
+            self.refused(m.NOT_THE_NAME % (name[name.index("."):], m.CALLED[called]), data, name, of="%s is %s" % (name, called))
+
+    def test_no_other_kind_is_taken(self):
+        for name in ("run.sh", "Quote.xlsm", "Quote", "page.html", "a.docm", "b.xls", "c.svg", "d.zip", "e.md"):
+            self.refused(self.m.NOT_TAKEN, b"words", name, of=name)
+        self.refused("That file is empty.", b"")
+        plain = io.BytesIO()
+        with zipfile.ZipFile(plain, "w") as z:
+            z.writestr("a.txt", "x")
+        self.refused(self.m.NOT_TAKEN, plain.getvalue(), of="a zip archive")
+        self.refused(self.m.TOO_LARGE, b"a" * (self.m.FILE_LIMIT + 1), "a.txt")
+
+
+class TheZip(Case):
+    def test_names_that_lead_out_or_hide(self):
+        def named(*names):
+            return lambda z: [z.writestr(n, "x") for n in names]
+        for names in (("../a.xml",), ("/a.xml",), ("xl/../../a.xml",), ("xl\\a.xml",), ("C:a.xml",), ("xl/a.xml", "xl/A.XML"), ("xl/a\x01.xml",)):
+            self.refused(self.m.DAMAGED, package(after=named(*names)), of=repr(names))
+
+        def link(z):
+            info = zipfile.ZipInfo("xl/a.xml")
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            z.writestr(info, "/etc/hosts")
+        self.refused(self.m.DAMAGED, package(after=link), of="a link")
+
+    def test_a_double_name(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.refused(self.m.DAMAGED, package(after=lambda z: z.writestr("xl/workbook.xml", "<x/>")))
+
+    def test_a_file_that_unpacks_to_too_much(self):
+        self.refused(self.m.TOO_LARGE, package(after=lambda z: z.writestr("xl/a.xml", b" " * (6 * 1024 * 1024))), of="the ratio")
+        self.refused(self.m.TOO_LARGE, package(after=lambda z: [z.writestr("xl/a%d.xml" % n, "") for n in range(self.m.ENTRIES)]), of="the number of parts")
+        self.refused(self.m.TOO_LARGE, package(after=lambda z: z.writestr("xl/a.xml", b" " * (self.m.PART_LIMIT + 1))), of="one part")
+
+    def test_a_size_the_list_does_not_tell_truly(self):
+        data = bytearray(package())
+        at = data.rindex(b"PK\x01\x02")
+        real = struct.unpack("<I", data[at + 24:at + 28])[0]
+        data[at + 24:at + 28] = struct.pack("<I", real - 1)
+        self.refused(self.m.DAMAGED, bytes(data))
+
+    def test_what_stands_before_or_after_the_zip(self):
+        self.refused(self.m.DAMAGED, package() + b"more", of="after")
+        self.refused(self.m.NOT_THE_NAME % (".xlsx", self.m.CALLED["program"]), b"MZ" + package(), of="before")
+
+    def test_a_password(self):
+        data = bytearray(package())
+        at = data.rindex(b"PK\x01\x02")
+        data[at + 8] |= 1
+        self.refused(self.m.LOCKED, bytes(data))
+
+
+class AnOfficeFile(Case):
+    def test_a_macro(self):
+        m = self.m
+        self.refused(m.MACRO, package(parts={"xl/vbaProject.bin": b"x"}, kinds={"xl/vbaProject.bin": "application/vnd.ms-office.vbaProject"}), of="the project")
+        self.refused(m.MACRO, package(parts={"xl/vbaProject.bin": b"x"}, kinds={"xl/vbaProject.bin": "image/png"}), of="the project, called a picture")
+        self.refused(m.MACRO, linked("http://schemas.microsoft.com/office/2006/relationships/vbaProject", "other.bin", False), of="a link to one")
+        self.refused(m.MACRO, package(kinds={"xl/workbook.xml": "application/vnd.ms-excel.sheet.macroEnabled.main+xml"}), of="a macro workbook under another ending")
+        self.refused(m.MACRO, package(parts={"xl/workbook.xml": '<workbook xmlns="%s"><definedNames><definedName name="_xlnm.Auto_Open">A1</definedName></definedNames></workbook>' % S}),
+                     of="an old macro that starts by itself")
+        self.refused(m.MACRO, sheet('<drawing macro="Run"/>'), of="a button")
+
+    def test_an_embedded_program_or_object(self):
+        m = self.m
+        self.refused(m.EMBEDDED, linked("oleObject", "embeddings/a.bin", False), of="an object")
+        self.refused(m.EMBEDDED, linked("package", "embeddings/a.docx", False, "docx"), of="a file")
+        self.refused(m.EMBEDDED, sheet("<oleObjects/>"), of="its element")
+        self.refused(m.EMBEDDED, package(parts={"xl/media/a.png": b"MZ\x90"}, ends='<Default Extension="png" ContentType="image/png"/>'), of="a program called a picture")
+        self.refused(m.EMBEDDED, package(parts={"xl/a.bin": b"abc"}, ends='<Default Extension="bin" ContentType="application/octet-stream"/>'), of="a part of no kind")
+        self.refused(m.EMBEDDED, linked("aFChunk", "a.html", False, "docx"), of="a chunk of another file")
+
+    def test_a_control_or_an_add_in(self):
+        self.refused(self.m.CONTROL, linked("control", "activeX/activeX1.xml", False), of="ActiveX")
+        self.refused(self.m.CONTROL, package(parts={"xl/x.xml": "<x/>"}, kinds={"xl/x.xml": "application/vnd.ms-office.activeX+xml"}), of="its part")
+        self.refused(self.m.CONTROL, linked("http://schemas.microsoft.com/office/2011/relationships/webextensiontaskpanes", "x.xml", False), of="an add-in")
+
+    def test_a_data_connection_and_what_asks_another_program(self):
+        m = self.m
+        self.refused(m.CONNECTED, linked("connections", "connections.xml", False), of="a connection")
+        self.refused(m.CONNECTED, linked("externalLink", "externalLinks/externalLink1.xml", False), of="another workbook")
+        for text in ("cmd|'/C calc'!A0", "WEBSERVICE(\"https://example.com\")", "_xlfn.WEBSERVICE(A1)", "RTD(\"a\",,\"b\")", "1+ CALL (\"a\")", "IMAGE(A1)"):
+            self.refused(m.CONNECTED, formula(text), of=text)
+        for runs in (("begin", " DDEAUTO c:\\\\a", "end"), ("begin", "DD", "EAUTO x", "separate", "end"), ("begin", " INCLUDETEXT \"/etc/hosts\" ", "end"), ("begin", " LINK Excel.Sheet a", "separate", "end"),
+                     ("begin", "begin", " QUOTE 68 ", "end", " x ", "end"), ("begin", "DDE x")):
+            self.refused(m.CONNECTED, field(*runs), "Offer.docx", of=str(runs))
+        self.refused(m.CONNECTED, words('<w:fldSimple w:instr=" DDE a b"/>'), "Offer.docx", of="a simple field")
+
+    def test_a_link_to_an_outside_file(self):
+        m = self.m
+        for kind, target in (("hyperlink", "file:///Volumes/share/a.exe"), ("hyperlink", "\\\\server\\share\\a"), ("hyperlink", "javascript:alert(1)"), ("image", "https://example.com/a.png"),
+                             ("attachedTemplate", "https://example.com/a.dotm"), ("subDocument", "https://example.com/a.docx"), ("frame", "https://example.com/a")):
+            self.refused(m.OUTSIDE, linked(kind, target), of="%s %s" % (kind, target))
+        self.refused(m.OUTSIDE, linked("image", "file:///etc/hosts", False), of="an outside file that says it is inside")
+        self.refused(m.OUTSIDE, linked("image", "../../../a.png", False), of="out of the package")
+
+    def test_an_entity_is_never_read(self):
+        self.refused(self.m.DAMAGED, package(parts={"xl/workbook.xml": '<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>'}))
+        self.refused(self.m.DAMAGED, package(parts={"xl/workbook.xml": "<a>"}), of="XML that does not end")
+
+    def test_a_part_of_an_unknown_kind(self):
+        self.refused(self.m.UNKNOWN_PART, package(parts={"xl/a.dat": "x"}, ends='<Default Extension="dat" ContentType="application/x-strange"/>'))
+        self.refused(self.m.UNKNOWN_PART, package(parts={"xl/a.dat": "x"}), of="of no kind at all")
+
+    def test_ordinary_files_are_let_through(self):
+        self.fine(linked("hyperlink", "https://example.com/a?b=c"), of="a link to a page")
+        self.fine(linked("hyperlink", "mailto:ada@example.com"), of="a mail address")
+        self.fine(formula("SUM(A1:A9)*2"))
+        self.fine(formula("IF(A1=\"a|b\",1,2)"), of="a bar in words")
+        self.fine(field("begin", " PAGE ", "separate", "end"), "Offer.docx", of="a page number")
+        self.fine(field("begin", " HYPERLINK \"https://example.com\" ", "separate", "end"), "Offer.docx", of="a link field")
+        self.fine(package(parts={"xl/media/a.png": png()}, ends='<Default Extension="png" ContentType="image/png"/>'), of="a picture")
+
+    def test_a_chart_has_its_numbers_and_nothing_else(self):
+        chart, book = "ppt/charts/chart1.xml", "ppt/embeddings/Book1.xlsx"
+
+        def deck(inner, kind=K + "drawingml.chart+xml"):
+            return package("pptx", {chart: "<c/>", "ppt/charts/_rels/chart1.xml.rels": rels(("package", "../embeddings/Book1.xlsx", False)), book: inner},
+                           {chart: kind, book: K + "spreadsheetml.sheet"})
+        self.fine(deck(package()), "Talk.pptx")
+        self.refused(self.m.CONNECTED, deck(formula("cmd|'/C calc'!A0")), "Talk.pptx", of="a workbook that asks a program")
+        self.refused(self.m.EMBEDDED, deck(package("docx")), "Talk.pptx", of="not a workbook")
+        self.refused(self.m.EMBEDDED, deck(package(), K + "presentationml.slide+xml"), "Talk.pptx", of="not a chart")
+
+
+class APdf(Case):
+    def test_a_script_an_action_and_a_file(self):
+        m = self.m
+        for say, body in ((m.SCRIPT, "<< /S /JavaScript /JS (app.alert) >>"), (m.SCRIPT, "<< /S /Launch /F (a) >>"), (m.SCRIPT, "<< /S /J#61vaScript >>"), (m.SCRIPT, "<< /XFA 9 0 R >>"),
+                          (m.SCRIPT, "<< /S /SubmitForm >>"), (m.PDF_FILE, "<< /EmbeddedFiles 9 0 R >>"), (m.PDF_FILE, "<< /Type /EmbeddedFile >>"), (m.PDF_FILE, "<< /Subtype /RichMedia >>"),
+                          (m.LOCKED, "<< /Encrypt 9 0 R >>")):
+            self.refused(say, pdf(body), "Plan.pdf", of=body)
+
+    def test_what_is_hidden_in_a_packed_part(self):
+        m, held = self.m, b"5 0 << /S /JavaScript /JS (x) >>"
+        self.refused(m.SCRIPT, pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", held)), "Plan.pdf", of="packed")
+        self.refused(m.SCRIPT, pdf(stream(b"/N 1 /First 4 /Filter /FlateDecode", held)), "Plan.pdf", of="packed, and it does not say so")
+        self.refused(m.SCRIPT, pdf(stream(b"/Type /ObjStm /N 1 /First 4", held, False)), "Plan.pdf", of="not packed")
+        self.refused(m.PDF_SHUT, pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter [/ASCIIHexDecode /FlateDecode]", b"x", False)), "Plan.pdf", of="packed twice")
+        self.refused(m.PDF_SHUT, pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", b"no zlib", False)), "Plan.pdf", of="packed wrongly")
+        self.refused(m.PDF_SHUT, pdf(stream(b"/Type /Obj#53tm /N 1 /First 4 /Filter /LZWDecode", b"x", False)), "Plan.pdf", of="another packing")
+
+    def test_an_ordinary_one(self):
+        self.fine(pdf(stream(b"/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", b"5 0 << /Type /Page >>"), stream(b"/Filter /FlateDecode", b"BT (words) Tj ET"),
+                      "<< /S /URI /URI (https://example.com) >>", "<< /S /GoTo /D [1 0 R /Fit] >>"), "Plan.pdf")
+        self.refused(self.m.DAMAGED, b"%PDF-1.5\nwords", "Plan.pdf", of="no end")
+
+    def test_one_that_unpacks_to_too_much(self):
+        big = zlib.compress(b"\0" * (self.m.PART_LIMIT + 1))
+        self.refused(self.m.TOO_LARGE, pdf(b"<< /Filter /FlateDecode >>\nstream\n" + big + b"\nendstream"), "Plan.pdf")
+
+
+class PicturesAndText(Case):
+    def test_a_picture_with_something_behind_it(self):
+        self.refused(self.m.DAMAGED, png() + b"PK\x03\x04", "Lift.png")
+        self.refused(self.m.DAMAGED, png()[:-6], "Lift.png", of="cut off")
+        self.refused(self.m.DAMAGED, JPG[:22], "Lift.jpg", of="a photo cut off")
+
+    def test_text_is_utf_8(self):
+        for name in ("Note.txt", "List.csv"):
+            self.refused(self.m.NOT_UTF8, b"a\x00b", name, of="a NUL")
+            self.refused(self.m.NOT_UTF8, "Caff\u00e8".encode("latin-1"), name, of="latin-1")
+            self.refused(self.m.NOT_UTF8, "words".encode("utf-16"), name, of="UTF-16")
+
+    def test_a_cell_that_opens_as_a_formula_is_said(self):
+        for text in ("a,=1+1\n", "a;@SUM(A1)\n", "a\t+A1\n", "a, =1\n", "-A1\n"):
+            self.fine(text.encode(), "List.csv", self.m.FORMULAS, of=repr(text))
+        for text in ("a,-12\n", "a,+3.5\n", "a,-12%\n", "a,b=c\n", "a;-1,5\n"):
+            self.fine(text.encode(), "List.csv", of=repr(text))
+        self.fine(b"=1+1\n", "Note.txt", of="plain text is no table")
+
+    def test_a_cell_that_asks_another_program_is_refused(self):
+        for text in ("a,=cmd|'/C calc'!A0\n", "a;\"=WEBSERVICE(\"\"https://example.com\"\")\"\n", "a\t@SUM(1)|b\n"):
+            self.refused(self.m.CONNECTED, text.encode(), "List.csv", of=repr(text))
+
+
+class TheProcess(Case):
+    def ask(self, path, name):
+        p = subprocess.run([sys.executable, "-I", "-B", str(WORKER)], input=json.dumps({"path": str(path), "name": name}).encode(), capture_output=True, timeout=60)
+        self.assertEqual((0, b""), (p.returncode, p.stderr))
+        return json.loads(p.stdout.decode())
+
+    def test_it_answers_in_words_and_follows_no_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real, link = Path(tmp) / "a", Path(tmp) / "b"
+            real.write_bytes(package())
+            link.symlink_to(real)
+            self.assertEqual({"kind": "xlsx", "note": ""}, self.ask(real, "Quote.xlsx"))
+            self.assertEqual({"say": self.m.DAMAGED}, self.ask(link, "Quote.xlsx"))
+            self.assertEqual({"say": self.m.DAMAGED}, self.ask(Path(tmp) / "none", "Quote.xlsx"))
+            real.write_bytes(package(parts={"xl/vbaProject.bin": b"x"}))
+            self.assertEqual({"say": self.m.MACRO}, self.ask(real, "Quote.xlsx"))
+
+
+if __name__ == "__main__":
+    unittest.main()

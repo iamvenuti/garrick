@@ -590,6 +590,27 @@
    "reason": ""
   },
   {
+   "name": "save_file",
+   "kind": "file-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": "Off for a connection until the owner turns files on in Settings."
+  },
+  {
+   "name": "upload_link",
+   "kind": "file-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": "Off for a connection until the owner turns files on in Settings."
+  },
+  {
+   "name": "file_link",
+   "kind": "file-tool",
+   "disposition": "served",
+   "release": "now",
+   "reason": "Off for a connection until the owner turns files on in Settings."
+  },
+  {
    "name": "intake",
    "kind": "skill",
    "disposition": "not-yet",

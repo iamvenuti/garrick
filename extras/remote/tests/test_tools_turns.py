@@ -202,6 +202,39 @@ class TestATurn(Case):
         for how in ("app", "garrick"):
             self.refused(ss.preview(self.s, "Work", driven_by=how), "too_many")
 
+    def test_a_session_whose_zone_was_turned_off_or_changed_does_not_fill_the_three(self):
+        """M2 of the release review: nobody could reach it, and it held its place for a day."""
+        def marks(value):
+            with mod("store").txn() as db:
+                db["grants"]["grant-one"]["zones"]["Work"].update(value)
+        for change in ({"read": False, "write": False}, {"write": False}, {"marker": "another folder"}):
+            for _ in range(3):
+                self.open()
+            self.switch(False)
+            self.assertEqual(3, len(turns.running()), "the switch alone closes none")
+            with mock.patch.object(tr, "reaches", side_effect=OSError("cannot be read"), create=True):
+                self.assertEqual(3, len(turns.running()), "what cannot be read closes none")
+            marks(change)
+            zones = self.root / "System" / "context.md"
+            os.utime(str(zones))
+            self.assertEqual(3, len(turns.running()), "a list of zones saved this moment closes none")
+            os.utime(str(zones), (time.time() - 60, time.time() - 60))
+            self.assertEqual([], turns.running(), change)
+            self.assertEqual([], list((self.remote / "turns").glob("*.json")))
+            self.connect("grant-one")
+            self.switch(True)
+        self.assertEqual("preview", ss.preview(self.s, "Work", driven_by="garrick")["state"])
+
+    def test_the_words_when_three_are_open_are_true_for_who_opened_none(self):
+        for _ in range(3):
+            self.open()
+        self.connect("grant-two")
+        self.switch(True, "grant-two")
+        got = ss.preview(self.session(writable=("Work",), grant_id="grant-two"), "Work", driven_by="garrick")
+        self.assertEqual("too_many", got["error"])
+        self.assertNotIn("from here", got["say"])
+        self.assertIn("another connection", got["say"])
+
     def test_an_end_stops_the_turn_and_removes_the_record(self):
         self.play({"until": "never"})
         sid = self.open()
@@ -224,6 +257,10 @@ class TestATurn(Case):
             self.send(sid, "A secret question.")
         got = session_state.answer(self.s, sid)
         self.assertEqual("running", got["state"])
+        rec = tr.session(self.remote, sid)
+        for name, want in (("mcp__acme_crm__delete_customer__birch", "a connector's tool"), ("Read", "Read")):
+            with mock.patch.object(turns, "reap", lambda *a, name=name: {"state": "working", "tool": name}):
+                self.assertEqual(want, turns.status(rec)["tool"])
         self.assertNotIn("secret", json.dumps(got))
         (self.home / "go").touch()
         self.over(sid)
@@ -293,6 +330,51 @@ class TestTheStart(Case):
         self.assertLess(time.time() - began, 6.5)
         (self.home / "go").touch()
         self.over(sid)
+
+
+class TestTheCard(Case):
+    """M2 of the release review: Settings counts and ends the sessions that Garrick drives too, with remote access off as well."""
+
+    def setUp(self):
+        super().setUp()
+        self.state, self.actions = mod("state"), mod("settings_actions")
+        for name, value in (("grants", lambda ws=None: [{"id": "grant-one"}]), ("installed", lambda ws: True)):
+            p = mock.patch.object(self.state, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def count(self, gid="grant-one"):
+        return self.state.session_switch({"id": gid, "kind": "", "classes": ["read", "write"]})["open"]
+
+    def end(self):
+        return self.actions.run(self.root, {"action": "sessions-end", "grant": "grant-one"})
+
+    def test_the_count_and_the_end_take_them_in_with_a_turn_that_runs(self):
+        self.play({"until": "never"})
+        sid, other = self.open(), self.open()
+        with mock.patch.object(turns, "WAIT", 1):
+            self.send(sid)
+        pid = tr.turn(self.remote, sid)["pid"]
+        self.assertEqual((2, 0), (self.count(), self.count("grant-two")))
+        self.assertEqual({"ok": True, "say": "Its 2 sessions are ended."}, self.end())
+        self.assertEqual((0, []), (self.count(), tr.sessions(self.remote)))
+        self.until(lambda: not ss.began(pid))
+        self.assertEqual("It has no session open.", self.end()["say"])
+
+    def test_one_with_its_zone_off_and_remote_access_off_can_be_ended(self):
+        self.open()
+        with mod("store").txn() as db:
+            db["grants"]["grant-one"]["zones"]["Work"]["write"] = False
+        self.state.set_status("off")
+        self.assertEqual(1, self.count())
+        self.assertEqual({"ok": True, "say": "Its session is ended."}, self.end())
+
+    def test_one_that_does_not_end_is_told_and_stays(self):
+        sid = self.open()
+        own = self.actions._sib("tools/turn_record")
+        with mock.patch.object(own, "held", lambda *a: True), mock.patch.object(own, "ENDING", 0.2):
+            self.assertEqual("1 of its sessions did not end yet. Try again in a moment.", self.end()["say"])
+        self.assertEqual([sid], [r["id"] for r in tr.sessions(self.remote)])
 
 
 class TestWhatEndsATurn(Case):

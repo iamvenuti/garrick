@@ -287,10 +287,11 @@ class Turn:
             state = a["state"] if a else "gone"
             if state == "waiting" and time.time() < a["ends"]:
                 continue
+            if state == "yes":
+                self.look()                                          # before it leaves what waits: a stop met here still finds it, and ends it
             del self.waiting[rid]
             tool, given = r["tool_name"], r["input"]
             if state == "yes":
-                self.look()
                 if a["way"] == "chat":
                     same = sort.undoable(tool, given, self.place) == a["now"]
                 else:

@@ -392,7 +392,7 @@ It is off for every connection until you turn it on: in Settings, Remote access,
 - **How it runs**: in the permission mode that asks, whatever your own default is. What your Claude Code settings already allow, and your hooks, run without asking.
 - **Names**: no session opens from a project or a thread called *Claude* or *Agents*, because Claude Code reads a note of that name as instructions.
 - **How many**: three at once on this Mac. With the switch off, the assistant can still list and end the ones that are open, and ask what they are doing. It can do that for the ones its own connection started, in the zones the chat works in, and no others. The connection's card in Settings says how many it has open, and *End it* or *End them* ends them there.
-- **How long**: a session goes on when the remote access service stops or restarts, when you pause or turn off remote access, and when you turn the switch off. It ends when you end it, when its connection is revoked, by you or by Garrick after a token was used twice, or when the Mac restarts. It also ends when Garrick cannot read its list of connections for some seconds, because it cannot tell then whether the connection still stands. A program that the session started in the background may go on after it.
+- **How long**: a session in the Claude app goes on when the remote access service stops or restarts, when you pause or turn off remote access, and when you turn the switch off. It ends when you end it, when its connection is revoked, by you or by Garrick after a token was used twice, or when the Mac restarts. It also ends when Garrick cannot read its list of connections for some seconds, because it cannot tell then whether the connection still stands. A program that the session started in the background may go on after it.
 - **When the program that holds a session dies**: Garrick has a small program that holds each session. If it dies, the session stays on the list and you can end it. If its connection is revoked too, Garrick ends the session when the service starts, when you open Settings › Remote access, or at the next call, whichever comes first. Before it stops anything it checks that the process is the one it started: by the time the process began, and by a mark on its own record that is made with a key. The key is a file in the service's folder that only your account can read, so another program running as you could read it. When this Mac cannot say whether the session still runs, Garrick stops nothing. *End them* takes it off the list and tells you to look in the Claude app, and an hour later it no longer counts towards the three.
 - **A session started before 0.109.0** has no mark. It ends as before while the program that holds it lives. When that program is gone, Garrick drops it from the list and stops nothing: end it in the Claude app.
 
@@ -402,14 +402,22 @@ The first time needs you at the Mac. Claude Code asks once if you trust a folder
 
 The answer gives the session's link. Garrick keeps the link in no file and no log.
 
+### What a session is doing
+
+Ask *what is my session doing?* and `session_status` answers, without changing anything. If it waits for you, the answer says so first, says for what (an approval for a tool, a question, an approval for the plan) and since when, and that you answer it in the Claude app or at the Mac. Then it names the last tool the session used, and when. It never gives the words of a prompt, a question or a command, a file's name or a folder. A tool that comes from a connector is called *a connector's tool*, so the connector's name stays on the Mac.
+
+It says *working*, *idle*, *waiting*, *ended* or that it cannot tell. It cannot tell when Claude Code has not written a record of the conversation yet, such as just after a start, or when what it wrote cannot be read. A permission prompt is seen only when Garrick's waiting hook is set up for Claude Code (see [the hooks](../../extras/hooks/README.md)); without it, the answer says that it may not see one.
+
+For a session that Garrick drives, the next part, the answer comes from Garrick's own record and has other words: `ready` (open, with nothing sent yet), `running`, `waiting` (for your yes, and to how many actions), `done`, `failed`, `cancelled`, `stopped` (its time was over, or your settings no longer let it work) or `lost` (it ended by itself). `session_read` gives what it answered, and says what it waits for.
+
 ## Give a session work from the chat
 
-A chat can also send the work itself. You say "in Acme Review, tidy the notes on pricing", the assistant opens a Claude Code session on this Mac, sends it your words, and reads you the answer. This session is not in the Claude app: the chat is the only place where you see it. Today it needs Claude Code; no other assistant can be driven this way.
+A chat can also send the work itself. You say "in Acme Review, tidy the notes on pricing", the assistant opens a Claude Code session on this Mac, sends it your words, and reads you the answer. This session is not in the Claude app: the chat is the only place where you see what it does. Today it needs Claude Code; no other assistant can be driven this way.
 
 It has a switch of its own on the connection's card in Settings, Remote access: *May give work to a Claude Code session on this Mac*. It is off until you turn it on, and it is not for a connection that only reads.
 
 - **A prompt goes in two steps.** The first call sends nothing and reads your words back; the second, with the value from the first, sends them once. The value is for that session and those exact words, and lasts ten minutes.
-- **Each prompt is one run of Claude Code** in the same conversation. While it runs, the answer says so and the assistant asks again. One prompt at a time in a session. A run ends after two hours at most, and the session is closed after a day with nothing asked. The three sessions this Mac allows at once count both kinds together.
+- **Each prompt is one run of Claude Code** in the same conversation. While it runs, the answer says so and the assistant asks again. One prompt at a time in a session. A run ends after two hours at most, and the session is closed after a day with nothing asked. The three sessions this Mac allows at once count both kinds together, whichever connection opened them. The connection's card in Settings counts both kinds too, and *End it* or *End them* there ends them, also one that is working and also with remote access off. When a connection no longer has the zone to read and write, or the zone was renamed, Garrick closes its sessions there that are not working the next time a chat lists sessions or opens one. The copies of its files stay their seven days.
 - **It gets your rules.** Garrick puts your two rules files, the context file and the zone's `AGENTS.local.md` in front of the session at every prompt, so a rule you change counts at the next one. `System/context.md` names the parties of every zone, so the session holds those names, whichever zone it works in, and so does the company behind it.
 - **It has your skills and your connectors**, and a short list of Claude Code's tools: reading, writing and editing files, commands, a web search, and skills. It cannot start another agent or a scheduled job, and it cannot use Garrick's own tools to say yes to itself. The [read guard](../enforced.md) is on for it, in the mode that refuses, whatever you have set for yourself. With no read guard that this release knows on the Mac, no session starts.
 - **The folder must be one that Claude Code trusts** already, as for a session in the Claude app.
@@ -455,13 +463,6 @@ A program that you let run runs as you. It can read what you can read, the key t
 
 A command that you let run can also leave a program behind that goes on after you stop the turn or end the session, when it starts that program apart from itself. And where the zone holds a link to another place, what a command does behind the link is not in the copy: the answer says so.
 
-### What a session is doing
-
-Ask *what is my session doing?* and `session_status` answers, without changing anything. If it waits for you, the answer says so first, says for what (an approval for a tool, a question, an approval for the plan) and since when, and that you answer it in the Claude app or at the Mac. Then it names the last tool the session used, and when. It never gives the words of a prompt, a question or a command, a file's name or a folder. A tool that comes from a connector is called *a connector's tool*, so the connector's name stays on the Mac.
-
-It says *working*, *idle*, *waiting*, *ended* or that it cannot tell. It cannot tell when Claude Code has not written a record of the conversation yet, such as just after a start, or when what it wrote cannot be read. A permission prompt is seen only when Garrick's waiting hook is set up for Claude Code (see [the hooks](../../extras/hooks/README.md)); without it, the answer says that it may not see one.
-
-
 ## Pause, revoke and turn off
 
 In Settings:
@@ -469,6 +470,8 @@ In Settings:
 - *Pause* closes access at once, with no restart. Nothing is uninstalled and every grant stays. *Resume* opens it again. A second *Resume* says "Remote access is already on." and a second *Pause* "Remote access is already paused.": neither is an error, and neither changes anything.
 - *Revoke*, on a connected assistant, asks first, with the connection's name and short id. Then it removes that grant, and its next call is refused. Every device that used that sign-in stops. Your other connections go on working, one from the same assistant too.
 - *Turn off* removes the start-up agent and clears a code that is waiting. Your connected assistants stay listed, and none of them can get in.
+
+*Pause* and *Turn off* also stop the work of a [session that Garrick drives](#give-a-session-work-from-the-chat), within a few seconds, and what waited for your yes does not run. The session itself stays open, so after *Resume* the chat can go on in it. A session in the Claude app is not stopped by either: end it on the connection's card.
 
 Each of them blocks the very next call. They do not take back what an assistant already read. Under *What it may reach*, each zone has *Read* and *Write* boxes, open and walled. An open zone goes on when you tick one. For a walled one, ticking shows its notice, as above, and the zone is turned on only when you choose *Turn on*.
 
@@ -479,6 +482,12 @@ If the Mac is off or asleep, you see the assistant's own error, not a sentence f
 ## What is not verified yet
 
 - **Correcting a note from a phone.** The tests make, change and settle drafts through the service's own tools. Nobody has yet said "correct that note" on a real phone, or counted how many times the assistant's app asks.
+- **Giving a session work, with the real Claude Code.** The tests use a stand-in for it, and none of them calls the real one. These points are for the first try on a real Mac:
+  - The help of the Claude Code you have names every option that Garrick needs. If one is missing, no session starts and the answer says which.
+  - An action that your own Claude Code settings allow still waits for your yes.
+  - Garrick's own hook runs before Claude Code asks, and Claude Code runs a changed command as Garrick changed it.
+  - The next prompt goes on in the same conversation, your skills load, and a command after a `cd` you said yes to starts in the zone's folder again.
+  - The message on a real phone shows the whole action, and a reply of *yes* there releases it.
 
 ## Known limits
 

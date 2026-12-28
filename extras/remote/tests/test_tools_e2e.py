@@ -498,7 +498,7 @@ class ASession(RealTools):
         tr, root = mod("tools/session_start").records(), self.state.home()
         sid = "0123456789abcdef"
         tr.of(root, sid).mkdir()
-        tr.keep(root, tr.folder(root) / (sid + ".json"), {"id": sid, "grant": tr.ss.who(gid), "ws": str(self.ws), "zone": "Home", "marker": "", "name": "Home", "created": time.time(),
+        tr.keep(root, tr.folder(root) / (sid + ".json"), {"id": sid, "grant": tr.ss.who(gid), "ws": str(self.ws), "zone": "Home", "marker": mod("context").zone_marker(self.ws, "Home"), "name": "Home", "created": time.time(),
                                                           "used": time.time(), "turns": 0, "opened": False, "conversation": "x"})
         work(False)
         self.assertEqual(["session_cancel", "session_end", "session_list", "session_read", "session_status"], self.listed(token))     # one is open: it can be seen and ended

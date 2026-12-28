@@ -174,6 +174,7 @@ class TurnsCase(support.ToolsCase):
         self.s = self.session(writable=("Work", "Knowledge", "docs"))
         self.connect("grant-one")
         self.switch(True)
+        mod("state").set_status("on")
 
     def git(self, *a):
         return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-C", str(self.zone)] + list(a), capture_output=True, text=True, check=True).stdout

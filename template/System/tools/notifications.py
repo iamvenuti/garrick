@@ -146,6 +146,8 @@ EVENTS = (
     ("job-idle", "Job idle", "A job has run cleanly but done nothing for days"),
     ("desk", "Desk", "The cmux desk starting the day or shutting down"),
     ("release", "A newer Garrick is out", "The release check found a newer Garrick; sent once for each release"),
+    ("home-server", "Home server", "On a laptop copy: no sign of the home server for longer than the limit, once a day, and its return. "
+                                   "Follows the job-failed row"),
 )
 EVENT_NAMES = tuple(e[0] for e in EVENTS)
 LABELS = {e[0]: e[1] for e in EVENTS}
@@ -156,7 +158,7 @@ TELL = (("needs-you", "a session needs me"), ("finished", "a long task finishes"
         ("job-failed", "a scheduled job fails or recovers"), ("release", "a newer Garrick is out"))
 TELL_NAMES = tuple(e for e, _ in TELL)
 # An event with no row of its own is sent by the row of another: a session waiting is a session that needs you.
-FOLDED = {"waiting": "needs-you", "morning-brief": "todo-summary"}
+FOLDED = {"waiting": "needs-you", "morning-brief": "todo-summary", "home-server": "job-failed"}
 # The folded events an older page may still send in `tell`: read, never written. A newer folded event is refused.
 OLDER_ROWS = ("waiting",)
 # A row an older settings file filled under another name: the value that name had.
@@ -165,7 +167,9 @@ FOLLOW = ("job-idle", "desk")                    # sent while any of TELL is on
 QUIET_CHOICES = ("send", "hold", "drop")
 QUIET = {"needs-you": "send", "finished": "drop", "waiting": "send", "todo-refreshed": "hold", "todo-summary": "hold",
          "context-summary": "hold", "job-failed": "hold", "job-idle": "hold", "desk": "send", "release": "hold",
-         "morning-brief": "hold"}
+         "morning-brief": "hold",
+         # Not held: a laptop copy only receives, and server_sign.py asks again each hour until it goes.
+         "home-server": "drop"}
 # job.py's kinds, as GARRICK_NOTIFY_KIND has always carried them, and the event each is.
 KINDS = {"failed": "job-failed", "recovered": "job-failed", "message": "job-failed", "idle": "job-idle",
          "digest": "todo-summary", "refreshed": "todo-refreshed"}

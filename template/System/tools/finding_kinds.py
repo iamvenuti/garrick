@@ -139,6 +139,7 @@ SHAPES: List[Tuple[str, "re.Pattern", Row]] = [(check, re.compile(text), Row(*ro
     ("links", r"^line \d+ writes an `obsidian://` link", (SCRIPT, "holds a link that opens Obsidian whatever app you chose", "Garrick cannot tell which file it leads to.")),
     ("links", r"^names `.+` as code; write it as a wikilink", (SCRIPT, "names another note as code, not as a link", "Garrick cannot tell which note is meant.")),
     ("machines", r"sync conflict cop", (QUESTION, "holds a file that two computers changed at once", "Only you can say which copy is right.")),
+    ("machines", r"Look at the server first, then at the sync|whether the home server runs", (CLOSED, "has no fresh sign of the home server, or none it can read", "Garrick cannot reach the home server from here. Look at the server, then at the sync.")),
     ("meetings", r"^its body is \d+ words, over the \d+ of `meeting-max-words`", (CLOSED, "is a meeting page that is longer than usual", "Shortening it is a judgment about what was said, so Garrick leaves it to you.")),
     ("meetings", r"^file name should be", (CLOSED, "is a meeting page with a name Garrick does not expect", "A new name could break links from other pages.")),
     ("meetings", r"^`[\w-]+` is .+, should be a date written YYYY-MM-DD$", (CLOSED, "is a meeting page with a date Garrick cannot read", YOURS)),

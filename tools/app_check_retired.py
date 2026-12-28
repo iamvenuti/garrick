@@ -125,7 +125,8 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = ["Settings, Remote access has the same row for every zone, open and walled",      # voice-01100 (#1014)
+ADDED = ["D1: an old sign of the home server is one row until a new one comes",      # daily-01110 (#931)
+         "Settings, Remote access has the same row for every zone, open and walled",      # voice-01100 (#1014)
          "Settings, Remote access shows a connection's switches, and a reader",      # voice-01100 (#1014)
          "Settings, Remote access draws an older extra as it was",      # voice-01100 (#1014)
          "a stale Explore waits until Explore is next seen",      # check-01070 (#938)

@@ -372,6 +372,21 @@ def question_needs(ws: Path, today: dt.date, model: Optional[dict] = None) -> Li
     return out
 
 
+def server_said(ws: Path, now: dt.datetime) -> str:
+    """On a laptop copy, the words for a home server that left no sign of life for longer than the limit (#931), by the workspace's
+    server_sign.py, as check.py and the notice say them; "" on any other computer, for any other state, and on any fault."""
+    src = ws / "System" / "tools" / "server_sign.py"
+    try:
+        if not src.is_file():
+            return ""
+        spec = importlib.util.spec_from_file_location("garrick_status_server_sign", str(src))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.said(mod.read(ws, now), now)
+    except Exception:
+        return ""
+
+
 def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: Optional[dict], IB, R: List[dict], link: "Links") -> Tuple[List[tuple], Dict[str, dict]]:
     """What needs attention, worst first: the attention list (level, line, link) and what the Overview's rows know of each line beyond its
     text (#559), by that text. Moved out of build() (0.96.0, P6a) so the read helper builds *Waiting on you now* with the page's own code:
@@ -397,6 +412,10 @@ def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: O
             line = "%s: %s" % (j["name"], j["status"])
             attn.append(("critical", line, "#jobs"))
             detail[line] = job_need(j)
+    server = server_said(ws, now)
+    if server:
+        attn.append(("warning", server, "#checks"))         # amber: the server may run and the sync have stopped
+        detail[server] = {"label": "See the check"}
     if L:
         stopped: Dict[str, int] = {}          # one line per job, however many calls it lost
         capped_ask: Dict[str, int] = {}       # and one per cap of Ask's own, named (#294)

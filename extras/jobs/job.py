@@ -94,6 +94,12 @@ of several steps, as the nightly job is, writes them to GARRICK_STEPS_FILE
 (agent.report_steps): they go into the heartbeat as `steps`, and the reason a
 failed run gives names the steps that failed.
 
+On a home server (System/tools/machine.py), the end of `gr-nightly` or
+`gr-backup`, whatever its exit, also leaves a sign of life for the laptop
+copy (#931): System/tools/server_sign.py writes the server's name, the time
+and the job's name to System/generated/server-sign.json. One that could not
+be written costs a line in the log, and changes nothing else.
+
 What the status page reads, all in the jobs folder:
 
     <name>.heartbeat.json  the last run: job, started, finished, finished_ts,
@@ -628,6 +634,34 @@ def machine_role() -> str:
         except Exception:
             continue
     return "solo"
+
+
+def leave_sign(name: str, cwd: Path, log) -> None:
+    """The home server's sign of life (#931), after a run of the nightly job or the backup, whatever its exit. server_sign.py, in
+    the workspace this file is installed in, else GARRICK_WORKSPACE's, else the folder the job runs in, decides whether this
+    computer and this job leave one. A failure is a line in the log, and nothing else."""
+    name = getattr(agent, "RENAMED", {}).get(name, name)
+    if name not in ("gr-nightly", "gr-backup"):
+        return
+    try:
+        places = [Path(__file__).resolve().parent.parent.parent, cwd]
+        if os.environ.get("GARRICK_WORKSPACE"):
+            places.insert(1, Path(os.environ["GARRICK_WORKSPACE"]).expanduser())
+        for ws in places:
+            src = ws / "System" / "tools" / "server_sign.py"
+            if not src.is_file():
+                continue
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("garrick_server_sign", str(src))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mod.write(ws, name)
+            return
+    except Exception as exc:         # a sign never costs the run
+        try:
+            log.write("job: the home server's sign of life was not written: %s\n" % type(exc).__name__)
+        except (OSError, ValueError):
+            pass
 
 
 def notify(kind: str, title: str, message: str, log=None, job: str = "", code: Optional[int] = None,
@@ -1254,6 +1288,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     if cause == "timeout":
                         log.write("job: stopped by the watchdog after %ds\n" % args.timeout)
             except Stopped as stop:
+                leave_sign(name, cwd, log)
                 return stopped(stop.signum, name, start, log, beat, alert_state, bool(args.agent), renamed, title)
             hold_signals()
             now = time.time()
@@ -1294,6 +1329,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 log.write("job: %s exited 0 and recorded no assistant call. Fine if it had nothing to ask; "
                           "otherwise it runs claude or codex around agent.py, where no cap or deny profile "
                           "holds it, and job.py check-scripts finds the line.\n" % name)
+            leave_sign(name, cwd, log)
             log.write("===== %s  %s  exit %d  (%ds)%s =====\n\n"
                       % (stamp(now), name, code, seconds, "  quiet" if is_quiet else ""))
             write_json(beat, {"job": name, "started": stamp(start), "finished": stamp(now),

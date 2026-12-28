@@ -160,10 +160,12 @@ def register(server, session_for, on_read=None):
 
     if "owed" in served:
         @add("owed", READ, "What the owner owes or waits on: the Todo lines and the threads' next actions. Period is a date, "
-                           "today, tomorrow, this week or this month." + common.NEEDS_HANDLE)
+                           "today, tomorrow, this week or this month. Always name `kind`: `todos` when the owner asks for their to-dos (the Todo "
+                           "list's lines only), `next_actions` only when they ask for next actions (the threads' own rows), `both` when they "
+                           "ask for all they owe or wait on. A to-do line is ticked with `todo-done`, giving its words as `line`." + common.NEEDS_HANDLE)
         async def owed(ctx: Context, period: str | None = None, party: str | None = None, waiting: bool | None = None,
-                       handle: str | None = None) -> dict:
-            return await run(ctx, "owed", handle, lambda s: reads.Reads(s).owed(period, party, waiting))
+                       kind: str | None = None, handle: str | None = None) -> dict:
+            return await run(ctx, "owed", handle, lambda s: reads.Reads(s).owed(period, party, waiting, kind))
 
     if "browse" in served:
         @add("browse", READ, "What there is, by name, when the owner does not know the words to look for. With no `place`: the projects of the chat's zone, "

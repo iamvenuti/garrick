@@ -18,7 +18,7 @@ from unittest import mock
 
 import tools_support as support  # noqa: E402  (it puts the extra and the repository's tests on the path)
 from remote_fixture import mod  # noqa: E402
-from tools import common, session_start as ss  # noqa: E402
+from tools import common, session_start as ss, session_state  # noqa: E402
 
 STAND_IN = r'''#!%s
 import json, os, signal, sys, time
@@ -42,7 +42,7 @@ if how in ("stays", "stubborn"):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
 os.makedirs(home + "/.claude/sessions", exist_ok=True)
 mine = home + "/.claude/sessions/%%d.json" %% os.getpid()
-json.dump({"pid": os.getpid(), "startedAt": int(time.time() * 1000) - (9000000 if how == "left-over" else 0), "bridgeSessionId": None if how == "no-control" else "session_0123456789abcdefABCD%%04d" %% (os.getpid() %% 10000)}, open(mine, "w"))
+json.dump({"pid": os.getpid(), "sessionId": "00000000-0000-4000-8000-%%012d" %% os.getpid(), "startedAt": int(time.time() * 1000) - (9000000 if how == "left-over" else 0), "bridgeSessionId": None if how == "no-control" else "session_0123456789abcdefABCD%%04d" %% (os.getpid() %% 10000)}, open(mine, "w"))
 if how != "stays":
     print("ready")
 while not os.path.exists(home + "/leave"):
@@ -687,14 +687,16 @@ class TestTheTools(Case):
     def test_a_call_gives_the_names_a_confirmation_and_an_id_and_nothing_else(self):
         listed = {t.name: t for t in self.run_(self.server.list_tools())}
         self.assertEqual({"session_preview": {"zone", "project", "thread", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "handle"},
-                          "session_list": {"handle"}, "session_end": {"session", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
+                          "session_list": {"handle"}, "session_end": {"session", "handle"},
+                          "session_status": {"session", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
         self.assertEqual(sorted(self.names), sorted(listed))
         for name, t in listed.items():
-            self.assertEqual(name == "session_list", t.annotations.read_only_hint, name)
+            self.assertEqual(name in ("session_list", "session_status"), t.annotations.read_only_hint, name)
             for claim in ("owner agreed", "said yes", "approved", "approval", "consent", "garrick knows"):
                 self.assertNotIn(claim, t.description.lower(), name)
         self.assertIn("cannot check that", listed["session_start"].description)
-        self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True)},
+        self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True),
+                          "session_status": (False, True)},
                          {n: (t.annotations.destructive_hint, t.annotations.idempotent_hint) for n, t in listed.items()})
 
     def test_a_session_from_the_preview_to_the_end_and_no_log_line_names_it_or_its_link(self):
@@ -712,6 +714,176 @@ class TestTheTools(Case):
         self.assertIn("outcome=refused", text)
         for secret in (on["link"], on["link"].rsplit("/", 1)[1], on["session"], shown["confirmation"], str(self.root)):
             self.assertNotIn(secret, text)
+
+
+def line(kind, content=None, at="2026-12-28T10:00:00.000Z", **more):
+    d = {"type": kind, "timestamp": at, **more}
+    if content is not None:
+        d["message"] = {"role": kind, "content": content}
+    return d
+
+
+def call(tool, ident, **inp):
+    return line("assistant", [{"type": "tool_use", "id": ident, "name": tool, "input": inp}])
+
+
+def answered(ident, at="2026-12-28T10:01:00.000Z"):
+    return line("user", [{"type": "tool_result", "tool_use_id": ident, "content": "SECRETRESULT"}], at=at)
+
+
+DONE_READ = [line("user", "SECRETPROMPT"), call("Read", "a", file_path="/SECRETPATH/notes.md"), answered("a")]
+
+
+class TestWhatASessionIsDoing(Case):
+    """`session_status` (#1034): the session's own transcript, by the id Claude Code keeps for its process; the wait first; names of tools only."""
+
+    def setUp(self):
+        super().setUp()
+        self.on = self.go("Work")
+        self.sid = self.on["session"]
+        pid = self.calls()[0]["pid"]
+        self.pidfile = self.home / ".claude" / "sessions" / ("%d.json" % pid)
+        self.conversation = json.loads(self.pidfile.read_text())["sessionId"]
+        self.folder = self.home / ".claude" / "projects" / "-some-folder"
+        self.folder.mkdir(parents=True)
+        self.transcript = self.folder / (self.conversation + ".jsonl")
+
+    def write(self, records, path=None):
+        (path or self.transcript).write_text("".join(json.dumps(r) + "\n" for r in records))
+
+    def status(self, session=None, s=None):
+        return session_state.answer(s or self.s, session)
+
+    def hook(self, where=None, event="Notification"):
+        """The settings the session reads, with the waiting hook."""
+        script = self.home / "hooks" / "waiting_hook.py"
+        script.parent.mkdir(exist_ok=True)
+        script.write_text("")
+        settings = where or self.home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps({"hooks": {event: [{"hooks": [{"type": "command", "command": "/usr/bin/python3 %s" % script}]}]},
+                                        "env": {"SECRETKEY": "SECRETVALUE"}}))
+
+    def marker(self, tool="Bash"):
+        folder = self.home / ".garrick-waiting"
+        folder.mkdir(exist_ok=True)
+        (folder / (self.conversation + ".json")).write_text(json.dumps(
+            {"session": self.conversation, "kind": "permission_prompt", "tool": tool, "since": time.time() + 1}))
+
+    def test_a_permission_prompt_comes_first_and_the_last_thing_done_after_it(self):
+        self.hook()
+        self.write(DONE_READ + [call("Bash", "b", command="rm SECRETCOMMAND")])
+        self.marker()
+        got = self.status()
+        self.assertEqual(("waiting", "an approval for Bash", self.sid, self.on["name"]),
+                         (got["state"], got["waiting_for"], got["session"], got["name"]), got)
+        self.assertTrue(got["say"].startswith("It waits for you: an approval for Bash, since "), got["say"])
+        self.assertIn("Answer it in the Claude app or at the Mac.", got["say"])
+        self.assertIn("The last thing done was Read, at ", got["say"])
+        self.assertEqual("Read", got["last"]["tool"])
+        self.assertTrue(got["sees_permission_prompts"])
+        self.assertNotIn("may not see", got["say"])
+        self.assertNotIn("SECRET", json.dumps(got))
+
+    def test_a_question_waits_without_the_hook_and_says_that_a_prompt_may_not_be_seen(self):
+        self.write(DONE_READ + [call("AskUserQuestion", "q", questions=[{"question": "SECRETQUESTION?"}])])
+        got = self.status()
+        self.assertEqual(("waiting", "a question", False), (got["state"], got["waiting_for"], got["sees_permission_prompts"]), got)
+        self.assertNotIn("SECRET", json.dumps(got))
+
+    def test_working_and_idle(self):
+        self.hook()
+        self.write(DONE_READ + [call("Edit", "e", file_path="SECRETPATH")])
+        got = self.status()
+        self.assertEqual(("working", "Read"), (got["state"], got["last"]["tool"]), got)
+        self.write(DONE_READ + [line("system", subtype="turn_duration")])
+        got = self.status()
+        self.assertEqual("idle", got["state"], got)
+        self.assertIn("It is idle", got["say"])
+
+    def test_without_the_hook_the_answer_says_it_may_not_see_a_prompt(self):
+        self.write(DONE_READ)
+        got = self.status()
+        self.assertEqual(("working", False), (got["state"], got["sees_permission_prompts"]), got)
+        self.assertIn("may not see a permission prompt", got["say"])
+        self.hook(event="PostToolUse")                                     # the hook, but not at a notification
+        self.assertFalse(self.status()["sees_permission_prompts"])
+        self.hook(where=self.root / "Zones" / "Work" / ".claude" / "settings.local.json")
+        self.assertTrue(self.status()["sees_permission_prompts"])
+        (self.home / ".claude" / "settings.json").write_text("{broken")
+        self.assertFalse(self.status()["sees_permission_prompts"])
+
+    def test_the_name_of_a_connectors_tool_is_not_said(self):
+        self.hook()
+        self.write([line("user", "x"), call("mcp__claude_ai_SECRETMAIL__send", "m"), answered("m"), call("Bash", "b")])
+        self.marker("SECRETMAIL")
+        got = self.status()
+        self.assertEqual(("an approval for a tool", "a connector's tool"), (got["waiting_for"], got["last"]["tool"]), got)
+        self.assertNotIn("SECRET", json.dumps(got))
+
+    def test_in_doubt_it_cannot_tell(self):
+        self.hook()
+        cannot = lambda why: self.assertEqual("cannot_tell", self.status()["state"], why)
+        cannot("no transcript yet")
+        self.write([{"type": "attachment"}])
+        cannot("nothing that says a state")
+        self.transcript.write_text("not JSON\n")
+        cannot("not JSON")
+        real = self.folder / "elsewhere.jsonl"
+        self.write(DONE_READ, real)
+        self.transcript.unlink()
+        self.transcript.symlink_to(real)
+        cannot("a link")
+        self.transcript.unlink()
+        self.write(DONE_READ)
+        self.assertEqual("working", self.status()["state"])
+        kept = self.pidfile.read_text()
+        self.pidfile.write_text(json.dumps(dict(json.loads(kept), sessionId="11111111-1111-4111-8111-111111111111")))        # /clear
+        cannot("the process is in another conversation now, with no transcript: never the one before")
+        self.pidfile.write_text(json.dumps({k: v for k, v in json.loads(kept).items() if k != "sessionId"}))
+        cannot("no id kept")
+        self.pidfile.write_text(json.dumps(dict(json.loads(kept), startedAt=1000)))
+        cannot("a file left by an earlier process")
+
+    def test_an_ended_one_and_one_of_another_connection_or_zone_are_not_told_apart(self):
+        self.write(DONE_READ)
+        other = self.session(writable=("Work",), grant_id="grant-two")
+        ss.allow("grant-two", True)
+        wrong = self.session(writable=("Personal",))
+        unknown = self.status("0" * 16)
+        for got in (self.status(self.sid, other), self.status(self.sid, wrong)):
+            self.assertEqual(unknown, got)
+            self.assertTrue(common.is_refusal(got), got)
+        self.assertEqual("no_session", self.status(s=other)["error"])
+        (ss.folder() / (self.sid + ".end")).touch()
+        self.ended(self.sid)
+        self.assertEqual(unknown, self.status(self.sid))
+
+    def test_a_session_told_to_end_is_said_to_end_and_the_switch_off_still_answers(self):
+        self.write(DONE_READ)
+        ss.allow(self.s.grant_id, False)
+        self.assertEqual("working", self.status()["state"])
+        with mock.patch.object(session_state, "state_of_process", return_value="ending"):
+            self.assertEqual(("ended", "It has been told to end."), (self.status()["state"], self.status()["say"]))
+
+    def test_with_several_open_and_none_named_it_asks_which_by_name(self):
+        second = self.go("Work", *self.place())
+        got = self.status()
+        self.assertEqual("which_session", got["error"], got)
+        for one in (self.on, second):
+            self.assertIn("\u201c%s\u201d (%s)" % (one["name"], one["session"]), got["say"])
+        self.assertEqual("cannot_tell", self.status(second["session"])["state"])
+
+    def test_it_changes_nothing(self):
+        self.hook()
+        self.write(DONE_READ + [call("Bash", "b")])
+        self.marker()
+        def every():
+            return {str(p): (p.stat().st_mtime_ns, p.read_bytes()) for base in (self.home / ".claude", self.home / ".garrick-waiting",
+                    ss.folder()) for p in base.rglob("*") if p.is_file()}
+        before = every()
+        self.assertEqual("waiting", self.status()["state"])
+        self.assertEqual(before, every())
 
 
 class TestTheSwitch(Case):

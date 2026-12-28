@@ -99,6 +99,35 @@ class SavesCase(WritesCase):
         return dict({k: v for k, v in again.items() if k not in ("handle", "repeated")}, say=again["say"][:words.start()])
 
 
+class TestALinkedNotesFolder(SavesCase):
+    """A thread whose `Notes` leads somewhere else: the refusal names the thread, never a folder of this Mac (#1035's neighbour, C3)."""
+
+    def refused(self, make):
+        notes = self.work / "Acme Review" / "Threads" / "Pricing" / "Notes"
+        make(notes)
+        before = self.tree()
+        got = self.saved([{"verb": "note-add", "project": "Acme Review", "thread": "Pricing", "text": "LINKMARK words"}])
+        self.assertNotEqual("saved", got.get("state"), got)
+        said = json.dumps(got)
+        self.assertNotIn(str(self.root), said)
+        self.assertNotIn(str(Path(self._tmp.name)), said)
+        self.assertEqual(before, self.tree())
+        return said
+
+    def test_a_link_out_of_the_thread_names_the_thread(self):
+        away = Path(self._tmp.name) / "away"
+        away.mkdir()
+        said = self.refused(lambda notes: notes.symlink_to(away))
+        self.assertIn("Pricing", said)
+        self.assertIn("Notes folder", said)
+        self.assertEqual([], list(away.iterdir()))
+
+    def test_a_link_to_nothing_and_a_file_in_its_place_name_no_folder(self):
+        for make in (lambda notes: notes.symlink_to(Path(self._tmp.name) / "nothing"), lambda notes: notes.write_text("x")):
+            self.refused(make)
+            (self.work / "Acme Review" / "Threads" / "Pricing" / "Notes").unlink()
+
+
 class TestOneCall(SavesCase):
     def test_a_note_is_saved_in_one_write_call_with_the_receipt_status_gives(self):
         got = self.saved(FOUR[:1])

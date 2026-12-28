@@ -1264,6 +1264,12 @@ def note_add(ws: Path, req: dict) -> str:
             done = it.add_note(ws, place, text, title, via=via, mark=mark)
         except (it.Refusal, FileExistsError, OSError) as e:
             raise Refused(str(e) if isinstance(e, it.Refusal) else "the note could not be written")
+        except Exception as e:
+            if type(e).__name__ != "OffCourse":          # garrick_lib's, whose text is a full path
+                raise
+            raise Refused("the note could not be written: a folder or a file for %s is a link that leads elsewhere" % place["said"]
+                          if Path(getattr(e, "link", "")).name != "Notes" else
+                          "the note could not be written: the Notes folder of %s is a link that leads elsewhere" % place["said"])
         made = [(done["note"], None)]
         if done["todo_file"] is not None:
             made.append((done["todo_file"], done["before"]))

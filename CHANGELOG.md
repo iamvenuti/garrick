@@ -4,6 +4,25 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+If you keep your workspace on a home server and a laptop, the laptop now tells you when it has had no sign of the server for more than a day. The rest of this release repairs remote access: which files it lets in, where an upload goes, and names in other capitals.
+
+**What to do once, after the update.** Nothing, if you work on one computer. With a home server and a laptop, update the server. The laptop starts to watch after the server's next nightly job or backup has ended and the sync has brought the first sign.
+
+### Added
+
+- A laptop copy says "No sign of the home server since" and the time, once the last sign is more than 26 hours old (#931). You see it in *Waiting on you now*, in `check.py`, and as a notice: one at first, one a day after that, and one when the server is back. The Garrick app sends the notice, so with the app closed none comes until you open it. A sync that has stopped looks the same from the laptop, so look at the server first and then at the sync. For a planned stop you can silence it until a day you choose, and you can change the 26 hours. [One workspace on more than one machine](docs/machines.md#when-the-home-server-goes-quiet) has both commands.
+
+### Changed
+
+- A file sent through an upload link goes to the folder the link named (#1027). If that folder is gone or was replaced by the time the file arrives, nothing is saved, and the page says why. Before, the file could land in another folder of the same project.
+- The check on files from a chat refuses more ways of writing a path to a disk, a share or the web, in a workbook's formula and in a CSV (#1026). No program is known to follow the forms it missed before.
+
+### Fixed
+
+- Remote access no longer refuses some harmless files (#1025): a workbook made with openpyxl that has a link to one of its own sheets, a cell that links to a table, and a CSV line of plain words that opens with a hyphen.
+- You can name a project or a thread in any capitals in a remote chat, and the note goes to the right one (#1029). Before, the save failed with an error from git and left a file staged. If two names differ only in their capitals, the chat asks which one you mean.
+- A connection that still holds two walled zones from Garrick 0.99.0 or earlier reaches neither of them until you turn one on again. For a moment, while the list of zones was being saved, it could seem to hold one (#1028).
+
 ## [0.110.0] - 2026-12-27
 
 A chat on your phone now chooses its zone first, and no zone is in a connection unless you turned it on. Files can go in and out of a chat, both wikis can be browsed by name, and "what did you really change?" is answered from Garrick's own record.

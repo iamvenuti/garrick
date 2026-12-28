@@ -206,8 +206,6 @@ def _from_before(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> Lis
     for zone, entry in (grant.get("zones") or {}).items():
         if not isinstance(entry, dict) or entry.get("several") is True or not (entry.get("read") or entry.get("write")) or not marker_of(entry):
             continue
-        if zone in known and known[zone] and was_open(entry):
-            continue
         now = zone_marker(ws, zone)
         if entry_holds(ws, zone, entry) if now else zone not in known or not no_folder(ws, zone):
             out.append(zone)

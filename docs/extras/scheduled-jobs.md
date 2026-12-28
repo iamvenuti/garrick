@@ -315,6 +315,8 @@ For people who change Garrick's code, this text is in [What the Garrick App read
 
 ## On more than one machine
 
+On a home server, `job.py` writes a sign of life when the nightly job or the backup ends, whatever its result, and a laptop copy says when the last one is too old: [When the home server goes quiet](../machines.md#when-the-home-server-goes-quiet).
+
 The jobs run on the one machine that holds the workspace. On a machine whose role is `roaming` ([One workspace on more than one machine](../machines.md)), `job.py` refuses to run a job and says so, and `check.py` reports an error for a Garrick agent that is loaded there. Load the agents on the server only, and never on a laptop that keeps a copy.
 
 ## See them on one page

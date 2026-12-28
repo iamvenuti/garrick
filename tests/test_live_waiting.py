@@ -171,6 +171,19 @@ class Badges(Seeded):
             self.reads.attention = saved
         self.assertTrue(all("b" not in t for t in doc["tabs"]), doc["tabs"])
 
+    def test_the_home_servers_row_marks_no_other_tab(self):
+        """D1 (#931): the row stands on the Overview with its own words. With no question in Context the Status tab counts the Checks card's
+        troubles, and that card shows none for it: a badge there would lead to nothing."""
+        words = "No sign of the home server since Fri 20 Nov at 09:00"
+        status = self.reads
+        had = status.attention.__globals__["server_said"]
+        self.addCleanup(status.attention.__globals__.__setitem__, "server_said", had)
+        status.attention.__globals__["server_said"] = lambda ws, now: words
+        attn, detail = status.attention(self.ws, NOW, None, [], None, [], [], status.Links(self.ws))
+        self.assertIn(words, [t for _, t, _ in attn])
+        self.builder.trouble = lambda *a: (attn, detail, [], None)
+        self.assertNotIn("status", self.builder.badges(status, NOW, None, None, None, [], False))
+
 
 if __name__ == "__main__":
     unittest.main()

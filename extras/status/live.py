@@ -135,6 +135,7 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
 | The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs`, `waiting`, `settings`, `work` |
+| The home server's sign of life (#931) | `System/generated/server-sign.json`, watched by that name: the sync brings it to a laptop copy | `waiting`, `tabs` |
 | Explore's page | `System/generated/explore.html`, watched by that name | `explore` |
 | Jobs, their runs | The jobs folder, outside the workspace, except the app's own `garrick-app-menu.json` | `jobs`, `menu`, `inbox`, `waiting`, plus `work` for `effort.jsonl` |
 | Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
@@ -211,7 +212,8 @@ CHECK_NAME = ("System", "generated", "status.check.json")
 INBOX_NAME = ("System", "generated", "status-inbox.json")       # the last background run of Process the Inbox: watched by name (0.90.0)
 EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which explore.py writes: watched by name (0.95.0, P5)
 STEPS_NAME = ("System", "generated", "first-steps.json")            # what was recorded of the first steps (#959): watched by name
-KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME, STEPS_NAME)
+SIGN_NAME = ("System", "generated", "server-sign.json")            # the home server's sign of life, which the sync brings to a laptop copy (#931): watched by name
+KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME, STEPS_NAME, SIGN_NAME)
 # What the Context queue is made of besides notes and the kept check (0.92.0, C1): the page's own files of what is put off, what the night
 # could not work in and what it tidied, and the Nurture records, a file a day. Watched by name, or by the folder, and read by `context` alone.
 QUEUE_NAMES = (("System", "generated", "status-later.json"), ("System", "generated", "status-answers.json"), ("System", "generated", "status-tidy.json"))
@@ -994,6 +996,8 @@ class Classifier:
             return {"inbox", "waiting"}
         if rel == EXPLORE_NAME:
             return {"explore"}
+        if rel == SIGN_NAME:
+            return {"waiting", "tabs"}
         if rel == STEPS_NAME:
             return {"work"}
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:

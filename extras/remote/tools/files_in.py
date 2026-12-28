@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import common, file_check, file_links, file_reach, file_text, files, reads, run_op, saves, writes
+from . import common, file_check, file_links, file_reach, file_text, files, reads, run_op, saves, true_name, writes
 
 sys.dont_write_bytecode = True
 
@@ -104,7 +104,10 @@ class Coming:
         bits = full.split("/")[1:]
         if not bits:
             return None, None, "", common.said(files.NAME_ONE)
-        return zone, [bits[0]] if len(bits) == 1 else [bits[0], "Threads", bits[1]], full, None
+        project, thread, why = true_name.place(self.w.ws / "Zones" / zone, *bits)
+        if why:
+            return None, None, "", common.said(why)
+        return zone, [project, "Threads", thread] if thread else [project], "/".join(x for x in (zone, project, thread) if x), None
 
     def checked(self, path, name) -> dict:
         """What file_check.py says of a file that stands at `path`."""
@@ -220,14 +223,17 @@ class Coming:
                 return writes.say("not_saved", why + " No page was made.")
         try:
             walk, fd = file_text.way_in(str(self.w.ws), zone, parts)
-            os.close(fd)
+            try:
+                named = {"at": list(walk.place), "is": file_text.what_it_is(fd)}        # the save goes to this folder or to none
+            finally:
+                os.close(fd)
         except (file_text.Gone, OSError):
             return writes.say("not_saved", GONE_FOLDER)
         folder = file_text.folder_said(walk.place)
         links = file_links.LINKS
         if not links.base:
             return common.refusal("not_available", NO_ADDRESS)
-        link = file_links.Link(file_links.IN, self.session, zone, self.session.new_handle(), place=parts)
+        link = file_links.Link(file_links.IN, self.session, zone, self.session.new_handle(), place=parts, named=named)
         self.store.tidy()
         with self.store.locked(link.id):                            # the record first: a link that works always has one
             rec = self.w.record(link.id, VERB, zone, {"place": parts}, writes.payload_hash(VERB, zone, {"place": parts, "link": link.id}), {"would": "Save a file."})
@@ -275,8 +281,12 @@ class Coming:
             if not rec or rec.get("state") != "waiting":
                 put_away(op)
                 return file_reach.DENIED
+            if not link.what.get("named"):                          # a link that keeps no folder is a dead one
+                put_away(op)
+                ended(self.store, op, "refused", ENDED)
+                return ENDED
             rec.update(state="running", started=time.time(), receipt=None,
-                       file={"place": link.what["place"], "name": clean, "sha256": sha.hexdigest(), "size": size, "note": got.get("note", "")})
+                       file={"place": link.what["place"], "named": link.what["named"], "name": clean, "sha256": sha.hexdigest(), "size": size, "note": got.get("note", "")})
             self.store.write(op, rec)
             self.take(rec, path, link.handle)
         return ""

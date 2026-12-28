@@ -97,6 +97,31 @@ On the home server, the jobs run as they do on one computer, and `check.py` warn
 - **A laptop off the network for weeks.** It keeps working from its last copy, and every Todo action waits in the outbox. When the sync reaches the server again, the server applies the requests in order. A line that changed meanwhile is held, and the Todo tab asks.
 - **Changing a role later.** Use *Change…* again, on that computer only. The other computer keeps its own role. Changing a laptop copy to one computer lets its jobs run again as soon as their launchd agent is loaded. Garrick does not load one for you.
 
+### When the home server goes quiet
+
+If the home server stops, or the sync does, nothing on the laptop changes by itself, so the copy you read gets old. The laptop tells you.
+
+Each time the nightly job or the backup ends on the home server, `job.py` writes a small sign, `System/generated/server-sign.json`: the server's name, the time and the job. The sync brings it to the laptop. When the last sign is more than 26 hours old, the laptop says "No sign of the home server since" and the time, in three places:
+
+- a row in *Waiting on you now*, on the Overview;
+- one warning in `check.py`;
+- a notice: one when the limit is passed, one a day after that, and one when the server is back. It follows the switch *a scheduled job fails or recovers* in Settings, under *Notifications*. The Garrick App sends it, so with the app closed no notice comes until you open it.
+
+It does not say that the server is down: a sync that stopped looks the same from the laptop. Look at the server first, then at the sync.
+
+After a sleep, the row and the check show an old sign at once, until the sync has run and brought a newer one. Only the notice waits: the laptop has to be awake for 45 minutes and the sign still old. A laptop that is never awake that long gets the notice the third time it is awake with the same old sign, and not before 20 hours have passed.
+
+A sign that cannot be read, or that has a date still to come, says nothing about the server. `check.py` says so, and there is no row and no notice.
+
+For a planned stop, or another limit, run this on the laptop:
+
+```sh
+python3 System/tools/machine.py set --role roaming --server-silent-until 2027-01-05   # quiet until that day; none ends it
+python3 System/tools/machine.py set --role roaming --server-limit 48                  # hours; 26 if you set none
+```
+
+A laptop that never received a sign warns about nothing. That is also the case when the sync leaves out `System/generated/`, and on two computers that each commit and share no such folder.
+
 ## Two computers that both run sessions
 
 The setup above is for a laptop that only reads. If you work and commit on two computers, such as a desktop and a laptop that both hold their own clone, each one keeps its own record of your sessions: the assistant deletes its transcripts after 30 days by default, and only the computer where a session ran can read them.

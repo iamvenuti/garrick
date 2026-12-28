@@ -7383,6 +7383,28 @@ def two_night_jobs(ws: Workspace) -> List[Finding]:
                     "two jobs on this machine save the same sessions each night")]
 
 
+def server_quiet(ws: Workspace) -> List[Finding]:
+    """On a laptop copy, one warning when the home server left no sign of life for longer than the limit, or when its sign says nothing
+    (#931): server_sign.py's words, the same as the status page's and the notice's. It reads one small file."""
+    try:
+        import server_sign
+        sign = server_sign.read(ws.root)
+        old, unknown = server_sign.said(sign), server_sign.unknown(sign)
+        limit = server_sign.hours(sign["limit"]) if old else ""
+    except Exception:
+        return []
+    if old:
+        return [Finding(WARNING, "machines", "this machine",
+                        "%s, and this computer allows %s. The server may have stopped, or the sync between the two may have. Look at the "
+                        "server first, then at the sync. For a planned stop, silence this with `python3 System/tools/machine.py set "
+                        "--role roaming --server-silent-until YYYY-MM-DD`" % (old, limit), old)]
+    if unknown:
+        return [Finding(WARNING, "machines", "this machine",
+                        "%s, so nothing here says whether the home server runs. The next sign replaces it. If this stays, look at the "
+                        "clocks of the two computers and at the sync" % unknown, "the home server's last sign says nothing")]
+    return []
+
+
 def check_machines(ws: Workspace) -> List[Finding]:
     """What the machine's role asks of the workspace (#612). On `solo`, the default, only whether two jobs do the same
     work: no file is read but machine.json, and no other finding is made."""
@@ -7429,6 +7451,7 @@ def check_machines(ws: Workspace) -> List[Finding]:
                                "machines running one job commit twice into a folder a sync is writing. Unload it with "
                                "`launchctl bootout gui/$(id -u)/%s`" % (label, label),
                                "a scheduled job is loaded on a roaming machine"))
+        out += server_quiet(ws)
     recorded_here = record["workspace"]
     if recorded_here and os.path.realpath(recorded_here) != local:
         out.append(Finding(WARNING, "machines", "~/.config/garrick/machine.json",

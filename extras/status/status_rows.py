@@ -372,6 +372,26 @@ def question_needs(ws: Path, today: dt.date, model: Optional[dict] = None) -> Li
     return out
 
 
+def server_said(ws: Path, now: dt.datetime) -> str:
+    """On a laptop copy, the words for a home server that left no sign of life for longer than the limit (#931), by the workspace's
+    server_sign.py, as check.py and the notice say them; "" on any other computer, for any other state, and on any fault."""
+    src = ws / "System" / "tools" / "server_sign.py"
+    try:
+        if not src.is_file():
+            return ""
+        spec = importlib.util.spec_from_file_location("garrick_status_server_sign", str(src))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.said(mod.read(ws, now), now)
+    except Exception:
+        return ""
+
+
+# What to do about an old sign, under its row; finding_kinds.py says the same in Context's closed line.
+SERVER_TODO = ("The server may have stopped, or the sync may have. Look at the server first, then at the sync.",
+               "For a planned stop, ask your assistant to keep this quiet until a day you name.")
+
+
 def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: Optional[dict], IB, R: List[dict], link: "Links") -> Tuple[List[tuple], Dict[str, dict]]:
     """What needs attention, worst first: the attention list (level, line, link) and what the Overview's rows know of each line beyond its
     text (#559), by that text. Moved out of build() (0.96.0, P6a) so the read helper builds *Waiting on you now* with the page's own code:
@@ -397,6 +417,11 @@ def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: O
             line = "%s: %s" % (j["name"], j["status"])
             attn.append(("critical", line, "#jobs"))
             detail[line] = job_need(j)
+    server = server_said(ws, now)
+    if server:
+        attn.append(("warning", server, "#waiting-now"))    # amber: the server may run and the sync have stopped
+        # No link: the check's finding is in Context's closed line, which says that nothing needs the user. The row says what to do itself.
+        detail[server] = {"label": "", "parts": [{"kind": "note", "text": t} for t in SERVER_TODO]}
     if L:
         stopped: Dict[str, int] = {}          # one line per job, however many calls it lost
         capped_ask: Dict[str, int] = {}       # and one per cap of Ask's own, named (#294)
@@ -484,6 +509,7 @@ def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: O
 #             {"do": "request", "phrase", "folder", "label", "cls"}         hands a request to the assistant (the inbox row)
 #             {"do": "disabled", "label", "cls"}                            a button that waits
 #     PART    {"kind": "line", "row": a Todo line, "today"}  |  {"kind": "followup", "entry": a follow-up entry, "today"}
+#             {"kind": "note", "text"}                                      words under the row, in the app's main text colour
 NEED_LEVEL = {"critical": "crit", "warning": "warn", "late": "crit"}       # the icon's class each level draws with
 FOLLOW_SAY = {"chase": "Preparing the follow-up\u2026", "todo-done": "Ticking it\u2026", "todo-date": "Moving the day on\u2026"}
 
@@ -549,7 +575,9 @@ def button_said(b: dict, kind: str) -> Optional[dict]:
 
 
 def part_said(p: dict) -> dict:
-    """One part of a row: a late line (no button of its own) or a follow-up, with the buttons its state offers."""
+    """One part of a row: a note or a late line (no button of its own), or a follow-up, with the buttons its state offers."""
+    if p["kind"] == "note":
+        return {"kind": "note", "text": said(p["text"]), "buttons": []}
     if p["kind"] == "line":
         return {"kind": "line", "text": line_said(p["row"], p["today"]), "buttons": []}
     e, today = p["entry"], p["today"]
@@ -572,13 +600,16 @@ def part_said(p: dict) -> dict:
 def row_said(n: dict, zones=()) -> dict:
     """One thing that waits, as the app reads it: `kind`, `group` (broken or todo), `level` (the icon's class), `text`, `zone`, `late`,
     `nz` (the zone whose view shows it, "" for every view), `parts` and `buttons`: the row's own buttons first, then its links (one
-    for each inbox a row of several names, else the one to where the item lives, a lesser one when the row has buttons or parts)."""
+    for each inbox a row of several names, else the one to where the item lives, a lesser one when the row has buttons or parts; none
+    for a row with an empty `label`)."""
     kind = n.get("kind", "")
     zone = n.get("zone") or ""
     buttons = [x for x in (button_said(b, kind) for b in n.get("buttons") or []) if x is not None]
     links = n.get("links") or []
     if len(links) > 1:
         gos = [("Open the %s inbox" % name, href, True, "") for name, href in links]
+    elif not n["label"]:
+        gos = []                                  # a row that says all there is to say links nowhere
     else:
         gos = [(n["label"], n["href"], bool(n.get("buttons") or n.get("parts")), n.get("tz") or "")]
     for label, href, alt, tz in gos:

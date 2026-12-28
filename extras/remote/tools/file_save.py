@@ -45,6 +45,8 @@ from file_reach import DENIED, FULL, NOT_WRITTEN, OPEN  # noqa: E402
 
 TRIES = 200
 GONE_PLACE = "That place is not a folder of this zone any more, so nothing was saved."
+GONE_NAMED = "The folder that this link named is not there any more, so nothing was saved. Ask for a new link."
+OTHER_NAMED = "The folder that this link named was replaced by another one, so nothing was saved. Ask for a new link."
 LEFT_OUT = "That folder is left out of the zone's history, so nothing was saved there."
 BUSY_ZONE = "The zone is in the middle of a merge or another change to its history. Nothing was saved. Finish that at the Mac, then try again."
 NO_CHECK = "The zone's wall check would not run, so nothing was saved. Check the zone at the Mac."
@@ -107,7 +109,18 @@ class Save:
     # ------------------------------------------------------------ the folder
 
     def folder(self):
-        """(its Walk, the folder open)."""
+        """(its Walk, the folder open). For an upload page it is the one that the link named, and no other, whatever stands there by now."""
+        named = self.ask.get("named")
+        if named is not None:
+            try:
+                walk = file_text.Walk(str(self.ws), self.zone, named["at"], self.lib)
+                fd = walk.folder()
+            except file_text.Gone:
+                raise Stop(GONE_NAMED)
+            if file_text.what_it_is(fd) != named["is"]:
+                os.close(fd)
+                raise Stop(OTHER_NAMED)
+            return walk, fd
         try:
             return file_text.way_in(str(self.ws), self.zone, self.ask["place"], self.lib)
         except file_text.Gone:
@@ -247,6 +260,9 @@ class Save:
                 raise Stop(TOO_SLOW)
             if self.pa.WALL_IN.search(why) or run_op.wall_words(why):
                 raise Stop(self.pa.wall_refusal(self.ws) or run_op.WALL_SAYS)
+            other = getattr(self.pa, "OTHER_SPELLING", "")
+            if other and other in why:
+                raise Stop("Nothing was saved: %s." % other)
             raise Stop(self.pa.LOCK_REFUSAL if why.startswith(self.pa.LOCK_REFUSAL) else NOT_TAKEN)
         return commit
 

@@ -845,12 +845,28 @@ def reason(zone: Path, code, said: str) -> str:
         return lock_why(zone)
     if code is None:
         return said
+    if NOT_KNOWN in str(said):
+        return OTHER_SPELLING
+    if THROUGH_LINK in str(said):
+        return LINKED_FOLDER
     return (str(said).strip().splitlines() or ["git refused"])[-1]
+
+
+LITERAL = ":(literal)"
+NOT_KNOWN = "did not match any file(s) known to git"
+OTHER_SPELLING = ("the zone's history has that folder under a name with other capitals. "
+                  "Commit the folder's new name at the Mac, then try again")
+THROUGH_LINK = "is beyond a symbolic link"
+LINKED_FOLDER = "that project or thread is a link to another folder, and the zone's history takes nothing through a link. Name the folder itself"
 
 
 def unstage_after_lock(zone: Path, *rels) -> None:
     """Take `rels` out of the index again after a commit that did not happen. It waits for a lock three times as
-    long as a commit does, so a file is not left staged because the lock that stopped the commit was still held."""
+    long as a commit does, so a file is not left staged because the lock that stopped the commit was still held.
+    On a disk that ignores capitals, git stages a file under the name it knows the folder by, which can differ from the
+    folder's own in its capitals: there the capitals do not count here either, or the file would stay staged (#1029)."""
+    if git(zone, "config", "--type=bool", "core.ignorecase", timeout=10) == (0, "true\n"):
+        rels = [":(literal,icase)" + r[len(LITERAL):] if r.startswith(LITERAL) else r if r.startswith(":") else ":(literal,icase)" + r for r in rels]
     git(zone, "reset", "-q", "--", *rels, timeout=10, tries=LOCK_TRIES * 3)
 
 
@@ -1251,7 +1267,12 @@ def note_add(ws: Path, req: dict) -> str:
         made = [(done["note"], None)]
         if done["todo_file"] is not None:
             made.append((done["todo_file"], done["before"]))
-        commit_all(zone, made, ("%s: note in %s" % (zone.name, place["said"]))[:200], wall=wall_refusal(ws))
+        try:
+            commit_all(zone, made, ("%s: note in %s" % (zone.name, place["said"]))[:200], wall=wall_refusal(ws))
+        except Refused:
+            if done.get("new_folder"):
+                it.drop_empty(done["note"].parent)
+            raise
     return "Noted in %s.%s" % (place["said"], filed_actions(it, zone, place, done["todo"]))
 
 

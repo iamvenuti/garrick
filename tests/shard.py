@@ -266,6 +266,12 @@ for _key in ("extras/status/app/AppExplore.swift", "extras/status/app/AppOvervie
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppHead.swift", "extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift",
              "tests/test_overview_review.py", "docs/extras/status-page.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_review"]
+# daily-01110 (D1, #931): the home server's sign of life, its reader, and who says it.
+for _key in ("template/System/tools/server_sign.py", "template/System/tools/machine.py", "template/System/tools/check.py", "template/System/tools/notifications.py",
+             "template/System/tools/finding_kinds.py", "extras/jobs/job.py", "extras/status/duties.py", "extras/status/status_rows.py",
+             "extras/status/live.py", "tests/test_server_sign.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_server_sign"]
+TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_joins"]

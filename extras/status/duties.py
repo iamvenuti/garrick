@@ -14,6 +14,7 @@ The command line runs the three and never `tidy`: a call from a shell or a job i
 |---|---|---|---|
 | `outbox` | On a server, applies what each zone's outbox holds, through `page_action.py` with its lock, commit and wall check; on a roaming machine, turns a Todo tick made by hand into a queued request; on a solo machine, nothing (#612) | The Mac app asks the read helper at launch and at each page build; the nightly job through its page build | The zones' Todo files and outbox folders, as `outbox.py` does |
 | `check` | Runs the workspace's `check.py --json` (`--quick` where it has it) and keeps the result | The same | `System/generated/status.check.json`, beside the page and never committed |
+| `server` | On a laptop copy only: sends the notice that the home server left no sign of life for longer than its limit, once a day, and one when it is back (#931), by the workspace's `server_sign.py` and `notifications.py`. Never named: it goes with each run of `release`, which the app asks for at its start, at Refresh and each hour | The same | `server-sign.json` in the jobs folder, outside the workspace |
 | `release` | Starts `release.py latest --background` in a process of its own, only when the release notice is switched on and has not asked within its cadence | The same | `System/generated/garrick-release.json`, by `release.py`; the one duty that can reach the network, and only so |
 | `tidy` | Starts the tidy-ups Garrick may make itself (#763), in a process of their own, through `finding_queue.tidy_asked`: the long notes' older entries to history, one commit each with Undo | Only on a person's Refresh in the app (0.97.0, decision 5): the helper passes `asked`, and nothing else does. Never from the command line, the nightly job or a background process | What `finding_queue.py tidy` writes; no page |
 
@@ -49,6 +50,7 @@ from typing import Callable, Dict, Iterator, List, Optional
 HERE = Path(__file__).resolve().parent
 DUTIES = ("outbox", "check", "release")
 ASKED_ONLY = ("tidy",)                    # a duty only a person's Refresh starts (0.97.0, decision 5): never the command line or a job
+WITH_RELEASE = "server"                   # the duty that goes with each run of `release` on a laptop copy (#931), and is never named
 NOT_ASKED = {"started": False, "why": "not asked"}
 NO_LOCK_LINE = "No duty ran: this disk does not allow file locks, so nothing here can run one at a time."
 GENERATED = ("System", "generated")
@@ -191,6 +193,28 @@ def release_check(ws: Path, spawn: Optional[Callable[[List[str], str], object]] 
         return {"started": False}
 
 
+def server_watch(ws: Path, send: Optional[Callable[[str, str, str], bool]] = None) -> dict:
+    """What a laptop copy says of its home server's sign of life (#931): one look, by the workspace's server_sign.py, which keeps
+    what was told outside the workspace. `send(event, title, message)` is for tests. Never raises."""
+    try:
+        tools = ws / "System" / "tools"
+        sign = _load(tools / "server_sign.py", "garrick_duties_server_sign")
+        if send is None:
+            notices = _load(tools / "notifications.py", "garrick_duties_notifications")
+            send = lambda event, title, message: notices.send(event, title, message, root=ws)       # noqa: E731
+        return sign.tell(ws, send)
+    except Exception as e:
+        return {"failed": type(e).__name__}
+
+
+def roaming(ws: Path) -> bool:
+    """Whether this computer is a laptop copy, by the workspace's own machine.py."""
+    try:
+        return _load(ws / "System" / "tools" / "machine.py", "garrick_duties_machine").role() == "roaming"
+    except Exception:
+        return False
+
+
 def nobody_present() -> bool:
     """A headless job or a background process is running this: nobody is there to see a tidy-up and undo it."""
     return bool(os.environ.get("GARRICK_HEADLESS") or os.environ.get("GARRICK_BACKGROUND"))
@@ -213,9 +237,12 @@ def run(ws: Path, names=DUTIES, asked: bool = False, **fakes) -> Dict[str, dict]
     in a headless job or a background process; otherwise it answers `not asked` and starts nothing. `fakes` names a duty's function
     to use in its place (for tests)."""
     ws = Path(ws).resolve()                 # the page accepts a kept check by this spelling, as the helper's main already gives it (M4)
-    owners = {"outbox": outbox_replay, "check": check_refresh, "release": release_check, "tidy": tidy_start}
+    owners = {"outbox": outbox_replay, "check": check_refresh, "release": release_check, "tidy": tidy_start, WITH_RELEASE: server_watch}
     owners.update({k: v for k, v in fakes.items() if k in owners})
     done: Dict[str, dict] = {}
+    names = [n for n in names if n != WITH_RELEASE]
+    if "release" in names and roaming(ws):          # each round of the app, on a laptop copy only; any other computer's answer is as it was
+        names.append(WITH_RELEASE)
     for name in names:
         if name not in owners:
             continue

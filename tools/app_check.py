@@ -2973,6 +2973,9 @@ app_check_threads099.attach(globals())
 import app_check_update                    # the cases of an update and the app that runs (0.100.0), in a file of their own
 
 app_check_update.attach(globals())
+import app_check_server                    # the case of the home server's sign (0.111.0, D1), in a file of its own
+
+app_check_server.attach(globals())
 
 
 if __name__ == "__main__":

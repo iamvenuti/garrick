@@ -143,7 +143,7 @@ def one(copy, zone_folder, path) -> str:
 
 
 def after(copy, held, zone_folder) -> dict:
-    """{new, changed, gone, history}: the names of what the turn left different, then drop from the copy all that is as it was. `history` says that something of
+    """{new, changed, gone, links, history}: the names of what the turn left different, then drop from the copy all that is as it was. `history` says that something of
     git's own was taken away or changed there."""
     now = scan(zone_folder)
     files = lambda rows: {k: v for k, v in rows.items() if v[0] != "d"}
@@ -151,9 +151,12 @@ def after(copy, held, zone_folder) -> dict:
     new, gone = sorted(set(b) - set(a)), sorted(set(a) - set(b))
     changed = sorted(k for k in set(a) & set(b) if a[k] != b[k])
     git = lambda k: ".git" in Path(k).parts
+    home = os.path.realpath(str(zone_folder)) + os.sep
+    links = sum(1 for k, v in a.items() if v[0] == "l" and not git(k) and not os.path.realpath(str(Path(copy) / "zone" / k)
+                .replace(str(Path(copy) / "zone"), str(zone_folder), 1)).startswith(home))
     prune(copy, set(changed) | set(gone))
     return {"new": [k for k in new if not git(k)], "changed": [k for k in changed if not git(k)], "gone": [k for k in gone if not git(k)],
-            "history": any(git(k) and not re.search(r"(?:^|/)(?:index|COMMIT_EDITMSG|.*\.lock)$", k) and "/logs/" not in k and "/objects/" not in k for k in gone + changed)}
+            "links": links, "history": any(git(k) and not re.search(r"(?:^|/)(?:index|COMMIT_EDITMSG|.*\.lock)$", k) and "/logs/" not in k and "/objects/" not in k for k in gone + changed)}
 
 
 def prune(copy, keep) -> None:
@@ -200,8 +203,8 @@ def made(copy) -> float:
         return 0.0
 
 
-def said(got) -> str:
-    """What a turn left different, in a sentence or two, for an answer."""
+def said(got, ran=False) -> str:
+    """What a turn left different, in a sentence or two, for an answer. `ran` says that something ran which may have reached past the zone through a link."""
     many = lambda n, one, more: "%d %s" % (n, one if n == 1 else more)
     parts = [t for n, t in ((len(got["new"]), many(len(got["new"]), "file is new", "files are new")),
                             (len(got["changed"]), many(len(got["changed"]), "changed", "changed"))) if n]
@@ -209,7 +212,10 @@ def said(got) -> str:
     if got["gone"]:
         named = ", ".join(got["gone"][:NAMED]) + (" and %d more" % (len(got["gone"]) - NAMED) if len(got["gone"]) > NAMED else "")
         out = "%s %s gone: %s. A copy is kept for 7 days on the Mac.%s" % (len(got["gone"]), "file is" if len(got["gone"]) == 1 else "files are", named, " " + out if out else "")
-    return out + (" The zone's git history was changed." if got["history"] else "")
+    out += " The zone's git history was changed." if got["history"] else ""
+    if ran and got.get("links"):
+        out += " The zone has %s to %s: what is behind is not in the copy and was not compared." % (("a link", "another place") if got["links"] == 1 else ("%d links" % got["links"], "other places"))
+    return out.strip()
 
 
 def files(root) -> list:

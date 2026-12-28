@@ -87,10 +87,12 @@ class Turn:
         self.jobs = tell.jobs_dir()
         self.guard_dir = tell.guard_dir()
         walled = {z["zone"]: z["walled"] for z in tr._sib("context").zones(self.ws)}
-        self.place = sort.Place(self.ws, self.zone, ss.home(), self.rec["conversation"], walled, (self.root, self.jobs, self.guard_dir))
+        self.hooks = begin.guard_folder(self.ws, ss.home())
+        self.closed = begin.closed(self.root, self.jobs, self.guard_dir, self.hooks, ss.home())
+        self.place = sort.Place(self.ws, self.zone, ss.home(), self.rec["conversation"], walled, self.closed)
         self.child, self.copy, self.held = None, None, {}
         self.waiting, self.names, self.asked, self.moved, self.checked = {}, {}, set(), False, False
-        self.many, self.last, self.result = 0, "", None
+        self.many, self.last, self.result, self.ran = 0, "", None, False
 
     def put(self, **fields):
         self.now = tr.put_turn(self.root, self.sid, dict(self.now, **fields))
@@ -103,11 +105,10 @@ class Turn:
             self.copy, self.held = turn_copy.before(self.root, self.sid, self.n, self.cwd)
         except turn_copy.NoCopy:
             raise begin.Stop(turn_copy.NO_COPY)
-        hooks = begin.guard_folder(self.ws, ss.home())
-        if not hooks:
+        if not self.hooks:
             raise begin.Stop(begin.NO_GUARD_SAY)
         text = begin.rules(self.ws, self.zone, self.rec.get("project") or "", self.rec.get("thread") or "")
-        made = begin.settings(hooks, self.dir / "began", (self.root, self.jobs, self.guard_dir), ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
+        made = begin.settings(self.hooks, self.dir / "began", self.closed, ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
         begin.trial(made, self.ws, self.zone, self.place.walled, ss.home(), self.rec["conversation"], self.guard_dir)
         self.guard_run = made["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         for name, body in (("rules.md", text), ("settings.json", json.dumps(made))):
@@ -240,15 +241,22 @@ class Turn:
             return self.no(rid, more)
         self.look()
         if way == sort.RUN:
-            return self.yes(rid, r)
+            return self.yes(rid, r, dict(given, command=sort.bare(given["command"])) if tool == "Bash" else None)
         if len(self.waiting) >= MOST_WAITING or self.many >= MOST_ASKED:
             return self.no(rid, MANY)
         self.many += 1
-        told = words.told(tool, given, self.zone, self.reaches(tool, given))
+        path = given.get("file_path") if tool in ("Read", "Write", "Edit") else None
+        told = words.told(tool, given, self.zone, self.reaches(tool, given), sort.kind(path, self.place) if tool in ("Write", "Edit") else "",
+                          "outside its zone" if isinstance(path, str) and sort.within(self.real(path), self.place.ws) else "outside the workspace")
+        if way == sort.CHAT and told["mac_only"]:
+            way = sort.OUTSIDE                                      # a chat cannot show it whole, so a yes there is a yes to something not seen
         a = tr.ask(self.root, self.sid, self.n, tool, given, "chat" if way == sort.CHAT else "outside", told, more if way == sort.CHAT else self.is_now(tool, given))
         self.waiting[rid] = (a["id"], r)
         tell.asked(self.root, self.rec, a)
         self.put(state="waiting")                                   # after the message went: who asks what waits is told where it can be answered
+
+    def real(self, path):
+        return os.path.realpath(os.path.join(str(self.cwd), os.path.expanduser(path)))
 
     def reaches(self, tool, given):
         """The file that a path of the input really is, when a link leads there."""
@@ -291,7 +299,7 @@ class Turn:
                     tr.settle(self.root, self.sid, aid, state="changed")
                     self.no(rid, CHANGED)
                 elif tr.use(self.root, self.sid, aid, tool, given):
-                    self.moved = self.moved or tool == "Bash"
+                    self.moved, self.ran = self.moved or tool == "Bash", self.ran or a["way"] != "chat"
                     self.yes(rid, r)
                 else:
                     self.no(rid, NO)
@@ -304,10 +312,10 @@ class Turn:
                 self.put(state="working")
             tr.settle(self.root, self.sid, aid, taken=True)
 
-    def yes(self, rid, r):
+    def yes(self, rid, r, changed=None):
         self.asked.add(str(r.get("tool_use_id")))
         self.put(tool=str(r["tool_name"])[:200])
-        self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "allow", "updatedInput": r["input"]}}})
+        self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "allow", "updatedInput": changed or r["input"]}}})
 
     def no(self, rid, say):
         self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "deny", "message": say}}})
@@ -353,7 +361,7 @@ class Turn:
         changes = ""
         if self.copy is not None:
             try:
-                changes = turn_copy.said(turn_copy.after(self.copy, self.held, self.cwd))
+                changes = turn_copy.said(turn_copy.after(self.copy, self.held, self.cwd), self.ran)
             except (OSError, ValueError, turn_copy.NoCopy):
                 changes = "Garrick could not compare the zone with its copy. The whole copy is kept for 7 days on the Mac."
         tr.put_text(self.root, self.sid, self.text())

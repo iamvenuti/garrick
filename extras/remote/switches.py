@@ -38,7 +38,8 @@ ROWS: List[Dict[str, Any]] = [
      "kinds": ("write", "read", "reader")},
     {"key": "work", "title": "May give work to a Claude Code session on this Mac",
      "detail": "A chat may open a session in a zone it may write in, send it prompts and read its answers. They pass through the assistant's provider, and the session holds the "
-               "names in your context file, for every zone. It reads in its zone with no question. Every other action waits for your yes: in the chat only for a note that "
+               "names in your context file, for every zone. It reads its zone, the pages of the wikis that the walls let it, and "
+               "Garrick's own rules, skills and tools with no question. Every other action waits for your yes: in the chat only for a note that "
                "can be put back, and otherwise in Telegram or at the Mac. The Telegram message holds the exact action, so its words leave this computer. Garrick cannot "
                "check who said yes in a chat.",
      "kinds": ("write",)},

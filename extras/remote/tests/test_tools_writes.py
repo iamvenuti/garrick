@@ -797,6 +797,8 @@ class TestWhatIsSentAndKept(WritesCase):
                 for word in ("exec_module", "spec_from_file_location"):
                     self.assertEqual((1, 1), (text.count(word), loads.count(word)), word)
                 self.assertEqual(1, len(re.findall(r"(?<!def )\bload\(", text)))
+            elif p.name in ("session_start.py", "turn_record.py", "turn_start.py", "turn_tell.py"):       # one loader each, for the session's own files and the status page's
+                self.assertEqual((1, 1), (text.count("exec_module"), text.count("spec_from_file_location")), p.name)       # test_tools_turns: a whole turn loads no page action
             elif p.name != "file_reach.py":                            # which loads the extra's own modules, by the keys that service.py keeps them under
                 self.assertNotIn("exec_module", text, p.name)
                 self.assertNotIn("spec_from_file_location", text, p.name)

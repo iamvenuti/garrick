@@ -641,7 +641,12 @@ def due(root=None) -> list:
 
 def sweep(root=None) -> None:
     """End what is left of the sessions whose holder died and whose connection is gone: at the service's start, and when Settings opens. It waits for them,
-    so it runs beside what asked for it."""
+    so it runs beside what asked for it. The copies of zones that are older than a week go too: with the switch off no tool would take them away."""
+    if root:
+        try:
+            records().beside("turn_copy").tidy(root)
+        except Exception:                                           # the sessions below are ended all the same
+            pass
     if root and not (Path(root) / "sessions").is_dir():
         return
     recs = due(root)

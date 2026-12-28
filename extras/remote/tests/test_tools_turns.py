@@ -230,6 +230,55 @@ class TestATurn(Case):
         self.assertEqual("done", session_state.answer(self.s, sid)["state"])
 
 
+class TestTheStart(Case):
+    def test_a_whole_turn_never_loads_the_page_action(self):
+        """turn_start and turn_tell load files of the status page by their path, in the service's own process: none of them brings page_action.py in."""
+        held = {k: m for k, m in sys.modules.items() if "page_action" in k or k.startswith("garrick_turn_") or str(getattr(m, "__file__", "")).endswith("page_action.py")}
+        for k in held:
+            del sys.modules[k]
+        self.addCleanup(sys.modules.update, held)
+        self.play({"tool": "Bash", "input": {"command": "rm notes/a.md"}}, {"say": "The end."})
+        sid = self.open()
+        self.assertEqual("waiting", self.send(sid)["state"])
+        turns.session_read(self.s, sid) if hasattr(turns, "session_read") else turns.read(self.s, sid)
+        turns.cancel(self.s, sid)
+        turn_tell_ = turns.turn_tell
+        turn_tell_._status(self.root, "hold"), turn_tell_._status(self.root, "telegram_delivery")
+        self.assertIn("garrick_turn_settings_guard", sys.modules)
+        self.assertEqual([], [k for k, m in sys.modules.items() if "page_action" in k or str(getattr(m, "__file__", "")).endswith("page_action.py")])
+
+
+    def test_a_claude_code_that_lacks_something_is_told_by_name(self):
+        text = (self.home / "help").read_text()
+        (self.home / "help").write_text(text.replace("--system-prompt-snapshot", "--other"))
+        got = self.preview() if hasattr(self, "preview") else ss.preview(self.s, "Work", driven_by="garrick")
+        self.assertEqual("no_claude", got["error"])
+        self.assertIn("--system-prompt-snapshot", got["say"])
+        self.assertNotIn("--tools", got["say"])
+
+    def test_a_turn_in_its_first_moment_is_not_lost(self):
+        sid = self.open()
+        rec = tr.session(self.remote, sid)
+        now = {"n": 1, "state": "starting", "prompt": "", "value": "", "started": time.time(), "ended": 0, "pid": 0, "began": "", "tool": "", "why": "", "say": "", "changes": ""}
+        tr.put_turn(self.remote, sid, now)
+        self.assertEqual("starting", turns.reap(self.remote, rec)["state"])
+        tr.put_turn(self.remote, sid, dict(now, started=time.time() - turns.GIVE_UP - 1))
+        self.assertEqual("lost", turns.reap(self.remote, rec)["state"])
+
+    def test_forty_seconds_are_for_the_whole_call(self):
+        self.play({"until": "go"}, {"say": "Yes."})
+        sid = self.open()
+        value = turns.send(self.s, sid, "Do it.")["confirmation"]
+        real = turn_start.can
+        with mock.patch.object(turns, "WAIT", 4), mock.patch.object(turns.turn_start, "can", side_effect=lambda exe, *a: (time.sleep(3), real(exe))[1]):
+            began = time.time()
+            got = turns.send(self.s, sid, "Do it.", value)
+        self.assertEqual("running", got["state"], got)
+        self.assertLess(time.time() - began, 6.5)
+        (self.home / "go").touch()
+        self.over(sid)
+
+
 class TestWhatEndsATurn(Case):
     def working(self, *steps, **more):
         self.play(*(steps or ({"until": "never"},)), **more)

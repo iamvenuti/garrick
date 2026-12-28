@@ -43,18 +43,19 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 
 
-def beside(name):
+def beside(name, key="", folder=HERE):
     """Another file of this folder by its path, for a reader with no package around it: the service's list of tools, the holder, Settings, the receiver. The
     folder is not put on the path of who asks: its `common.py` would be found by others."""
-    mod = sys.modules.get(name)
+    key = key or name
+    mod = sys.modules.get(key)
     if mod is None:
-        spec = importlib.util.spec_from_file_location(name, str(HERE / (name + ".py")))
+        spec = importlib.util.spec_from_file_location(key, str(folder / (name + ".py")))
         mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
+        sys.modules[key] = mod
         try:
             spec.loader.exec_module(mod)
         except BaseException:
-            sys.modules.pop(name, None)
+            sys.modules.pop(key, None)
             raise
     return mod
 
@@ -199,18 +200,7 @@ def allowed(grant_id, root) -> bool:
 
 
 def _sib(name):
-    key = "garrick_remote_" + name
-    mod = sys.modules.get(key)
-    if mod is None:
-        spec = importlib.util.spec_from_file_location(key, str(HERE.parent / (name + ".py")))
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[key] = mod
-        try:
-            spec.loader.exec_module(mod)
-        except BaseException:
-            sys.modules.pop(key, None)
-            raise
-    return mod
+    return beside(name, "garrick_remote_" + name, HERE.parent)
 
 
 def still(root, rec) -> bool:

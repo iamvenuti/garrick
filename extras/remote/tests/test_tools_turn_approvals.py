@@ -23,7 +23,7 @@ sys.path.insert(0, str(support.support.REPO / "extras" / "fetch"))
 class Sorting(support.TurnsCase):
     def setUp(self):
         super().setUp()
-        self.place = sort.Place(self.root, "Work", self.home, "sid", {"Work": True, "Personal": True}, (self.remote, self.jobs))
+        self.place = sort.Place(self.root, "Work", self.home, "sid", {"Work": True, "Personal": True}, (self.remote, self.jobs, self.home / ".config" / "garrick"))
         (self.zone / "notes").mkdir()
         self.note = self.zone / "notes" / "a.md"
         self.note.write_text("old text\n")
@@ -47,9 +47,10 @@ class TestCommands(Sorting):
                   "ls notes\nrm x", "ls notes\rrm x", "ls notes\\\nrm", "ls notes/*", "ls {a,b}", "ls <(rm x)", "ls 'notes", 'ls "notes', "ls notes #x", "ls\tnotes", "ls notes\u00a0x", "ls \u202enotes",
                   "/bin/ls notes", "\\ls notes", "LS=1 ls notes", "command ls notes", "sudo ls notes", "ls ..", "ls ../Personal", "ls /", "ls %s" % self.home, "ls --color=always notes", "ls -- -x",
                   "grep old", "grep -r old", "grep -f notes/a.md x notes", "grep -R old notes", "grep -S old notes", "grep --include notes old", "grep -rf x notes", "grep -e a -e b notes/a.md", "grep old -",
-                  "grep -r x %s" % self.remote, "grep x notes/a.md /etc/passwd", "ls notes !!", "find notes -name $'x'"):
+                  "grep x notes/a.md /etc/passwd", "ls notes !!", "find notes -name $'x'"):
             with self.subTest(c=c):
                 self.assertEqual("outside", self.way("Bash", command=c))
+        self.assertEqual("refuse", self.way("Bash", command="grep -r x %s" % self.remote))
         self.assertEqual("outside", self.way("Bash", command="ls notes", run_in_background=True))
         self.assertEqual("outside", self.way("Bash", command=["ls", "notes"]))
         self.assertEqual(("run", "outside"), tuple(sort.judge("Bash", {"command": "ls notes"}, self.place, m)[0] for m in (False, True)))        # after a command that ran, a short name may be another place
@@ -93,7 +94,106 @@ class TestReads(Sorting):
         self.assertEqual("refuse", sort.judge("Bash", "ls", self.place)[0])
 
 
+class TestWhatHoldsAnotherZone(Sorting):
+    """H1 of the review: what is read with no question is a list, and nothing on it holds the words of another zone."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("System/.sessions/root.md", "System/generated/status.check.json", "System/interviews/a.md", "System/names.md", "System/skills/x/SKILL.md", "System/tools/a.py",
+                     "System/context.md", "System/rules.local.md", "System/templates/t.md", "System/garrick-docs/d.md", "Inbox/mail.eml", ".git/config", "AGENTS.md", "Zones/Open/Todo.md",
+                     "Wikis/Knowledge/wiki/k.md", "Wikis/Knowledge/.git/config", "Wikis/Meetings/wiki/m.md", "Wikis/Meetings/raw/r.md", "Wikis/Meetings/raw/inbox/i.md", "Wikis/Meetings/.recall.sqlite"):
+            p = self.root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("Birch & Co\n")
+        self.place.walled["Open"] = False
+
+    ASKS = ("System/interviews/a.md", "System/names.md", "Inbox/mail.eml", "AGENTS.md", "Zones/Open/Todo.md", "Wikis/Meetings/raw/inbox/i.md", "Wikis/Meetings/.recall.sqlite",
+            "Wikis/Knowledge/.git/config")
+    NEVER = ("System/.sessions/root.md", "System/generated/status.check.json", ".git/config", "Zones/Personal/Todo.md")
+
+    def test_a_read_with_no_question_is_on_the_list(self):
+        for name in ("System/tools/a.py", "System/context.md", "System/templates/t.md", "System/rules.local.md", "System/garrick-docs/d.md", "System/rules.md", "System/skills/x/SKILL.md",
+                     "Wikis/Knowledge/wiki/k.md", "Wikis/Meetings/wiki/m.md", "Wikis/Meetings/raw/r.md"):
+            self.assertEqual("run", self.way("Read", file_path=str(self.root / name)), name)
+        for name in self.ASKS[:-1]:
+            self.assertEqual("outside", self.way("Read", file_path=str(self.root / name)), name)
+        for name in self.NEVER:
+            self.assertEqual("refuse", self.way("Read", file_path=str(self.root / name)), name)
+        self.assertNotEqual("run", self.way("Read", file_path=str(self.root / self.ASKS[-1])))
+        self.assertEqual("refuse", self.way("Read", file_path=str(self.home / ".garrick-waiting" / "x.json")))
+
+    def test_no_other_way_round(self):
+        ws, notes = self.root, self.zone / "notes"
+        (notes / "l1").symlink_to(ws / "System" / "generated")
+        (notes / "l2.md").symlink_to(ws / "Inbox" / "mail.eml")
+        (notes / "l3").symlink_to(ws)
+        os.link(str(ws / "System" / "generated" / "status.check.json"), str(notes / "hard.md"))
+        for p in (notes / "l1" / "status.check.json", notes / "l2.md", notes / "l3" / "Inbox" / "mail.eml", notes / "hard.md", ws / "system" / "Generated" / "status.check.json", ws / "SYSTEM" / ".Sessions" / "root.md",
+                  "%s/System/skills/../generated/status.check.json" % ws, "%s/System/tools/../names.md" % ws, "../../Inbox/mail.eml", "../../System/generated/status.check.json",
+                  ws / "Zones" / "personal" / "Todo.md", "/System/Volumes/Data%s/Inbox/mail.eml" % ws, "/System/Volumes/Data%s/Zones/Personal/Todo.md" % ws):
+            self.assertNotEqual("run", self.way("Read", file_path=str(p)), p)
+
+    def test_the_same_list_for_a_command_that_looks(self):
+        ws = self.root
+        for c in ("ls %s/System/skills", "grep -rn x %s/System/tools", "find %s/Wikis/Knowledge/wiki -name k.md", "grep x %s/System/rules.md", "grep x %s/System/context.md"):
+            self.assertEqual("run", self.way("Bash", command=c % ws), c)
+        for c in ("ls %s", "ls %s/System", "grep -rn Birch %s/System", "find %s/System -name '*.md'", "grep -rn x %s/Wikis/Meetings/wiki", "grep x %s/System/names.md", "ls %s/Inbox", "ls %s/Wikis",
+                  "ls %s/Zones", "ls %s/Zones/Open", "ls %s/System/skills/..", "ls -R %s/System/interviews"):
+            self.assertEqual("outside", self.way("Bash", command=c % ws), c)
+        self.assertEqual("outside", self.way("Bash", command="grep -rn x ../../System"))
+        (self.zone / "notes" / "l").symlink_to(self.root / "Zones" / "Personal")
+        for c in ("ls -LR notes", "ls -H notes/l", "ls -L notes", "ls notes/l", "ls notes/l/"):
+            self.assertNotEqual("run", self.way("Bash", command=c), c)
+
+    def test_a_command_that_names_a_closed_place_is_refused(self):
+        remote = str(self.remote)
+        (self.zone / "notes" / "s").symlink_to(self.remote)
+        for c in ("cat '%s/session.key'" % remote, "cp x %s/turns/a" % remote, "cat ~/.config/garrick/telegram.json", "cat $HOME/.config/garrick/telegram.json", 'cat "${HOME}/.config/garrick/telegram.json"',
+                  "echo x>~/.config/garrick/telegram.json", "cat ~/.config//garrick/./telegram.json", "cat ~/.CONFIG/Garrick/telegram.json", "cat ~/.con\\fig/garrick/telegram.json", "cat ~/.config/gar''rick/telegram.json",
+                  "cat ~/x/../.config/garrick/telegram.json", "cat notes/s/session.key", "python3 x.py --to=%s" % remote, "cat %s/held-actions.json" % self.jobs, "cat ../../System/generated/status.check.json",
+                  "grep -rn Birch %s/System/.sessions" % self.root, "cat ~/.garrick-waiting/x.json"):
+            self.assertEqual("refuse", self.way("Bash", command=c), c)
+        for c in ("rm notes/a.md", "python3 %s/System/tools/a.py" % self.root, "cat ~/.config/other.json", "git -C . log", "echo garrick"):
+            self.assertEqual("outside", self.way("Bash", command=c), c)
+
+    def test_a_write_there_is_refused_and_one_to_the_rules_says_so(self):
+        for p in (self.home / ".config" / "garrick" / "telegram.json", self.remote / "x", self.jobs / "x", self.root / "Zones" / "Personal" / "notes" / "x.md", self.root / "zones" / "personal" / "x.md"):
+            self.assertEqual("refuse", self.way("Write", file_path=str(p), content="x"), p)
+            self.assertEqual("refuse", self.way("Edit", file_path=str(p), old_string="a", new_string="b"), p)
+        rules, starts = "change the rules of Garrick or of Claude Code", "change what starts by itself on the Mac"
+        for p, what in ((self.home / ".claude" / "settings.json", rules), (self.zone / ".claude" / "settings.local.json", rules), (self.root / "System" / "rules.md", rules), (self.zone / "AGENTS.local.md", rules),
+                        (self.zone / "CLAUDE.md", rules), (self.home / "Library" / "LaunchAgents" / "x.plist", starts), (self.home / ".zshrc", starts), (self.zone / ".git" / "hooks" / "pre-commit", starts),
+                        (self.root / "Zones" / "Open" / "x.md", "write a file"), (self.zone / "a.json", "write a file")):
+            self.assertEqual("outside", self.way("Write", file_path=str(p), content="x"), p)
+            self.assertTrue(words.told("Write", {"file_path": str(p), "content": "x"}, "Work", kind=sort.kind(str(p), self.place))["what"].startswith(what), p)
+
+    def test_more_names_that_hold_a_secret(self):
+        (self.zone / ".git" / "config").write_text('[remote "origin"]\n\turl = https://x:ghp_abc@example.com/a.git\n')
+        for p in (self.zone / ".git" / "config", self.zone / "secrets.yaml", self.zone / "Secrets.json", self.zone / "token.txt", self.zone / "api-token", self.zone / "\u017fecrets.json"):
+            self.assertEqual("refuse", self.way("Read", file_path=str(p)), p)
+        self.assertEqual("outside", self.way("Bash", command="grep -rn url ."))
+        (self.zone / ".git" / "config").write_text('[remote "origin"]\n\turl = git@example.com:a.git\n')
+        self.assertEqual("run", self.way("Bash", command="grep -rn url ."))
+        self.assertEqual("run", self.way("Read", file_path=str(self.zone / "On tokens and prices.md")))
+        (self.zone / ".git" / "config.d").mkdir()
+        (self.zone / ".git" / "config.d" / "remote").write_text("x")
+        self.assertEqual(("refuse", "outside"), (self.way("Read", file_path=str(self.zone / ".git/config.d/remote")), self.way("Read", file_path=str(self.zone / ".git/HEAD"))))
+        for c in ("ls .git", "ls .git/config", "find .git/config", "find .git -name config"):
+            self.assertEqual("outside", self.way("Bash", command=c), c)
+        plug = self.home / ".claude" / "plugins"
+        self.assertEqual(("outside", "run"), (self.way("Read", file_path=str(plug / "config.json")), self.way("Read", file_path=str(plug / "cache" / "p" / "skills" / "x" / "SKILL.md"))))
+
+
 class TestUndoable(Sorting):
+    def test_a_note_that_something_runs_or_fetches(self):
+        for name in ("requirements.txt", "requirements-dev.txt", "constraints.txt", "CMakeLists.txt", "Templates/daily.md", "AGENT.md"):
+            self.assertEqual("outside", self.write(self.zone / name), name)
+        for text in ("```dataviewjs\nx\n```", "<% tp.x %>", "![x](https://example.com/a.png)", "![x][1]\n\n[1]: http://example.com/a", "<img src='https://example.com/x'>", "![](//example.com/x)", "<iframe src=x>"):
+            self.assertEqual("outside", self.write(self.zone / "notes" / "n.md", text), text)
+        self.assertEqual("chat", self.write(self.zone / "notes" / "n.md", "![x](a.png) and [a link](https://example.com)\n"))
+        self.note.write_text("```dataview old\nx\n```\n")
+        self.assertEqual("outside", self.way("Edit", file_path=str(self.note), old_string="dataview old", new_string="dataviewjs"))
+        self.assertEqual("outside", self.way("Edit", file_path=str(self.note), old_string=" old", new_string="js"))
     def edit(self, path, **more):
         return self.way("Edit", **dict({"file_path": str(path), "old_string": "old", "new_string": "new"}, **more))
 
@@ -107,7 +207,7 @@ class TestUndoable(Sorting):
         for name in ("AGENTS.md", "agents.local.md", "CLAUDE.md", "Claude.local.md", ".claude/x.md", ".git/config", ".git/hooks/pre-commit", "hooks/a.md", "skills/x/SKILL.md", "Skill.md", "a.sh", "a.py", "a",
                      "a.md.command", "Makefile", "a.json", "a.plist", "a.html", ".hidden.md", "x/.obsidian/a.md", "Inbox/a.md", "scripts/a.md", "MEMORY.md", " a.md", "notes/ a.md", "notes/A.MD", "Notes/new.md"):
             self.assertEqual("outside", self.write(self.zone / name), name)
-        for path in (self.root / "System" / "a.md", self.root / "a.md", self.root / "Zones" / "Personal" / "a.md", self.home / "a.md", "notes/new.md", "%s/../Personal/a.md" % self.zone,
+        for path in (self.root / "System" / "a.md", self.root / "a.md", self.home / "a.md", "notes/new.md",
                      "%s/notes/../x.md" % self.zone, "%s/notes/a\u202e.md" % self.zone, "%s//a.md" % self.zone):
             self.assertEqual("outside", self.write(path), path)
         self.assertEqual("refuse", self.write(self.remote / "a.md"))
@@ -150,11 +250,13 @@ class TestTheWords(unittest.TestCase):
         self.assertEqual(("run a command on the Mac", "rm a", False), (got["what"], got["exact"], got["mac_only"]))
         self.assertIn('"dangerouslyDisableSandbox": true', words.told("Bash", {"command": "ls", "dangerouslyDisableSandbox": True}, "Work")["exact"])
         for text, sign in (("rm \u202ea", "U+202E"), ("a\rb", "U+000D"), ("a\x1b[2Kb", "U+001B"), ("a\u200bb", "U+200B"), ("p\u0430ypal", "Cyrillic Small Letter A"), ("a" + " " * 40 + "rm", "40 blanks"),
-                           ("a\n\n\n\n\n\nrm", "empty lines"), ("a\u00a0b", "U+00A0"), ("a\u2028b", "U+2028"), ("a\ud800", "U+D800")):
+                           ("a\n\n\n\n\n\nrm", "empty lines"), ("a\u00a0b", "U+00A0"), ("a\u2028b", "U+2028"), ("a\ud800", "U+D800"), ("rm -rf \u0441\u043e\u0440\u0443", "Cyrillic"), ("rm \u05d0\u05d1", "Hebrew"),
+                           ("rm \u0661", "U+0661"), ("rm \u03bf", "Greek")):
             got = words.told("Bash", {"command": text}, "Work")
             self.assertIn(sign, got["exact"])
             self.assertTrue(got["mac_only"], text)
         self.assertFalse(words.told("Bash", {"command": "echo Citt\u00e0 perch\u00e9 \U0001f600"}, "Work")["mac_only"])
+        self.assertFalse(words.told("Bash", {"command": "echo \u4f1a\u8b70"}, "Work")["mac_only"])
         got = words.told("Bash", {"command": "echo " + "a" * 4000 + "; rm -rf x"}, "Work")
         self.assertTrue(got["mac_only"] and got["exact"].endswith("rm -rf x"))
         self.assertIn("/real/place", words.told("Write", {"file_path": "/x", "content": "y"}, "Work", "/real/place")["exact"])
@@ -230,6 +332,39 @@ class TestApprovals(Asking):
         self.assertEqual("new text\n", self.note.read_text())
         kept = [r for r in turn_copy.files(self.remote) if r[3] == "notes/a.md"]
         self.assertEqual("old text\n", (self.remote / "copies" / kept[0][0] / "zone" / "notes" / "a.md").read_text())
+
+    def test_the_chat_gets_the_exact_text_of_what_its_yes_releases(self):
+        """M1 of the review."""
+        new, todo = self.zone / "notes" / "new.md", {"file_path": str(self.note), "old_string": " ", "new_string": "", "replace_all": True}
+        sid, got = self.asks({"tool": "Write", "input": {"file_path": str(new), "content": "one\ntwo\nthree\n"}}, {"tool": "Edit", "input": todo})
+        self.assertIn("one\ntwo\nthree\n", got["waiting"][0]["exact"])
+        self.assertIn("exact", got["say"])
+        got = turns.approve(self.s, sid, got["waiting"][0]["approval"], "yes")
+        self.assertIn("In every place that says", got["waiting"][0]["exact"])
+        turns.cancel(self.s, sid)
+
+    def test_a_text_that_the_chat_cannot_show_has_no_yes_there(self):
+        for n, text in enumerate(("long " * 900, "a\u200bb", "x" + " " * 40 + "y")):
+            new = self.zone / "notes" / ("new%d.md" % n)
+            sid, got = self.asks({"tool": "Write", "input": {"file_path": str(new), "content": text}})
+            row = got["waiting"][0]
+            self.assertFalse(row["yes_in_this_chat"], text[:9])
+            self.assertNotIn("exact", row)
+            self.assertEqual("needs_the_owner", turns.approve(self.s, sid, row["approval"], "yes")["error"])
+            self.assertFalse(new.exists())
+            turns.finish(tr.session(self.remote, sid), self.remote)
+
+    def test_no_word_of_another_zone_without_a_yes(self):
+        """H1 of the review, through a whole turn: what holds every zone's words is refused, and the plain command runs past the owner's aliases."""
+        for name in ("System/.sessions/root.md", "System/generated/x.json"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("Birch\n")
+        self.play({"tool": "Read", "input": {"file_path": str(self.root / "System/.sessions/root.md")}}, {"tool": "Read", "input": {"file_path": str(self.root / "System/generated/x.json")}},
+                  {"tool": "Bash", "input": {"command": "grep -rn Birch %s/System/generated" % self.root}}, {"tool": "Bash", "input": {"command": "ls notes"}}, {"say": "The end."})
+        sid = self.open()
+        self.assertEqual("done", self.send(sid)["state"])
+        self.assertEqual(["deny", "deny", "deny", "allow"], self.told())
+        self.assertEqual("/bin/ls notes", self.lines("told")[-1][1]["updatedInput"]["command"])
 
     def test_a_file_that_changed_after_the_question(self):
         sid, got = self.asks({"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}})
@@ -320,6 +455,7 @@ class TestTheCopy(support.TurnsCase):
         (z / "held.md").write_text("changed")
         (z / "new.md").write_text("new")
         got = turn_copy.after(copy, held, z)
+        self.assertNotIn("link to", turn_copy.said(got, True))                                     # it stays in the zone
         self.assertEqual((["new.md"], ["held.md"], ["ignored.txt", "link", "sub/deep.md"]), (got["new"], got["changed"], got["gone"]))
         self.assertIn("3 files are gone: ignored.txt, link, sub/deep.md", turn_copy.said(got))
         self.assertEqual({"held.md", "ignored.txt", "link", "sub/deep.md"}, {r[3] for r in turn_copy.files(self.remote)})
@@ -330,6 +466,25 @@ class TestTheCopy(support.TurnsCase):
         for bad in ("../x", "/etc/passwd", "none"):
             self.assertTrue(turn_copy.back(self.remote, copy.name, bad))
         turn_copy.tidy(self.remote, time.time() + turn_copy.KEEP + 60)
+        self.assertFalse(copy.exists())
+
+    def test_a_link_out_of_the_zone_is_said_when_something_ran(self):
+        (self.zone / "shared").symlink_to(self.home)
+        copy, held = turn_copy.before(self.remote, "ab" * 8, 1, self.zone)
+        got = turn_copy.after(copy, held, self.zone)
+        self.assertIn("The zone has a link to another place", turn_copy.said(got, True))
+        self.assertEqual("", turn_copy.said(got))
+
+    def test_old_copies_go_at_the_services_start_with_the_switch_off(self):
+        (self.zone / "gone.md").write_text("x")
+        copy, held = turn_copy.before(self.remote, "ab" * 8, 1, self.zone)
+        (self.zone / "gone.md").unlink()
+        turn_copy.after(copy, held, self.zone)
+        old = time.time() - turn_copy.KEEP - 60
+        (copy / "about.json").write_text(json.dumps(dict(json.loads((copy / "about.json").read_text()), made=old)))
+        os.utime(str(copy), (old, old))
+        self.switch(False)
+        mod("tools/session_start").sweep(self.remote)
         self.assertFalse(copy.exists())
 
     def test_the_history_taken_away_can_come_back_and_nothing_changed_leaves_nothing(self):

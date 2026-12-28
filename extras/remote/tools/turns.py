@@ -53,8 +53,8 @@ NO_TURN = "Nothing runs in that session."
 OUTSIDE_SAY = "A yes in this chat is not enough for that action, because it cannot be undone from here. The owner answers %s. A no in this chat is enough."
 OPENED_SAY = ("The session %s is open, and nothing was sent to it. Send its first prompt with session_send. Garrick drives it: it does not show in the Claude app. %s")
 PREVIEW_SAY = ("This would open a session of Claude Code named %s, in %s, on %s, that this chat gives work to. The prompts and the answers pass through the assistant's "
-               "provider. It holds the workspace's rules and its context file, with the names of the parties of every zone. Reading in its zone runs with no question; "
-               "each other action waits for a yes from the owner. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
+               "provider. It holds the workspace's rules and its context file, with the names of the parties of every zone. It reads its zone, the pages of the two wikis that the walls let it, "
+               "and Garrick's own rules, skills and tools with no question; each other action waits for a yes from the owner. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
 
 
 def root() -> Path:
@@ -74,7 +74,7 @@ def reap(base, rec) -> dict:
         return now or {}
     with tr.locked(base, rec["id"]):
         now = tr.turn(base, rec["id"]) or {}
-        if now.get("state") not in tr.BUSY or tr.held(base, rec["id"]) or time.time() - now["started"] < 0:
+        if now.get("state") not in tr.BUSY or tr.held(base, rec["id"]) or (now["state"] == "starting" and time.time() - now["started"] < GIVE_UP):
             return now
         if now.get("pid") and now.get("began") and ss.began(now["pid"]) == now["began"]:
             try:
@@ -125,7 +125,8 @@ def row(rec) -> dict:
 
 def can_open(s):
     """The refusal of a start that no session could come from, or None."""
-    return None if turn_start.can(ss.claude() or "") else common.refusal("no_claude", turn_start.OLD_SAY)
+    why = turn_start.can(ss.claude() or "")[1]
+    return common.refusal("no_claude", why) if why else None
 
 
 def preview_say(s, plan) -> str:
@@ -146,7 +147,7 @@ def open_one(s, plan) -> dict:
             raise turn_start.Stop(turn_start.NO_GUARD_SAY)
         walled = {z["zone"]: z["walled"] for z in tr._sib("context").zones(Path(rec["ws"]))}
         tr.of(base, sid).mkdir(mode=0o700)
-        made = turn_start.settings(hooks, tr.of(base, sid) / "began", (base, turn_tell.jobs_dir(), turn_tell.guard_dir()), ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
+        made = turn_start.settings(hooks, tr.of(base, sid) / "began", turn_start.closed(base, turn_tell.jobs_dir(), turn_tell.guard_dir(), hooks, ss.home()), ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
         turn_start.trial(made, rec["ws"], rec["zone"], walled, ss.home(), rec["conversation"], turn_tell.guard_dir())
         rec = tr.keep(base, tr.folder(base) / (sid + ".json"), rec)
         if not tr.still(base, rec):
@@ -197,6 +198,7 @@ def bad_prompt(prompt) -> str:
 
 
 def send(s, session, prompt, confirmation=None) -> dict:
+    until = time.time() + WAIT                                      # for the whole call: the look at Claude Code, the start and the wait
     if not allowed(s.grant_id):
         return common.refusal("sessions_off", OFF_SAY)
     roaming = common.host_refusal(s.workspace)
@@ -214,9 +216,9 @@ def send(s, session, prompt, confirmation=None) -> dict:
             return common.refusal("still_running", BUSY_SAY)
         return {"state": "read_back", "session": rec["id"], "name": rec["name"], "prompt": prompt, "confirmation": tr.offer(base, rec, prompt), "say": READ_BACK % ss.quoted(prompt)}
     exe = ss.claude()
-    mode = turn_start.can(exe) if exe else ""
-    if not mode:
-        return common.refusal("no_claude", turn_start.OLD_SAY)
+    mode, why = turn_start.can(exe or "")
+    if why:
+        return common.refusal("no_claude", why)
     with tr.locked(base):                                           # one send at a time on this Mac: a repeat finds the first one's record
         now, digest = reap(base, rec), tr.prompt_digest(rec["grant"], rec["id"], prompt)
         if now and now["value"] == tr.value_digest(confirmation) and now["prompt"] == digest:
@@ -229,13 +231,13 @@ def send(s, session, prompt, confirmation=None) -> dict:
                 return common.refusal("still_running", BUSY_SAY)
             if not tr.still(base, rec):
                 return common.refusal("sessions_off", OFF_SAY)
-            started = launch(base, rec, prompt, digest, tr.value_digest(confirmation), exe, mode)
+            started = launch(base, rec, prompt, digest, tr.value_digest(confirmation), exe, mode, until - time.time())
     if not started:
         return common.refusal("not_started", NOT_STARTED)
-    return wait(s, rec)
+    return wait(s, rec, max(0, until - time.time()))
 
 
-def launch(base, rec, prompt, digest, value, exe, mode) -> bool:
+def launch(base, rec, prompt, digest, value, exe, mode, seconds=GIVE_UP) -> bool:
     """Spend the confirmation, write the turn down, and hand the prompt to a holder of its own. Under the lock of the sessions."""
     where, n = tr.of(base, rec["id"]), rec["turns"] + 1
     for p in list(where.glob("a-*.json")) + [where / "ask.json", where / "text.txt", where / "cancel"]:
@@ -249,10 +251,16 @@ def launch(base, rec, prompt, digest, value, exe, mode) -> bool:
     env = dict(ss.environment(), PYTHONDONTWRITEBYTECODE="1", GARRICK_REMOTE_HOME=str(base), **{k: os.environ[k] for k in turn_tell.KEPT[1:] if os.environ.get(k)})
     try:
         got = subprocess.run([ss.PYTHON if os.access(ss.PYTHON, os.X_OK) else sys.executable, str(Path(__file__).resolve().parent / "turn_hold.py"), "hold", str(base), rec["id"], str(n),
-                              exe, mode], input=prompt.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd="/", start_new_session=True, timeout=GIVE_UP)
-        return got.returncode == 0
+                              exe, mode], input=prompt.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd="/", start_new_session=True, timeout=min(GIVE_UP, max(5, seconds)))
+        begun = got.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        return False
+        begun = tr.held(base, rec["id"])
+    if not begun:
+        with tr.locked(base, rec["id"]):
+            now = tr.turn(base, rec["id"]) or {}
+            if now.get("state") == "starting" and not tr.held(base, rec["id"]):
+                tr.put_turn(base, rec["id"], dict(now, state="failed", why="start", say=NOT_STARTED, ended=time.time()))
+    return begun
 
 
 def wait(s, rec, seconds=None) -> dict:
@@ -281,7 +289,10 @@ def wanted(s, a) -> dict:
     """One action that waits, as a chat is told of it."""
     spoken = a["what"] + ", which only the Mac shows whole" if a["mac_only"] and a["why"] == "odd" else words.spoken(a)
     out = {"approval": a["id"], "action": spoken, "minutes_left": max(1, int((a["ends"] - time.time() + 59) // 60)), "yes_in_this_chat": a["way"] == "chat"}
-    out["say"] = ("It waits for a yes from the owner to %s. Ask the owner now, and pass the answer on with session_approve." % spoken if a["way"] == "chat" else
+    if a["way"] == "chat":
+        out["exact"] = a["exact"]
+    out["say"] = ("It waits for a yes from the owner to %s. Its whole text is in `exact`: say what it holds, and read it out when the owner asks. Ask the owner now, and pass the "
+                  "answer on with session_approve." % spoken if a["way"] == "chat" else
                   "It waits for a yes from the owner to %s. %s" % (spoken, OUTSIDE_SAY % where_said(s, a)))
     return out
 

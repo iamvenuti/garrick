@@ -42,8 +42,17 @@ def alike(text) -> list:
     return out
 
 
+PLAIN_SCRIPTS = ("LATIN", "CJK", "HIRAGANA", "KATAKANA", "HANGUL")      # none of the last four looks like Latin
+
+
+def foreign(word) -> str:
+    """The alphabet of a word that has no Latin letter, or "" where nobody takes it for one: a whole word can be drawn in look-alikes."""
+    kinds = {script(c) for c in word if unicodedata.category(c)[0] == "L"}
+    return "" if not kinds or kinds & set(PLAIN_SCRIPTS) else " and ".join(sorted(k.capitalize() for k in kinds))
+
+
 def strange(c) -> bool:
-    return c != "\n" and (unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") or (unicodedata.category(c) == "Zs" and c != " ")
+    return c != "\n" and (unicodedata.bidirectional(c) in ("R", "AL", "AN") and unicodedata.category(c)[0] != "L" or unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") or (unicodedata.category(c) == "Zs" and c != " ")
                           or unicodedata.category(c) == "Mn" and unicodedata.normalize("NFC", "a" + c) == "a" + c)
 
 
@@ -53,8 +62,9 @@ def seen(text) -> tuple:
     twins = set(alike(text))
     # an accent written as a letter and a mark is ordinary text, and says so only where the two do not join
     joined = unicodedata.normalize("NFC", text)
+    joined = WORDS.sub(lambda m: m.group(0) + ("\u27e8%s letters\u27e9" % foreign(m.group(0)) if foreign(m.group(0)) else ""), joined)
     out = "".join("\u27e8U+%04X\u27e9" % ord(c) if strange(c) else "%s\u27e8%s\u27e9" % (c, unicodedata.name(c, "U+%04X" % ord(c)).title()) if c in twins else c for c in joined)
-    changed = out != joined
+    changed = out != unicodedata.normalize("NFC", text)
     blank = BLANKS.sub(lambda m: "\u27e8%d blanks\u27e9" % len(m.group(0)), out)
     blank = re.sub(r"\n{3,}", lambda m: "\n\u27e8%d empty lines\u27e9\n" % (len(m.group(0)) - 1), blank)
     return blank, changed or blank != out
@@ -66,7 +76,7 @@ def rest_of(given, but) -> str:
     return json.dumps(left, ensure_ascii=False, sort_keys=True) if left else ""
 
 
-def parts(tool, given, zone) -> tuple:
+def parts(tool, given, zone, away="outside the workspace") -> tuple:
     """(what it would do, in Garrick's words; the exact text of it)."""
     if tool == "Bash":
         more = rest_of(given, OWN + ("command",))
@@ -77,10 +87,10 @@ def parts(tool, given, zone) -> tuple:
     if tool == "Edit":
         more = rest_of(given, ("file_path", "old_string", "new_string", "replace_all"))
         return "change a file", "%s\n\n%s:\n%s\n\nIn its place:\n%s%s" % (
-            given.get("file_path"), "Each place that says" if given.get("replace_all") else "Taken out", given.get("old_string"), given.get("new_string"),
+            given.get("file_path"), "In every place that says" if given.get("replace_all") else "Taken out", given.get("old_string"), given.get("new_string"),
             "\n\nWith: " + more if more else "")
     if tool == "Read":
-        return "read a file outside the workspace", str(given.get("file_path")) + ("\n\nWith: " + rest_of(given, ("file_path",)) if rest_of(given, ("file_path",)) else "")
+        return "read a file " + away, str(given.get("file_path")) + ("\n\nWith: " + rest_of(given, ("file_path",)) if rest_of(given, ("file_path",)) else "")
     if tool == "WebSearch":
         more = rest_of(given, ("query",))
         return "search the web", str(given.get("query")) + ("\n\nWith: " + more if more else "")
@@ -88,10 +98,15 @@ def parts(tool, given, zone) -> tuple:
     return "use a connector", "%s, %s\n\nWith: %s" % (server, name, json.dumps(given, ensure_ascii=False, sort_keys=True, indent=1))
 
 
-def told(tool, given, zone, real="") -> dict:
+KINDS = {"rules": "change the rules of Garrick or of Claude Code, by %s", "starts": "change what starts by itself on the Mac, by %s"}
+
+
+def told(tool, given, zone, real="", kind="", away="outside the workspace") -> dict:
     """{what, exact, mac_only, why}: the action in Garrick's words, its exact text with nothing hidden, and whether only the Mac may show it. `real` is
-    the file that a path leads to when it is not the one it names."""
-    what, exact = parts(tool, given, zone)
+    the file that a path leads to when it is not the one it names, `kind` what a write there changes besides a file (turn_sort.kind)."""
+    what, exact = parts(tool, given, zone, away)
+    if kind in KINDS:
+        what = KINDS[kind] % {"write a file": "writing a file", "change a file": "changing one"}.get(what, what)
     if real:
         exact = "%s\n\nThat is really: %s%s" % (exact.split("\n", 1)[0], real, exact[len(exact.split("\n", 1)[0]):])
     shown, changed = seen(exact)

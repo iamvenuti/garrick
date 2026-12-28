@@ -48,7 +48,9 @@ NO_RULES_SAY = "%s cannot be read, so no session starts without it. Nothing was 
 LONG_RULES_SAY = "The rules and the context of this workspace are too long for a session that Garrick drives. Nothing was started."
 NO_GUARD_SAY = ("Garrick's read guard did not answer as it should, so no session starts: it is what keeps a walled zone out. Nothing was started. "
                 "At the Mac, look at the read guard in Settings.")
-OLD_SAY = "Claude Code is not on this Mac, or is too old for a session that Garrick drives. Nothing was started."
+NONE_SAY = "Claude Code is not on this Mac. Nothing was started."
+MUTE_SAY = "Claude Code did not say in time what it can do. Nothing was started. Try once more."
+OLD_SAY = "This Claude Code cannot be driven by Garrick: it does not name %s. Update Claude Code. Nothing was started."
 
 HEAD = """# This session
 
@@ -100,7 +102,7 @@ def settings(hooks, marker, closed, home, jobs="") -> dict:
     """The start's own settings. `closed` are the folders no session opens: the service's own and the jobs'."""
     run = " ".join(shlex.quote(str(x)) for x in [PYTHON, "-B", HERE / "turn_guard.py", hooks, marker] + ([jobs] if jobs else []))
     hook = [{"type": "command", "command": run, "timeout": HOOK_TIME}]
-    shut = [_rule(c) + "/**" for c in closed if c]
+    shut = [_rule(c) + end for c in closed if c for end in ("", "/**")]
     for part in turn_sort.SECRET_HOME:
         shut += ["~/" + part, "~/" + part + "/**"]
     shut += ["~/.claude/.credentials.json", "~/.claude/projects/**/*.jsonl", "//Library/Keychains/**", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*"]
@@ -109,7 +111,7 @@ def settings(hooks, marker, closed, home, jobs="") -> dict:
             "defaultMode": "default",
             "disableBypassPermissionsMode": "disable",
             "ask": ["Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "mcp__*"],
-            "deny": ["Read(%s)" % s for s in shut] + ["Edit(%s)" % (_rule(c) + "/**") for c in closed if c]},
+            "deny": ["Read(%s)" % s for s in shut] + ["Edit(%s)" % (_rule(c) + end) for c in closed if c for end in ("", "/**")]},
         "sandbox": {"autoAllowBashIfSandboxed": False},
         "disableAllHooks": False,                                   # the owner's `true` would take the read guard away too
         "disableSkillShellExecution": True,                         # a skill's own command, run while it loads, would run with no question
@@ -135,19 +137,27 @@ def environment() -> dict:
 
 NEEDS = ("--input-format", "--output-format", "--permission-prompts", "--permission-prompt-tool", "--tools", "--settings", "--setting-sources", "--session-id", "--resume",
          "--append-system-prompt[-file]", "--system-prompt-snapshot", "--add-dir")
-HIDDEN = ("--permission-prompt-tool", "--append-system-prompt[-file]")
 
 
-def can(exe) -> str:
-    """The name this Claude Code gives the mode that asks when it has all that a turn needs, by its own help; else ""."""
+def can(exe, seconds=10) -> tuple:
+    """(the name this Claude Code gives the mode that asks, "") when it has all that a turn needs, by its own help; else ("", why not, for the chat)."""
+    if not exe:
+        return "", NONE_SAY
     try:
-        text = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, env=ss.environment()).stdout
+        text = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=max(1, seconds), stdin=subprocess.DEVNULL, env=ss.environment()).stdout
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return "", MUTE_SAY
     modes = re.search(r"--permission-mode <mode>(.*?)(?=\n\s*-)", text, re.S)
-    if not modes or not all(n in text for n in NEEDS):
-        return ""
-    return next((m for m in ss.MODES if '"%s"' % m in modes.group(1)), "")
+    mode = next((m for m in ss.MODES if modes and '"%s"' % m in modes.group(1)), "")
+    lacks = [n for n in NEEDS if n not in text] + ([] if mode else ["a permission mode that asks"])
+    return ("", OLD_SAY % ", ".join(lacks)) if lacks else (mode, "")
+
+
+def closed(root, jobs, guard_dir, hooks, home) -> tuple:
+    """The folders that no session opens and none writes in, whoever says yes: the service's own, the jobs', the guard's records, the hooks' files, and what
+    says which Telegram chat is the owner's."""
+    config = os.environ.get("GARRICK_TELEGRAM_CONFIG")
+    return tuple(str(p) for p in (root, jobs, guard_dir, hooks, config, Path(home) / ".config" / "garrick", Path(home) / ".garrick-waiting") if p)
 
 
 def argv(exe, mode, rules_file, settings_file, ws, conversation, resume) -> list:

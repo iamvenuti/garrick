@@ -5,7 +5,7 @@ Every shell command, every read and write of a file and every connector's tool r
 ask for all of them (turn_start.settings) and in Claude Code a rule that asks wins over one that allows. `judge()` gives one of four answers:
 
     run       at once, with no question: a skill being loaded, a file on a list of places (`Place.looks`) that the read guard lets through too,
-              and a plain `ls`, `find` or `grep` on the same list without the Meetings wiki (`plain`)
+              a web search with a short plain query, and a plain `ls`, `find` or `grep` on the same list without the Meetings wiki (`plain`)
     chat      it can be undone: a new note, or an edit of one, inside the zone (`undoable`). A yes in the chat is enough
     outside   everything else: it waits for a yes outside the chat
     refuse    never, whoever says yes: keys and passwords, Garrick's own store, what holds the words of every zone (`System/.sessions`,
@@ -98,6 +98,21 @@ def git_config(real) -> bool:
 def odd(text) -> bool:
     """Whether a text holds a character that is not seen, or that turns or breaks a line: none belongs in a name or a plain command."""
     return any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") for c in str(text))
+
+
+def plain_query(text) -> bool:
+    """Whether a web search is one the owner need not see first: short, on one line, with nothing hidden, no run of blanks and no letter that passes for another."""
+    if not isinstance(text, str) or not text.strip() or len(text) > MOST_QUERY or odd(text) or re.search(r"\s{4,}", text):
+        return False
+    for c in unicodedata.normalize("NFC", text):
+        kind = unicodedata.category(c)
+        if kind[0] == "M" or (kind[0] == "N" and not c.isascii()) or (kind[0] == "L" and not unicodedata.name(c, "").startswith(QUERY_LETTERS)):
+            return False
+    return True
+
+
+MOST_QUERY = 400                        # characters
+QUERY_LETTERS = ("LATIN ", "CJK UNIFIED", "HIRAGANA", "KATAKANA", "HANGUL")
 
 
 class Place:
@@ -484,7 +499,7 @@ def judge(tool, given, place, moved=False):
         now = undoable(tool, given, place)
         return (CHAT, now) if now else (OUTSIDE, "")
     if tool == "WebSearch":
-        return OUTSIDE, ""                                          # its words leave the machine
+        return (RUN, "") if set(given) == {"query"} and plain_query(given["query"]) else (OUTSIDE, "")       # a plain one does not ask, though its words leave the Mac
     if CONNECTOR.fullmatch(tool):
         return (REFUSE, SELF_SAY) if tool.rsplit("__", 1)[-1] in OWN_TOOLS else (OUTSIDE, "")
     return REFUSE, TOOL_SAY

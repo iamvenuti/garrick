@@ -54,7 +54,7 @@ OUTSIDE_SAY = "A yes in this chat is not enough for that action, because it cann
 OPENED_SAY = ("The session %s is open, and nothing was sent to it. Send its first prompt with session_send. Garrick drives it: it does not show in the Claude app. %s")
 PREVIEW_SAY = ("This would open a session of Claude Code named %s, in %s, on %s, that this chat gives work to. The prompts and the answers pass through the assistant's "
                "provider. It holds the workspace's rules and its context file, with the names of the parties of every zone. It reads its zone, the pages of the two wikis that the walls let it, "
-               "and Garrick's own rules, skills and tools with no question; each other action waits for a yes from the owner. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
+               "and Garrick's own rules, skills and tools with no question. A web search runs with no question too, and its words go to the search service. Each other action waits for a yes from the owner. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
 
 
 def root() -> Path:

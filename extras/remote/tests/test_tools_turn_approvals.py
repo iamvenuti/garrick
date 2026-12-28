@@ -87,7 +87,12 @@ class TestReads(Sorting):
     def test_the_other_tools(self):
         for t in ("Skill", "ToolSearch"):
             self.assertEqual("run", self.way(t, x=1))
-        for t in ("WebSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__x__send"):
+        for q in ("harbour prices 2026", "\u4f1a\u8b70 caf\u00e9?", "q" * 400):
+            self.assertEqual("run", self.way("WebSearch", query=q), q)
+        for given in ({"query": "q" * 401}, {"query": "a\nb"}, {"query": "a\u200bb"}, {"query": "a\u202eb"}, {"query": "\u0441\u043e\u0440\u0443"}, {"query": "N\u043etes"}, {"query": "a" + " " * 9 + "b"},
+                      {"query": " "}, {"query": ""}, {"query": ["x"]}, {}, {"query": "x", "allowed_domains": ["example.com"]}, {"query": "x", "other": 1}):
+            self.assertEqual("outside", self.way("WebSearch", **given), given)
+        for t in ("mcp__claude_ai_Gmail__search_threads", "mcp__x__send"):
             self.assertEqual("outside", self.way(t, x=1))
         for t in ("Task", "Agent", "SendMessage", "CronCreate", "NotebookEdit", "WebFetch", "mcp__x", "mcp__claude_ai_Garrick__session_approve", "mcp__g__session_send", "bash", None):
             self.assertEqual("refuse", self.way(t), t)
@@ -385,6 +390,15 @@ class TestApprovals(Asking):
             self.assertEqual("needs_the_owner", turns.approve(self.s, sid, row["approval"], "yes")["error"])
             self.assertFalse(new.exists())
             turns.finish(tr.session(self.remote, sid), self.remote)
+
+    def test_a_plain_web_search_runs_and_a_long_one_waits(self):
+        """The maintainer's own exception in #1018. The call still reaches the holder: the start's rule that asks stays."""
+        self.assertIn("WebSearch", turn_start.settings(self.home, self.home / "x", (), self.home, "")["permissions"]["ask"])
+        sid, got = self.asks({"tool": "WebSearch", "input": {"query": "harbour prices"}}, {"tool": "WebSearch", "input": {"query": "word " * 100}})
+        self.assertEqual(["allow"], self.told())
+        self.assertEqual(1, len(got["waiting"]))
+        self.assertFalse(got["waiting"][0]["yes_in_this_chat"])
+        turns.cancel(self.s, sid)
 
     def test_no_word_of_another_zone_without_a_yes(self):
         """H1 of the review, through a whole turn: what holds every zone's words is refused, and the plain command runs past the owner's aliases."""

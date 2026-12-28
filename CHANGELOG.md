@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.111.0] - 2026-12-28
+
 If you keep your workspace on a home server and a laptop, the laptop now tells you when it has had no sign of the server for more than a day. The rest of this release repairs remote access: which files it lets in, where an upload goes, and names in other capitals.
 
 **What to do once, after the update.** Nothing, if you work on one computer. With a home server and a laptop, update the server. The laptop starts to watch after the server's next nightly job or backup has ended and the sync has brought the first sign.

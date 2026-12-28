@@ -176,6 +176,84 @@ class AnOpenZoneNeedsAnEntry(Entries):
             self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
         self.assertEqual(["Vault", "Work"], self.held_names(gid))
 
+    def two_from_before(self, name="Phone", zones=("Work", "Vault")):
+        """A connection with two walled zones from a Garrick before `several`: it holds neither."""
+        gid = self.fresh(name)
+        for zone in zones:
+            self.assertTrue(self.zone(gid, zone, read=True, write=True)["ok"])
+        with self.store.txn() as db:
+            for zone in zones:
+                del db["grants"][gid]["zones"][zone]["several"]
+        self.assertEqual([], self.held_names(gid))
+        return gid
+
+    def nothing_held(self, gid, say):
+        grant = self.store.get_grant(gid)
+        self.assertEqual([], self.ctx.live_zones(self.root, grant), say)
+        reach = self.ctx.reach_of(self.root, grant)
+        self.assertEqual(((), frozenset()), (reach["held"], reach["walls"]), say)
+        self.assertEqual([], self.held_names(gid), say)
+        self.assertEqual([], [z for z, on in self.rows(gid).items() if any(on)], say)
+        out = self.call(self.server(gid), "places", {"zone": "Work"})
+        self.assertEqual("new_context_required", out.get("error"), say)
+
+    def halves(self, whole, *zones):
+        """What an editor may have written of the list so far, each with one of `zones` or more of them missing."""
+        for zone in zones:
+            row = next(ln for ln in whole.splitlines(True) if ln.startswith("| %s |" % zone))
+            yield "without %s's row" % zone, whole.replace(row, "")
+            yield "cut before %s's row" % zone, whole[:whole.index(row)]
+            yield "%s's row cut short" % zone, whole.replace(row, row[:len(zone) + 4])
+        yield "empty", ""
+        yield "no table yet", whole[:whole.index("## Zones")]
+
+    def test_two_from_before_are_neither_held_while_the_list_lacks_one_of_them(self):
+        path = self.root / "System" / "context.md"
+        whole = path.read_text()
+        gid = self.two_from_before()
+        kept = self.store.get_grant(gid)["zones"]
+        with unittest.mock.patch.object(self.ctx, "SETTLED", 60):
+            for name, half in self.halves(whole, "Vault", "Work"):
+                with self.subTest(name):
+                    path.write_text(half)
+                    self.nothing_held(gid, name)
+                    self.assertEqual(kept, self.store.get_grant(gid)["zones"], "a list that is being saved took an entry out")
+            path.write_text(whole)
+            self.nothing_held(gid, "whole again")
+
+    def test_a_folder_that_cannot_be_looked_at_leaves_no_other_one_held(self):
+        gid = self.two_from_before()
+        real = self.ctx.zone_marker
+        with unittest.mock.patch.object(self.ctx, "zone_marker", lambda ws, zone: "" if zone == "Vault" else real(ws, zone)):
+            self.nothing_held(gid, "Vault's folder cannot be read")
+        self.nothing_held(gid, "and it can again")
+
+    def test_a_zone_that_leaves_the_list_for_good_turns_on_no_other_and_locks_nothing(self):
+        path = self.root / "System" / "context.md"
+        whole = path.read_text()
+        for name, half in list(self.halves(whole, "Vault"))[:1]:
+            for after in ("Work", "Home", "Personal"):
+                with self.subTest(after):
+                    path.write_text(whole)
+                    gid = self.two_from_before("Phone " + after)
+                    path.write_text(half)                                                                  # and it is settled (SETTLED is 0 here)
+                    self.nothing_held(gid, name)
+                    self.assertTrue(self.zone(gid, after, read=True, write=True)["ok"])
+                    self.assertEqual([after], self.held_names(gid))
+                    path.write_text(whole)
+                    self.assertEqual([after], self.held_names(gid))
+                    self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
+                    self.assertEqual(sorted([after, "Vault"]), self.held_names(gid))
+
+    def test_one_from_before_and_one_that_is_surely_gone(self):
+        """One zone from before is held as it was, also beside an entry that is dead: its folder was made again."""
+        gid = self.two_from_before()
+        self.remake("Vault")
+        self.assertEqual(["Work"], self.held_names(gid))
+        path = self.root / "System" / "context.md"
+        path.write_text("".join(ln for ln in path.read_text().splitlines(True) if not ln.startswith("| Vault |")))
+        self.assertEqual(["Work"], self.held_names(gid))
+
     def test_a_list_saved_in_the_middle_of_a_change_in_settings_turns_on_nothing_else(self):
         path = self.root / "System" / "context.md"
         whole = path.read_text()

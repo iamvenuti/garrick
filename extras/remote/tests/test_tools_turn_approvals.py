@@ -399,6 +399,7 @@ class TestApprovals(Asking):
         self.assertEqual("/bin/ls notes", self.lines("told")[-1][1]["updatedInput"]["command"])
 
     def test_the_mac_says_why_in_a_sentence(self):
+        import hold
         for text, part in (("touch " + "a" * 4000, "too long"), ("touch a\u200bb", "do not show")):
             sid, got = self.asks({"tool": "Bash", "input": {"command": text}})
             row = next(r for r in hold.approvals(self.root) if r["session"] == sid)

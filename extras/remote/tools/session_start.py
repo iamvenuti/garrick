@@ -83,13 +83,14 @@ LOOK = 2                            # seconds between two looks at whether the c
 UNTOLD = 3600                       # seconds a record counts while nothing can say whether its process still runs
 MOST_NAME = 80
 KEY_FILE = "session.key"            # beside sessions/, in the service's own folder
-STARTS, ENDS = ("session_preview", "session_start"), ("session_list", "session_end")
+STARTS, ENDS = ("session_preview", "session_start"), ("session_list", "session_end", "session_status")
 MODES = ("manual", "default")        # the permission mode that asks, by the names Claude Code has given it
 GRANTS = "auth.json"                # the service's list of connections, store.AUTH_FILE
 PYTHON = "/usr/bin/python3"
 ID = re.compile(r"[0-9a-f]{16}")
 LINK = "https://claude.ai/code/"
 BRIDGE = re.compile(r"session_[A-Za-z0-9_-]{8,80}")
+CONVERSATION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 UNSAFE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029;&|<>$`\"'\\*?\[\]{}()!#~%^=/:]")
 PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -321,14 +322,30 @@ def accepted(where: Path) -> str:
     return "" if data.get("remoteDialogSeen") is True else CONTROL_SAY % shown(where)
 
 
-def bridge(pid, since) -> str:
-    """The id Remote Control gave the session of this process, from the file Claude Code keeps for it, or "" while it is not on. A file from before
-    `since`, left by a process that had this id earlier, is not its own."""
+def claude_record(pid, since) -> dict:
+    """The file Claude Code keeps for the process of a session, or {} when there is none of its own. A file from before `since`, left by a
+    process that had this id earlier, is not."""
     data = read(home() / ".claude" / "sessions" / ("%d.json" % pid)) if isinstance(pid, int) and pid > 1 else None
     opened = (data or {}).get("startedAt")
     if not isinstance(opened, (int, float)) or opened / 1000 < float(since or 0) - 2:
+        return {}
+    return data
+
+
+def conversation(rec) -> str:
+    """The id of the conversation that the process of a session is in now, as Claude Code keeps it, or "" when that cannot be told. Only the
+    process of a record the service wrote, still the one that started at the record's time, is asked for: never a folder or a time alone."""
+    if not rec.get("began") or not marked(rec, folder()) or began(rec.get("pid")) != rec["began"]:
         return ""
-    got = data.get("bridgeSessionId")
+    got = claude_record(rec.get("pid"), rec.get("created"))
+    sid = got.get("sessionId")
+    return sid if got.get("pid") == rec["pid"] and isinstance(sid, str) and CONVERSATION.fullmatch(sid) else ""
+
+
+def bridge(pid, since) -> str:
+    """The id Remote Control gave the session of this process, from the file Claude Code keeps for it, or "" while it is not on. A file from before
+    `since`, left by a process that had this id earlier, is not its own."""
+    got = claude_record(pid, since).get("bridgeSessionId")
     return got if isinstance(got, str) and BRIDGE.fullmatch(got) else ""
 
 
@@ -524,8 +541,8 @@ def open_of(grant_id, root) -> list:
 
 
 def unlisted(grant_id, root) -> tuple:
-    """The tools a connection's list leaves out: all four while its switch is off, but the list and the end stay for one with a session open, or
-    nothing in the chat could end it. What cannot be read leaves out all four."""
+    """The tools a connection's list leaves out: all five while its switch is off, but the list, the end and the state stay for one with a session
+    open, or nothing in the chat could end it. What cannot be read leaves out all five."""
     try:
         if allowed(grant_id, root):
             return ()

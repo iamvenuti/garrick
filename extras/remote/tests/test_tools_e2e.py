@@ -37,7 +37,7 @@ sys.path.insert(0, str(EXTRA))
 from tools import manifest  # noqa: E402
 
 READS = ["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file"]
-WRITES = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end"]
+WRITES = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end", "session_status"]
 
 
 def data_of(result):
@@ -388,7 +388,7 @@ class RealTools(ServiceCase):
 class ASession(RealTools):
     """#952, through the whole service: sign-in, handle, preview, start, list and end, with a stand-in for `claude`. Home is open and Work is walled."""
 
-    NAMES = ["session_end", "session_list", "session_preview", "session_start"]
+    NAMES = ["session_end", "session_list", "session_preview", "session_start", "session_status"]
 
     test_chatgpt_signs_in_and_calls_every_tool = test_chatgpt_signs_in_and_calls_every_tool_on_2026_07_28 = None      # RealTools' own runs, not again here
 
@@ -464,7 +464,7 @@ class ASession(RealTools):
         self.assertEqual((["--permission-mode", "manual", "--remote-control", "Home, Kitchen"], str(Path(self.ws).resolve() / "Zones" / "Home")), (one["argv"], one["cwd"]))
         self.assertNotIn("must-not-reach-it", json.dumps(one["env"]))
         self.assertTrue(self.switch(gid, False)["ok"])                              # off again: what is open can still be listed and ended
-        self.assertEqual(["session_end", "session_list"], self.listed(token))
+        self.assertEqual(["session_end", "session_list", "session_status"], self.listed(token))
         row, = self.call(token, "session_list")["sessions"]
         self.assertEqual((on["session"], on["link"]), (row["session"], row["link"]))
         self.assertEqual("ended", self.call(token, "session_end", session=on["session"])["state"])
@@ -486,7 +486,7 @@ class ASession(RealTools):
         mod("tools/session_start").allow(gid, True, self.state.home())             # even with the switch forced on in the file
         self.assertEqual([], self.listed(token))
         for name, args in (("session_preview", {"zone": "Home"}), ("session_start", {"zone": "Home", "confirmation": "0" * 20}), ("session_list", {}),
-                           ("session_end", {"session": "0" * 16})):
+                           ("session_end", {"session": "0" * 16}), ("session_status", {})):
             self.assertEqual("read_only", self.call(token, name, **args)["error"], name)
         token, gid = self.sign_in(write=True)
         self.assertTrue(self.switch(gid, True)["ok"])

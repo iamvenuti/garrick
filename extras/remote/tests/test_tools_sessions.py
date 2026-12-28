@@ -687,14 +687,16 @@ class TestTheTools(Case):
     def test_a_call_gives_the_names_a_confirmation_and_an_id_and_nothing_else(self):
         listed = {t.name: t for t in self.run_(self.server.list_tools())}
         self.assertEqual({"session_preview": {"zone", "project", "thread", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "handle"},
-                          "session_list": {"handle"}, "session_end": {"session", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
+                          "session_list": {"handle"}, "session_end": {"session", "handle"},
+                          "session_status": {"session", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
         self.assertEqual(sorted(self.names), sorted(listed))
         for name, t in listed.items():
-            self.assertEqual(name == "session_list", t.annotations.read_only_hint, name)
+            self.assertEqual(name in ("session_list", "session_status"), t.annotations.read_only_hint, name)
             for claim in ("owner agreed", "said yes", "approved", "approval", "consent", "garrick knows"):
                 self.assertNotIn(claim, t.description.lower(), name)
         self.assertIn("cannot check that", listed["session_start"].description)
-        self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True)},
+        self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True),
+                          "session_status": (False, True)},
                          {n: (t.annotations.destructive_hint, t.annotations.idempotent_hint) for n, t in listed.items()})
 
     def test_a_session_from_the_preview_to_the_end_and_no_log_line_names_it_or_its_link(self):

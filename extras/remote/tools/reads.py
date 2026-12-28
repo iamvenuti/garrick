@@ -37,6 +37,10 @@ sys.dont_write_bytecode = True
 KNOWLEDGE, DOCS = "Knowledge", "docs"
 NOT_ZONES = (KNOWLEDGE, DOCS)
 MOST_SEARCH, MOST_OWED = 50, 40
+OWED_KINDS = ("todos", "next_actions", "both")      # ask_tools.py's
+BAD_KIND = "`kind` is one of: todos, next_actions, both. Nothing was looked up."
+NONE_OF = {"todos": "No to-do lines.", "next_actions": "No next actions.", "both": "No to-do lines and no next actions."}
+NONE_WAITED = {"todos": "No to-do line is waited on.", "next_actions": "No thread waits on anyone.", "both": "Nothing is waited on."}
 _LOCKS: dict = {}
 _LOCKS_GUARD = threading.Lock()
 # The words of Ask's read server, which a test holds to extras/status/ask_tools.py.
@@ -443,17 +447,22 @@ class Reads:
             got["text"] = "%s\n    %s\n%s" % (first, said, rest)
         return common.seen(got, zone if zone != PUBLIC else KNOWLEDGE, id)
 
-    def owed(self, period=None, party=None, waiting=None):
+    def owed(self, period=None, party=None, waiting=None, kind=None):
         if common.nowhere(self.session):
             return common.choose_zone_refusal(self.session)
+        kind = kind or None
+        if kind is not None and kind not in OWED_KINDS:
+            return common.refusal("bad_kind", BAD_KIND)
         args = {}
+        if kind:
+            args["kind"] = kind
         if period:
             args["period"] = period
         if party:
             args["party"] = party
         if waiting:
             args["waiting"] = True
-        lines, total, words = [], 0, None
+        lines, total, words, more = [], 0, None, 0
         for z in self.reach_zones():
             text, bad = self.conv_call(z, "owed", args)
             m = re.match(r"(\d+) items?\.", text)
@@ -461,11 +470,22 @@ class Reads:
                 words = words or text
                 continue
             total += int(m.group(1))
-            lines += [self.tag_ids(z, ln) for ln in text.splitlines()[1:]]
+            got = text.splitlines()[1:]
+            cut = re.fullmatch(r"(\d+) more not listed\.", got[-1]) if kind and got else None
+            if cut:
+                more += int(cut.group(1))
+                got = got[:-1]
+            lines += [self.tag_ids(z, ln) for ln in got]
         if total == 0 and words:
             return common.said(words)
+        if kind:
+            more += sum(1 for ln in lines[MOST_OWED:] if ln.startswith("["))
         lines = lines[:MOST_OWED]
-        return common.seen_in({"text": ("%d item%s." % (len(lines), "" if len(lines) == 1 else "s")) + ("\n" + "\n".join(lines) if lines else "")},
+        head = "%d item%s." % (len(lines), "" if len(lines) == 1 else "s")
+        if kind and not lines:
+            head = (NONE_WAITED if waiting else NONE_OF)[kind]
+        tail = "\n%d more not listed." % more if more else ""
+        return common.seen_in({"text": head + ("\n" + "\n".join(lines) if lines else "") + tail},
                               [(z, "") for z in self.reach_zones()])
 
     # ------------------------------------------------------------ small helpers

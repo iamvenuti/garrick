@@ -24,6 +24,9 @@ sys.dont_write_bytecode = True
 PUBLIC_KINDS = ("library", "docs")
 KEPT_BACK = ("raw", "inbox", "archive", "archives")       # folders `browse` never names, as in browse.py
 WIKI_OWN = (("index.md",), ("log.md",))                 # a wiki's own list and log: neither is a page
+OWED_KINDS = ("todos", "next_actions", "both")     # what `owed` gives when it is asked for a kind (#1035); reads.py's
+ROW_KINDS = ("next", "waits")               # the rows of a thread's own note; every other kind of ask_scope.actions() is a Todo line
+UNTICKABLE = " [tick this one at the Mac]"  # the words given do not pick this line out alone
 WIDEST = 20             # how many times the rows asked for at first a search may ask for, while another zone's rows fill the answer
 
 
@@ -81,6 +84,51 @@ def reader_of(ask):
             text = super().found_by_keyword(*args)
             head, line, rest = text.partition("\n")
             return text if self.zone else head.replace(" " + ask.INDEX_DOWN, "") + line + rest      # with no zone it is the way, not a fault
+
+        def owed(self, a):
+            """Ask's `owed`, for one kind of line when `kind` is given: Ask's own method answers, from a list that is filtered before it
+            is cut, and each Todo line carries the words that tick it. With no `kind` it is Ask's answer, untouched."""
+            kind = a.get("kind") or None
+            if kind not in OWED_KINDS or not self.zone:
+                return super().owed(a)
+            sc, lib, ctx, names = self.world()
+            real, left = sc.actions, [0]
+
+            def of_kind(*args, **kw):
+                found = real(*args, **kw)
+                if kind != "both":
+                    found = [i for i in found if (i["kind"] in ROW_KINDS) == (kind == "next_actions")]
+                left[0] = max(0, len(found) - ask.MOST_OWED)         # of this zone alone, so it says nothing of another
+                self.tickable(found[:ask.MOST_OWED])
+                return found
+            sc.actions = of_kind
+            try:
+                out = super().owed(a)
+            finally:
+                sc.actions = real
+            return out + ("\n%d more not listed." % left[0] if left[0] else "")
+
+        def tickable(self, rows):
+            """Give each Todo line of `rows` the words to tick it by, and say so where they do not pick it out alone. The check is the
+            change's own `session_line` (page_action.py), so what is given here is what a tick finds."""
+            todo = [it for it in rows if it.get("line")]
+            if not todo:
+                return
+            try:
+                core = ask._load("garrick_owed_page", Path(self.ws) / "System" / "status" / "page_action.py")
+                tl = core.todo_lines()
+                kept, read = {}, tl.tasks
+                tl.tasks = lambda zone_dir: kept.setdefault(zone_dir, read(zone_dir))
+                core.todo_lines = lambda: tl
+            except Exception:                   # with no page action there is no tick to check: the words as they are
+                return
+            for it in todo:
+                words = ask.tidy(core.said_text(tl.parse(it["line"])["text"], 10 ** 6), 200)
+                try:
+                    key = core.session_line(self.ws, {"verb": "todo-done", "zone": it["zone"], "file": "Todo.md", "line": words})["key"]
+                except Exception:
+                    key = None
+                it["text"] = words if key == tl.key(it["line"]) else words[:200 - len(UNTICKABLE)] + UNTICKABLE
 
         def search(self, a):
             if not self.zone and ((a.get("kind") or "all") not in PUBLIC_KINDS or a.get("place")):

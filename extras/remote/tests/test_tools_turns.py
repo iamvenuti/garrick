@@ -215,6 +215,10 @@ class TestATurn(Case):
         self.play({"until": "go"}, {"say": "Yes."})
         sid = self.open()
         self.assertEqual([(sid, "garrick", "ready")], [(r["session"], r["driven_by"], r["state"]) for r in ss.listing(self.s)["sessions"]])
+        for name in ("transcript", "read", "sees_prompts", "state_of_process"):              # none of what a session in the Claude app needs is asked
+            seen = mock.patch.object(session_state, name, side_effect=AssertionError(name))
+            seen.start()
+            self.addCleanup(seen.stop)
         self.assertEqual("ready", session_state.answer(self.s)["state"])
         with mock.patch.object(turns, "WAIT", 1):
             self.send(sid, "A secret question.")

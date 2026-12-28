@@ -176,6 +176,15 @@ def marker_for(home: Path, session: str) -> Optional[dict]:
     return {"kind": str(m.get("kind") or ""), "tool": tool_word(m.get("tool")), "since": float(m["since"])}
 
 
+def prompted(home: Path, session: str, mtime: float, now: float) -> Optional[dict]:
+    """The hook's marker of a permission prompt that is still open for a session whose transcript was last written at `mtime`, or None.
+    The transcript is written again once a tool's answer comes back, so a later record clears the marker."""
+    mark = marker_for(home, session)
+    if mark and mark["kind"] == "permission_prompt" and now - mark["since"] < MARKER_LIFE and mtime <= mark["since"] + 2:
+        return mark
+    return None
+
+
 def iso(epoch: float) -> str:
     return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -202,10 +211,8 @@ def sessions(home: Path, now: Optional[float] = None) -> Optional[List[dict]]:
         row = {"id": sid, "agent": agent, "folder": got["folder"], "state": got["state"],
                "waits": got["waits"], "since": got["since"], "desktop": got["desktop"]}
         if agent == "claude":
-            mark = marker_for(home, sid)
-            # The transcript is written again once a tool's answer comes back, so a later record clears the marker.
-            if mark and mark["kind"] == "permission_prompt" and now - mark["since"] < MARKER_LIFE \
-                    and mtime <= mark["since"] + 2:
+            mark = prompted(home, sid, mtime, now)
+            if mark:
                 row.update(state="waiting", waits="an approval for %s" % (mark["tool"] or "a tool"),
                            since=iso(mark["since"]))
         if row["state"] == "waiting" and not row["since"]:

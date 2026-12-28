@@ -35,6 +35,90 @@ def plain(text):
     return re.sub(r"\[[0-9a-f]{12}~r\d+-[0-9a-f]+\]|\[r\d+-[0-9a-f]+\]", "[id]", text)
 
 
+class TestOwedByKind(support.ToolsCase):
+    """`kind` (#1035): the to-do lines alone, the next actions alone, or both. Each to-do line given can be ticked by the words given."""
+
+    LINES = ("Send the KINDMARK plain terms",
+             "Book the KINDMARK room 📅 2026-12-30",
+             "Read the [KINDMARK draft](https://example.org/a) and [[Pricing|the pricing note]] #acme · [src](x.md)",
+             "[[Pricing]]: Fix **KINDMARK** label #351 before Friday — the aside",
+             "Count the KINDMARK " + "very long words " * 20 + "end")
+    SAME = ("[[Pricing]]: Call Bo about KINDMARK samewords", "Call Bo about KINDMARK samewords")
+
+    def setUp(self):
+        super().setUp()
+        self.todo = self.root / "Zones" / "Work" / "Todo.md"
+        note = self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
+        head = note.read_text().split("## State of play")[0]
+        note.write_text(head + "## State of play\n\n### Resume here\n\n| | |\n|---|---|\n| Next action | Draft the NEXTMARK answer |\n")
+
+    def put(self, lines):
+        body = "".join("- [ ] %s\n" % line for line in lines)
+        self.todo.write_text("# Todo\n\n## Inbox\n\n" + body)
+
+    def owed(self, **kw):
+        return reads.Reads(self.session(writable=("Work", "Knowledge", "docs"))).owed(**kw)
+
+    @staticmethod
+    def words(line):
+        """The words of a given line, as an assistant would send them back."""
+        return re.sub(r" \(Work[^()]*, [a-z]+\)$", "", re.sub(r"^\[[^\]]*\] ", "", line)).split(" — 2026")[0]
+
+    def given(self, **kw):
+        return [ln for ln in self.owed(**kw)["text"].splitlines() if ln.startswith("[")]
+
+    def test_todos_give_todo_lines_alone_and_next_actions_the_threads_rows_alone(self):
+        self.put(self.LINES[:2])
+        both, todos, nexts = self.given(kind="both"), self.given(kind="todos"), self.given(kind="next_actions")
+        self.assertEqual(2, len(todos), todos)
+        self.assertTrue(nexts)
+        self.assertTrue(all(ln.endswith(", next)") for ln in nexts), nexts)
+        self.assertFalse(any(", next)" in ln for ln in todos), todos)
+        self.assertEqual(len(both), len(todos) + len(nexts))
+        self.assertEqual(plain("\n".join(self.given())), plain("\n".join(both)))           # no kind: both, as before
+        self.assertRegex(self.owed(kind="todos")["text"], r"^2 items\.")
+
+    def test_an_unknown_kind_names_the_three(self):
+        got = self.owed(kind="errands")
+        self.assertTrue(common.is_refusal(got), got)
+        for name in ("todos", "next_actions", "both"):
+            self.assertIn(name, got["say"])
+
+    def test_nothing_found_is_said_in_words_that_fit_the_kind(self):
+        self.put([])
+        self.assertEqual("No to-do lines.", self.owed(kind="todos")["text"])
+        self.assertEqual("No to-do line is waited on.", self.owed(kind="todos", waiting=True)["text"])
+        self.assertTrue(self.owed()["text"])
+
+    def test_the_cut_is_made_after_the_filter_and_says_how_many_are_left(self):
+        self.put("Send KINDMARK number %02d 📅 2026-12-%02d" % (n, 1 + n % 28) for n in range(45))
+        text = self.owed(kind="todos")["text"]
+        self.assertTrue(text.startswith("40 items."), text[:80])
+        self.assertTrue(text.endswith("\n5 more not listed."), text[-80:])
+        self.assertTrue(self.given(kind="next_actions"), "to-do lines pushed the next actions out")
+        self.assertNotIn("more not listed", self.owed()["text"])
+
+    def test_every_todo_line_given_is_ticked_by_the_words_given(self):
+        from tools import writes
+        self.put(self.LINES)
+        lines = self.given(kind="todos")
+        self.assertEqual(len(self.LINES), len(lines), lines)
+        self.assertFalse(any("tick this one at the Mac" in ln for ln in lines), lines)
+        w = writes.Writes(self.session(writable=("Work", "Knowledge", "docs")))
+        for ln in lines:
+            got = w.prepare("todo-done", "Work", line=self.words(ln))
+            self.assertEqual("prepared", got.get("state"), (ln, got))
+
+    def test_two_lines_with_the_same_words_are_marked_and_not_ticked_by_chance(self):
+        from tools import writes
+        self.put(self.SAME)
+        lines = self.given(kind="todos")
+        self.assertEqual(2, len(lines), lines)
+        self.assertTrue(all("tick this one at the Mac" in ln for ln in lines), lines)
+        got = writes.Writes(self.session(writable=("Work",))).prepare("todo-done", "Work", line=self.words(lines[0]))
+        self.assertTrue(common.is_refusal(got), got)
+
+
 class TestReadsInsideOneReach(support.ToolsCase):
     def setUp(self):
         super().setUp()

@@ -1169,6 +1169,7 @@ def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, l
             project, thread, parties, words = place(line)
             if inside(zone, project, thread, parties):
                 item(rank, zone, project, thread, words, date, kind, parties)
+                first[-1][1]["line"] = line          # the line as it stands, for a reader that gives words to tick it by (#1035)
 
         def iso(when):
             try:

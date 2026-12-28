@@ -36,6 +36,12 @@ ROWS: List[Dict[str, Any]] = [
      "detail": "It may give you a link to a file it can read, and, where it may write too, save a file it made or give you a page to send one. " + _LINK,
      "only_reads": {"title": "May give links to files", "detail": "It may give you a link to a file it can read. " + _LINK},
      "kinds": ("write", "read", "reader")},
+    {"key": "work", "title": "May give work to a Claude Code session on this Mac",
+     "detail": "A chat may open a session in a zone it may write in, send it prompts and read its answers. They pass through the assistant's provider, and the session holds the "
+               "names in your context file, for every zone. It reads in its zone with no question. Every other action waits for your yes: in the chat only for a note that "
+               "can be put back, and otherwise in Telegram or at the Mac. The Telegram message holds the exact action, so its words leave this computer. Garrick cannot "
+               "check who said yes in a chat.",
+     "kinds": ("write",)},
 ]
 
 FILE, LOCK, GRANTS = "switches.json", "switches.lock", "auth.json"

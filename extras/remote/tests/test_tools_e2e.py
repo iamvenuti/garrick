@@ -480,6 +480,31 @@ class ASession(RealTools):
         for secret in ("Home", "Kitchen", "Cedar", on["link"].rsplit("/", 1)[1], on["session"], shown["confirmation"]):
             self.assertNotIn(secret, json.dumps(log))
 
+    def test_the_list_of_tools_follows_each_of_the_two_switches(self):
+        """Asked of the real service, which loads session_start.py by its path: one kind of session never hides the other's tools (#1018)."""
+        turns = ["session_approve", "session_cancel", "session_read", "session_send"]
+        token, gid = self.sign_in(write=True)
+        work = lambda on: self.assertTrue(mod("settings_actions").run(self.ws, {"action": "switch", "grant": gid, "name": "work", "on": on})["ok"])
+        self.assertEqual([], self.listed(token))
+        self.switch(gid, True)
+        self.assertEqual(self.NAMES, self.listed(token))                            # the app's alone
+        self.assertEqual("sessions_off", self.call(token, "session_preview", zone="Home", driven_by="garrick")["error"])
+        work(True)
+        self.assertEqual(sorted(self.NAMES + turns), self.listed(token))            # both
+        self.switch(gid, False)
+        self.assertEqual(sorted(self.NAMES + turns), self.listed(token))            # Garrick's alone
+        self.assertEqual("sessions_off", self.call(token, "session_preview", zone="Home")["error"])
+        self.assertEqual("no_claude", self.call(token, "session_preview", zone="Home", driven_by="garrick")["error"])     # it came as far as this stand-in's age
+        tr, root = mod("tools/session_start").records(), self.state.home()
+        sid = "0123456789abcdef"
+        tr.of(root, sid).mkdir()
+        tr.keep(root, tr.folder(root) / (sid + ".json"), {"id": sid, "grant": tr.ss.who(gid), "ws": str(self.ws), "zone": "Home", "marker": "", "name": "Home", "created": time.time(),
+                                                          "used": time.time(), "turns": 0, "opened": False, "conversation": "x"})
+        work(False)
+        self.assertEqual(["session_cancel", "session_end", "session_list", "session_read", "session_status"], self.listed(token))     # one is open: it can be seen and ended
+        self.assertEqual("ended", self.call(token, "session_end", session=sid)["state"])
+        self.assertEqual([], self.listed(token))
+
     def test_a_connection_that_only_reads_and_a_zone_outside_the_handle(self):
         token, gid = self.sign_in(reader=True)
         self.assertFalse(self.switch(gid, True)["ok"])

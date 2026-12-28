@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from . import common, session_start
+from . import common, session_start, turns
 
 NONE_OPEN = "No session started from here is open."
 WHICH_SAY = "Several sessions are open: %s. Say which one, by its `session` id."
@@ -18,7 +18,7 @@ CANNOT_TELL = "Garrick cannot tell what this session is doing."
 
 
 def answer(s, session=None) -> dict:
-    rows = [r for r in session_start.running() if r.get("state") == "on" and session_start.mine(s, r)]
+    rows = [r for r in session_start.running() if r.get("state") == "on" and session_start.mine(s, r)] + [r for r in turns.running() if turns.mine(s, r)]
     if session in (None, ""):
         if not rows:
             return common.refusal("no_session", NONE_OPEN)
@@ -35,4 +35,6 @@ def answer(s, session=None) -> dict:
 
 def of(s, rec) -> dict:
     """{state, say, ...} for one record. A session of another kind, with a record of its own turns, adds its branch here, before this one."""
+    if rec.get("conversation"):                                    # Garrick drives it: its state is in the record of its turn, the wait first
+        return turns.status(rec)
     return {"state": "cannot_tell", "say": CANNOT_TELL}

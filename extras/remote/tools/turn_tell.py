@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -33,9 +34,10 @@ except ImportError:
 
 KEPT = ("GARRICK_REMOTE_HOME", "GARRICK_JOBS_DIR", "GARRICK_TELEGRAM_CONFIG")      # what the holder needs of the service's environment, and Claude Code does not get
 ASK = "%s wants to %s.\n\n%s\n\nReply yes to this message to let it, once. Reply no to refuse. With no answer in 15 minutes it does not run."
-AT_MAC = "%s waits for your yes to an action that only the Mac can show whole. Answer there, in Garrick, within 15 minutes."
+AT_MAC = "%s waits for your yes to an action that only the Mac can show whole. Answer there, in the Ask box of Garrick, within 15 minutes."
 NEEDS, FINISHED = "A session needs your yes", "A session has finished"
-ONLY_MAC_SAY = "Telegram is not set up to ask you, so an action that cannot be undone can be confirmed only at the Mac."
+ONLY_MAC_SAY = "Telegram is not set up to ask you, so an action that cannot be undone can be confirmed only at the Mac, in the Ask box of Garrick."
+NOWHERE_SAY = "Telegram is not set up to ask you, and the Ask box is switched off at the Mac, so nobody can confirm an action that cannot be undone: it does not run."
 BOTH_SAY = "An action that cannot be undone waits for your yes in Telegram or at the Mac: a yes in this chat is not enough for it."
 SILENT_SAY = "No notice is turned on, so nothing tells you when the session needs a yes. Ask here."
 
@@ -93,10 +95,18 @@ def notice_on(ws) -> bool:
         return False
 
 
+def ask_on(ws) -> bool:
+    """Whether the Mac shows its Ask box, which holds the dialog: as the app reads the setting."""
+    try:
+        return json.loads((Path(ws) / "System" / "garrick-settings.json").read_text(encoding="utf-8")).get("ask") is not False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
 def before(ws) -> str:
     """What the chat is told before a start: where a yes that a chat cannot give is given, and that nothing tells when nothing does."""
     there = telegram(ws)
-    return (BOTH_SAY if there else ONLY_MAC_SAY) + ("" if there or notice_on(ws) else " " + SILENT_SAY)
+    return (BOTH_SAY if there else ONLY_MAC_SAY if ask_on(ws) else NOWHERE_SAY) + ("" if there or notice_on(ws) else " " + SILENT_SAY)
 
 
 def notice(ws, zone, event, title) -> bool:

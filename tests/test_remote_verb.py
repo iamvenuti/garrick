@@ -157,6 +157,32 @@ class TestDispatch(RemoteVerbCase):
         self.assertNotIn("ZEBRANAME", log)
         self.assertIn('name="Acme Review"', log)
 
+    def test_the_ask_windows_approvals_go_to_the_hold_for_the_page_alone(self):
+        """#1018: what waits, and the owner's yes or no with the digest of the action shown. Not the extra's settings, no line in the log for a read, and no other caller."""
+        import sys
+        import tempfile
+        import types
+        seen = []
+        hold = types.ModuleType("hold")
+        hold.approvals = lambda ws: [{"approval": "ab" * 6}]
+        hold.answer_approval = lambda *a: seen.append(a[1:]) or "No. That action does not run."
+        good = {"action": "approval", "session": "a" * 16, "approval": "ab" * 6, "digest": "c" * 64, "on": False}
+        with mock.patch.dict(sys.modules, {"hold": hold}), tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": tmp}):
+            self.assertEqual([{"approval": "ab" * 6}], self.go({"action": "approvals"})["approvals"])
+            out = self.go(good)
+            self.assertEqual((True, "No. That action does not run."), (out["ok"], out["say"]))
+            self.assertEqual([("a" * 16, "ab" * 6, "c" * 64, False, "mac")], seen)
+            for bad in ({"digest": ""}, {"digest": 3}, {"session": "../../x"}, {"on": "yes"}, {"on": 1}, {"approval": None}):
+                self.assertFalse(self.go(dict(good, **bad))["ok"], bad)
+            for via in ("ask", "session", "outbox", "remote"):
+                for req in (good, dict(good, on=True), {"action": "approvals"}):
+                    self.assertFalse(self.go(req, via=via)["ok"], via)
+            self.assertEqual(1, len(seen))
+            pa.audit({"verb": "remote", "action": "approvals"}, True, "", via="page")
+            self.assertEqual([], os.listdir(tmp))
+            pa.audit({"verb": "remote", "action": "approvals"}, False, "no", via="session")
+            self.assertEqual(["page-actions.log"], os.listdir(tmp))
+
     def test_an_undeclared_field_is_refused_by_name(self):
         self.install()
         out = self.go({"action": "enable", "path": "/etc"})

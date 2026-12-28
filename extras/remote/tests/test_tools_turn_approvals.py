@@ -469,6 +469,11 @@ class TestTelegram(Asking):
         self.assertIn(turn_tell.BOTH_SAY, turn_tell.before(self.root))
         self.phone(False)
         self.assertIn(turn_tell.ONLY_MAC_SAY, turn_tell.before(self.root))
+        settings = self.root / "System" / "garrick-settings.json"
+        was = settings.read_text(encoding="utf-8") if settings.exists() else "{}"
+        settings.write_text(json.dumps(dict(json.loads(was), ask=False)), encoding="utf-8")
+        self.assertIn(turn_tell.NOWHERE_SAY, turn_tell.before(self.root))            # the dialog is in the Ask box
+        settings.write_text(was, encoding="utf-8")
         self.assertIsNone(turn_tell.telegram(self.root))
 
 

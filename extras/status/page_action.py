@@ -627,6 +627,8 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     came of it, and who sent it, `page`, `ask` or `session` (#344), last. A log
     that cannot be written never stops the action."""
     req = req if isinstance(req, dict) else {}
+    if ok and req.get("verb") == "remote" and req.get("action") == "approvals":
+        return                              # the Ask window asks what waits, again and again (#1018): it changes nothing
     parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
         if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
@@ -2518,12 +2520,34 @@ def remote_view(ws: Path, mod=None):
         return None
 
 
+# An approval of a session that Garrick drives (#1018), in the Ask window: what waits now, and the owner's yes or no to one of them. The app reads the
+# first every few seconds while that window is open, so it is no line of the log; both are the page's alone, as every action of the verb is.
+REMOTE_APPROVALS = ("approvals", "approval")
+
+
+def session_approvals(ws: Path, req: dict) -> dict:
+    """`approvals` says what waits, and `approval` answers one: {session, approval, digest, on}. `digest` names the exact action that the window showed, so
+    a yes can release no other. hold.py keeps the rules; nothing runs here."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import hold
+    if req.get("action") == "approvals":
+        return {"say": "", "approvals": hold.approvals(ws)}
+    ids = [req.get(k) for k in ("session", "approval", "digest")]
+    if not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{8,64}", v) for v in ids) or not isinstance(req.get("on"), bool):
+        raise Refused("That is no answer to a question that waits.")
+    say = hold.answer_approval(ws, *ids, req["on"], "mac")
+    return {"say": say, "approvals": hold.approvals(ws)}
+
+
 def remote_access(ws: Path, req: dict) -> dict:
     """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, sessions, sessions-end, switch, done by the extra's own
     settings_actions.run(ws, req) -> dict. Only the app's bridge sends it (PAGE_ONLY), so no remote caller, session or
     ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
     The reply carries `remote_view`, the panel read again after the action, a refusal's too."""
     action = req.get("action")
+    if action in REMOTE_APPROVALS:
+        return session_approvals(ws, req)
     if not isinstance(action, str) or action not in REMOTE_ACTIONS + REMOTE_READS:
         raise Refused("Remote access does not know that action.")
     mod = remote_module(ws)

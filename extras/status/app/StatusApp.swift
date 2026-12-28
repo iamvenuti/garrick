@@ -88,6 +88,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var askResetting = false          // a new conversation asked for and not yet started: nothing is sent until it is
 	var askNextAfresh = false         // the next request starts under a divider: a new conversation began after a reply kept on screen
 	var askZonePicker: NSPopUpButton! // the zone the window answers in, beside the field (#317)
+	var askApproval: NSView!          // an action of a session that waits for a yes (AppApprovals.swift)
+	var approvalTimer: Timer?
 	var askChoices: NSStackView!      // "Which zone?": a button for each zone, in its colour
 	var askAfterReset: (() -> Void)?  // what waits for a new conversation to have started: a zone's question sent again
 	var finderOn = false              // the Finder extension is switched on in System Settings (pluginkit says so)

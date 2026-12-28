@@ -140,6 +140,7 @@ extension StatusApp {
 	// showed running. An action the Ask box ran (#344) is handed on the same way, without the toast: the box has its own reply.
 	func acted(_ request: [String: Any], _ said: [String: Any], toasting: Bool = true) {
 		if driving { driveSay(["acted": request["verb"] as? String ?? "", "ok": said["ok"] as? Bool ?? false, "built": said["built"] != nil]) }
+		if approvalsHeard(request, said) { return }          // the Ask box's own reading and its yes or no (#1018)
 		// Process the Inbox from the menu or the panel: with no background run to be had, the visible session opens (#634).
 		if request["verb"] as? String == "inbox-run", let visible = inboxFallback {
 			inboxFallback = nil

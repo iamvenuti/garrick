@@ -563,6 +563,17 @@ class AnUpload(Pages):
                         shutil.rmtree(str(made), ignore_errors=True)
                     way.git(self.work, "reset", "-q", "--hard", self.before)
 
+    def test_a_folder_that_history_knows_by_other_capitals(self):
+        if way.git(self.work, "config", "--default", "false", "core.ignorecase").strip() != "true":
+            self.skipTest("this disk tells capitals apart, so git knows the folder's new name")
+        os.rename(str(self.work / "Acme Review"), str(self.work / "away"))
+        os.rename(str(self.work / "away"), str(self.work / "ACME review"))
+        got, say = self.page(), "has that folder under a name with other capitals. Commit the folder"
+        r = self.send(got["link"], name="Offer.xlsx")
+        self.assertEqual(400, r.status_code)
+        self.assertIn(say, r.text)
+        self.nothing(self.receipt(got), say)
+
     def test_a_link_that_keeps_no_folder_saves_nothing(self):
         got = self.page()
         for link in self.links.kept.values():

@@ -476,6 +476,16 @@ class TestApprovals(Asking):
         tr.keep(self.remote, path, dict(was, state="no", by="chat"))
         self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
 
+    def test_an_answer_that_meets_a_fault_does_not_say_that_nothing_was_done(self):
+        """N2 of the release review: with the record out of reach, neither the record's own answer nor hold.py's knows what became of it."""
+        import hold
+        sid, got = self.asks(self.RM)
+        row = hold.approvals(self.root)[0]
+        with mock.patch.object(tr, "waits", side_effect=OSError("away")):
+            self.assertEqual((False, tr.UNKNOWN), tr.answer(self.remote, sid, row["approval"], False, "mac", row["digest"]))
+        with mock.patch.object(hold, "_turns", side_effect=OSError("away")):
+            self.assertEqual(tr.UNKNOWN, hold.answer_approval(self.root, sid, row["approval"], row["digest"], False, "mac"))
+
     def test_a_no_after_the_session_ended_does_not_deny_the_yes(self):
         import hold
         sid, got = self.asks(self.RM)

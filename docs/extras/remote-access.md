@@ -471,7 +471,7 @@ In Settings:
 - *Revoke*, on a connected assistant, asks first, with the connection's name and short id. Then it removes that grant, and its next call is refused. Every device that used that sign-in stops. Your other connections go on working, one from the same assistant too.
 - *Turn off* removes the start-up agent and clears a code that is waiting. Your connected assistants stay listed, and none of them can get in.
 
-*Pause* and *Turn off* also stop the work of a [session that Garrick drives](#give-a-session-work-from-the-chat), within a few seconds, and what waited for your yes does not run. The session itself stays open, so after *Resume* the chat can go on in it. A session in the Claude app is not stopped by either: end it on the connection's card.
+*Pause* and *Turn off* also stop the work of a [session that Garrick drives](#give-a-session-work-from-the-chat), within a few seconds, and what waited for your yes does not run. A command that already runs is cut off in the middle, so look at what it had done. The session itself stays open, so after *Resume* the chat can go on in it. A session in the Claude app is not stopped by either: end it on the connection's card.
 
 Each of them blocks the very next call. They do not take back what an assistant already read. Under *What it may reach*, each zone has *Read* and *Write* boxes, open and walled. An open zone goes on when you tick one. For a walled one, ticking shows its notice, as above, and the zone is turned on only when you choose *Turn on*.
 

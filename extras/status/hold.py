@@ -391,7 +391,7 @@ def answer_approval(ws: Path, session: str, approval: str, digest: str, yes: boo
         mod, root = _turns(ws)
         return mod.answer(root, session, approval, yes, by, digest, message_id)[1] if mod else NOTHING_WAITS
     except Exception:
-        return NOTHING_WAITS
+        return "Garrick does not know whether it ran."
 
 
 def approvals(ws: Path) -> List[dict]:

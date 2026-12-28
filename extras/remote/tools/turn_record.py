@@ -364,7 +364,7 @@ def answer(root, sid, aid, yes, by, seen="", message=0) -> tuple:
                 return False, NOT_WAITING
             keep(root, approval_path(root, sid, aid), dict(a, state="yes" if yes else "no", by=by, answered=time.time()))
     except (OSError, ValueError, KeyError):
-        return False, NOT_WAITING
+        return False, UNKNOWN
     return True, "Yes. The session goes on with that one action." if yes else "No. That action does not run."
 
 

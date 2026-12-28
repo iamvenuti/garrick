@@ -36,6 +36,14 @@ ROWS: List[Dict[str, Any]] = [
      "detail": "It may give you a link to a file it can read, and, where it may write too, save a file it made or give you a page to send one. " + _LINK,
      "only_reads": {"title": "May give links to files", "detail": "It may give you a link to a file it can read. " + _LINK},
      "kinds": ("write", "read", "reader")},
+    {"key": "work", "title": "May give work to a Claude Code session on this Mac",
+     "detail": "A chat may open a session in a zone it may write in, send it prompts and read its answers. Without asking, the session reads its zone, the wiki pages the "
+               "walls allow and Garrick's rules, skills and tools, and runs a short plain web search, whose words go to the search service. Anything else waits for your yes: in "
+               "Telegram or at the Mac, in the chat only for a note that can be put back.\n\n"
+               "Prompts and answers pass through the assistant's provider, and the session holds the names in your context file, for every zone. The Telegram message holds the "
+               "exact action, so its words leave this computer. Garrick cannot check who said yes in a chat.",
+     "cannot": "This connection only reads, so it cannot give work to a session.",
+     "kinds": ("write",)},
 ]
 
 FILE, LOCK, GRANTS = "switches.json", "switches.lock", "auth.json"
@@ -45,7 +53,7 @@ ONLY_FOR = "This is only for a connection that only reads."
 
 def not_for(line: Dict[str, Any]) -> str:
     """Why a switch cannot be on for a connection of another kind than its `kinds`."""
-    return NOT_FOR if "write" in line["kinds"] else ONLY_FOR
+    return line.get("cannot") or (NOT_FOR if "write" in line["kinds"] else ONLY_FOR)
 
 
 def words(line: Dict[str, Any], kind: str) -> Dict[str, str]:

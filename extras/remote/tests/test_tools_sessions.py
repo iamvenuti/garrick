@@ -45,7 +45,7 @@ mine = home + "/.claude/sessions/%%d.json" %% os.getpid()
 json.dump({"pid": os.getpid(), "sessionId": "00000000-0000-4000-8000-%%012d" %% os.getpid(), "startedAt": int(time.time() * 1000) - (9000000 if how == "left-over" else 0), "bridgeSessionId": None if how == "no-control" else "session_0123456789abcdefABCD%%04d" %% (os.getpid() %% 10000)}, open(mine, "w"))
 if how != "stays":
     print("ready")
-while not os.path.exists(home + "/leave"):
+while os.path.isdir(home) and not os.path.exists(home + "/leave"):     # a test that is over takes the folder away: nothing is left waiting for a file in it
     time.sleep(0.05)
 ''' % sys.executable
 
@@ -686,17 +686,20 @@ class TestTheTools(Case):
 
     def test_a_call_gives_the_names_a_confirmation_and_an_id_and_nothing_else(self):
         listed = {t.name: t for t in self.run_(self.server.list_tools())}
-        self.assertEqual({"session_preview": {"zone", "project", "thread", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "handle"},
+        self.assertEqual({"session_preview": {"zone", "project", "thread", "driven_by", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "driven_by", "handle"},
                           "session_list": {"handle"}, "session_end": {"session", "handle"},
-                          "session_status": {"session", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
+                          "session_status": {"session", "handle"}, "session_send": {"session", "prompt", "confirmation", "handle"},
+                          "session_read": {"session", "whole", "part", "handle"}, "session_cancel": {"session", "handle"},
+                          "session_approve": {"session", "approval", "answer", "handle"}}, {n: set(t.input_schema["properties"]) for n, t in listed.items()})
         self.assertEqual(sorted(self.names), sorted(listed))
         for name, t in listed.items():
-            self.assertEqual(name in ("session_list", "session_status"), t.annotations.read_only_hint, name)
+            self.assertEqual(name in ("session_list", "session_status", "session_read"), t.annotations.read_only_hint, name)
             for claim in ("owner agreed", "said yes", "approved", "approval", "consent", "garrick knows"):
                 self.assertNotIn(claim, t.description.lower(), name)
         self.assertIn("cannot check that", listed["session_start"].description)
         self.assertEqual({"session_preview": (False, True), "session_start": (False, False), "session_list": (False, True), "session_end": (True, True),
-                          "session_status": (False, True)},
+                          "session_status": (False, True), "session_send": (False, False), "session_read": (False, True), "session_cancel": (True, True),
+                          "session_approve": (True, True)},
                          {n: (t.annotations.destructive_hint, t.annotations.idempotent_hint) for n, t in listed.items()})
 
     def test_a_session_from_the_preview_to_the_end_and_no_log_line_names_it_or_its_link(self):

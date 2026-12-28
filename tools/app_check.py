@@ -2976,6 +2976,9 @@ app_check_update.attach(globals())
 import app_check_server                    # the case of the home server's sign (0.111.0, D1), in a file of its own
 
 app_check_server.attach(globals())
+import app_check_turns                     # the cases of the sessions that Garrick drives (0.112.0, #1018), in a file of their own
+
+app_check_turns.attach(globals())
 
 
 if __name__ == "__main__":

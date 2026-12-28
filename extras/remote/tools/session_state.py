@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import common, run_op, session_start
+from . import common, run_op, session_start, turns
 
 sys.dont_write_bytecode = True
 READER = Path(__file__).resolve().parent / "session_read.py"      # a process of its own
@@ -50,7 +50,7 @@ OWN_TOOLS = frozenset(("Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit",
 
 
 def answer(s, session=None) -> dict:
-    rows = [r for r in session_start.running() if r.get("state") == "on" and session_start.mine(s, r)]
+    rows = [r for r in session_start.running() if r.get("state") == "on" and session_start.mine(s, r)] + [r for r in turns.running() if turns.mine(s, r)]
     if session in (None, ""):
         if not rows:
             return common.refusal("no_session", NONE_OPEN)
@@ -164,6 +164,8 @@ def state_of_process(rec) -> str:
 
 def of(s, rec) -> dict:
     """{state, say, ...} for one record. A session of another kind, with a record of its own turns, adds its branch here, before this one."""
+    if rec.get("conversation"):                                    # Garrick drives it: its state is in the record of its turn, the wait first
+        return turns.status(rec)
     seen = sees_prompts(Path(s.workspace) / "Zones" / rec["zone"])
     blind = "" if seen else BLIND_SAY
 

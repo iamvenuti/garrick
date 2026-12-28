@@ -5,6 +5,7 @@ AppAsk.swift
 AppAskSupport.swift
 AppAskTranscript.swift
 AppAskWindow.swift
+AppApprovals.swift
 AppBridge.swift
 AppDictation.swift
 AppDrive.swift

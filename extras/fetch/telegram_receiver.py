@@ -249,6 +249,9 @@ class Receiver:
         data = self.load()
         msg = data["messages"][str(uid)]
         disp, ex_mod, hold, intake = self.m["dispatcher"], self.m["exchanges"], self.m["hold"], self.m["intake"]
+        asked = hold.approval_by_message(msg.get("reply_to"))
+        if asked is not None:                       # a reply to what a session asked is an answer to that and to nothing else: it never becomes a request
+            return self.approval(msg, asked)
         decision = disp.route(intake, self.ws, msg, hold.by_message, self.now(), hold.cancelled_by_message)
         do = decision["do"]
         if do == "note":
@@ -335,6 +338,14 @@ class Receiver:
         ex = self.m["exchanges"].get(held.get("exchange"))
         self.set_message(msg["id"], state="completed", exchange=held.get("exchange"))
         self.say(said, ex, msg["message_id"])
+
+    def approval(self, msg: dict, asked: dict) -> None:
+        """The owner's yes or no to one action of a session that Garrick drives (#1018), as a reply to the message that shows it."""
+        disp, hold = self.m["dispatcher"], self.m["hold"]
+        yes, no = bool(disp.YES.match(msg["text"])), bool(disp.NO.match(msg["text"]))
+        said = hold.answer_approval(self.ws, asked["session"], asked["approval"], asked["digest"], yes, "telegram", msg["reply_to"]) if yes or no else hold.YES_OR_NO
+        self.set_message(msg["id"], state="completed")
+        self.say(said, None, msg["message_id"])
 
     def cancel_held(self, msg: dict, held: dict) -> None:
         """The owner's no, or a yes to an action already cancelled, as a reply to the message that asked: that action is

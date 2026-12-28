@@ -797,6 +797,8 @@ class TestWhatIsSentAndKept(WritesCase):
                 for word in ("exec_module", "spec_from_file_location"):
                     self.assertEqual((1, 1), (text.count(word), loads.count(word)), word)
                 self.assertEqual(1, len(re.findall(r"(?<!def )\bload\(", text)))
+            elif p.name in ("session_start.py", "turn_record.py", "turn_start.py", "turn_tell.py"):       # one loader each, for the session's own files and the status page's
+                self.assertEqual((1, 1), (text.count("exec_module"), text.count("spec_from_file_location")), p.name)       # test_tools_turns: a whole turn loads no page action
             elif p.name != "file_reach.py":                            # which loads the extra's own modules, by the keys that service.py keeps them under
                 self.assertNotIn("exec_module", text, p.name)
                 self.assertNotIn("spec_from_file_location", text, p.name)
@@ -850,7 +852,7 @@ class TestWhatIsSentAndKept(WritesCase):
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
         self.assertEqual(["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
-                          "session_preview", "session_start", "session_list", "session_end", "session_status", "save_file", "upload_link", "file_link"], names)
+                          "session_preview", "session_start", "session_list", "session_end", "session_status", "session_send", "session_read", "session_cancel", "session_approve", "save_file", "upload_link", "file_link"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)
         self.assertFalse(listed["execute"].annotations.read_only_hint)

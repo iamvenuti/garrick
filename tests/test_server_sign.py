@@ -239,11 +239,11 @@ class TheRoleFile(Base):
 
     def test_set_changes_its_own_setting_and_keeps_the_rest(self):
         self.laptop(peers=["tablet"], workspace="/Users/jo/Garrick")
-        self.assertEqual(0, self.run_set("--server-limit", "48"))
-        self.assertEqual(0, self.run_set("--server-silent-until", "2026-12-01"))
+        self.assertEqual(0, self.run_set("--role", "roaming", "--server-limit", "48"))
+        self.assertEqual(0, self.run_set("--role", "roaming", "--server-silent-until", "2026-12-01"))
         self.assertEqual({"role": "roaming", "name": "laptop", "server": "mini", "workspace": "/Users/jo/Garrick", "peers": ["tablet"],
                           "server_limit": 48, "server_silent_until": "2026-12-01"}, self.record())
-        self.assertEqual(0, self.run_set("--server-silent-until", "none"))
+        self.assertEqual(0, self.run_set("--role", "roaming", "--server-silent-until", "none"))
         self.assertNotIn("server_silent_until", self.record())
         self.assertEqual(48, self.record()["server_limit"])
 
@@ -259,12 +259,14 @@ class TheRoleFile(Base):
         was = machine.path().read_text()
         for args in (("--server-limit", "0"), ("--server-limit", "nan"), ("--server-limit", "inf"), ("--server-limit", "many"), ("--server-silent-until", "tomorrow"),
                      ("--server-silent-until", "2026-02-30"), ("--role", "solo", "--server-limit", "0"), (), ("--name", "other"), ("--server-limit", "30", "--name", "other")):
-            self.assertTrue(self.run_set(*args), args)
-            self.assertEqual(was, machine.path().read_text(), args)
+            for role in ((), ("--role", "roaming")) if "--role" not in args else ((),):
+                if args and "other" not in args or not role:            # with a role, () and a name alone are a change of role, as shipped
+                    self.assertTrue(self.run_set(*role, *args), (role, args))
+                    self.assertEqual(was, machine.path().read_text(), (role, args))
 
     def test_a_file_that_does_not_read_is_not_written_over(self):
         write(machine.path(), "{broken")
-        self.assertEqual(1, self.run_set("--server-limit", "48"))
+        self.assertEqual(1, self.run_set("--role", "roaming", "--server-limit", "48"))
         self.assertEqual("{broken", machine.path().read_text())
 
     def test_a_record_without_them_reads_as_it_always_did(self):

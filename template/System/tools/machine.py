@@ -4,8 +4,8 @@
     python3 System/tools/machine.py            say the role, one line
     python3 System/tools/machine.py --json     the whole record, for a program
     python3 System/tools/machine.py set --role roaming --name laptop --server mini [--workspace PATH]
-    python3 System/tools/machine.py set --server-limit 48                    hours without a sign of the home server before this laptop warns (26)
-    python3 System/tools/machine.py set --server-silent-until 2026-12-01     no such warning before that day; `none` ends the silence
+    python3 System/tools/machine.py set --role roaming --server-limit 48                   hours without a sign of the home server before this laptop warns (26)
+    python3 System/tools/machine.py set --role roaming --server-silent-until 2026-12-01    no such warning before that day; `none` ends the silence
 
 A workspace that lives on one machine needs none of this: with no file the role
 is `solo`, and nothing changes. A workspace on more than one machine (a server
@@ -20,7 +20,7 @@ names after a machine is known (`Plan-laptop.docx`). `workspace` is where the wo
 
 `server_limit` and `server_silent_until` are a laptop copy's own, for the warning that the home server left no sign of
 life (server_sign.py): the hours it waits, 26 when there is none or it does not read, and the day its silence ends. A
-change of role keeps both, and setting either keeps the rest.
+change of role keeps both. Setting either beside the role the file already has, and no name, keeps the rest of the file.
 
 The file is outside the workspace on purpose: the workspace is what a sync tool
 copies to the other machine, and the role belongs to the machine. The
@@ -166,17 +166,22 @@ def check_watch(limit=None, until: Optional[str] = None) -> None:
 def set_watch(limit=None, until: Optional[str] = None) -> Path:
     """Set the limit, the day of silence, or both, and keep the rest of the file. "none" ends the silence. Raises ValueError."""
     check_watch(limit, until)
+    check_file()
+    rec = read()
+    watch = {"server_limit": rec.get("server_limit") if limit is None else limit,
+             "server_silent_until": rec.get("server_silent_until") if until is None else "" if until == "none" else until}
+    return write(rec["role"], rec["name"], rec["server"], rec["workspace"], rec["peers"], watch)
+
+
+def check_file() -> None:
+    """Raises ValueError when the file is there and cannot be read: a setting is never written over it."""
     if path().exists():
         try:
             whole = isinstance(json.loads(path().read_text(encoding="utf-8")), dict)
         except (OSError, ValueError):
             whole = False
-        if not whole:                   # never written over: it may hold this computer's role
+        if not whole:                   # it may hold this computer's role
             raise ValueError("%s cannot be read, so nothing was changed. Set the role again first." % path())
-    rec = read()
-    watch = {"server_limit": rec.get("server_limit") if limit is None else limit,
-             "server_silent_until": rec.get("server_silent_until") if until is None else "" if until == "none" else until}
-    return write(rec["role"], rec["name"], rec["server"], rec["workspace"], rec["peers"], watch)
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -184,7 +189,7 @@ def main(argv: Optional[list] = None) -> int:
     sub = parser.add_subparsers(dest="command")
     parser.add_argument("--json", action="store_true", help="the whole record, for a program")
     setter = sub.add_parser("set", help="write ~/.config/garrick/machine.json")
-    setter.add_argument("--role", choices=ROLES, help="needed, unless only one of the two --server- settings is set")
+    setter.add_argument("--role", required=True, choices=ROLES)
     setter.add_argument("--name", default="", help="this machine's name, such as laptop")
     setter.add_argument("--server", default="", help="the server's name, such as mini")
     setter.add_argument("--peer", action="append", default=[], help="another machine that syncs with this one (repeat for more)")
@@ -194,11 +199,6 @@ def main(argv: Optional[list] = None) -> int:
     setter.add_argument("--server-silent-until", metavar="YYYY-MM-DD",
                         help="on a laptop copy: no such warning before this day, for a planned stop; none ends the silence")
     args = parser.parse_args(argv)
-    if args.command == "set" and args.role is None:
-        if args.server_limit is None and args.server_silent_until is None:
-            setter.error("the following arguments are required: --role")
-        if args.name or args.server or args.peer or args.workspace:
-            setter.error("--name, --server, --peer and --workspace go with --role")
     if args.command == "set":
         if args.server_limit is not None or args.server_silent_until is not None:
             limit = args.server_limit
@@ -206,7 +206,10 @@ def main(argv: Optional[list] = None) -> int:
                 limit = int(limit)
             try:
                 check_watch(limit, args.server_silent_until)        # before anything is written
-                if args.role is not None:
+                named = args.name or args.server or args.peer or args.workspace
+                if not named:
+                    check_file()
+                if named or args.role != read()["role"]:
                     write(args.role, args.name.strip(), args.server.strip(), args.workspace.strip(), [p.strip() for p in args.peer if p.strip()])
                 target = set_watch(limit, args.server_silent_until)
             except ValueError as exc:

@@ -32,8 +32,8 @@ sync that stopped looks the same from here.
 
 **The limit** (26 hours) and the day of silence are this computer's own, in ~/.config/garrick/machine.json:
 
-    python3 System/tools/machine.py set --server-limit 48
-    python3 System/tools/machine.py set --server-silent-until 2026-12-01
+    python3 System/tools/machine.py set --role roaming --server-limit 48
+    python3 System/tools/machine.py set --role roaming --server-silent-until 2026-12-01
 
 **The notice**, `tell()`, goes with the duties the Garrick app runs on the laptop (extras/status/duties.py): at its
 start, at Refresh and each hour. Once when the limit is passed, once a day after that, and once when the server is back. A

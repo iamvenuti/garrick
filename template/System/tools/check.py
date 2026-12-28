@@ -7397,7 +7397,7 @@ def server_quiet(ws: Workspace) -> List[Finding]:
         return [Finding(WARNING, "machines", "this machine",
                         "%s, and this computer allows %s. The server may have stopped, or the sync between the two may have. Look at the "
                         "server first, then at the sync. For a planned stop, silence this with `python3 System/tools/machine.py set "
-                        "--server-silent-until YYYY-MM-DD`" % (old, limit), old)]
+                        "--role roaming --server-silent-until YYYY-MM-DD`" % (old, limit), old)]
     if unknown:
         return [Finding(WARNING, "machines", "this machine",
                         "%s, so nothing here says whether the home server runs. The next sign replaces it. If this stays, look at the "

@@ -103,7 +103,8 @@ class TestSettings(Case):
                           "after": 2, "quiet": {"on": True, "from": "22:00", "to": "07:00"}, "morning": "each"}, cfg)      # a fresh workspace: a job failing is on
         self.assertEqual(["needs-you", "finished", "todo-summary", "context-summary", "job-failed", "release"], list(n.TELL_NAMES))
         self.assertEqual("hold", n.QUIET["release"])                       # a newer Garrick waits for the morning
-        self.assertEqual({"needs-you": "send", "finished": "drop", "waiting": "send", "desk": "send"},       # a session that needs me gets through at night, as either event
+        self.assertEqual({"needs-you": "send", "finished": "drop", "waiting": "send", "desk": "send",
+                          "home-server": "drop"},                          # said again by the next hourly look, so never held (#931); a session that needs me gets through at night, as either event
                          {k: v for k, v in n.QUIET.items() if v != "hold"})
 
     def test_the_settings_file_is_garrick_libs(self):

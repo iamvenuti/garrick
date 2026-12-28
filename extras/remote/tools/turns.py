@@ -20,7 +20,6 @@ from __future__ import annotations
 import os
 import re
 import secrets
-import signal
 import subprocess
 import sys
 import time
@@ -35,7 +34,7 @@ from . import common, session_start as ss, turn_copy, turn_record as tr, turn_st
 WAIT = 40                           # seconds a call waits for a turn before it says that it still runs
 MOST_PROMPT = 8000                  # characters
 PART = 6000                         # characters of the whole answer in one part
-GIVE_UP = 30                        # seconds for a holder to have its lock: the copy is made after
+GIVE_UP, LOST_SAY = tr.GIVE_UP, tr.LOST_SAY
 
 OFF_SAY = "Giving work to a session is off for this connection. The owner can turn it on at the Mac, in Settings, Remote access. Nothing was sent."
 NO_SESSION = "There is no such session that Garrick drives. session_list gives the ones that are open."
@@ -47,7 +46,6 @@ NOT_THIS = "That confirmation is not the one of this prompt in this session, or 
 LATE_SAY = "That confirmation is older than 10 minutes. Nothing was sent. Send the prompt with no confirmation, and read it back again."
 NOTHING_YET = "Nothing was sent to that session yet."
 RUNS_SAY = "It is still running. Look again in a moment."
-LOST_SAY = "The turn ended by itself before it had an answer. What waited for a yes did not run."
 NOT_STARTED = "The turn did not start. Nothing was sent."
 NO_TURN = "Nothing runs in that session."
 OUTSIDE_SAY = "A yes in this chat is not enough for that action, because it cannot be undone from here. The owner answers %s. A no in this chat is enough."
@@ -67,35 +65,17 @@ def allowed(grant_id, base=None) -> bool:
 
 # ------------------------------------------------------------------ the sessions
 
-def reap(base, rec) -> dict:
-    """The last turn of a session as it is now, or {}. One whose holder died is over: what is left of its process is stopped, and it says so."""
-    now = tr.turn(base, rec["id"])
-    if not now or now["state"] not in tr.BUSY or tr.held(base, rec["id"]):
-        return now or {}
-    with tr.locked(base, rec["id"]):
-        now = tr.turn(base, rec["id"]) or {}
-        if now.get("state") not in tr.BUSY or tr.held(base, rec["id"]) or (now["state"] == "starting" and time.time() - now["started"] < GIVE_UP):
-            return now
-        if now.get("pid") and now.get("began") and ss.began(now["pid"]) == now["began"]:
-            try:
-                os.killpg(now["pid"], signal.SIGKILL)               # the process of our own record, by its id and the time it started
-            except OSError:
-                pass
-        for name in ("rules.md", "settings.json", "began", "cancel"):
-            try:
-                (tr.of(base, rec["id"]) / name).unlink()
-            except OSError:
-                pass
-        return tr.put_turn(base, rec["id"], dict(now, state="lost", why="lost", say=LOST_SAY, ended=time.time()))
+reap, tell_end = tr.reap, tr.tell_end
 
 
 def running(base=None) -> list:
-    """The sessions that are open, after a look: one with no turn for a day, and one whose owner took its leave away, ends."""
+    """The sessions that are open, after a look. One with no turn for a day ends, and so does one that does not work and whose connection is gone or does not
+    hold its zone as it was: no chat could reach it, and it would keep one of the three places. The copies stay."""
     base, out = base or root(), []
     for rec in tr.sessions(base):
         now = reap(base, rec)
         busy = now.get("state") in tr.BUSY
-        if not busy and (time.time() - rec["used"] > tr.IDLE_KEEP or not connection(base, rec)):
+        if not busy and (time.time() - rec["used"] > tr.IDLE_KEEP or not connection(base, rec) or shut(base, rec)):
             tr.forget(base, rec["id"])
         else:
             out.append(rec)
@@ -107,6 +87,14 @@ def connection(base, rec) -> bool:
     """Whether the connection of a session is still there, whatever its switch says: with the switch off its sessions can still be listed and ended."""
     grants = (ss.read(Path(base) / ss.GRANTS) or {}).get("grants")
     return isinstance(grants, dict) and any(ss.who(g) == rec["grant"] and isinstance(v, dict) and not v.get("revoked") for g, v in grants.items())
+
+
+def shut(base, rec) -> bool:
+    """Whether the connection of a session does not hold its zone any more as it did. What cannot be read ends nothing."""
+    try:
+        return not tr.reaches(base, rec)
+    except Exception:
+        return False
 
 
 def mine(s, rec) -> bool:
@@ -162,24 +150,9 @@ def open_one(s, plan) -> dict:
     return dict(row(rec), state="started", say=OPENED_SAY % (ss.quoted(rec["name"]), turn_tell.before(s.workspace)))
 
 
-def tell_end(rec, base) -> None:
-    """Stop the turn of a session, if one runs."""
-    if tr.held(base, rec["id"]):
-        (tr.of(base, rec["id"]) / "cancel").touch(0o600)
-
-
 def finish(rec, base=None, seconds=30) -> bool:
     """End a session: its turn is stopped, and its record goes. False when the turn has not ended yet."""
-    base = base or root()
-    tell_end(rec, base)
-    until = time.time() + seconds
-    while tr.held(base, rec["id"]):
-        if time.time() > until:
-            return False
-        time.sleep(0.1)
-    reap(base, rec)
-    tr.forget(base, rec["id"])
-    return True
+    return not tr.finish([rec], base or root(), seconds)
 
 
 # ------------------------------------------------------------------ a prompt
@@ -333,7 +306,7 @@ def status(rec) -> dict:
     if waits:
         n = len(waits)
         return {"state": "waiting", "say": "It waits for a yes from the owner to %s. session_read says to what." % ("one action" if n == 1 else "%d actions" % n)}
-    tool = {"tool": now["tool"].rsplit("__", 1)[-1]} if now.get("tool") else {}
+    tool = {"tool": "a connector's tool" if now["tool"].startswith("mcp__") else now["tool"]} if now.get("tool") else {}
     return dict({"state": "running", "say": "It is working."}, **tool)
 
 

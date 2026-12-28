@@ -14,7 +14,7 @@ from unittest import mock
 
 import turns_support as support  # noqa: E402
 from remote_fixture import mod  # noqa: E402
-from tools import common, session_state, turn_copy, turn_record as tr, turn_sort as sort, turn_start, turn_tell, turn_words as words, turns  # noqa: E402
+from tools import common, session_state, turn_copy, turn_hold, turn_record as tr, turn_sort as sort, turn_start, turn_tell, turn_words as words, turns  # noqa: E402
 
 sys.path.insert(0, str(support.support.REPO / "extras" / "status"))
 sys.path.insert(0, str(support.support.REPO / "extras" / "fetch"))
@@ -136,6 +136,10 @@ class TestWhatItMeans(Sorting):
         for c in ("python3 x.py", "make", "echo 'unclosed", "$(echo rm) x", "touch a", ""):
             self.assertEqual(words.UNTOLD, self.means("Bash", command=c), c)
         self.assertRegex(self.means("Bash", command="rm a; curl example.com"), "delete or replace.*leave this Mac")
+        for c in ("python3 -c \"print(open('a.md').read())\"", "python3 -c 'with open(\"a.md\") as f: pass'"):        # Python's own open( sends nothing
+            self.assertEqual(words.UNTOLD, self.means("Bash", command=c), c)
+        for c in ("open https://example.com", "echo $(open a.md)", "(open a.md)"):
+            self.assertIn("leave this Mac", self.means("Bash", command=c), c)
 
     def test_what_nobody_knows(self):
         self.assertEqual(words.UNTOLD_ELSE, words.means("Other", {}, False, "", False))
@@ -351,7 +355,7 @@ class TestApprovals(Asking):
         self.assertEqual((sid, aid, "rm notes/a.md"), (row["session"], row["approval"], row["exact"]))
         self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, True, "mac"))        # a yes to another action
         self.assertIn("goes on", hold.answer_approval(self.root, sid, aid, row["digest"], True, "mac"))
-        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, row["digest"], True, "mac"))
+        self.assertRegex(hold.answer_approval(self.root, sid, aid, row["digest"], True, "mac"), "^It was answered Yes at the Mac[.] The ")
         got = turns.read(self.s, sid)
         self.assertEqual("done", got["state"])
         self.assertFalse(self.note.exists())
@@ -448,6 +452,84 @@ class TestApprovals(Asking):
         path.write_text(path.read_text().replace('"ended"', '"no"'))
         self.assertEqual(tr.UNKNOWN, say(), "a record changed by another hand")
         tr.keep(self.remote, path, was)
+
+    def test_an_answer_to_what_has_its_yes_never_says_that_nothing_was_done(self):
+        """M1 of the release review: a No at the Mac, in the chat or in Telegram that comes after a yes gets what the record says."""
+        import hold
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        digest = hold.approvals(self.root)[0]["digest"]
+        was, path = tr.approval(self.remote, sid, aid), tr.approval_path(self.remote, sid, aid)
+        goes = "It was answered Yes in the chat. The session goes on with that one action."
+        for state in ("yes", "used"):
+            tr.keep(self.remote, path, dict(was, state=state, by="chat", message=5, taken=False, ends=time.time() - 1))
+            with mock.patch.object(turns, "wait", side_effect=AssertionError("it counted")):
+                self.assertEqual(goes, turns.approve(self.s, sid, aid, "no")["say"])
+            for yes in (True, False):
+                self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "mac"))
+                self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "telegram", 5))
+            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, False, "mac"), "another action's digest")
+            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, False, "telegram", 6), "another message")
+            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, "f" * 12, digest, False, "mac"), "an unknown id")
+        tr.keep(self.remote, path, dict(was, state="yes", by="chat", taken=True))
+        self.assertEqual(tr.UNKNOWN, hold.answer_approval(self.root, sid, aid, digest, False, "mac"))
+        tr.keep(self.remote, path, dict(was, state="no", by="chat"))
+        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
+
+    def test_a_no_after_the_session_ended_does_not_deny_the_yes(self):
+        import hold
+        sid, got = self.asks(self.RM)
+        row = hold.approvals(self.root)[0]
+        hold.answer_approval(self.root, sid, row["approval"], row["digest"], True, "mac")
+        self.over(sid)
+        turns.finish(tr.session(self.remote, sid), self.remote)
+        self.assertEqual("It was answered Yes at the Mac. The action was let through.", hold.answer_approval(self.root, sid, row["approval"], row["digest"], False, "mac"))
+
+    def test_a_yes_in_the_last_instant_is_not_told_as_no_answer(self):
+        """L2: the record is read, the yes lands, and the time ends before the clock is looked at."""
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        was = dict(tr.approval(self.remote, sid, aid), ends=time.time() + 0.3)
+
+        def slow(*a):
+            time.sleep(0.5)
+            return was
+        with mock.patch.object(tr, "approval", slow):
+            self.assertEqual(tr.UNKNOWN, tr.outcome(self.remote, self.root, sid, aid, was["digest"]))
+
+    def test_a_yes_met_by_a_stop_is_ended_and_not_left(self):
+        """L3: the holder looks for a stop before it takes the yes off what waits, so the stop still finds it."""
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        turns.cancel(self.s, sid)
+        a = tr.approval(self.remote, sid, aid)
+        tr.keep(self.remote, tr.approval_path(self.remote, sid, aid), dict(a, state="yes", by="mac", answered=time.time()))
+        h = object.__new__(turn_hold.Turn)
+        h.root, h.sid, h.child, h.waiting, said = self.remote, sid, None, {"r1": (aid, {"tool_name": "Bash", "input": self.RM["input"]})}, []
+        h.no = lambda rid, why: said.append((rid, why))
+        h.look = mock.Mock(side_effect=turn_hold.Over("told"))
+        with self.assertRaises(turn_hold.Over):
+            h.answers()
+        h.stop()
+        self.assertEqual([("r1", turn_hold.ENDED)], said)
+        self.assertEqual("the work was stopped before the action ran. Nothing was done.", tr.outcome(self.remote, self.root, sid, aid, a["digest"]))
+
+    def test_paused_or_off_stops_the_turn_and_its_yes(self):
+        """M3 of the release review: pausing remote access, or turning it off, stops the work a chat gave, as the switch does."""
+        import hold
+        for status in ("paused", "off"):
+            sid, got = self.asks(self.RM, {"tool": "WebSearch", "input": {"query": "acme pricing notes"}})
+            row = next(r for r in hold.approvals(self.root) if r["session"] == sid)
+            mod("state").set_status(status)
+            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, row["approval"], row["digest"], True, "mac"))
+            self.over(sid)
+            self.assertEqual(("stopped", "off"), tuple(tr.turn(self.remote, sid)[k] for k in ("state", "why")))
+            self.assertTrue(self.note.exists())
+            self.assertEqual([], self.lines("ran"))
+            self.assertEqual([sid], [r["id"] for r in turns.running()], "a pause does not close the session")
+            mod("state").set_status("on")
+            self.assertTrue(tr.still(self.remote, tr.session(self.remote, sid)))
+            turns.finish(tr.session(self.remote, sid), self.remote)
 
     def test_what_is_told_after_a_stop_and_after_the_sessions_end(self):
         import hold
@@ -685,7 +767,7 @@ class TestTelegram(Asking):
         self.assertIn("goes on", says("Yes.", mid))
         self.over(sid)
         self.assertFalse(self.note.exists())
-        self.assertEqual(hold.NOTHING_WAITS, says("yes", mid))
+        self.assertEqual("It was answered Yes in Telegram. The action was let through.", says("no", mid))
         self.assertEqual(1, len([r for r in self.lines("ran")]))
 
     def test_a_reply_of_no_and_a_yes_after_the_end(self):

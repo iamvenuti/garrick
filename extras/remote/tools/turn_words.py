@@ -126,7 +126,7 @@ def _command_means(command) -> str:
     """What a shell command shows plainly of itself. It only ever adds a warning, and never says that there is nothing else."""
     text = str(command)
     gone, sent = bool(re.search(r"(?<![0-9&<>])[0-9]?>(?![&(])|\s-delete\b", text)), False
-    for part in re.split(r"[;&|\n(){}`]+", text):
+    for part in re.split(r"[;&|\n(){}`]+", re.sub(r"\bopen\s*\(", "(", text)):          # open( is a call in a program's text, not the Mac's own command
         run = [w.strip("'\"\\") for w in part.split()]
         while run and (run[0].rsplit("/", 1)[-1] in BEFORE or re.match(r"[A-Za-z_]\w*=", run[0]) or (run[0].startswith("-"))):
             run = run[1:]

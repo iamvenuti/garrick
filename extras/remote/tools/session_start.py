@@ -100,7 +100,8 @@ NAME_SAY = ("A name in that request has a character that Garrick does not pass t
             "Start a session in the zone without it, or rename it.")
 INSTRUCTIONS_SAY = ("Claude Code reads a note of that name as instructions, so no session starts from it. Nothing was started. "
                     "Start a session in the zone without it, or rename it.")
-FULL_SAY = "%d sessions started from here are open, and that is the most. End one first. Nothing was started." % MOST
+FULL_SAY = ("%d sessions that chats opened are open on this Mac, and that is the most. End one of yours first. Where another connection opened them, the owner "
+            "ends one at the Mac, in Settings, Remote access. Nothing was started." % MOST)
 NO_CLAUDE_SAY = "Claude Code is not on this Mac, or is too old to start with Remote Control. Nothing was started."
 TRUST_SAY = "Claude Code needs a yes once at the Mac before it works in %s. Open Claude Code in that folder there. No session is running."
 CONTROL_SAY = "Claude Code needs a yes once at the Mac before it uses Remote Control. Run claude --remote-control in %s there. No session is running."

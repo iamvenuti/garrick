@@ -300,26 +300,31 @@ def _rename(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _sessions_end(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
-    """End the Claude Code sessions a connection has open. It works with remote access off or paused too."""
-    state, start = _sib("state"), _sib("tools/session_start")
+    """End the Claude Code sessions a connection has open: those in the Claude app, and those that Garrick drives (#1018), a turn that runs included. It works
+    with remote access off or paused too."""
+    state, start, turns = _sib("state"), _sib("tools/session_start"), _sib("tools/turn_record")
     row = next((g for g in state.grants(ws) if g["id"] == str(req.get("grant") or "")), None)
     if row is None:
         return _no("That connection is not active.")
     recs = start.open_of(row["id"], state.home())
-    if not recs:
+    driven = turns.of_grant(row["id"], state.home())
+    if not recs and not driven:
         return {"ok": True, "say": "It has no session open."}
-    stay = start.finish(recs, state.home())
+    for rec in driven:
+        turns.tell_end(rec, state.home())                                      # told first: they end while the others are waited for
+    stay = start.finish(recs, state.home()) if recs else []
     lost = {r["id"] for r in stay if start.untold(r, state.home())}          # nothing can say whether it runs: no signal, and off the list
     left = {r["id"] for r in stay} - lost
     for rec in recs:
         if rec["id"] not in left:
             start.forget(rec["id"], state.home())          # it is over: no record of it stays
-    if left:
-        return _no("%d of its sessions did not end yet. Try again in a moment." % len(left))
+    more, count = turns.finish(driven, state.home()), len(recs) + len(driven)
+    if left or more:
+        return _no("%d of its sessions did not end yet. Try again in a moment." % (len(left) + len(more)))
     if lost:
         return {"ok": True, "say": "Garrick could not tell whether %s still runs, so it stopped nothing there and took it off the list. Look in the Claude app, under "
                                    "Code, and end it there if it is open." % ("the session" if len(lost) == 1 else "%d of the sessions" % len(lost))}
-    return {"ok": True, "say": "Its session is ended." if len(recs) == 1 else "Its %d sessions are ended." % len(recs)}
+    return {"ok": True, "say": "Its session is ended." if count == 1 else "Its %d sessions are ended." % count}
 
 
 _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {

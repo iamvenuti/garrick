@@ -490,11 +490,11 @@ def switch_rows(g: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def session_switch(g: Dict[str, Any]) -> Dict[str, Any]:
-    """Whether this connection may start a Claude Code session (#952), why it cannot be turned on, or "", and how many it has open. Reads; writes nothing."""
+    """Whether this connection may start a Claude Code session (#952), why it cannot be turned on, or "", and how many it has open, both kinds. Reads; writes nothing."""
     try:
         start = sibling("tools/session_start")
         return {"on": start.allowed(g["id"], home()), "cannot": start.cannot(str(g.get("kind") or ""), g.get("classes") or []),
-                "open": len(start.open_of(g["id"], home()))}
+                "open": len(start.open_of(g["id"], home())) + len(sibling("tools/turn_record").of_grant(g["id"], home()))}
     except Exception:
         return {"on": False, "cannot": "Garrick cannot read this setting now. Try again in a moment.", "open": 0}
 

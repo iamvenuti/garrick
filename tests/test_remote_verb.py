@@ -168,7 +168,7 @@ class TestDispatch(RemoteVerbCase):
         hold.answer_approval = lambda *a: seen.append(a[1:]) or "No. That action does not run."
         good = {"action": "approval", "session": "a" * 16, "approval": "ab" * 6, "digest": "c" * 64, "on": False}
         with mock.patch.dict(sys.modules, {"hold": hold}), tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": tmp}):
-            self.assertEqual([{"approval": "ab" * 6}], self.go({"action": "approvals"})["approvals"])
+            self.assertEqual([{"approval": "ab" * 6}], self.go({"action": "approvals"}).get("approvals"))
             out = self.go(good)
             self.assertEqual((True, "No. That action does not run."), (out["ok"], out["say"]))
             self.assertEqual([("a" * 16, "ab" * 6, "c" * 64, False, "mac")], seen)

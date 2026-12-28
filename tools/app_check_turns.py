@@ -156,7 +156,7 @@ def case_the_card_has_the_switch_for_work(d, fx, base):
                     assert S.val(items, "set-remote-switch-detail-g1-work") == (line["cannot"] or line["detail"]), name
                     if folder:
                         os.makedirs(folder, exist_ok=True)
-                        d.ask("snapshot", path=os.path.join(folder, "card, %s-%d-%s.png" % (name, width, "dark" if dark else "light")))
+                        d.ask("settingsshot", path=os.path.join(folder, "card, %s-%d-%s.png" % (name, width, "dark" if dark else "light")))
             S.sent(d)
             if not kind:
                 S.press(d, "set-remote-switch-g1-work")

@@ -1469,11 +1469,19 @@ def note_date(value: str, today: str) -> str:
     return m.group(0) if m else today
 
 
+def drop_empty(folder: Path) -> None:
+    """Take away a folder that a note was to land in and did not. One that holds anything stays."""
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
+
+
 def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "", date: str = "",
              today: Optional[str] = None, review: bool = False, actions: bool = True, mark: str = "") -> dict:
     """Write one note into the place `resolve_destination` settled, and the actions it holds into that zone's
     Todo.md. Returns {"note": Path, "todo": [lines added], "todo_file": Path or None, "before": the Todo.md's
-    bytes before, "held": the actions it did not list}. With `actions=False` the Todo.md is not read or written: the
+    bytes before, "held": the actions it did not list, "new_folder": whether this note made its folder}. With `actions=False` the Todo.md is not read or written: the
     note's actions stay in the note, and "held" names them. It writes nothing else: the thread's note, its Resume here
     block and every rule stay as they are. The text is a note's own and runs nothing."""
     today = today or datetime.date.today().isoformat()
@@ -1502,8 +1510,14 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
     if lines and before is None:
         raise Refusal("%s has no Todo.md, so its actions cannot be listed." % place["zone"])
     landing(root, place["folder"], target)
+    new_folder = not folder.is_dir()
     folder.mkdir(exist_ok=True)
-    write_new(root, place["folder"], target, note_text(text, via, created, review, mark).encode("utf-8"))
+    try:
+        write_new(root, place["folder"], target, note_text(text, via, created, review, mark).encode("utf-8"))
+    except BaseException:
+        if new_folder:
+            drop_empty(folder)
+        raise
     added: List[str] = []
     try:
         label = _label_for(zone, place["project"], place["thread"]) if lines else ""
@@ -1512,10 +1526,12 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
                 added.append(line)
     except BaseException:                        # a list that takes no line: the note goes again, and the list is as it was
         target.unlink()
+        if new_folder:
+            drop_empty(folder)
         if added:
             todo_file.write_bytes(before)
         raise
-    return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before, "held": held}
+    return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before, "held": held, "new_folder": new_folder}
 
 
 def file_note(root: Path, path: Path, destination: str = "", title: str = "", today: Optional[str] = None) -> Tuple[dict, dict]:

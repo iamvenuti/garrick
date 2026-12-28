@@ -260,6 +260,9 @@ class Save:
                 raise Stop(TOO_SLOW)
             if self.pa.WALL_IN.search(why) or run_op.wall_words(why):
                 raise Stop(self.pa.wall_refusal(self.ws) or run_op.WALL_SAYS)
+            other = getattr(self.pa, "OTHER_SPELLING", "")
+            if other and other in why:
+                raise Stop("Nothing was saved: %s." % other)
             raise Stop(self.pa.LOCK_REFUSAL if why.startswith(self.pa.LOCK_REFUSAL) else NOT_TAKEN)
         return commit
 

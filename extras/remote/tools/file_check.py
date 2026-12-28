@@ -140,6 +140,19 @@ SCHEME = re.compile(r"\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|//|\\\\)")
 BLANK = frozenset("\u115f\u1160\u2800\u3164\uffa0")                    # letters and a sign that show nothing
 
 
+def accented(c: str) -> bool:
+    """A letter of ASCII with an accent on it."""
+    plain = unicodedata.normalize("NFD", c) if c > "\x7f" else ""
+    return len(plain) > 1 and plain[0].isascii() and plain[0].isalpha() and all(unicodedata.combining(m) for m in plain[1:])
+
+
+def another_word(text: str) -> bool:
+    """Whether a field holds one word and nothing else, with an accented letter between its others: D\u00c9DE, which is not DDE. With anything beside it
+    the word is read without that letter, as every sign outside ASCII is, so that nothing that names a file or a page gets by."""
+    word = text.strip()
+    return word.isalpha() and word[0].isascii() and word[-1].isascii() and all(c.isascii() or accented(c) for c in word)
+
+
 def shown(text: str) -> str:
     """The text without the signs that nobody sees, and without the marks that are set on a letter."""
     return "".join(c for c in text if c.isspace() or c not in BLANK and unicodedata.category(c)[0] not in "CM")
@@ -203,6 +216,8 @@ class Fields:
     def begin(self):
         if self.open and self.open[-1][1] and self.split(self.open[-1][0])[0] == "HYPERLINK":
             raise Say(OUTSIDE)                                      # where it leads comes from another field
+        if self.open and self.open[-1][1] and another_word(self.open[-1][0]) and self.split(self.open[-1][0])[0] in FIELD_BAD:
+            raise Say(CONNECTED)                                    # what stands beside that word comes from another field
         if self.open and self.open[-1][1] and not re.match(r"\s*(?:=|\S+\s)", self.open[-1][0]):
             raise Say(CONNECTED)                                    # its name comes from another field: what it does cannot be known
         self.open.append(["", True])
@@ -225,17 +240,15 @@ class Fields:
 
     @staticmethod
     def split(text):
-        """The first word, and what follows it. A letter with an accent is a letter. Any other sign outside ASCII, seen or
-        not, is no part of a name, and hides none."""
-        seen = [(i, " " if c.isspace() else c) for i, c in enumerate(text)
-                if c.isspace() or " " < c < "\x7f" or c not in BLANK and unicodedata.category(c)[0] == "L"]
+        """The first word, and what follows it. Read from the letters alone: a sign that nobody sees is no part of a name, and hides none."""
+        seen = [(i, " " if c.isspace() else c) for i, c in enumerate(text) if c.isspace() or " " < c < "\x7f"]
         m = re.match(r"[\s\"\\]*([^\s\"\\]*)", "".join(c for _, c in seen))
-        return m.group(1).upper() if m.group(1).isascii() else m.group(1), text[seen[m.end() - 1][0] + 1:] if m.end() else text
+        return m.group(1).upper(), text[seen[m.end() - 1][0] + 1:] if m.end() else text
 
     @staticmethod
     def look(text):
         word, rest = Fields.split(text)
-        if word in FIELD_BAD:
+        if word in FIELD_BAD and not another_word(text):
             raise Say(CONNECTED)
         if word == "HYPERLINK":
             Fields.leads(rest)
@@ -422,7 +435,7 @@ def links(body: bytes, source: str, outside: dict) -> list:
         kind, target = attrs.get("Type", ""), attrs.get("Target", "")
         mode = attrs.get("TargetMode") or "Internal"
         if mode != "Internal":
-            place = source.startswith("xl/") and target.startswith("#") and bool(PLACE.match(target))        # the same as for HYPERLINK("#...")
+            place = source.startswith("xl/") and target.startswith("#") and "%" not in target and bool(PLACE.match(target))     # the same as for HYPERLINK("#..."), but this is an address: %5B is a [ there
             if mode != "External" or not kind.endswith("/hyperlink") or not (place or WEB.match(target.strip())):
                 raise Say(reason_of(kind) or OUTSIDE)
             found.append((kind, ""))

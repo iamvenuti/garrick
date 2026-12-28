@@ -202,8 +202,33 @@ class NothingStaysStaged(Named):
         if git(self.work, "config", "--default", "false", "core.ignorecase").strip() != "true":
             self.skipTest("this disk tells capitals apart, so git knows the folder's new name")
         self.assertEqual(self.was, self.status())
-        self.refused(self.save(verb="note-add", project="acme review", thread="pricing", text="Dana said yes."), "other capitals")
-        self.refused(self.end(self.give(place="Work/acme review/pricing")))
+        notes = self.work / "ACME review" / "Threads" / "Pricing" / "Notes"
+        self.assertFalse(notes.exists())
+        note = dict(verb="note-add", project="acme review", thread="pricing", text="Dana said yes.")
+        self.refused(self.save(**note), "other capitals")
+        self.assertFalse(os.path.lexists(str(notes)), "an empty folder was left")
+        self.refused(self.end(self.give(place="Work/acme review/pricing")), "Nothing was saved: the zone's history has that folder under a name with other capitals. Commit the folder's new name at the Mac, then try again.")
+        notes.mkdir()
+        self.refused(self.save(**note), "other capitals")
+        self.assertTrue(notes.is_dir(), "the owner's own folder is gone")
+
+    def test_a_folder_that_somebody_put_something_in_meanwhile_stays(self):
+        way = self.work / "Acme Review" / "Threads" / "Pricing" / "Notes"
+        shutil.rmtree(str(way), ignore_errors=True)
+        saving.stand_in_hook(self.work, "touch '%s/mine.txt'\nexit 1\n" % way)
+        self.assertFalse(self.save(verb="note-add", project="Acme Review", thread="Pricing", text="Dana said yes.").get("saved"))
+        self.assertEqual(["mine.txt"], os.listdir(str(way)))
+
+    def test_a_project_that_is_a_link(self):
+        os.symlink("Acme Review", str(self.work / "Linked Twin"))
+        self.was = self.status()
+        for name in ("linked twin", "Linked Twin"):
+            with self.subTest(name):
+                out = self.save(verb="note-add", project=name, thread="pricing", text="Through a link.")
+                self.assertNotIn("fatal", str(out))
+                self.assertNotIn("symbolic", str(out))
+                self.refused(out, "is a link to another folder")
+        self.assertFalse(os.path.lexists(str(self.work / "Acme Review" / "Threads" / "Pricing" / "Notes")))
 
     def test_a_list_that_takes_no_action(self):
         todo = self.work / "Todo.md"
@@ -211,6 +236,7 @@ class NothingStaysStaged(Named):
         git(self.work, "commit", "-q", "-m", "no inbox", "--", "Todo.md")
         self.before, self.was = self.head(), self.status()
         self.refused(self.save(verb="note-add", project="Acme Review", thread="Pricing", text="Yes.\n\n- [ ] Call Dana"), "no Inbox section")
+        self.assertFalse(os.path.lexists(str(self.work / "Acme Review" / "Threads" / "Pricing" / "Notes")), "an empty folder was left")
 
 
 if __name__ == "__main__":

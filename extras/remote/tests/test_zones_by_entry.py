@@ -245,6 +245,32 @@ class AnOpenZoneNeedsAnEntry(Entries):
                     self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
                     self.assertEqual(sorted([after, "Vault"]), self.held_names(gid))
 
+    def test_a_connection_that_only_reads_loses_the_zone_that_left_the_list_and_no_other(self):
+        """Its entries never carry `several`, and none of them is one from before."""
+        path = self.root / "System" / "context.md"
+        whole = path.read_text()
+        for n, (zones, gone) in enumerate(((("Work", "Personal", "Vault"), "Vault"), (("Work", "Personal"), "Personal"), (("Work", "Home"), "Home"), (("Work", "Personal"), "Vault"))):
+            with self.subTest("%s, without %s" % (", ".join(zones), gone)):
+                gid = self.fresh("Reader %d" % n, "reader", ("read",))
+                for zone in zones:
+                    self.assertTrue(self.zone(gid, zone, read=True)["ok"])
+                kept = {z: e for z, e in self.store.get_grant(gid)["zones"].items() if z != gone}
+                left = sorted(z for z in zones if z != gone)
+                try:
+                    for of, half in self.halves(whole, gone):
+                        path.write_text(half)
+                        with unittest.mock.patch.object(self.ctx, "SETTLED", 60):                             # as it is being saved
+                            self.held_names(gid)
+                        path.write_text(whole)
+                        self.assertEqual(sorted(zones), self.held_names(gid), of)
+                    path.write_text(whole.replace(next(ln for ln in whole.splitlines(True) if ln.startswith("| %s |" % gone)), ""))
+                    self.assertEqual(left, self.held_names(gid))                                             # and it is settled (SETTLED is 0 here)
+                    self.assertEqual(left, sorted(z for z, on in self.rows(gid).items() if any(on)))
+                finally:
+                    path.write_text(whole)
+                self.assertEqual(left, self.held_names(gid), "with the list whole again")
+                self.assertEqual(kept, self.store.get_grant(gid)["zones"])
+
     def test_one_from_before_and_one_that_is_surely_gone(self):
         """One zone from before is held as it was, also beside an entry that is dead: its folder was made again."""
         gid = self.two_from_before()

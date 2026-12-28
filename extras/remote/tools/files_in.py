@@ -223,14 +223,17 @@ class Coming:
                 return writes.say("not_saved", why + " No page was made.")
         try:
             walk, fd = file_text.way_in(str(self.w.ws), zone, parts)
-            os.close(fd)
+            try:
+                named = {"at": list(walk.place), "is": file_text.what_it_is(fd)}        # the save goes to this folder or to none
+            finally:
+                os.close(fd)
         except (file_text.Gone, OSError):
             return writes.say("not_saved", GONE_FOLDER)
         folder = file_text.folder_said(walk.place)
         links = file_links.LINKS
         if not links.base:
             return common.refusal("not_available", NO_ADDRESS)
-        link = file_links.Link(file_links.IN, self.session, zone, self.session.new_handle(), place=parts)
+        link = file_links.Link(file_links.IN, self.session, zone, self.session.new_handle(), place=parts, named=named)
         self.store.tidy()
         with self.store.locked(link.id):                            # the record first: a link that works always has one
             rec = self.w.record(link.id, VERB, zone, {"place": parts}, writes.payload_hash(VERB, zone, {"place": parts, "link": link.id}), {"would": "Save a file."})
@@ -278,8 +281,12 @@ class Coming:
             if not rec or rec.get("state") != "waiting":
                 put_away(op)
                 return file_reach.DENIED
+            if not link.what.get("named"):                          # a link that keeps no folder is a dead one
+                put_away(op)
+                ended(self.store, op, "refused", ENDED)
+                return ENDED
             rec.update(state="running", started=time.time(), receipt=None,
-                       file={"place": link.what["place"], "name": clean, "sha256": sha.hexdigest(), "size": size, "note": got.get("note", "")})
+                       file={"place": link.what["place"], "named": link.what["named"], "name": clean, "sha256": sha.hexdigest(), "size": size, "note": got.get("note", "")})
             self.store.write(op, rec)
             self.take(rec, path, link.handle)
         return ""

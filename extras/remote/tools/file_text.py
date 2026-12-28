@@ -323,6 +323,12 @@ def way_in(ws, zone, place, lib=None):
     raise Gone()
 
 
+def what_it_is(fd) -> str:
+    """Which folder an open one is, however it is called: one that is made again in its place is another."""
+    st = os.fstat(fd)
+    return "%d:%d:%s" % (st.st_dev, st.st_ino, getattr(st, "st_birthtime", ""))
+
+
 # ---------------------------------------------------------------- text
 
 def no_doctype(data: bytes) -> None:

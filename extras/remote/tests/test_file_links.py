@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -511,6 +512,64 @@ class AnUpload(Pages):
             self.assertIn(" in Work, %s. " % folder, self.receipt(got)["say"])            # and there it went
         told = {t.name: t.description for t in asyncio.run(self.srv.list_tools())}["upload_link"]
         self.assertIn("say it beside the link", told)
+
+    def test_the_file_goes_to_the_folder_the_link_named_whatever_was_made_after_it(self):
+        for later in (self.deliverables, self.thread / "Deliverables"):
+            got = self.page()
+            self.assertEqual("Acme Review / Pricing", got["folder"])
+            later.mkdir()
+            r = self.send(got["link"], name="Offer.xlsx")
+            self.assertEqual(200, r.status_code, r.text)
+            self.assertIn(" in Work, Acme Review / Pricing. ", self.receipt(got)["say"])
+            self.assertEqual([], os.listdir(str(later)))
+            later.rmdir()
+
+    def test_a_folder_that_is_gone_or_another_by_the_save_takes_nothing(self):
+        own = self.thread / "Deliverables"
+
+        def replaced(folder):
+            folder.rename(folder.with_name("Was"))
+            folder.mkdir()
+
+        def linked(folder):
+            folder.rename(folder.with_name("Was"))
+            folder.symlink_to("Was")
+        gone, other = "The folder that this link named is not there any more, so nothing was saved. Ask for a new link.", "The folder that this link named was replaced by another one, so nothing was saved. Ask for a new link."
+        for of, folder, turn, say in (("gone, and the project has one", own, lambda f: (f.rmdir(), self.deliverables.mkdir()), gone), ("gone", own, lambda f: f.rmdir(), gone), ("made again", own, replaced, other),
+                                      ("a link in its place", own, linked, gone), ("a file in its place", own, lambda f: (f.rmdir(), f.write_text("x")), gone), ("the thread itself", self.thread, replaced, other),
+                                      ("the thread is called something else", self.thread, lambda f: f.rename(f.with_name("Was")), gone)):
+            with self.subTest(of):
+                if folder is own:
+                    own.mkdir()
+                got = self.page()
+                try:
+                    turn(folder)
+                    r = self.send(got["link"], name="Offer.xlsx")
+                    self.assertEqual(400, r.status_code, self.receipt(got))
+                    self.assertIn(say, r.text)
+                    self.assertNotIn("Deliverables", r.text)
+                    self.assertEqual((False, "refused", say), tuple(self.receipt(got)[k] for k in ("saved", "state", "say")))
+                    self.dead(self.http.get(got["link"]))
+                    self.assertEqual([], [str(p) for p in self.work.rglob("Offer*")])
+                    self.assertEqual(self.before, self.head())
+                finally:
+                    was = folder.with_name("Was")
+                    if was.exists():
+                        folder.unlink() if folder.is_symlink() else shutil.rmtree(str(folder), ignore_errors=True)
+                        was.rename(folder)
+                    if own.is_file():
+                        own.unlink()
+                    for made in (own, self.deliverables):
+                        shutil.rmtree(str(made), ignore_errors=True)
+                    way.git(self.work, "reset", "-q", "--hard", self.before)
+
+    def test_a_link_that_keeps_no_folder_saves_nothing(self):
+        got = self.page()
+        for link in self.links.kept.values():
+            self.assertTrue(link.what.pop("named", None), "the link does not keep the folder it named")
+        self.assertEqual(400, self.send(got["link"]).status_code)
+        self.nothing(self.receipt(got), "The upload page has ended")
+        self.assertEqual([], self.standing())
 
     def test_a_pdf_is_refused_before_there_is_a_page_and_on_the_page(self):
         say = "A PDF cannot be saved this way yet. Put it in the project's folder at the Mac."

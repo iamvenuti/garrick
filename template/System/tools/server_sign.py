@@ -37,9 +37,9 @@ sync that stopped looks the same from here.
 
 **The notice**, `tell()`, goes with the duties the Garrick app runs on the laptop (extras/status/duties.py): at its
 start, at Refresh and each hour. Once when the limit is passed, once a day after that, and once when the server is back. A
-laptop that slept wakes with an old copy, before its sync has run, and an old sign then says nothing about the server. So the
-first look after a gap sends nothing: a sign still old at a later look, WAIT or more after it, is told. The page and check.py
-show what they read at once. What was told is kept outside the workspace, which a laptop copy only receives: in
+laptop that slept wakes with an old copy, before its sync has run, and an old sign then says nothing about the server. So a
+warning needs WAIT awake: a sign still old at a look WAIT or more after the wake is told. A laptop never awake that long is told at
+its third time awake with the same old sign, a day or so after the first. The page and check.py show what they read at once. What was told is kept outside the workspace, which a laptop copy only receives: in
 `server-sign.json` in the jobs folder.
 
 Standard library only, Python 3.9 or later.
@@ -70,7 +70,8 @@ AHEAD = 5 * 60                          # seconds a sign may be ahead of this co
 STATE = "server-sign.json"              # in the jobs folder: what was told, and when
 DAY = 24 * 3600
 GAP = 90 * 60                           # seconds between two looks that mean the laptop slept, or the app was closed
-WAIT = 15 * 60                          # seconds the sync has after such a gap, before an old sign is told
+WAIT = 45 * 60                          # seconds the sync has after such a gap, before an old sign is told
+LATEST, WAKES = 20 * 3600, 3            # one old sign seen for this long, at this many times awake, is told however short each was
 EVENT = "home-server"                   # notifications.py's event
 TITLE = "Home server"
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -148,7 +149,8 @@ def read(root, now=None) -> Dict[str, object]:
         at = dt.datetime.strptime(data["at"], STAMP).replace(tzinfo=dt.timezone.utc).timestamp()
         if at <= 0:
             raise ValueError("before any clock")
-    except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        dt.datetime.fromtimestamp(at)                       # a time this computer's clock cannot show, such as the last day of 9999
+    except (ValueError, KeyError, TypeError, OverflowError, OSError, RecursionError):
         out["state"] = "unreadable"
         return out
     moment = _epoch(now)
@@ -210,7 +212,7 @@ def _kept(path: Path) -> Dict[str, Optional[float]]:
         data = {}
     data = data if isinstance(data, dict) else {}
     return {k: float(data[k]) if isinstance(data.get(k), (int, float)) and not isinstance(data.get(k), bool) else None
-            for k in ("looked", "waiting", "told")}
+            for k in ("looked", "woke", "told", "sign", "since", "wakes")}
 
 
 def tell(root, send: Callable[[str, str, str], bool], folder: Optional[Path] = None, now=None) -> dict:
@@ -224,22 +226,26 @@ def tell(root, send: Callable[[str, str, str], bool], folder: Optional[Path] = N
         return out
     kept = _kept(path)
     within = lambda key, most: kept[key] is not None and 0 <= moment - kept[key] < most       # noqa: E731
-    awake, waited = within("looked", GAP), within("waiting", DAY)
+    woke_now = not within("looked", GAP) or kept["woke"] is None                               # asleep, or closed, until now
     kept["looked"] = moment
+    if woke_now:
+        kept["woke"] = moment
+    if state != "old":
+        kept["sign"] = kept["since"] = kept["wakes"] = None
+    elif kept["sign"] != sign["at"] or kept["since"] is None or kept["since"] > moment:
+        kept["sign"], kept["since"], kept["wakes"] = sign["at"], moment, 1                      # a sign that moved on: the sync runs
+    elif woke_now:
+        kept["wakes"] = (kept["wakes"] or 0) + 1
     try:
         _put(path, kept)
     except OSError:
         return dict(out, kept=False)
     if state == "old" and not within("told", DAY):
-        if not awake and not waited:
-            kept["waiting"] = moment                        # asleep, or closed, until now: the sync has its chance first
-        elif not within("waiting", WAIT):
-            kept["waiting"] = None
+        if not within("woke", WAIT) or (moment - kept["since"] >= LATEST and kept["wakes"] >= WAKES):
             if send(EVENT, TITLE, said(sign, moment) + ". The server may have stopped, or the sync may have."):
                 kept["told"], out["sent"] = moment, "old"
-    else:
-        kept["waiting"] = None
-        if state == "fresh" and kept["told"] is not None and send(EVENT, TITLE, "The home server is back. Its last sign came %s." % when(sign["at"], moment)):
+    elif state == "fresh" and kept["told"] is not None:
+        if send(EVENT, TITLE, "The home server is back. Its last sign came %s." % when(sign["at"], moment)):
             kept["told"], out["sent"] = None, "back"
     try:
         _put(path, kept)

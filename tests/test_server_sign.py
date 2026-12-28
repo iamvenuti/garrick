@@ -226,6 +226,32 @@ class Reading(Base):
         self.assertEqual("fresh", self.state())
 
 
+    def test_a_time_no_clock_here_can_show_is_unknown_and_stops_nothing(self):
+        self.laptop()
+        was = os.environ.get("TZ")
+        def zone(name):
+            os.environ.pop("TZ", None) if name is None else os.environ.update(TZ=name)
+            time.tzset()
+        try:
+            for name in ("Asia/Tokyo", "America/New_York"):
+                zone(name)
+                for at in ("9999-12-31T23:59:59Z", "9999-12-31T00:00:00Z", "0001-01-01T00:00:00Z"):
+                    with self.subTest(name, at=at):
+                        write(self.file, json.dumps({"server": "mini", "at": at, "job": "gr-nightly"}))
+                        sign = ss.read(self.root, NOW)
+                        self.assertIn(sign["state"], ("future", "unreadable"))
+                        self.assertTrue(ss.unknown(sign, NOW))
+                        self.assertEqual("", ss.said(sign, NOW))
+                        with mock.patch("sys.stdout"):
+                            self.assertEqual(0, ss.main(["--root", str(self.root)]))
+                        found = [f for f in check.server_quiet(mock.Mock(root=self.root))]
+                        self.assertEqual(1, len(found))
+                        self.assertIn("so nothing here says whether the home server runs", found[0].message)
+                        self.assertEqual("", ss.tell(self.root, lambda *a: True, self.jobs, NOW)["sent"])
+        finally:
+            zone(was)
+
+
 class TheRoleFile(Base):
     def run_set(self, *args):
         with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
@@ -370,7 +396,32 @@ class TheNotice(Base):
 
     def test_a_laptop_that_is_never_awake_for_long_is_told_all_the_same(self):
         self.sign(NOW)
-        self.assertEqual(["", "old", "", ""], [self.look(h) for h in (48, 52, 56, 60)])
+        self.assertEqual(["", "", "old", ""], [self.look(h) for h in (48, 52, 72, 76)])      # the third time awake, a day after the first
+
+    def week(self, looks, sign_at):
+        """The notices of a week that starts at NOW; looks in hours, `sign_at(hours)` the hour of the sign that the sync has brought by then."""
+        out = []
+        for h in looks:
+            self.sign(NOW + sign_at(h) * HOUR)
+            if self.look(h):
+                out.append(h)
+        return out
+
+    OFFICE = [d * 24 + h for d in range(7) for h in range(10)]
+
+    def test_a_healthy_server_whose_sync_lands_twenty_minutes_after_each_wake_gives_no_notice(self):
+        nightly = lambda h: h // 24 * 24 - 5.5 - (0 if h % 24 >= 20 / 60 else 24)                 # noqa: E731
+        looks = sorted(self.OFFICE + [d * 24 + m / 60 for d in range(7) for m in (5, 16)])
+        self.assertEqual([], self.week(looks, nightly))
+
+    def test_a_sign_that_passes_the_limit_just_after_a_wake_waits_for_the_sync_too(self):
+        self.assertEqual([], self.week([0, 9, 24, 24.27, 25], lambda h: -1.9 if h < 24.33 else 23))
+
+    def test_a_lid_opened_for_a_minute_twice_a_day_gives_no_notice_when_the_sign_moves_on(self):
+        self.assertEqual([], self.week([d * 24 + h for d in range(7) for h in (0, 4)], lambda h: h // 24 * 24 - 29.5))
+
+    def test_a_server_that_stopped_is_told_each_day_in_office_hours(self):
+        self.assertEqual([d * 24 + 1 for d in range(7)], self.week(self.OFFICE, lambda h: -40))
 
     def test_a_wait_from_days_ago_is_no_wait(self):
         self.sign(NOW)
@@ -481,7 +532,7 @@ class TheDuty(Base):
     def test_two_looks_send_one_notice(self):
         self.laptop()
         self.sign(time.time() - 50 * HOUR)
-        write(self.jobs / "server-sign.json", json.dumps({"looked": time.time() - HOUR}))
+        write(self.jobs / "server-sign.json", json.dumps({"looked": time.time() - HOUR, "woke": time.time() - 2 * HOUR}))
         sent = []
         for _ in range(2):
             duties.server_watch(self.root, lambda *a: sent.append(a) or True)

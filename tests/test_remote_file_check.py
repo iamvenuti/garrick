@@ -298,6 +298,96 @@ class AnOfficeFile(Case):
         for text in ("- [x] done!", "- [ ] call the 'a/b' team!", "- see https://example.com/a!", "- don't use C:\\old\\path", "+39 051 123/456", "@acme: see [notes]", "- a hyperlink, or two", "- it's [here]: yes!"):
             self.fine(('a,b\n"%s",1\n' % text).encode(), "List.csv", note=self.m.FORMULAS, of="words: " + text)
 
+    # What a cell or a link names and is let in since 0.111.0: each was refused, and none names a path, a share or an address.
+    WORDS_IN = ("- it's 3:1, see 'x'!", "- the 'A:B' # is wrong", "-[TODO]!important")
+    # Beside each of them, the forms that stay as they were.
+    WORDS_STAY_OUT = ("- it's 3:1, see 'x'!A1", "- it's //host.example/s, see 'x'!", r"- it's C:\x, see 'x'!", "- it's C:b.xlsx, see 'x'!", "- it's file:b, see 'x'!", "- it's [b.xlsx], see 'x'!",
+                      "+it's 3:1, see 'x'!", "- 'C:b.xlsx' # is wrong", "-'A:B'#$S.A1", "-'A:B' #S.A1", "-'A:B' # $S.A1", "- the '//host.example/b' # is wrong", "+'A:B' # is wrong", "- the 'A:B' ! is wrong",
+                      "-[b.xlsx]!important", "-[TODO]!A1", "-[TODO]S!important", "-[Book1]!Total", "+[TODO]!important", "-[TODO]!important+1", "-[a/b]!important", "-1+[TODO]!important",
+                      "-'https://a.example/[b.xlsx]S'!A1", "-[b.xlsx]S!A1", r"-'\\host.example\s\b.xlsx'!Total", "- ratio 'x:y'! good")
+    # A disk, a volume or an address where a range over sheets stands: it was let in, and is refused since 0.111.0.
+    NO_SHEETS = ("'Shared Disk:Budget.xlsx'!Total", "'HD:b.xlsx'!Total", "' C:b.xlsx'!Total", "'C :b.xlsx'!Total", "' file:b.xlsx'!A1", "' smb:host.example'!A1", "' https:a.example'!A1", "'mailto:dana@a.example'!A1",
+                 "'vbscript:x'!A1", "'ms-excel:ofe'!A1", "'search-ms:query=x'!A1", "'host.example:8080'!A1", """INDIRECT("'HD:b.xlsx'!Total")""", "'C :Data'!A1", "' C:Data'!A1", "'\u200bC:Data'!A1", "'\u00a0D:Data'!A1",
+                 "'fi\u200ble:Data'!A1", "'file :Data'!A1", "'10.0.0.1:80'!A1", "'Shared Disk:Budget.xlsx'!A1", "'Jan 2026:Mar 2026'!Total", "'Jan 2026:Mar 2026'!A1B", "'Jan 2026:Mar 2026'!A1(1)", "'Jan 2026:Mar 2026'![b.xlsx]S!A1",
+                 """INDIRECT("' C:b.xlsx'!A1")""")
+    SHEETS_IN = ("'Jan 2026:Mar 2026'!B2", "SUM('Q1-2026:Q4-2026'!C5)", "AVERAGE('Week 1:Week 52'!$B$2:$B$8)", "SUM('It''s 1:Week 2'!A1:B2)", "SUM('Data v1.2:Data v1.9'!B2)", "SUM('v1.2:2026'!B2)", "SUM('a b:c d'!A:A)", "SUM('1:12'!$3:4)",
+                 "SUM('Jan:Mar'!A1,'Apr:Jun'!A1)", "SUM('Notes, file:Notes, last'!A1)", "SUM('Jan 2026:Mar 2026'!#REF!)", "SUM('Jan 2026:Mar 2026'!A1#)", """INDIRECT("'Jan 2026:Mar 2026'!B2")""", """INDIRECT(TEXT(A1,"h:mm")&"it's 3:1, isn't it!")""")
+    # A path with no quotes around it, in a cell that opens with another sign than =, and a numbered workbook at the end of a path.
+    PATH_CELLS = (r"+\\host.example\s\[1]S!A1", r"-2+\\host.example\s\[1]S!A1", r"@\\host.example\s\[1]S!A1", r"-\\host.example\s\[12]S!A1", "+https://a.example/[1]S!A1", r"+C:\x\[1]S!A1", r"+\\host.example\s\b.xlsx!Total",
+                  "+//host.example/s/b.xlsx!Total", "=C:[1]S!A1", "=HD:[1]S!A1", r"=\\host.example\share\ [1]S!A1", r"-2+\\host.example\s\b.xlsx!Total", r"@\\host.example\s\b.xlsx!Total", "+https://a.example/b.xlsx!Total",
+                  r"+C:\x\b.xlsx!Total", r"+ \\host.example\s\b.xlsx!Total", r"+SUM(1, \\host.example\s\b.xlsx!A1)", r'+"a"&\\host.example\s\b.xlsx!Total', r"+1/ \\host.example\s\b.xlsx!Total", "+HD:[1]S!A1",
+                  r"+\\host.example\share\ [1]S!A1", r"+host.example\s\b.xlsx!Total")
+    WORDS_STAY_IN = ("- see https://a.example/x!", "- see https://a.example/x!y", "- https://a.example/x!", "- https://a.example/maps/@51.5,-0.1/data=!3m1!4b1", "- https://a.example/#!/page", "- [x] https://a.example/x!y", "- see a/[1] for more!",
+                     "- see [1] and [2]", "+1/[1]", "-/x/[1] it!s", r"- see \\office\share\doc for more!", "- path C:/x/y!", "- a/b tested: ok!", "- 10:30 Dana's call (Bo's too)!", "- see also: [2] it's there!", "+[1]S!A1",
+                     "- Dana's ratio 3:1 isn't final!", "- [draft] ready!", "+49 30 1234 (office)", "@dana", "- HYPERLINK is a function", "-'Jan 2026:Mar 2026'!A1")
+
+    def cell(self, text):
+        return ('a,b\n"%s",1\n' % text.replace('"', '""')).encode()
+
+    def test_words_that_name_no_other_file_are_let_in(self):
+        for text in self.WORDS_IN + self.WORDS_STAY_IN:
+            self.fine(self.cell(text), "List.csv", note=self.m.FORMULAS, of=text)
+            self.fine(('%s;"%s"\n' % (text, "https://a.example")).encode(), "List.csv", note=self.m.FORMULAS, of="beside a web page: " + text)
+
+    def test_words_beside_them_that_may_name_one_stay_refused(self):
+        for text in self.WORDS_STAY_OUT:
+            self.refused(self.m.OUTSIDE, self.cell(text), "List.csv", of=text)
+        self.refused(self.m.OUTSIDE, b"- it's 3:1, see 'x'!,-'C:b.xlsx'!Total\n", "List.csv", of="another cell of the line")
+        self.refused(self.m.OUTSIDE, b"- it's 3:1, see 'x'!;+it's //host.example/s'!A1\n", "List.csv", of="another cell that does not close")
+
+    def test_a_disk_a_volume_or_an_address_is_no_range_over_sheets(self):
+        name = "<definedNames><definedName name=\"a\">%s</definedName></definedNames>"
+        for text in self.NO_SHEETS:
+            for of, data, book in (("a formula", formula(self.safe(text)), "Quote.xlsx"), ("a name", sheet(name % self.safe(text)), "Quote.xlsx"), ("a CSV", self.cell("=" + text), "List.csv"), ("words", self.cell("+" + text), "List.csv")):
+                self.refused(self.m.OUTSIDE, data, book, of="%s: %r" % (of, text))
+            with self.subTest("a chart: %r" % text), self.assertRaises(self.m.Say):
+                self.m.formula(text, named=True)
+        for text in self.SHEETS_IN:
+            self.fine(formula(self.safe(text)), of=text)
+            self.fine(self.cell("=" + text), "List.csv", note=self.m.FORMULAS, of="csv: " + text)
+            self.m.formula(text, named=True)
+
+    def test_a_path_with_no_quotes_in_a_cell_that_opens_with_another_sign(self):
+        for text in self.PATH_CELLS:
+            self.refused(self.m.OUTSIDE, self.cell(text), "List.csv", of=text)
+            self.refused(self.m.OUTSIDE, formula(self.safe(text.lstrip("="))), of="xlsx: " + text)
+
+    @staticmethod
+    def link_of(target, attrs="", inside="", book="xlsx"):
+        """What openpyxl writes for `cell.hyperlink = target`: an outside relationship, whatever the target is."""
+        part = {"xlsx": "xl/worksheets/sheet1.xml", "docx": "word/document.xml"}[book]
+        body = {"xlsx": '<worksheet xmlns="%s" xmlns:r="%s"><hyperlinks><hyperlink ref="A1" r:id="r0" %s/></hyperlinks>%s</worksheet>' % (S, R[:-1], attrs, inside),
+                "docx": '<w:document xmlns:w="%s" xmlns:r="%s"><w:body><w:hyperlink r:id="r0"/></w:body></w:document>' % (W, R[:-1])}[book]
+        return package(book, {part: HEAD + body, "%s/_rels/%s.rels" % tuple(part.rsplit("/", 1)): rels(("hyperlink", target.replace("&", "&amp;"), True))},
+                       {part: K + "spreadsheetml.worksheet+xml"} if book == "xlsx" else None)
+
+    def test_a_link_inside_a_workbook_as_openpyxl_writes_it(self):
+        for to in ("'Q1-2026'!A1",) + self.A_PLACE:
+            self.fine(self.link_of("#" + to), of=to)
+        for to in self.NO_PLACE + ("", "'Q1-2026'!A1 ", " A1", "#A1", "Table1[#All]", "A1?x=//host.example", "//host.example/s"):
+            self.refused(self.m.OUTSIDE, self.link_of("#" + to), of="#" + to)
+        for to in ("b.xlsx#Sheet1!A1", " #A1", "'Q1-2026'!A1", "https:#A1"):
+            self.refused(self.m.OUTSIDE, self.link_of(to), of=to)
+        self.refused(self.m.OUTSIDE, self.link_of("#A1", 'location="//host.example/s"'), of="with another place beside it")
+        self.refused(self.m.OUTSIDE, self.link_of("#A1", inside='<drawing r:id="r0"/>'), of="used by something else than a link")
+        self.refused(self.m.OUTSIDE, self.link_of("#A1", book="docx"), "Offer.docx", of="in a document")
+        self.refused(self.m.OUTSIDE, package("xlsx", {"xl/_rels/workbook.xml.rels": rels(("image", "#A1", True))}), of="a picture")
+
+    def test_a_cell_link_to_a_table_and_to_cells_that_name_their_sheet_twice(self):
+        cell = lambda to: sheet('<hyperlinks><hyperlink ref="A1" location="%s"/></hyperlinks>' % self.safe(to))
+        for to in ("Table1[#All]", "Table1[Price]", "Table1[Net price]", "Sheet1!A1:Sheet1!B2", "'My Sheet'!$A$1:'My Sheet'!$B$2"):
+            self.fine(cell(to), of=to)
+        for to in ("Table1[b.xlsx]S!A1", "Table1[b.xlsx]", "Table1[//host.example/s]", r"Table1[\\host.example\s]", "Table1[a:b]", "[Price]", "Table1[a]!A1", "file:Table1[a]", "Sheet1!A1:Sheet2!B2", "Sheet1!A1:C:b!A1", "Table1[#All", "smb:h!A1:smb:h!B2"):
+            self.refused(self.m.OUTSIDE, cell(to), of=to)
+
+    def test_a_field_whose_name_holds_an_accented_letter(self):
+        for word in ("D\u00c9DE", "\u00dcRD", "\u00c9LINK", "IMPORT\u00c9"):
+            self.fine(field("begin", " %s " % word, "separate", "end"), "Offer.docx", of=word)
+        for sign in ("\u200b", "\u034f", "\u00ad", "\u2060", "\ufe0f", "\u3164", "\u115f", "\u180b", "\u0301", "\ue000", "\U000e0041", "\u2800", "\u00bb", "\u201c"):
+            for word in (sign + "HYPERLINK", "HYPER%sLINK" % sign, "HYPERLINK" + sign):
+                self.refused(self.m.OUTSIDE, field("begin", ' %s "file:///x" ' % word, "separate", "end"), "Offer.docx", of=repr(word))
+            self.refused(self.m.CONNECTED, field("begin", " D%sDE a b" % sign, "separate", "end"), "Offer.docx", of="%r in DDE" % sign)
+
     def test_a_formula_longer_than_any_program_takes(self):
         self.refused(self.m.TOO_LARGE, formula("1+" * 40000 + "1"))
         self.refused(self.m.TOO_LARGE, b"=" + b"'a" * 40000, "List.csv", of="csv")

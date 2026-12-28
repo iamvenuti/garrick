@@ -90,9 +90,10 @@ def connection(base, rec) -> bool:
 
 
 def shut(base, rec) -> bool:
-    """Whether the connection of a session does not hold its zone any more as it did. What cannot be read ends nothing."""
+    """Whether the connection of a session does not hold its zone any more as it did. What cannot be read ends nothing, and neither does a list of zones
+    saved a moment ago: one that is being written can show fewer zones than it has."""
     try:
-        return not tr.reaches(base, rec)
+        return tr._sib("context")._stamp(Path(rec["ws"])) is not None and not tr.reaches(base, rec)
     except Exception:
         return False
 

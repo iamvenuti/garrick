@@ -215,6 +215,10 @@ class TestATurn(Case):
             with mock.patch.object(tr, "reaches", side_effect=OSError("cannot be read"), create=True):
                 self.assertEqual(3, len(turns.running()), "what cannot be read closes none")
             marks(change)
+            zones = self.root / "System" / "context.md"
+            os.utime(str(zones))
+            self.assertEqual(3, len(turns.running()), "a list of zones saved this moment closes none")
+            os.utime(str(zones), (time.time() - 60, time.time() - 60))
             self.assertEqual([], turns.running(), change)
             self.assertEqual([], list((self.remote / "turns").glob("*.json")))
             self.connect("grant-one")

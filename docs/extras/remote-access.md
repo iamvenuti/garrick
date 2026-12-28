@@ -10,7 +10,7 @@ You can sign in from Claude, from ChatGPT, or from an app that returns the sign-
 
 ## What it does now
 
-A connected assistant gets eight read tools: `places`, `thread_state`, `search`, `read`, `owed`, `browse`, `list_files` and `read_file`. `owed` takes a `kind`: the to-do lines, the next actions, or both, which is what it gives without one. A to-do line can be ticked by the words it gives, and one that cannot is marked. For a small change, or a few at once, it gets `save`. For the rest it gets three tools that work together: `prepare`, `execute` and `status`. `check_name` says whether a name is free. Three tools move a whole file, and are listed only for a connection you turn files on for: `save_file`, `upload_link` and `file_link` (see [Whole files](#whole-files)). Five more tools, for a [Claude Code session](#start-a-claude-code-session) on the Mac, are listed only for a connection you turn them on for: `session_preview`, `session_start`, `session_list`, `session_end` and `session_status`. The others serve nineteen actions: a note, a draft copy of a note, a change to a note the connection made, the six Todo actions, park, wake, checkpoint and wrap, and six that check a name, make a project or a thread, rename, move and undo. Everything else is listed below with the release that plans it, so a partial service is never mistaken for a complete one. Of the verbs, 19 work now, 26 are done at the Mac only and never from a remote assistant, 4 wait for your approval (which does not exist yet, so they are refused), 8 are internal and 20 are planned for a later release. *At the Mac* means what it says: wall looks and allowances, the read guard, the computer's role, connected services, channel answers, settings, updates, starting a job, committing files, a project's layout, a new party, delete, settling a draft copy, and the verbs that open something on the Mac. A remote assistant that asks for one is told it is done at the Mac. No release plans to serve them.
+A connected assistant gets eight read tools: `places`, `thread_state`, `search`, `read`, `owed`, `browse`, `list_files` and `read_file`. `owed` takes a `kind`: the to-do lines, the next actions, or both, which is what it gives without one. A to-do line can be ticked by the words it gives, and one that cannot is marked. For a small change, or a few at once, it gets `save`. For the rest it gets three tools that work together: `prepare`, `execute` and `status`. `check_name` says whether a name is free. Three tools move a whole file, and are listed only for a connection you turn files on for: `save_file`, `upload_link` and `file_link` (see [Whole files](#whole-files)). Four are listed only for a connection that may [give a session work](#give-a-session-work-from-the-chat): `session_send`, `session_read`, `session_cancel` and `session_approve`. Five more tools, for a [Claude Code session](#start-a-claude-code-session) on the Mac, are listed only for a connection you turn them on for: `session_preview`, `session_start`, `session_list`, `session_end` and `session_status`. The others serve nineteen actions: a note, a draft copy of a note, a change to a note the connection made, the six Todo actions, park, wake, checkpoint and wrap, and six that check a name, make a project or a thread, rename, move and undo. Everything else is listed below with the release that plans it, so a partial service is never mistaken for a complete one. Of the verbs, 19 work now, 26 are done at the Mac only and never from a remote assistant, 4 wait for your approval (which does not exist yet, so they are refused), 8 are internal and 20 are planned for a later release. *At the Mac* means what it says: wall looks and allowances, the read guard, the computer's role, connected services, channel answers, settings, updates, starting a job, committing files, a project's layout, a new party, delete, settling a draft copy, and the verbs that open something on the Mac. A remote assistant that asks for one is told it is done at the Mac. No release plans to serve them.
 
 <!-- manifest -->
 | What | Kind | Disposition | Planned | Why |
@@ -162,7 +162,7 @@ Your assistant's app decides whether it asks before a call, not Garrick. Two of 
 - **The permission of each tool.** Apps that have one list the connector's tools, each with a choice such as always allow, ask, or block.
 - **The permission mode of the chat,** where the app has one. A mode that lets everything through does so for these tools too.
 
-Garrick helps by saying what each tool does. The tools that only read are marked read-only: `places`, `thread_state`, `search`, `read`, `owed`, `browse`, `list_files`, `read_file`, `status`, `check_name`, `session_list` and `session_status`. An app may let those run without asking. `save`, `prepare`, `execute`, `session_preview`, `session_start` and `session_end` are never marked so.
+Garrick helps by saying what each tool does. The tools that only read are marked read-only: `places`, `thread_state`, `search`, `read`, `owed`, `browse`, `list_files`, `read_file`, `status`, `check_name`, `session_list`, `session_status` and `session_read`. An app may let those run without asking. `save`, `prepare`, `execute`, `session_preview`, `session_start`, `session_send`, `session_cancel`, `session_approve` and `session_end` are never marked so.
 
 If you let `save` run without asking, a note, a to-do or a park is saved with no tap. A mistake is small and stays in the zone's history: a tick, a date and a park can be put back from the chat, a note at the Mac. If you let `execute` run without asking, you give up more. A rename, a move, an undo and a wrap go through it, and a rename or a move rewrites every note that links to the thread. Garrick asks the assistant to show you the preview and to wait, but it cannot check that you saw it or agreed. Keep `execute` on ask, and `session_start` too.
 
@@ -295,7 +295,7 @@ Each answer carries a handle. Handles last twelve hours. When you change a grant
 
 ## What leaves the Mac
 
-On a read, the text of each result leaves: up to a few thousand characters of a record for each read, a short snippet for each search hit, the first part of a thread's resume block, titles, dates, and the paths that carry zone, project and thread names, and up to forty Todo lines. From a thread's or a project's folder, the names of its files leave with a list, and the text of a file or a picture of a slide with a read. A connection made before this release can do that too, in the zones it already reads. On a write, the words you dictate leave in the other direction. The preview of a rename or a move carries lines of the zone's notes, up to three for each of the first forty notes it would change. Where files are on, a download link gives a whole file to whoever opens it.
+On a read, the text of each result leaves: up to a few thousand characters of a record for each read, a short snippet for each search hit, the first part of a thread's resume block, titles, dates, and the paths that carry zone, project and thread names, and up to forty Todo lines. From a thread's or a project's folder, the names of its files leave with a list, and the text of a file or a picture of a slide with a read. A connection made before this release can do that too, in the zones it already reads. On a write, the words you dictate leave in the other direction. The preview of a rename or a move carries lines of the zone's notes, up to three for each of the first forty notes it would change. Where files are on, a download link gives a whole file to whoever opens it. With a session that the chat gives work to, your prompts go in, its answers come out, whole when you ask for them, and so does the text of each action that waits for a yes.
 
 It goes to the relay. By design the relay does not read the traffic. But the relay controls the name of the address, so what protects the traffic is the relay's conduct and the public certificate logs, not a technical limit. It then goes to the assistant provider. There it becomes part of the chat: kept in the chat history under that account's settings, shown on every device signed in to the account, and spoken aloud in voice mode. If you point the address at a server of your own, that server can read it.
 
@@ -401,6 +401,59 @@ The folder a session starts in does not keep it inside that zone. Claude Code ca
 The first time needs you at the Mac. Claude Code asks once if you trust a folder, and once before it uses Remote Control. Garrick answers neither for you: it says which folder needs the yes, and nothing runs. To give both, run `claude --remote-control` in the zone's folder. A folder inside one you trust already is trusted too.
 
 The answer gives the session's link. Garrick keeps the link in no file and no log.
+
+## Give a session work from the chat
+
+A chat can also send the work itself. You say "in Acme Review, tidy the notes on pricing", the assistant opens a Claude Code session on this Mac, sends it your words, and reads you the answer. This session is not in the Claude app: the chat is the only place where you see it. Today it needs Claude Code; no other assistant can be driven this way.
+
+It has a switch of its own on the connection's card in Settings, Remote access: *May give work to a Claude Code session on this Mac*. It is off until you turn it on, and it is not for a connection that only reads.
+
+- **A prompt goes in two steps.** The first call sends nothing and reads your words back; the second, with the value from the first, sends them once. The value is for that session and those exact words, and lasts ten minutes.
+- **Each prompt is one run of Claude Code** in the same conversation. While it runs, the answer says so and the assistant asks again. One prompt at a time in a session. A run ends after two hours at most, and the session is closed after a day with nothing asked. The three sessions this Mac allows at once count both kinds together.
+- **It gets your rules.** Garrick puts your two rules files, the context file and the zone's `AGENTS.local.md` in front of the session at every prompt, so a rule you change counts at the next one. `System/context.md` names the parties of every zone, so the session holds those names, whichever zone it works in, and so does the company behind it.
+- **It has your skills and your connectors**, and a short list of Claude Code's tools: reading, writing and editing files, commands, a web search, and skills. It cannot start another agent or a scheduled job, and it cannot use Garrick's own tools to say yes to itself. The [read guard](../enforced.md) is on for it, in the mode that refuses, whatever you have set for yourself. With no read guard that this release knows on the Mac, no session starts.
+- **The folder must be one that Claude Code trusts** already, as for a session in the Claude app.
+
+### What waits for your yes
+
+What your Claude Code settings allow does not count here: Garrick decides each action, by the exact action and not by what the session says about it.
+
+| The action | What happens |
+|---|---|
+| Reading a file of its zone, a page of the two wikis that the [read guard](../enforced.md) lets it, your skills, and in `System/` only `rules.md`, `rules.local.md`, `context.md`, `skills/`, `tools/`, `templates/` and `garrick-docs/`; a plain `ls`, `find` or `grep` there, the Meetings wiki left out; loading a skill | It runs |
+| A web search of at most 400 plain characters | It runs with no question. Its words go to the search service, so they leave this Mac. A session that was misled by a text it read could put words of its zone, or a name from the context file, into one, up to 400 characters each time |
+| Writing a new note, or editing one, in its zone (a `.md`, `.txt`, `.csv` or `.tsv` file) | It waits for your yes, and a yes in the chat is enough: Garrick has a copy |
+| Any other command; a file of another kind; a note too long or odd for the chat to show; reading anything else of the workspace, such as `System/names.md`, the workspace's `Inbox/` or an open zone; every use of a connector; a web search that is long or has odd characters in it | It waits for your yes in Telegram or at the Mac. A yes in the chat does not count |
+| Writing an instruction file, a rule, a setting of Claude Code, or something that starts by itself on the Mac | The same, and the question says that this is what it changes, before the path |
+| Reading or writing a file of another walled zone; `System/.sessions/` and `System/generated/`, which hold the words of every zone; keys and passwords; Garrick's own folders, the hooks' files and the file that says which Telegram chat is yours; a command that names one of those folders; a tool that is not on the list | It is refused, whoever says yes |
+
+A no in the chat is always enough. An action waits for 15 minutes; with no answer it does not run. A yes counts once, for that exact action.
+
+Only the Mac can show some actions whole, and only there you can say yes to them: a text over 3,000 characters, or one with a tab, two empty lines in a row, or a word in another alphabet such as Greek or Cyrillic.
+
+When an action that the Ask box shows ends elsewhere, the box says how: nobody answered in time, where it was answered and with what, or that the work was stopped. Where the record cannot tell, it says that Garrick does not know whether it ran.
+
+At the Mac, one sentence under the action says what Garrick can tell about it, such as that it can delete files or that it leaves the Mac. No warning is not a good sign: Garrick sees the words of a command, not what it does. Read the action itself.
+
+**In Telegram** you get a message with the whole action in it. Reply *yes* to that message. A *yes* that is no reply, or a reply to another message, does nothing. The message leaves this computer: it holds the exact command or the exact words of a mail, and Telegram's servers see it. Garrick uses this way when Telegram is [paired](telegram.md), its receiver runs, and *Tell my phone* is on in Settings, Notifications. An action that is too long for one message, or that holds characters you could not see or could mistake, is not sent: the message says that it waits at the Mac.
+
+**At the Mac** the action shows in the [Ask box](../app/ask.md), above the field, with its exact text and the buttons *Yes, this once* and *No*. With Ask switched off and no Telegram there is no place for that yes, and the start of a session says so.
+
+You also get a notice, "A session needs your yes" and "A session has finished", in the ways you have turned on. It names the zone and nothing else. With no way turned on the start says so.
+
+**Garrick cannot check who said yes in a chat.** The assistant passes it on. So a yes there releases only what Garrick can put back.
+
+### Putting a file back
+
+Before each prompt Garrick makes a copy of the zone as it was, on the same disk, in the service's folder and not in Time Machine. After it, the copy keeps only what changed or went, for seven days, and the answer names those files. [Two commands](../commands.md#put-back-a-file-that-a-session-changed) list the copies and put one file back.
+
+The copy holds the zone. What an action you said yes to did somewhere else, such as a mail that was sent, cannot be put back.
+
+### What this does not hold
+
+A program that you let run runs as you. It can read what you can read, the key that marks the service's records with it, and could then write a yes of its own. So read the action before you say yes to a command, a script most of all: Garrick shows the command, not what the script does. A command that names one of the refused folders is stopped; a script that opens it by itself is not seen.
+
+A command that you let run can also leave a program behind that goes on after you stop the turn or end the session, when it starts that program apart from itself. And where the zone holds a link to another place, what a command does behind the link is not in the copy: the answer says so.
 
 ### What a session is doing
 

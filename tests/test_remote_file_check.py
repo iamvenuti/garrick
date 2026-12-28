@@ -385,6 +385,9 @@ class AnOfficeFile(Case):
     def test_a_field_whose_name_holds_an_accented_letter(self):
         for word in ("D\u00c9DE", "D\u00e9\u00e8DE", "\u00dcBERSCHRIFT", "R\u00c9F"):
             self.fine(field("begin", " %s " % word, "separate", "end"), "Offer.docx", of=word)
+        for word in ("DDE", "DDEAUTO", "LINK", "INCLUDETEXT", "INCLUDEPICTURE", "IMPORT", "DATABASE", "EMBED", "MACROBUTTON"):       # plain, and alone in its field
+            self.refused(self.m.CONNECTED, field("begin", " %s " % word, "separate", "end"), "Offer.docx", of=word + " alone")
+            self.refused(self.m.CONNECTED, words('<w:fldSimple w:instr=" %s "/>' % word), "Offer.docx", of=word + " alone, a simple field")
         for sign in ("\u200b", "\u034f", "\u00ad", "\u2060", "\ufe0f", "\u3164", "\u115f", "\u180b", "\u0301", "\ue000", "\U000e0041", "\u2800", "\u00bb", "\u201c"):
             for word in (sign + "HYPERLINK", "HYPER%sLINK" % sign, "HYPERLINK" + sign):
                 self.refused(self.m.OUTSIDE, field("begin", ' %s "file:///x" ' % word, "separate", "end"), "Offer.docx", of=repr(word))

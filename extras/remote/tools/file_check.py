@@ -150,7 +150,7 @@ def another_word(text: str) -> bool:
     """Whether a field holds one word and nothing else, with an accented letter between its others: D\u00c9DE, which is not DDE. With anything beside it
     the word is read without that letter, as every sign outside ASCII is, so that nothing that names a file or a page gets by."""
     word = text.strip()
-    return word.isalpha() and word[0].isascii() and word[-1].isascii() and all(c.isascii() or accented(c) for c in word)
+    return word.isalpha() and not word.isascii() and word[0].isascii() and word[-1].isascii() and all(c.isascii() or accented(c) for c in word)
 
 
 def shown(text: str) -> str:

@@ -241,7 +241,7 @@ def tell(root, send: Callable[[str, str, str], bool], folder: Optional[Path] = N
     except OSError:
         return dict(out, kept=False)
     if state == "old" and not within("told", DAY):
-        if not within("woke", WAIT) or (moment - kept["since"] >= LATEST and kept["wakes"] >= WAKES):
+        if not within("woke", WAIT) or (moment - kept["since"] >= LATEST and (kept["wakes"] or 0) >= WAKES):
             if send(EVENT, TITLE, said(sign, moment) + ". The server may have stopped, or the sync may have."):
                 kept["told"], out["sent"] = moment, "old"
     elif state == "fresh" and kept["told"] is not None:

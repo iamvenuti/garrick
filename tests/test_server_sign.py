@@ -427,6 +427,11 @@ class TheNotice(Base):
         self.sign(NOW)
         self.assertEqual(["", "", "old"], [self.look(h) for h in (48, 100, 101)])
 
+    def test_a_kept_file_that_lacks_the_count_of_wakes_stops_no_look(self):
+        self.sign(NOW)
+        write(self.jobs / "server-sign.json", json.dumps({"looked": NOW + 47.9 * HOUR, "woke": NOW + 47.8 * HOUR, "sign": NOW, "since": NOW + 27 * HOUR}))
+        self.assertEqual(["", "old"], [self.look(48), self.look(49)])
+
     def test_a_notice_that_did_not_go_is_tried_again(self):
         self.sign(NOW)
         self.goes = False

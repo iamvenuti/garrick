@@ -201,7 +201,10 @@ def _live(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> Dict[str, 
 def _from_before(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> List[str]:
     """The zones that an earlier Garrick turned on for a writing connection (no `several` in the entry) and that are not surely gone. An entry whose
     folder is another one by now is dead. One whose zone the list lacks is not: a list that is being saved lacks zones it has, and nothing in it
-    says so (#1028). Nor is one whose folder cannot be looked at. Such a one reaches nothing itself (`_live`), and it still counts beside another."""
+    says so (#1028). Nor is one whose folder cannot be looked at. Such a one reaches nothing itself (`_live`), and it still counts beside another.
+    None for a connection that only reads: its entries never carry `several`, and it always held every zone that was turned on."""
+    if grant.get("kind") == "reader":
+        return []
     out = []
     for zone, entry in (grant.get("zones") or {}).items():
         if not isinstance(entry, dict) or entry.get("several") is True or not (entry.get("read") or entry.get("write")) or not marker_of(entry):

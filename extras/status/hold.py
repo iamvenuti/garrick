@@ -401,3 +401,12 @@ def approvals(ws: Path) -> List[dict]:
         return mod.open_now(root, ws) if mod else []
     except Exception:
         return []
+
+
+def approval_outcome(ws: Path, session: str, approval: str, digest: str) -> str:
+    """What became of an approval that the box at the Mac had on show and that waits no more, in a sentence with no word of the action. Reads only."""
+    try:
+        mod, root = _turns(ws)
+        return mod.outcome(root, ws, session, approval, digest)
+    except Exception:
+        return "Garrick does not know whether it ran."

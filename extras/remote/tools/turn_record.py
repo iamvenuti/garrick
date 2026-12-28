@@ -143,9 +143,20 @@ def change(root, sid, **fields):
         return keep(root, folder(root) / (sid + ".json"), dict(rec, **fields)) if rec else None
 
 
+GONE, GONE_KEEP = "gone-", 24 * 3600
+
+
 def forget(root, sid) -> None:
-    """Take a session's record away with all that is under it."""
+    """Take a session's record away with all that is under it. How its approvals ended stays for a day, with no word of them: the box at the Mac may still
+    show one, and has to say what became of it."""
     where = of(root, sid)
+    with contextlib.suppress(Exception):
+        rec, rows = session(root, sid), {a["id"]: {k: a[k] for k in ("digest", "state", "by")} for a in approvals(root, sid)}
+        if rec and rows:
+            keep(root, folder(root) / (GONE + sid + ".json"), {"ws": rec["ws"], "approvals": rows})
+        for p in folder(root).glob(GONE + "*.json"):
+            if time.time() - p.stat().st_mtime > GONE_KEEP:
+                p.unlink()
     with contextlib.suppress(OSError):
         (folder(root) / (sid + ".json")).unlink()
     shutil.rmtree(str(where), ignore_errors=True)
@@ -309,6 +320,41 @@ def open_now(root, ws) -> list:
                      "why": MAC_ONLY.get(a["why"], ""), "means": a.get("means") or "Garrick cannot tell what this does.", "way": a["way"], "made": a["made"], "minutes": max(1, int((a["ends"] - time.time() + 59) // 60))}
                     for a in approvals(root, rec["id"]) if waits(root, rec["id"], a)]
     return sorted(out, key=lambda r: r["made"])
+
+
+PLACES = {"chat": "in the chat", "telegram": "in Telegram", "mac": "at the Mac"}
+UNKNOWN = "Garrick does not know whether it ran."
+
+
+def outcome(root, ws, sid, aid, digest) -> str:
+    """What became of an action that does not wait any more, for the box at the Mac that had it on show: who asks names its digest. Reads only. "Nothing was
+    done" is said only where the record shows that no yes was used and none can be; what is missing or does not verify says that Garrick does not know."""
+    try:
+        if not (isinstance(sid, str) and ID.fullmatch(sid)):
+            return UNKNOWN
+        rec = session(root, sid)
+        gone = None if rec else load(root, folder(root) / (GONE + sid + ".json"))
+        a = approval(root, sid, aid) if rec else gone["approvals"].get(aid) if gone else None
+        if not a or os.path.realpath((rec or gone)["ws"]) != os.path.realpath(str(ws)) or not hmac.compare_digest(str(digest), a["digest"]):
+            return UNKNOWN
+        state, live, where = a["state"], bool(rec) and held(root, sid), PLACES.get(a["by"], "")
+        if state == "late" or (state == "waiting" and rec and time.time() >= a["ends"]):
+            return "nobody answered in time. Nothing was done."
+        if state == "ended" or (state == "waiting" and not live):
+            return "the %s before the action ran. Nothing was done." % ("work was stopped" if rec else "session was ended")
+        if not where:
+            return UNKNOWN
+        if state == "no":
+            return "answered No %s. Nothing was done." % where
+        if state == "changed":
+            return "answered Yes %s, but the file had changed since the question. Nothing was done." % where
+        if state in ("yes", "used") and live and not (state == "yes" and a.get("taken")):
+            return "answered Yes %s. The session goes on with that one action." % where
+        if state == "used":
+            return "answered Yes %s. The action was let through." % where
+    except Exception:
+        pass
+    return UNKNOWN
 
 
 def settle(root, sid, aid, **fields):

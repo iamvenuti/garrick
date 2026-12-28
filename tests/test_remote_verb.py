@@ -166,9 +166,15 @@ class TestDispatch(RemoteVerbCase):
         hold = types.ModuleType("hold")
         hold.approvals = lambda ws: [{"approval": "ab" * 6}]
         hold.answer_approval = lambda *a: seen.append(a[1:]) or "No. That action does not run."
+        hold.approval_outcome = lambda ws, sid, aid, digest: "late " + digest
         good = {"action": "approval", "session": "a" * 16, "approval": "ab" * 6, "digest": "c" * 64, "on": False}
         with mock.patch.dict(sys.modules, {"hold": hold}), tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": tmp}):
             self.assertEqual([{"approval": "ab" * 6}], self.go({"action": "approvals"}).get("approvals"))
+            self.assertNotIn("ended", self.go({"action": "approvals"}))
+            shown = {"action": "approvals", "session": "a" * 16, "approval": "cd" * 6, "digest": "c" * 64}
+            self.assertEqual({"approval": "cd" * 6, "say": "late " + "c" * 64}, self.go(shown).get("ended"))
+            self.assertNotIn("ended", self.go(dict(shown, approval="ab" * 6)), "it still waits")
+            self.assertNotIn("ended", self.go(dict(shown, session="../x")))
             out = self.go(good)
             self.assertEqual((True, "No. That action does not run."), (out["ok"], out["say"]))
             self.assertEqual([("a" * 16, "ab" * 6, "c" * 64, False, "mac")], seen)

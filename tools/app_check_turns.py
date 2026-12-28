@@ -75,15 +75,20 @@ def case_an_action_that_waits_is_drawn_whole_in_ask(d, fx, base):
     d.ask("approvals", press="yes")
     sent = [r for r in approvals_sent(d) if r["action"] == "approval"]
     assert sent == [{"verb": "remote", "action": "approval", "session": SHORT["session"], "approval": SHORT["approval"], "digest": SHORT["digest"], "on": True}], sent
-    d.ask("approvals", answered=True, feed=[OTHER])
+    d.ask("approvals", answered=True, feed=[OTHER], say="Yes. The session goes on with that one action.")
     got = d.ask("approvals")
+    assert got["said"] == "The one before, Acme notes in Work: Yes. The session goes on with that one action.", got
     assert got["exact"] == OTHER["exact"] and not got["ready"], "the next action can be let through by the click meant for the one before: %s" % got
     d.ask("approvals", press="yes")
     assert not [r for r in approvals_sent(d) if r["action"] == "approval"]
     d.wait(lambda: d.ask("approvals")["ready"], 10, "the buttons of the second")
-    got = d.ask("approvals", feed=[])
-    assert not got["hidden"] and got["count"] == 0 and got["said"].startswith("That question has ended."), got
+    late = "nobody answered in time. Nothing was done."
+    got = d.ask("approvals", feed=[], ended={"approval": OTHER["approval"], "say": late})
+    assert not got["hidden"] and got["count"] == 0 and got["said"] == "Acme notes in Work: " + late, got
     shoot(d, "one that has just ended")
+    d.ask("approvals", feed=[SHORT])
+    got = d.ask("approvals", feed=[], ended={"approval": OTHER["approval"], "say": late})
+    assert got["said"] == "Acme notes in Work: Garrick does not know whether it ran.", "the end of another action is told for this one: %s" % got
 
 
 STAND_IN = '''
@@ -97,6 +102,10 @@ def approvals(ws):
 def answer_approval(ws, session, approval, digest, yes, by, message_id=0):
     (ws / "System" / "generated" / "case-answer.json").write_text(json.dumps([session, approval, digest, yes, by]), encoding="utf-8")
     return "No. That action does not run."
+
+
+def approval_outcome(ws, session, approval, digest):
+    return "answered No in Telegram. Nothing was done."
 '''
 
 
@@ -113,10 +122,16 @@ def case_a_no_at_the_mac_reaches_the_hold_through_page_action(d, fx, base):
         d.wait(lambda: d.ask("approvals")["exact"] == SHORT["exact"], 30, "what waits, read through page_action.py")
         d.wait(lambda: d.ask("approvals")["ready"], 10, "the buttons")
         d.ask("approvals", press="no")
-        d.wait(lambda: d.ask("approvals")["said"].startswith("No."), 30, "the answer")
+        d.wait(lambda: d.ask("approvals")["said"] == "Acme notes in Work: No. That action does not run.", 30, "the answer")
         got = d.ask("approvals")
         assert got["count"] == 0, got
         assert json.loads((made / "case-answer.json").read_text(encoding="utf-8")) == [SHORT["session"], SHORT["approval"], SHORT["digest"], False, "mac"]
+        (made / "case-answer.json").unlink()
+        d.ask("approvals", read=True)
+        d.wait(lambda: d.ask("approvals")["count"] == 1, 30, "the action, read again")
+        (made / "case-answer.json").write_text("[]", encoding="utf-8")                # it ends elsewhere, while the box has it on show
+        d.ask("approvals", read=True)
+        d.wait(lambda: d.ask("approvals")["said"] == "Acme notes in Work: answered No in Telegram. Nothing was done.", 30, "what became of it")
         log = fx.home / "jobs" / "page-actions.log"
         assert "approvals" not in (log.read_text(encoding="utf-8") if log.exists() else "")
     finally:
@@ -133,7 +148,7 @@ def work_words(kind):
     spec = importlib.util.spec_from_file_location("app_check_turn_switches", str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "switches.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return dict(mod.words(mod.row("work"), kind), key="work", on=False, cannot="" if kind == "write" else mod.NOT_FOR)
+    return dict(mod.words(mod.row("work"), kind), key="work", on=False, cannot="" if kind == "write" else mod.not_for(mod.row("work")))
 
 
 def case_the_card_has_the_switch_for_work(d, fx, base):

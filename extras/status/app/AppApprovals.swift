@@ -9,6 +9,7 @@ import SwiftUI
 final class ApprovalModel: ObservableObject {
 	@Published var rows: [[String: Any]] = []
 	@Published var said = ""
+	private var whose = ""                    // the session that `said` is about, and its zone
 	@Published var resting = false
 	@Published var sending = ""               // the approval whose answer is on its way
 	var changed: () -> Void = {}
@@ -23,6 +24,8 @@ final class ApprovalModel: ObservableObject {
 	var ready: Bool { !resting && sending.isEmpty && !word("approval").isEmpty && !word("digest").isEmpty }
 	var more: String { rows.count < 2 ? "" : rows.count == 2 ? "1 more waits after this one." : String(rows.count - 1) + " more wait after this one." }
 	var why: String { word("why") }
+	// What became of the one before, with its session's name in front.
+	var saidLine: String { said.isEmpty ? "" : (first == nil ? "" : "The one before, ") + whose + ": " + said }
 	var minutes: String {
 		let n = first?["minutes"] as? Int ?? 0
 		return "With no answer it does not run. " + (n == 1 ? "1 minute left." : String(n) + " minutes left.")
@@ -45,7 +48,12 @@ final class ApprovalModel: ObservableObject {
 		let before = word("approval"), now = out["approvals"] as? [[String: Any]] ?? (answered ? rows : [])
 		let next = now.first?["approval"] as? String ?? ""
 		if answered { said = out["say"] as? String ?? "" }
-		else if !before.isEmpty, !now.contains(where: { $0["approval"] as? String == before }), sending != before { said = "That question has ended. If nobody said yes, the action did not run." }
+		else if !before.isEmpty, !now.contains(where: { $0["approval"] as? String == before }), sending != before {
+			let ended = out["ended"] as? [String: Any]                 // only for the very action this box had on show
+			let known = ended?["approval"] as? String == before ? ended?["say"] as? String ?? "" : ""
+			said = known.isEmpty ? "Garrick does not know whether it ran." : known
+		}
+		if !before.isEmpty, !said.isEmpty, next != before { whose = word("name") + " in " + word("zone") }
 		if next != before, !next.isEmpty, !before.isEmpty {
 			resting = true
 			turns += 1
@@ -77,10 +85,11 @@ struct ApprovalView: View {
 	@ObservedObject var m: ApprovalModel
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
-			if !m.said.isEmpty { small(m.first == nil ? m.said : "The one before: " + m.said, "approval-said") }
+			if !m.said.isEmpty { small(m.saidLine, "approval-said") }
 			if m.first != nil {
 				Text(verbatim: m.word("name") + " in " + m.word("zone") + " wants to " + m.word("what") + ".").font(.headline)
 					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("approval-what")
+				if !m.scroll.isEmpty { small(m.scroll, "approval-scroll") }
 				ScrollView([.vertical]) {
 					Text(verbatim: m.word("exact")).font(.system(.body, design: .monospaced)).textSelection(.enabled)
 						.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(8).accessibilityIdentifier("approval-exact")
@@ -88,21 +97,20 @@ struct ApprovalView: View {
 				}
 				.onPreferenceChange(ApprovalHeight.self) { m.full = $0 }
 				.frame(height: m.tall).background(Color(nsColor: .textBackgroundColor)).overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: .separatorColor)))
-				if !m.scroll.isEmpty { small(m.scroll, "approval-scroll") }
-				if !m.word("means").isEmpty { small(m.word("means"), "approval-means") }
+				if !m.word("means").isEmpty { small(m.word("means"), "approval-means", .primary) }
 				if !m.why.isEmpty { small(m.why, "approval-why") }
 				small(m.minutes, "approval-minutes")
 				HStack(spacing: 8) {
 					Button("Yes, this once") { m.answer(true) }.disabled(!m.ready).accessibilityIdentifier("approval-yes")
-					Button("No") { m.answer(false) }.disabled(!m.ready).accessibilityIdentifier("approval-no")
+					Button { m.answer(false) } label: { ZStack { Text("Yes, this once").hidden(); Text("No") } }.accessibilityLabel("No").disabled(!m.ready).accessibilityIdentifier("approval-no")
 					if !m.more.isEmpty { small(m.more, "approval-more") }
 				}
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .contain).accessibilityIdentifier("approval")
 	}
-	func small(_ text: String, _ id: String) -> some View {
-		Text(verbatim: text).font(.callout).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
+	func small(_ text: String, _ id: String, _ ink: Color = PageMeasure.soft) -> some View {
+		Text(verbatim: text).font(.callout).foregroundColor(ink).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
 	}
 }
 
@@ -128,7 +136,9 @@ extension StatusApp {
 
 	func approvalsRead() {
 		guard approvalModel.sending.isEmpty else { return }
-		workActions.act(["verb": "remote", "action": "approvals"], say: "", lines: nil)
+		var ask: [String: Any] = ["verb": "remote", "action": "approvals"]
+		for key in ["session", "approval", "digest"] where approvalModel.first != nil { ask[key] = approvalModel.word(key) }     // the one on show: how it ended, if it has
+		workActions.act(ask, say: "", lines: nil)
 	}
 
 	func approvalsShow() {
@@ -147,7 +157,7 @@ extension StatusApp {
 	func driveApprovals(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
 		guard op == "approvals" else { return false }
 		if askPanel == nil { showAsk() } else if command["read"] as? Bool == true { approvalsRead() }
-		if let feed = command["feed"] as? [[String: Any]] { approvalModel.heard(["verb": "remote", "action": command["answered"] as? Bool == true ? "approval" : "approvals"], ["ok": true, "approvals": feed]) }
+		if let feed = command["feed"] as? [[String: Any]] { approvalModel.heard(["verb": "remote", "action": command["answered"] as? Bool == true ? "approval" : "approvals"], ["ok": true, "approvals": feed, "say": command["say"] as? String ?? "", "ended": command["ended"] as? [String: Any] ?? [:]]) }
 		if let press = command["press"] as? String { approvalModel.answer(press == "yes") }
 		if let path = command["shot"] as? String, let p = askPanel, let content = p.contentView {
 			p.appearance = NSAppearance(named: command["dark"] as? Bool == true ? .darkAqua : .aqua)
@@ -168,7 +178,7 @@ extension StatusApp {
 		}
 		let m = approvalModel
 		driveSay(["id": id, "hidden": askApproval?.isHidden ?? true, "what": m.first == nil ? "" : m.word("name") + " in " + m.word("zone") + " wants to " + m.word("what") + ".", "exact": m.word("exact"),
-		          "why": m.why, "means": m.word("means"), "scroll": m.scroll, "minutes": m.first == nil ? "" : m.minutes, "more": m.more, "said": m.said, "ready": m.ready, "count": m.rows.count,
+		          "why": m.why, "means": m.word("means"), "scroll": m.scroll, "minutes": m.first == nil ? "" : m.minutes, "more": m.more, "said": m.saidLine, "ready": m.ready, "count": m.rows.count,
 		          "height": Double(askApproval?.fittingSize.height ?? 0)])
 		return true
 	}

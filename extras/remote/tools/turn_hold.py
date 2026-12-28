@@ -327,7 +327,8 @@ class Turn:
     def stop(self):
         """Nothing of the turn goes on: what waits is a no, and Claude Code's whole group is gone."""
         for rid, (aid, _) in list(self.waiting.items()):
-            tr.settle(self.root, self.sid, aid, state="ended")
+            if (tr.approval(self.root, self.sid, aid) or {}).get("state") in ("waiting", "yes"):
+                tr.settle(self.root, self.sid, aid, state="ended")
             self.no(rid, ENDED)
         self.waiting = {}
         if self.child is None:

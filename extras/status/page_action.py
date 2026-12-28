@@ -2532,15 +2532,19 @@ REMOTE_APPROVALS = ("approvals", "approval")
 
 
 def session_approvals(ws: Path, req: dict) -> dict:
-    """`approvals` says what waits, and `approval` answers one: {session, approval, digest, on}. `digest` names the exact action that the window showed, so
+    """`approvals` says what waits and, for the one the window names as on show, how it ended when it waits no more; `approval` answers one: {session, approval, digest, on}. `digest` names the exact action that the window showed, so
     a yes can release no other. hold.py keeps the rules; nothing runs here."""
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
     import hold
-    if req.get("action") == "approvals":
-        return {"say": "", "approvals": hold.approvals(ws)}
     ids = [req.get(k) for k in ("session", "approval", "digest")]
-    if not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{8,64}", v) for v in ids) or not isinstance(req.get("on"), bool):
+    whole = all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{8,64}", v) for v in ids)
+    if req.get("action") == "approvals":
+        out = {"say": "", "approvals": hold.approvals(ws)}
+        if whole and ids[1] not in [r["approval"] for r in out["approvals"]]:
+            out["ended"] = {"approval": ids[1], "say": hold.approval_outcome(ws, *ids)}
+        return out
+    if not whole or not isinstance(req.get("on"), bool):
         raise Refused("That is no answer to a question that waits.")
     say = hold.answer_approval(ws, *ids, req["on"], "mac")
     return {"say": say, "approvals": hold.approvals(ws)}

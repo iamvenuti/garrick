@@ -423,6 +423,55 @@ class TestApprovals(Asking):
         self.assertEqual(["deny", "deny", "deny", "allow"], self.told())
         self.assertEqual("/bin/ls notes", self.lines("told")[-1][1]["updatedInput"]["command"])
 
+    def test_what_became_of_an_action_is_told_by_the_record_alone(self):
+        """The design judge's must: one sentence for each end, never "Nothing was done" beside a yes that was used or could be."""
+        import hold
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        digest = hold.approvals(self.root)[0]["digest"]
+        was, say = tr.approval(self.remote, sid, aid), lambda: hold.approval_outcome(self.root, sid, aid, digest)
+        path = tr.approval_path(self.remote, sid, aid)
+        goes = "The session goes on with that one action."
+        for more, want in (({"state": "late"}, "nobody answered in time. Nothing was done."), ({"ends": time.time() - 1}, "nobody answered in time. Nothing was done."),
+                           ({"state": "no", "by": "telegram"}, "answered No in Telegram. Nothing was done."), ({"state": "no", "by": "chat"}, "answered No in the chat. Nothing was done."),
+                           ({"state": "no", "by": "mac"}, "answered No at the Mac. Nothing was done."),
+                           ({"state": "yes", "by": "telegram"}, "answered Yes in Telegram. " + goes), ({"state": "used", "by": "chat"}, "answered Yes in the chat. " + goes),
+                           ({"state": "yes", "by": "telegram", "taken": True}, tr.UNKNOWN), ({"state": "yes", "by": "?"}, tr.UNKNOWN), ({"state": "new"}, tr.UNKNOWN),
+                           ({"state": "changed", "by": "mac"}, "answered Yes at the Mac, but the file had changed since the question. Nothing was done."),
+                           ({"state": "ended"}, "the work was stopped before the action ran. Nothing was done.")):
+            tr.keep(self.remote, path, dict(was, **more))
+            self.assertEqual(want, say(), more)
+            self.assertNotIn("rm", say())
+        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, sid, aid, "0" * 64), "another action's digest")
+        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.home, sid, aid, digest), "another workspace")
+        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, "f" * 16, aid, digest))
+        path.write_text(path.read_text().replace('"ended"', '"no"'))
+        self.assertEqual(tr.UNKNOWN, say(), "a record changed by another hand")
+        tr.keep(self.remote, path, was)
+
+    def test_what_is_told_after_a_stop_and_after_the_sessions_end(self):
+        import hold
+        sid, got = self.asks(self.RM)
+        row = hold.approvals(self.root)[0]
+        say = lambda: hold.approval_outcome(self.root, sid, row["approval"], row["digest"])
+        turns.cancel(self.s, sid)
+        self.assertEqual("the work was stopped before the action ran. Nothing was done.", say())
+        turns.finish(tr.session(self.remote, sid), self.remote)
+        self.assertEqual("the session was ended before the action ran. Nothing was done.", say())
+        self.assertEqual([], tr.sessions(self.remote))
+        left = tr.folder(self.remote) / (tr.GONE + sid + ".json")
+        self.assertNotIn("rm notes", left.read_text())
+        old = time.time() - tr.GONE_KEEP - 60
+        os.utime(str(left), (old, old))
+        sid, got = self.asks(self.RM)
+        row = hold.approvals(self.root)[0]
+        self.assertIn("goes on", hold.answer_approval(self.root, sid, row["approval"], row["digest"], True, "mac"))
+        self.over(sid)
+        self.assertEqual("answered Yes at the Mac. The action was let through.", say())
+        turns.finish(tr.session(self.remote, sid), self.remote)
+        self.assertEqual("answered Yes at the Mac. The action was let through.", say())
+        self.assertFalse(left.exists())
+
     def test_the_mac_says_why_in_a_sentence(self):
         import hold
         for text, part in (("touch " + "a" * 4000, "too long"), ("touch a\u200bb", "do not show")):

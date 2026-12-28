@@ -4,7 +4,8 @@ Which session is asked about is settled here: one this connection started, in a 
 gets the words of one that does not exist.
 
 The session is matched to its transcript by the id Claude Code keeps for the process of its record (`session_start.conversation`), never by
-a folder or a time. In doubt the answer is "cannot tell". The reading of a transcript's state is agents_working.py's, the workspace's own.
+a folder or a time. In doubt the answer is "cannot tell". The reading of a transcript's state is agents_working.py's, the workspace's own, in a
+process of its own (session_read.py).
 From a transcript only the names of tools and the times are taken: never a prompt, a question, a command, a file's name or a path. A tool is
 named only when it is one of Claude Code's own, because the name of a connector's tool holds the connector's name.
 
@@ -17,18 +18,19 @@ Standard library only: it runs on the Python macOS ships.
 from __future__ import annotations
 
 import datetime
-import importlib.util
 import json
 import os
 import shlex
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
 
-from . import common, session_start
+from . import common, run_op, session_start
 
 sys.dont_write_bytecode = True
+READER = Path(__file__).resolve().parent / "session_read.py"      # a process of its own
 
 NONE_OPEN = "No session started from here is open."
 WHICH_SAY = "Several sessions are open: %s. Say which one, by its `session` id."
@@ -81,15 +83,6 @@ def when(value) -> str:
         return ""
 
 
-def reader(workspace):
-    """The workspace's own agents_working.py."""
-    path = Path(workspace) / "System" / "status" / "agents_working.py"
-    spec = importlib.util.spec_from_file_location("garrick_session_reader", str(path))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def transcript(conversation):
     """The one transcript of a conversation: a plain file of the owner's, with no link on the way down from the projects folder. Else None."""
     base = session_start.home() / ".claude" / "projects"
@@ -107,20 +100,17 @@ def transcript(conversation):
     return found[0] if len(found) == 1 else None
 
 
-def last_done(lib, path):
-    """(the name, the time) of the last tool call of a transcript that has its result, or None."""
-    called, last = {}, None
-    for d in lib.records(path):
-        message = d.get("message") if isinstance(d.get("message"), dict) else {}
-        content = message.get("content")
-        for x in content if isinstance(content, list) else []:
-            if not isinstance(x, dict):
-                continue
-            if d.get("type") == "assistant" and x.get("type") == "tool_use":
-                called[str(x.get("id") or "")] = x.get("name")
-            elif d.get("type") == "user" and x.get("type") == "tool_result" and str(x.get("tool_use_id") or "") in called:
-                last = (called.pop(str(x.get("tool_use_id"))), str(d.get("timestamp") or ""))
-    return last
+def read(workspace, path, conversation):
+    """What session_read.py says of a transcript, or None."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
+    try:
+        done = subprocess.run([run_op.python(), "-I", "-B", str(READER)], capture_output=True, text=True, timeout=60, env=env, cwd=str(READER.parent),
+                              input=json.dumps({"workspace": str(workspace), "home": str(session_start.home()), "transcript": str(path),
+                                                "conversation": conversation}))
+        got = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return got if isinstance(got, dict) else None
 
 
 def names_the_hook(command) -> bool:
@@ -188,14 +178,12 @@ def of(s, rec) -> dict:
         path = transcript(conversation) if conversation else None
         if path is None:
             return out("cannot_tell", CANNOT_TELL + blind)
-        lib = reader(s.workspace)
-        mtime = path.stat().st_mtime
-        got = lib.read(path)
-        done = last_done(lib, path)
-        mark = lib.prompted(session_start.home(), conversation, mtime, time.time())
-    except Exception:                                   # a transcript that went, or a reader that does not load: nothing is guessed
+        got = read(s.workspace, path, conversation)
+    except Exception:                                   # a transcript that went: nothing is guessed
+        got = None
+    if got is None:
         return out("cannot_tell", CANNOT_TELL + blind)
-
+    done, mark = got["last"], got["mark"]
     last = {"tool": said(done[0]), "at": when(done[1])} if done else None
     did = LAST_SAY % (last["tool"], ", at " + last["at"] if last["at"] else "") if last else ""
     more = {"last": last} if last else {}

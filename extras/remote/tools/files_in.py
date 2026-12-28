@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import common, file_check, file_links, file_reach, file_text, files, reads, run_op, saves, writes
+from . import common, file_check, file_links, file_reach, file_text, files, reads, run_op, saves, true_name, writes
 
 sys.dont_write_bytecode = True
 
@@ -104,7 +104,10 @@ class Coming:
         bits = full.split("/")[1:]
         if not bits:
             return None, None, "", common.said(files.NAME_ONE)
-        return zone, [bits[0]] if len(bits) == 1 else [bits[0], "Threads", bits[1]], full, None
+        project, thread, why = true_name.place(self.w.ws / "Zones" / zone, *bits)
+        if why:
+            return None, None, "", common.said(why)
+        return zone, [project, "Threads", thread] if thread else [project], "/".join(x for x in (zone, project, thread) if x), None
 
     def checked(self, path, name) -> dict:
         """What file_check.py says of a file that stands at `path`."""

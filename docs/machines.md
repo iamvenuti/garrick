@@ -107,7 +107,11 @@ Each time the nightly job or the backup ends on the home server, `job.py` writes
 - one warning in `check.py`;
 - a notice: one when the limit is passed, one a day after that, and one when the server is back. It follows the switch *a scheduled job fails or recovers* in Settings, under *Notifications*. The Garrick App sends it, so with the app closed no notice comes until you open it.
 
-It does not say that the server is down: a sync that stopped looks the same from the laptop. Look at the server first, then at the sync. After a sleep, the laptop waits for a second look before it sends a notice, so that the sync has time to run.
+It does not say that the server is down: a sync that stopped looks the same from the laptop. Look at the server first, then at the sync.
+
+After a sleep, the row and the check show an old sign at once, until the sync has run and brought a newer one. Only the notice waits: the laptop has to be awake for 45 minutes and the sign still old. A laptop that is never awake that long gets the notice the third time it is awake with the same old sign, and not before 20 hours have passed.
+
+A sign that cannot be read, or that has a date still to come, says nothing about the server. `check.py` says so, and there is no row and no notice.
 
 For a planned stop, or another limit, run this on the laptop:
 

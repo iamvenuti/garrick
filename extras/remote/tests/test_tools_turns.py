@@ -231,6 +231,22 @@ class TestATurn(Case):
 
 
 class TestTheStart(Case):
+    def test_no_folder_of_the_workspace_stays_on_the_module_path(self):
+        held = {k: sys.modules.pop(k) for k in list(sys.modules) if k.startswith("garrick_turn_")}
+        self.addCleanup(sys.modules.update, held)
+        was = list(sys.path)
+        self.addCleanup(lambda: sys.path.__setitem__(slice(None), was))
+        bad = {os.path.realpath(str(self.root / "System" / n)) for n in ("status", "tools", "jobs")}
+        sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") not in bad]
+        before = list(sys.path)
+        self.play({"say": "The end."})
+        sid = self.open()
+        self.assertEqual("done", self.send(sid)["state"])
+        turns.turn_tell.notice(self.root, "Work", "finished", "x")
+        self.assertIn("garrick_turn_settings_guard", sys.modules)
+        self.assertIn("garrick_turn_notifications", sys.modules)
+        self.assertEqual(before, sys.path)
+
     def test_a_whole_turn_never_loads_the_page_action(self):
         """turn_start and turn_tell load files of the status page by their path, in the service's own process: none of them brings page_action.py in."""
         held = {k: m for k, m in sys.modules.items() if "page_action" in k or k.startswith("garrick_turn_") or str(getattr(m, "__file__", "")).endswith("page_action.py")}

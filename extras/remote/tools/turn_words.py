@@ -114,7 +114,8 @@ def told(tool, given, zone, real="", kind="", away="outside the workspace") -> d
     return {"what": what, "exact": shown, "mac_only": bool(why), "why": why}
 
 
-UNTOLD = "Garrick cannot tell what this command does."
+UNTOLD = "Garrick cannot tell what this command does. It may delete, change or send things."
+RUNNABLE = "It holds text that a program can run or fetch from."
 UNTOLD_ELSE = "Garrick cannot tell what this does."
 DELETES = frozenset("rm rmdir unlink shred trash truncate dd mv cp tee rsync ln install".split())
 SENDS = frozenset("curl wget ssh scp sftp ftp rsync nc ncat telnet mail sendmail osascript open gh aws gcloud az npm twine docker".split())
@@ -136,9 +137,9 @@ def _command_means(command) -> str:
     return " ".join(out + ["Garrick cannot tell what else this command does."]) if out else UNTOLD
 
 
-def means(tool, given, chat, kind, in_zone) -> str:
+def means(tool, given, chat, kind, in_zone, runs=False) -> str:
     """What saying yes to this action means, in a sentence, from what the sorting knows: `chat` when a yes in the chat may release it, `kind` from
-    turn_sort.kind, `in_zone` whether the file is in the session's own zone. Where code cannot tell, it says so."""
+    turn_sort.kind, `in_zone` whether the file is in the session's own zone, `runs` from turn_sort.runs. Where code cannot tell, it says so."""
     if tool == "Bash":
         return _command_means(given.get("command"))
     if tool == "WebSearch":
@@ -149,6 +150,8 @@ def means(tool, given, chat, kind, in_zone) -> str:
         return "What it reads goes to the assistant's provider, so it leaves this Mac."
     if tool not in ("Write", "Edit"):
         return UNTOLD_ELSE
+    if runs:
+        return RUNNABLE + " " + means(tool, given, False, kind, in_zone)
     if kind == "rules":
         return "It changes the rules that Garrick or Claude Code goes by."
     if kind == "starts":

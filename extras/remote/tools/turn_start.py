@@ -31,11 +31,12 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 try:
-    from . import session_start as ss, turn_sort
+    from . import session_start as ss, turn_record as tr, turn_sort
 except ImportError:
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
     import session_start as ss
+    import turn_record as tr
     import turn_sort
 
 TOOLS = turn_sort.TOOLS
@@ -174,12 +175,11 @@ def guard_folder(ws, home):
     """The folder of Garrick's own read guard, as Settings finds it (settings_guard.hook_folders), or None."""
     path = Path(ws) / "System" / "status" / "settings_guard.py"
     try:
-        if str(path.parent) not in sys.path:
-            sys.path.append(str(path.parent))
         spec = importlib.util.spec_from_file_location("garrick_turn_settings_guard", str(path))
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod                                # its dataclasses look themselves up
-        spec.loader.exec_module(mod)
+        with tr.with_path(path.parent):
+            spec.loader.exec_module(mod)
         found = mod.hook_folders(str(home))
         return str(Path(found[0]).resolve()) if found else None
     except Exception:

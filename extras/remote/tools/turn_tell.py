@@ -54,15 +54,14 @@ def guard_dir() -> Path:
 def _load(name, *places):
     for src in places:
         if src.is_file():
-            if str(src.parent) not in sys.path:
-                sys.path.append(str(src.parent))
             key = "garrick_turn_" + name
             if getattr(sys.modules.get(key), "__file__", "") == str(src):
                 return sys.modules[key]
             spec = importlib.util.spec_from_file_location(key, str(src))
             mod = importlib.util.module_from_spec(spec)
             sys.modules[key] = mod
-            spec.loader.exec_module(mod)
+            with tr.with_path(src.parent):
+                spec.loader.exec_module(mod)
             return mod
     return None
 

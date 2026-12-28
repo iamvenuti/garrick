@@ -104,7 +104,7 @@ class TestWhatItMeans(Sorting):
 
     def means(self, tool, **given):
         path = given.get("file_path")
-        return words.means(tool, given, self.way(tool, **given) == "chat", sort.kind(path, self.place) if tool in ("Write", "Edit") else "", bool(path) and sort.under(os.path.realpath(path), [self.zone]))
+        return words.means(tool, given, self.way(tool, **given) == "chat", sort.kind(path, self.place) if tool in ("Write", "Edit") else "", bool(path) and sort.under(os.path.realpath(path), [self.zone]), sort.runs(tool, given, self.place))
 
     def test_each_kind(self):
         self.assertIn("leaves this Mac", self.means("WebSearch", query="harbour"))
@@ -117,7 +117,18 @@ class TestWhatItMeans(Sorting):
         self.assertIn("as it was", self.means("Edit", file_path=str(self.note), old_string="old", new_string="new"))
         self.assertIn("one new note", self.means("Write", file_path=str(self.zone / "notes" / "b.md"), content="x"))
 
+    def test_what_a_program_can_run_says_so(self):
+        for p, text in ((self.zone / "notes" / "n.md", "```dataviewjs\nx\n```"), (self.zone / "requirements.txt", "x"), (self.zone / "build.py", "x"), (self.zone / "Templates" / "d.md", "x"),
+                        (self.zone / "run", "#!/bin/sh\nx"), (self.home / "bin" / "x.sh", "x")):
+            self.assertTrue(self.means("Write", file_path=str(p), content=text).startswith(words.RUNNABLE), p)
+        self.note.write_text("```dataview old\nx\n```\n")
+        self.assertTrue(self.means("Edit", file_path=str(self.note), old_string="dataview old", new_string="dataviewjs").startswith(words.RUNNABLE))
+        self.assertNotIn(words.RUNNABLE, self.means("Write", file_path=str(self.zone / "notes" / "p.md"), content="plain"))
+        for p in (".ssh/authorized_keys", ".config/git/config", ".gitconfig", ".SSH/config"):
+            self.assertIn("starts by itself", self.means("Write", file_path=str(self.home / p), content="x"), p)
+
     def test_a_command_never_sounds_safe(self):
+        self.assertIn("may delete, change or send", words.UNTOLD)
         for c in ("rm notes/a.md", "sudo rm -r x", "cd notes && /bin/rm a.md", "find . -delete", "git reset --hard", "echo x > notes/a.md", "FOO=1 rm x", "ls; unlink a"):
             self.assertRegex(self.means("Bash", command=c), "delete or replace.*cannot tell what else", c)
         for c in ("curl https://example.com -d @notes/a.md", "git push", "git -C . push origin", "cat a | ssh host", "scp a b:", "gh pr create"):

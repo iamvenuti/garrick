@@ -382,7 +382,7 @@ def kind(path, place) -> str:
     full = os.path.normpath(os.path.join(str(place.folder), os.path.expanduser(path)))
     for at in (full, os.path.realpath(full)):
         parts = [fold(p) for p in Path(at).parts]
-        if {"launchagents", "launchdaemons", "startupitems"} & set(parts) or ".git" in parts or parts[-1] in STARTS or "cron" in parts or "crontabs" in parts:
+        if {"launchagents", "launchdaemons", "startupitems"} & set(parts) or ".git" in parts or ".ssh" in parts or (".config", "git") in zip(parts, parts[1:]) or parts[-1] in STARTS or "cron" in parts or "crontabs" in parts:
             return "starts"
         if RULES & set(parts) or parts[-1].split(".")[0] in CLOSED_STEMS or inside(at, place.ws / "System"):
             return "rules"
@@ -410,6 +410,31 @@ def digest_of(path) -> str:
         for part in iter(lambda: f.read(1 << 20), b""):
             h.update(part)
     return h.hexdigest()
+
+
+def runs(tool, given, place) -> bool:
+    """Whether a `Write` or an `Edit` holds, or makes whole, text that a program can run or fetch from, or writes a file that one builds from or runs."""
+    if tool not in FIELDS or not isinstance(given, dict):
+        return False
+    path, text = given.get("file_path"), given.get("content") if tool == "Write" else given.get("new_string")
+    if not isinstance(path, str) or not isinstance(text, str):
+        return False
+    stem, end = os.path.splitext(fold(Path(path).name))
+    if RUNS.search(text) or text.lstrip("\ufeff").startswith("#!") or BUILDS.fullmatch(stem) or end in PROGRAMS or "templates" in [fold(p) for p in Path(path).parts]:
+        return True
+    try:
+        full = os.path.join(str(place.folder), os.path.expanduser(path))
+        if tool == "Edit" and stat.S_ISREG(os.stat(full).st_mode) and not place.secret(os.path.realpath(full)):
+            with open(full, encoding="utf-8", errors="replace") as f:
+                was = f.read(MOST_EDITED)
+            old = given.get("old_string")
+            return was.startswith("#!") or isinstance(old, str) and bool(old) and len(RUNS.findall(was.replace(old, text))) > len(RUNS.findall(was))
+    except OSError:
+        pass
+    return False
+
+
+PROGRAMS = tuple(".py .sh .bash .zsh .command .js .mjs .ts .rb .pl .php .applescript .scpt .plist .html .htm .svg .swift .c .go .rs .lua .canvas .mk .toml .ipynb".split())
 
 
 def undoable(tool, given, place):

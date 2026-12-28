@@ -199,6 +199,20 @@ def allowed(grant_id, root) -> bool:
     return _sib("switches").on(grant_id, SWITCH, root)
 
 
+@contextlib.contextmanager
+def with_path(folder):
+    """A folder on the module path while one of its files loads, and off again after: what the file put there itself goes too. The service keeps no folder of
+    the workspace on its path, or a file a session wrote there could stand in for a module."""
+    before, own = list(sys.path), os.path.realpath(str(folder))
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
+    try:
+        yield
+    finally:
+        if not any(os.path.realpath(p) == own for p in before if p):
+            sys.path[:] = [p for p in sys.path if not p or os.path.realpath(p) != own]
+
+
 def _sib(name):
     return beside(name, "garrick_remote_" + name, HERE.parent)
 

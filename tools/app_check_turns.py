@@ -22,7 +22,7 @@ def attach(names):
     names["CASES"].extend((name, case) for name, case in CASES)
 
 
-def waits(n, exact, what="run a command on the Mac", why="", minutes=14, means="Garrick cannot tell what this command does."):
+def waits(n, exact, what="run a command on the Mac", why="", minutes=14, means="Garrick cannot tell what this command does. It may delete, change or send things."):
     return {"session": "%016x" % n, "approval": "%012x" % n, "digest": "%064x" % n, "name": "Acme notes", "zone": "Work", "what": what, "exact": exact, "why": why, "means": means,
             "way": "outside", "made": n, "minutes": minutes}
 

@@ -350,6 +350,33 @@ class TheCheck(Base):
             f = self.found()[0]
             self.assertEqual(FK.CLOSED, FK.row({"kind": "judgment", "check": f.check, "path": f.path, "message": f.message}).cls)
 
+    def test_the_context_tab_says_what_to_do_about_each_sign(self):
+        """An old sign and one that says nothing are two rows: each has what to look at, and none says that Garrick cannot reach the server,
+        which it never tries. The words for an old sign are the Overview row's."""
+        import finding_kinds as FK
+        self.laptop()
+
+        def row():
+            f = self.found()[0]
+            return FK.row({"kind": "judgment", "check": f.check, "path": f.path, "message": f.message})
+        self.sign(time.time() - 50 * HOUR)
+        old = row()
+        self.assertEqual("%s %s" % (LOOK, QUIET), old.why)
+        self.sign(time.time() + 3 * HOUR)
+        unknown = row()
+        self.assertNotEqual(old.what, unknown.what)
+        self.assertIn("clocks of the two computers", unknown.why)
+        self.assertIn("sync", unknown.why)
+        for r in (old, unknown):
+            self.assertNotIn("cannot reach", r.why)
+
+    def test_an_assistant_finds_how_to_keep_it_quiet(self):
+        """The row says to ask the assistant: the page of Garrick's docs that ships in the workspace has the day and the command."""
+        said = (REPO / "docs" / "machines.md").read_text(encoding="utf-8")
+        part = said.split("### When the home server goes quiet", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("For a planned stop", part)
+        self.assertIn("machine.py set --role roaming --server-silent-until", part)
+
 
 class TheNotice(Base):
     """tell(): one look of the hourly round. `self.at` is the laptop's clock."""
@@ -544,6 +571,10 @@ class TheDuty(Base):
         self.assertEqual(1, len(sent))
 
 
+LOOK = "The server may have stopped, or the sync may have. Look at the server first, then at the sync."
+QUIET = "For a planned stop, ask your assistant to keep this quiet until a day you name."
+
+
 class ThePage(unittest.TestCase):
     """The row of *Waiting on you now*, as the read helper sends it to the app."""
 
@@ -572,7 +603,14 @@ class ThePage(unittest.TestCase):
         row, = self.rows(50)
         self.assertEqual("No sign of the home server since %s" % ss.when(self.now - 50 * HOUR, self.now), row["text"])
         self.assertEqual(("todo", "warn", ""), (row["group"], row["level"], row["zone"]))
-        self.assertEqual([("See the check", "#checks")], [(b["label"], b["href"]) for b in row["buttons"]])
+
+    def test_the_row_says_itself_what_to_do_and_leads_nowhere(self):
+        """The finding is in Context's closed line, so a link to the check opened a page that says "Nothing needs you". The row has the words,
+        in the parts the app draws in its main colour (`note`, as the note of a commit), and no button."""
+        row, = self.rows(50)
+        self.assertEqual([("note", LOOK, []), ("note", QUIET, [])], [(p["kind"], p["text"], p["buttons"]) for p in row["parts"]])
+        self.assertEqual([], row["buttons"])
+        self.assertNotRegex(" ".join(p["text"] for p in row["parts"]), r"[`/]|\.py|--|role|roaming")
 
     def test_no_row_when_fresh_unknown_silenced_or_another_role(self):
         self.assertEqual([], self.rows(3))

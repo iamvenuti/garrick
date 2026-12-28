@@ -41,7 +41,7 @@ def leave(path, at):
 
 def case_an_old_sign_of_the_home_server_is_one_row_until_a_new_one_comes(d, fx, base):
     """D1 (#931): on a laptop copy whose last sign of the home server is 50 hours old, *Waiting on you now* has one row, "No sign of the home server
-    since <time>", with See the check; a sign from the future takes it away (unknown is no alarm), the old one brings it back, and a fresh one
+    since <time>", with what to do in two lines under it and no button; a sign from the future takes it away (unknown is no alarm), the old one brings it back, and a fresh one
     ends it, each as the file arrives and with no Refresh. Fails on v0.110.0, which has no such row."""
     d.close()
     sign = fx.ws / "System" / "generated" / "server-sign.json"
@@ -57,7 +57,11 @@ def case_an_old_sign_of_the_home_server_is_one_row_until_a_new_one_comes(d, fx, 
         rows = lambda: [l for l in d1.ask("worklist", rows=True)["rows"] if "home server" in l]
         d1.wait(lambda: rows(), 60, "the row for the home server")
         got = rows()
-        assert len(got) == 1 and words in got[0] and "See the check" in got[0], got
+        assert len(got) == 1 and words in got[0] and got[0].rstrip().endswith("|"), got          # no button: nothing to open says more
+        lines = d1.ask("worklist", rows=True)["rows"]
+        under = lines[lines.index(got[0]) + 1:][:2]
+        assert "note: The server may have stopped" in under[0] and "then at the sync" in under[0], under
+        assert "note: For a planned stop, ask your assistant" in under[1], under
         shots = os.environ.get("GARRICK_D1_SHOTS")
         if shots:
             os.makedirs(shots, exist_ok=True)
@@ -71,7 +75,6 @@ def case_an_old_sign_of_the_home_server_is_one_row_until_a_new_one_comes(d, fx, 
         d1.wait(lambda: not rows(), 30, "no row for a sign from the future")
         leave(sign, old)
         d1.wait(lambda: rows(), 30, "the row again")
-        assert d1.ask("needsact", row="home server", label="See the check").get("ok")
         leave(sign, time.time() - 60)
         d1.wait(lambda: not rows(), 30, "the row gone with a fresh sign")
     finally:

@@ -190,7 +190,9 @@ class TestARealSizeWiki(StatusCase):
                 want = len([p for p in all_pairs if p[0] in names and p[1] in names])
                 script = "({gg, els, run}) => { run(2); return {sum: els.gsum.textContent, notes: gg.cam.notes().length}; }"
                 store = {"garrick-graph-place": place, "garrick-graph-kinds-" + place: json.dumps([kind])}
-                done = subprocess.run(["node", "-e", HARNESS, json.dumps([explore_scripts.GRAPH_JS, data, {"script": script, "store": store}])],
+                # On standard input: Linux allows one argument 128 KB, and a graph of this size is more.
+                done = subprocess.run(["node", "-e", 'process.argv[1] = require("fs").readFileSync(0, "utf8");\n' + HARNESS],
+                                      input=json.dumps([explore_scripts.GRAPH_JS, data, {"script": script, "store": store}]),
                                       capture_output=True, text=True, timeout=300)
                 self.assertEqual(0, done.returncode, done.stderr)
                 got = json.loads(done.stdout)

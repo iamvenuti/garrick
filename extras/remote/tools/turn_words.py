@@ -119,7 +119,7 @@ RUNNABLE = "It holds text that a program can run or fetch from."
 UNTOLD_ELSE = "Garrick cannot tell what this does."
 DELETES = frozenset("rm rmdir unlink shred trash truncate dd mv cp tee rsync ln install".split())
 SENDS = frozenset("curl wget ssh scp sftp ftp rsync nc ncat telnet mail sendmail osascript open gh aws gcloud az npm twine docker".split())
-BEFORE = frozenset("sudo env command exec nohup time nice xargs then do else builtin".split())
+BEFORE = frozenset("env command exec nohup time nice xargs then do else builtin sudo".split())
 
 
 def _command_means(command) -> str:

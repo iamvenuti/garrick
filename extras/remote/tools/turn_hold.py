@@ -250,6 +250,8 @@ class Turn:
                           "outside its zone" if isinstance(path, str) and sort.within(self.real(path), self.place.ws) else "outside the workspace")
         if way == sort.CHAT and told["mac_only"]:
             way = sort.OUTSIDE                                      # a chat cannot show it whole, so a yes there is a yes to something not seen
+        told["means"] = words.means(tool, given, way == sort.CHAT, sort.kind(path, self.place) if tool in ("Write", "Edit") else "",
+                                    isinstance(path, str) and sort.under(self.real(path), [self.place.folder]))
         a = tr.ask(self.root, self.sid, self.n, tool, given, "chat" if way == sort.CHAT else "outside", told, more if way == sort.CHAT else self.is_now(tool, given))
         self.waiting[rid] = (a["id"], r)
         tell.asked(self.root, self.rec, a)

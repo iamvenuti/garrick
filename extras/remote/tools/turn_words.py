@@ -114,6 +114,52 @@ def told(tool, given, zone, real="", kind="", away="outside the workspace") -> d
     return {"what": what, "exact": shown, "mac_only": bool(why), "why": why}
 
 
+UNTOLD = "Garrick cannot tell what this command does."
+UNTOLD_ELSE = "Garrick cannot tell what this does."
+DELETES = frozenset("rm rmdir unlink shred trash truncate dd mv cp tee rsync ln install".split())
+SENDS = frozenset("curl wget ssh scp sftp ftp rsync nc ncat telnet mail sendmail osascript open gh aws gcloud az npm twine docker".split())
+BEFORE = frozenset("sudo env command exec nohup time nice xargs then do else builtin".split())
+
+
+def _command_means(command) -> str:
+    """What a shell command shows plainly of itself. It only ever adds a warning, and never says that there is nothing else."""
+    text = str(command)
+    gone, sent = bool(re.search(r"(?<![0-9&<>])[0-9]?>(?![&(])|\s-delete\b", text)), False
+    for part in re.split(r"[;&|\n(){}`]+", text):
+        run = [w.strip("'\"\\") for w in part.split()]
+        while run and (run[0].rsplit("/", 1)[-1] in BEFORE or re.match(r"[A-Za-z_]\w*=", run[0]) or (run[0].startswith("-"))):
+            run = run[1:]
+        name = run[0].rsplit("/", 1)[-1] if run else ""
+        gone = gone or name in DELETES or (name == "git" and bool({"reset", "clean", "checkout", "restore", "rm", "rebase", "stash"} & set(run)))
+        sent = sent or name in SENDS or (name == "git" and "push" in run)
+    out = (["It can delete or replace files, and Garrick may not be able to put them back."] if gone else []) + (["What it sends can leave this Mac."] if sent else [])
+    return " ".join(out + ["Garrick cannot tell what else this command does."]) if out else UNTOLD
+
+
+def means(tool, given, chat, kind, in_zone) -> str:
+    """What saying yes to this action means, in a sentence, from what the sorting knows: `chat` when a yes in the chat may release it, `kind` from
+    turn_sort.kind, `in_zone` whether the file is in the session's own zone. Where code cannot tell, it says so."""
+    if tool == "Bash":
+        return _command_means(given.get("command"))
+    if tool == "WebSearch":
+        return "What it searches for leaves this Mac, and cannot be taken back."
+    if tool.startswith("mcp__"):
+        return "It can send or change something outside this Mac. Garrick cannot tell what the connector does with it."
+    if tool == "Read":
+        return "What it reads goes to the assistant's provider, so it leaves this Mac."
+    if tool not in ("Write", "Edit"):
+        return UNTOLD_ELSE
+    if kind == "rules":
+        return "It changes the rules that Garrick or Claude Code goes by."
+    if kind == "starts":
+        return "It changes what starts by itself on this Mac."
+    if not in_zone:
+        return "The file is outside the session's zone, so Garrick cannot put it back."
+    if not chat:
+        return "Garrick cannot promise that this can be put back."
+    return "It makes one new note, and replaces nothing." if tool == "Write" else "It changes one note. Garrick keeps the note as it was for seven days."
+
+
 def spoken(action) -> str:
     """The action as a chat reads it out: whole when it is short, else what it is and that the whole of it is elsewhere."""
     one = " ".join(action["exact"].split())

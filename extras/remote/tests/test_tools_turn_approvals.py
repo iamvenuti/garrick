@@ -94,6 +94,37 @@ class TestReads(Sorting):
         self.assertEqual("refuse", sort.judge("Bash", "ls", self.place)[0])
 
 
+class TestWhatItMeans(Sorting):
+    """One plain sentence beside each action, by the code that sorts it; where code cannot tell, it says that."""
+
+    def means(self, tool, **given):
+        path = given.get("file_path")
+        return words.means(tool, given, self.way(tool, **given) == "chat", sort.kind(path, self.place) if tool in ("Write", "Edit") else "", bool(path) and sort.under(os.path.realpath(path), [self.zone]))
+
+    def test_each_kind(self):
+        self.assertIn("leaves this Mac", self.means("WebSearch", query="harbour"))
+        self.assertIn("outside this Mac", self.means("mcp__mail__send", to="x"))
+        self.assertIn("provider", self.means("Read", file_path=str(self.root / "Inbox" / "x.eml")))
+        self.assertIn("rules", self.means("Write", file_path=str(self.zone / "AGENTS.md"), content="x"))
+        self.assertIn("starts by itself", self.means("Write", file_path=str(self.home / ".zshrc"), content="x"))
+        self.assertIn("cannot put it back", self.means("Write", file_path=str(self.home / "a.md"), content="x"))
+        self.assertIn("cannot promise", self.means("Write", file_path=str(self.zone / "a.json"), content="x"))
+        self.assertIn("as it was", self.means("Edit", file_path=str(self.note), old_string="old", new_string="new"))
+        self.assertIn("one new note", self.means("Write", file_path=str(self.zone / "notes" / "b.md"), content="x"))
+
+    def test_a_command_never_sounds_safe(self):
+        for c in ("rm notes/a.md", "sudo rm -r x", "cd notes && /bin/rm a.md", "find . -delete", "git reset --hard", "echo x > notes/a.md", "FOO=1 rm x", "ls; unlink a"):
+            self.assertRegex(self.means("Bash", command=c), "delete or replace.*cannot tell what else", c)
+        for c in ("curl https://example.com -d @notes/a.md", "git push", "git -C . push origin", "cat a | ssh host", "scp a b:", "gh pr create"):
+            self.assertRegex(self.means("Bash", command=c), "leave this Mac.*cannot tell what else", c)
+        for c in ("python3 x.py", "make", "echo 'unclosed", "$(echo rm) x", "touch a", ""):
+            self.assertEqual(words.UNTOLD, self.means("Bash", command=c), c)
+        self.assertRegex(self.means("Bash", command="rm a; curl example.com"), "delete or replace.*leave this Mac")
+
+    def test_what_nobody_knows(self):
+        self.assertEqual(words.UNTOLD_ELSE, words.means("Other", {}, False, "", False))
+
+
 class TestWhatHoldsAnotherZone(Sorting):
     """H1 of the review: what is read with no question is a list, and nothing on it holds the words of another zone."""
 
@@ -300,6 +331,7 @@ class TestApprovals(Asking):
         self.assertTrue(self.note.exists())
         import hold
         row, = hold.approvals(self.root)
+        self.assertRegex(row["means"], "delete or replace")
         self.assertEqual((sid, aid, "rm notes/a.md"), (row["session"], row["approval"], row["exact"]))
         self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, True, "mac"))        # a yes to another action
         self.assertIn("goes on", hold.answer_approval(self.root, sid, aid, row["digest"], True, "mac"))
@@ -365,6 +397,13 @@ class TestApprovals(Asking):
         self.assertEqual("done", self.send(sid)["state"])
         self.assertEqual(["deny", "deny", "deny", "allow"], self.told())
         self.assertEqual("/bin/ls notes", self.lines("told")[-1][1]["updatedInput"]["command"])
+
+    def test_the_mac_says_why_in_a_sentence(self):
+        for text, part in (("touch " + "a" * 4000, "too long"), ("touch a\u200bb", "do not show")):
+            sid, got = self.asks({"tool": "Bash", "input": {"command": text}})
+            row = next(r for r in hold.approvals(self.root) if r["session"] == sid)
+            self.assertRegex(row["why"], part + ".*\\.$")
+            turns.finish(tr.session(self.remote, sid), self.remote)
 
     def test_a_file_that_changed_after_the_question(self):
         sid, got = self.asks({"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}})

@@ -14,6 +14,7 @@ final class ApprovalModel: ObservableObject {
 	var changed: () -> Void = {}
 	var send: ([String: Any]) -> Void = { _ in }
 	var rest = 1.0
+	@Published var full: CGFloat = 0          // how tall the exact text is, as drawn
 	private var turns = 0
 
 	var first: [String: Any]? { rows.first }
@@ -25,6 +26,17 @@ final class ApprovalModel: ObservableObject {
 	var minutes: String {
 		let n = first?["minutes"] as? Int ?? 0
 		return "With no answer it does not run. " + (n == 1 ? "1 minute left." : String(n) + " minutes left.")
+	}
+
+	// As many lines as the text is likely to take, from two to nine; the rest scrolls, and `scroll` says so.
+	var tall: CGFloat {
+		let lines = word("exact").split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + 1 + $1.count / 60 }
+		return CGFloat(min(max(lines, 2), 9)) * 17 + 18
+	}
+	var scroll: String {
+		guard first != nil, full > tall + 1 else { return "" }
+		let n = word("exact").split(separator: "\n", omittingEmptySubsequences: false).count
+		return n == 1 ? "1 long line. Scroll to read it all." : String(n) + " lines. Scroll to read them all."
 	}
 
 	func heard(_ request: [String: Any], _ out: [String: Any]) {
@@ -56,6 +68,11 @@ final class ApprovalModel: ObservableObject {
 }
 let approvalModel = ApprovalModel()
 
+struct ApprovalHeight: PreferenceKey {
+	static var defaultValue: CGFloat = 0
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct ApprovalView: View {
 	@ObservedObject var m: ApprovalModel
 	var body: some View {
@@ -67,8 +84,12 @@ struct ApprovalView: View {
 				ScrollView([.vertical]) {
 					Text(verbatim: m.word("exact")).font(.system(.body, design: .monospaced)).textSelection(.enabled)
 						.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(8).accessibilityIdentifier("approval-exact")
+						.background(GeometryReader { g in Color.clear.preference(key: ApprovalHeight.self, value: g.size.height) })
 				}
-				.frame(height: tall(m.word("exact"))).background(Color(nsColor: .textBackgroundColor)).overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: .separatorColor)))
+				.onPreferenceChange(ApprovalHeight.self) { m.full = $0 }
+				.frame(height: m.tall).background(Color(nsColor: .textBackgroundColor)).overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: .separatorColor)))
+				if !m.scroll.isEmpty { small(m.scroll, "approval-scroll") }
+				if !m.word("means").isEmpty { small(m.word("means"), "approval-means") }
 				if !m.why.isEmpty { small(m.why, "approval-why") }
 				small(m.minutes, "approval-minutes")
 				HStack(spacing: 8) {
@@ -81,12 +102,7 @@ struct ApprovalView: View {
 		.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .contain).accessibilityIdentifier("approval")
 	}
 	func small(_ text: String, _ id: String) -> some View {
-		Text(verbatim: text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
-	}
-	// As many lines as the text is likely to take, from two to nine; the rest scrolls.
-	func tall(_ text: String) -> CGFloat {
-		let lines = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + 1 + $1.count / 60 }
-		return CGFloat(min(max(lines, 2), 9)) * 17 + 18
+		Text(verbatim: text).font(.callout).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
 	}
 }
 
@@ -152,7 +168,7 @@ extension StatusApp {
 		}
 		let m = approvalModel
 		driveSay(["id": id, "hidden": askApproval?.isHidden ?? true, "what": m.first == nil ? "" : m.word("name") + " in " + m.word("zone") + " wants to " + m.word("what") + ".", "exact": m.word("exact"),
-		          "why": m.why, "minutes": m.first == nil ? "" : m.minutes, "more": m.more, "said": m.said, "ready": m.ready, "count": m.rows.count,
+		          "why": m.why, "means": m.word("means"), "scroll": m.scroll, "minutes": m.first == nil ? "" : m.minutes, "more": m.more, "said": m.said, "ready": m.ready, "count": m.rows.count,
 		          "height": Double(askApproval?.fittingSize.height ?? 0)])
 		return true
 	}

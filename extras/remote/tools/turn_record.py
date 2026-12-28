@@ -248,7 +248,7 @@ def ask(root, sid, n, tool, given, way, told, now_is="") -> dict:
     aid, at = secrets.token_hex(6), time.time()
     return keep(root, approval_path(root, sid, aid), {
         "id": aid, "session": sid, "turn": n, "tool": tool, "digest": digest_of(tool, given), "way": way, "what": told["what"], "exact": told["exact"],
-        "mac_only": told["mac_only"], "why": told["why"], "now": now_is, "made": at, "ends": at + APPROVAL_KEEP, "state": "waiting", "by": "", "message": 0})
+        "mac_only": told["mac_only"], "why": told["why"], "means": told.get("means", ""), "now": now_is, "made": at, "ends": at + APPROVAL_KEEP, "state": "waiting", "by": "", "message": 0})
 
 
 def waits(root, sid, a, now=None) -> bool:
@@ -282,13 +282,17 @@ def answer(root, sid, aid, yes, by, seen="", message=0) -> tuple:
     return True, "Yes. The session goes on with that one action." if yes else "No. That action does not run."
 
 
+MAC_ONLY = {"long": "It is too long for a message, so only the Mac shows it whole.",
+            "odd": "It holds characters that do not show, or that look like others, so only the Mac may show it. Each is written out."}
+
+
 def open_now(root, ws) -> list:
     """The approvals that wait now in the sessions of this workspace, oldest first, for the Mac. Reads only."""
     out = []
     for rec in sessions(root):
         if os.path.realpath(rec["ws"]) == os.path.realpath(str(ws)) and held(root, rec["id"]):
             out += [{"session": rec["id"], "approval": a["id"], "digest": a["digest"], "name": rec["name"], "zone": rec["zone"], "what": a["what"], "exact": a["exact"],
-                     "why": a["why"], "way": a["way"], "made": a["made"], "minutes": max(1, int((a["ends"] - time.time() + 59) // 60))}
+                     "why": MAC_ONLY.get(a["why"], ""), "means": a.get("means") or "Garrick cannot tell what this does.", "way": a["way"], "made": a["made"], "minutes": max(1, int((a["ends"] - time.time() + 59) // 60))}
                     for a in approvals(root, rec["id"]) if waits(root, rec["id"], a)]
     return sorted(out, key=lambda r: r["made"])
 

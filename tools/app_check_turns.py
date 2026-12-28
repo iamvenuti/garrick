@@ -22,12 +22,12 @@ def attach(names):
     names["CASES"].extend((name, case) for name, case in CASES)
 
 
-def waits(n, exact, what="run a command on the Mac", why="", minutes=14):
-    return {"session": "%016x" % n, "approval": "%012x" % n, "digest": "%064x" % n, "name": "Acme notes", "zone": "Work", "what": what, "exact": exact, "why": why,
+def waits(n, exact, what="run a command on the Mac", why="", minutes=14, means="Garrick cannot tell what this command does."):
+    return {"session": "%016x" % n, "approval": "%012x" % n, "digest": "%064x" % n, "name": "Acme notes", "zone": "Work", "what": what, "exact": exact, "why": why, "means": means,
             "way": "outside", "made": n, "minutes": minutes}
 
 
-SHORT = waits(1, "rm notes/old.md")
+SHORT = waits(1, "rm notes/old.md", means="It can delete or replace files, and Garrick may not be able to put them back. Garrick cannot tell what else this command does.")
 LONG = waits(2, "\n".join("python3 build.py --part %d --out Deliverables/part-%d.html" % (n, n) for n in range(1, 41)), why="It is too long for a message, so only the Mac shows it whole.")
 OTHER = waits(3, "touch notes/new.txt", minutes=1)
 
@@ -57,9 +57,11 @@ def case_an_action_that_waits_is_drawn_whole_in_ask(d, fx, base):
     assert not got["hidden"] and got["what"] == "Acme notes in Work wants to run a command on the Mac." and got["exact"] == SHORT["exact"], got
     assert got["minutes"] == "With no answer it does not run. 14 minutes left." and got["ready"] and not got["more"], got
     shoot(d, "a short one")
+    assert got["means"] == SHORT["means"] and not got["scroll"], "it does not say what the action means, or says that more follows: %s" % got
     small = got["height"]
     got = d.ask("approvals", feed=[LONG])
     assert got["exact"] == LONG["exact"] and got["why"] == LONG["why"], got
+    d.wait(lambda: d.ask("approvals", width=560)["scroll"] == "40 lines. Scroll to read them all.", 10, "the line that says how much there is to read")
     assert got["height"] < small + 260, "a long one pushes the Ask box off the screen: %s" % got["height"]
     shoot(d, "a long one")
     d.wait(lambda: d.ask("approvals")["ready"], 10, "the buttons after the action changed")

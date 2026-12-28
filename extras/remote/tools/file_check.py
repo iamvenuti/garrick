@@ -28,6 +28,7 @@ import resource
 import stat
 import struct
 import sys
+import unicodedata
 import zipfile
 import zlib
 from xml.parsers import expat
@@ -108,9 +109,23 @@ WEB = re.compile(WEB_START.pattern + r"[^\s\\]+\Z")
 # A place in the same file, as a link may name it: a cell, cells, columns or rows, of a sheet or not, a name, or what is left of a place that is gone.
 SHEET = r"""(?:'(?:[^'\[\]/\\:*?]|'')+'|[^'!\[\]/\\:*?"<>|\#]+)"""
 PLACE = re.compile(r"""\#?(?:%s!)?(?:(?ai:\$?[A-Z]{1,3}\$?[0-9]{1,7}(?::\$?[A-Z]{1,3}\$?[0-9]{1,7})?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]{1,7}:\$?[0-9]{1,7})|[^\W\d][\w.]*|\#REF!)\Z""" % SHEET)
+# What the place of a cell's own link may name beside it: a table or a column of it, and cells whose sheet is named at both ends.
+CELL_PLACE = re.compile(PLACE.pattern + r"""|[^\W\d][\w.]*\[\#?[^\[\]/\\:*?"'<>|!\#@.\x00-\x1f]+\]\Z|(?P<sheet>%s)!(?ai:\$?[A-Z]{1,3}\$?[0-9]{1,7}):(?P=sheet)!(?ai:\$?[A-Z]{1,3}\$?[0-9]{1,7})\Z""" % SHEET)
 MARK = re.compile(r"[^\[\]/\\:<>\x00-\x1f]*\Z")                       # a bookmark of a document, which may be called as its heading is
-SHEETS = re.compile(r"(?i)'(?!(?:[a-z]|file|https?|ftps?|sftp|smb|cifs|afp|nfs|davs?|webdavs?|data|javascript):)[^\[\]/\\:]+:[^\[\]/\\:]+'\Z")   # 'Jan 2026:Mar 2026', and no disk or address
+# One colon in a sheet's name in quotes is a range over sheets, 'Jan 2026:Mar 2026'!B2, unless it is a disk, an address, a machine and its port, or a workbook on a volume.
+ONE_COLON = re.compile(r"'[^\[\]/\\:]+:[^\[\]/\\:]+'\Z")
+ADDRESS = r"file|https?|ftps?|sftp|smb|cifs|afp|nfs|davs?|webdavs?|data|javascript|vbscript|mailto|ms-[\w.+-]+|search-ms"
+BOOK_NAME = r"\.(?:xl[a-z]{1,2}|ods|ots|fods|csv|numbers)"
+NO_SHEETS = re.compile(r"(?i)'\s*(?:(?:[a-z]|%s)\s*:|(?:(?:[\w-]+\.)+[a-z][\w-]*|[0-9]+(?:\.[0-9]+){3})\s*:\s*[0-9]{1,5}\s*'\Z|.*%s\s*'\Z)" % (ADDRESS, BOOK_NAME))
+# It ends in cells. A workbook with no sheet ends in a name.
+TO_CELLS = re.compile(r"(?ai)!\s*(?:\$?[A-Z]{1,3}\$?[0-9]{1,7}|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]{1,7}:\$?[0-9]{1,7}|\#REF!)(?![\w.(\[!'])")
 ELSEWHERE = re.compile(r"""(?://|\\|:/)[^\s"']*!""")                 # a path before a sheet or a name, with no quotes
+# The same in a cell that opens with +, - or @, which may be words: there the path has to stand where a value does, and a name has to follow the !.
+PATH_CELL = re.compile(r"""(?i)(?:\A\s*[-+@]\s*[\w.-]{1,255}\\|[-+*/^&=<>(,;@]\s*(?:\\\\|//|[a-z][\w.]{0,30}:[/\\]))[^\s"'=,;()<>*&^]{0,2000}![\w$'\#\[]""")
+A_FILE = re.compile(r"(?i)[\[\]/\\]|%s\b|(?<!\w)(?:[a-z]|%s)\s*:" % (BOOK_NAME, ADDRESS))       # what words may not hold to be taken for words alone
+WORDS_END = re.compile(r"[^!]*!\s*(?=[,;]|\Z)")                       # nothing follows the first !, or the next cell does, so it stands after no sheet
+WORDS_NUMBER = re.compile(r"\s*\#\s+(?!['$])(?![^\s.]+\.\$?[A-Za-z]{1,3}\$?[0-9])")            # 'A:B' # is wrong
+WORDS_MARK = re.compile(r"\s*-\s*\[[^\W\d_]+\]![^\W\d_]+(?:[.:?!]?(?:\s+\w|\s*\Z)|\s*[,;])")              # -[TODO]!important
 BOOK_SHEET = re.compile(r"""(?:'(?:[^']|'')*'|(?!:)[^\s"'(),;+*/&=<>^{}\[\]-]*)![\w$'\#]""")
 NOT_CLOSED = re.compile(r"""[\[\]/\\:][^!\r\n]{0,400}'\s*[!\#]|\][^\s"'(),;+*&=<>^-]{0,400}!""")
 ASKS = re.compile(r"(?i)(?<!\w)(?:_xlfn\.|_xludf\.)*(?:WEBSERVICE|RTD|IMAGE|CALL|REGISTER(?:\.ID)?|EXEC|EVALUATE|SQL\.REQUEST|DDE|INITIATE|EXECUTE|POKE|IMPORT(?:XML|DATA|HTML|FEED|RANGE|TEXT|CSV))\s*\(|_xleta\.(?:WEBSERVICE|RTD|IMAGE|CALL)|(?<![\w.])WEBSERVICE(?![\w.!])")
@@ -119,9 +134,15 @@ FIELD_BAD = frozenset(("DDE", "DDEAUTO", "LINK", "INCLUDETEXT", "INCLUDEPICTURE"
 EVENT = re.compile(r"(?i)on\w{3,}\Z")
 LINKING = frozenset(("hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver"))
 SAFE_ACTION = re.compile(r"(?ai)ppaction://(?:hlinksldjump|hlinkshowjump|noaction|media|customshow)(?:\?.*)?\Z")
-PLACES = {"location": PLACE, "docLocation": MARK, "anchor": MARK}      # attributes of a link that name a place in a file
+PLACES = {"location": CELL_PLACE, "docLocation": MARK, "anchor": MARK}      # attributes of a link that name a place in a file
 FIELD_PART = re.compile(r'\s*(?:\\([A-Za-z*#@!])(?=[\s"]|\Z)|"((?:[^"\\]|\\.)*)"|(\S+))', re.S)
 SCHEME = re.compile(r"\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|//|\\\\)")
+BLANK = frozenset("\u115f\u1160\u2800\u3164\uffa0")                    # letters and a sign that show nothing
+
+
+def shown(text: str) -> str:
+    """The text without the signs that nobody sees, and without the marks that are set on a letter."""
+    return "".join(c for c in text if c.isspace() or c not in BLANK and unicodedata.category(c)[0] not in "CM")
 
 
 def zip_of(data: bytes) -> zipfile.ZipFile:
@@ -204,10 +225,12 @@ class Fields:
 
     @staticmethod
     def split(text):
-        """The first word, and what follows it. Read from the letters alone: a sign that nobody sees is no part of a name, and hides none."""
-        seen = [(i, " " if c.isspace() else c) for i, c in enumerate(text) if c.isspace() or " " < c < "\x7f"]
+        """The first word, and what follows it. A letter with an accent is a letter. Any other sign outside ASCII, seen or
+        not, is no part of a name, and hides none."""
+        seen = [(i, " " if c.isspace() else c) for i, c in enumerate(text)
+                if c.isspace() or " " < c < "\x7f" or c not in BLANK and unicodedata.category(c)[0] == "L"]
         m = re.match(r"[\s\"\\]*([^\s\"\\]*)", "".join(c for _, c in seen))
-        return m.group(1).upper(), text[seen[m.end() - 1][0] + 1:] if m.end() else text
+        return m.group(1).upper() if m.group(1).isascii() else m.group(1), text[seen[m.end() - 1][0] + 1:] if m.end() else text
 
     @staticmethod
     def look(text):
@@ -256,29 +279,43 @@ def formula(text: str, cell: bool = False, named: bool = False) -> None:
     if "|" in bare + sheets or ASKS.search(bare):
         raise Say(CONNECTED)
     words = cell and not text.lstrip().startswith("=")
-    if other_book(text, whole, named, words) or not words and ELSEWHERE.search(bare):
+    if other_book(text, whole, named, words) or (PATH_CELL.search(QUOTED.sub("x", text) if whole else text) if words else ELSEWHERE.search(bare)):
         raise Say(OUTSIDE)
     link_call(text, whole, words)
 
 
+def over_sheets(said: str, after: str) -> bool:
+    """Whether a name in quotes that holds a colon is a range over sheets of this file, with cells behind it."""
+    name = shown(said)
+    return bool(ONE_COLON.match(said) and TO_CELLS.match(after) and not NO_SHEETS.match(name))
+
+
 def other_book(text: str, whole: bool, named: bool, words: bool) -> bool:
     """Whether it names a sheet of another file. No sheet's name holds a bracket, a slash of either kind or a colon, and a bracket that a sheet follows is a workbook, but for
-    [1], which is a number in the file's own list, and that list is refused: with a slash before it, it is the end of a path. One colon is a range over
-    sheets, 'Jan 2026:Mar 2026'. A bracket of a table has no sheet behind it."""
-    if not whole and NOT_CLOSED.search(text):
+    [1], which is a number in the file's own list, and that list is refused: with a slash or a colon before it, it is the end of a path. One colon is a
+    range over sheets, 'Jan 2026:Mar 2026'!B2. A bracket of a table has no sheet behind it. A cell of a CSV that opens with - is often a line of a list."""
+    dash = words and text.lstrip().startswith("-")
+    end = WORDS_END.match(text) if dash else None
+    if not whole and NOT_CLOSED.search(text, end.end() if end and not A_FILE.search(shown(end.group())) else 0):
         return True
     asks = re.search(r"(?i)(?<![\w.])INDIRECT\s*\(", text)
     for m in QUOTED.finditer(text):
         said, after = m.group(), text[m.end():m.end() + 400]
-        if said[0] == "'" and re.search(r"[/\\:]" if named else r"[\[\]/\\:]", said) and not (SHEETS.match(said) and after[:1] == "!") and (whole and not words or re.match(r"\s*[!#]|\.\$?[A-Za-z]", after)):
+        if said[0] == "'" and re.search(r"[/\\:]" if named else r"[\[\]/\\:]", said) and not over_sheets(said, after) and not (dash and re.match(r"'\w{1,2}:\w{1,2}'\Z", said) and WORDS_NUMBER.match(after)) \
+                and (whole and not words or re.match(r"\s*[!#]|\.\$?[A-Za-z]", after)):
             return True
-        if said[0] == "[" and not words and text[max(m.start() - 1, 0):m.start()] in ("/", "\\") and BOOK_SHEET.match(after):
-            return True
+        if said[0] == "[" and BOOK_SHEET.match(after):
+            before = text[:m.start()]
+            if before.rstrip()[-1:] in ("/", "\\") or (before if words else before.rstrip())[-1:] == ":":
+                return True
+        if said[0] == "[" and dash and WORDS_MARK.match(text) and not text[:m.start()].strip(" -"):
+            continue
         if said[0] == "[" and not named and not re.match(r"\[[0-9]+\]\Z", said):
             table = m.start() and re.match(r"[\w.]", text[m.start() - 1])               # with a space behind it: where two ranges meet
             if BOOK_SHEET.match(after if words or table else after.lstrip()):
                 return True
-        if said[0] == '"' and asks and re.search(r"""//|\\|\][^\]"]*!""", said):
+        if said[0] == '"' and asks and (re.search(r"""//|\\|\][^\]"]*!""", said) or any(":" in n.group() and re.match(r"\s*[!#]|\.\$?[A-Za-z]", said[n.end():]) and not over_sheets(n.group(), said[n.end():])
+                                                                                            for n in re.finditer(r"'(?:[^']|'')*'", said))):
             return True                                             # INDIRECT reads a place out of a string
     return False
 
@@ -300,9 +337,9 @@ def link_call(text: str, whole: bool, words: bool) -> None:
         raise Say(OUTSIDE)
 
 
-def look_at_xml(body: bytes, svg: bool = False, outside=frozenset(), named: bool = False) -> None:
-    """One XML part: no document type, nothing that does something, no formula and no field that asks outside. `outside` holds the ids of its links to
-    the web, which only a hyperlink may use."""
+def look_at_xml(body: bytes, svg: bool = False, outside={}, named: bool = False) -> None:
+    """One XML part: no document type, nothing that does something, no formula and no field that asks outside. `outside` holds the ids of the
+    links that only a hyperlink may use, and whether each leads to the web."""
     fields, words, taken = Fields(), [None], []
 
     def doctype(name, system, public, inside):
@@ -313,7 +350,7 @@ def look_at_xml(body: bytes, svg: bool = False, outside=frozenset(), named: bool
         where, _, local = name.rpartition("}")
         if local in BAD_ELEMENTS and (not where or OFFICE_NS.search(where)):
             raise Say(BAD_ELEMENTS[local])
-        web = any(v in outside and k.rpartition("}")[0].endswith("/relationships") for k, v in attrs.items())
+        web = any(outside.get(v) and k.rpartition("}")[0].endswith("/relationships") for k, v in attrs.items())
         for key, value in attrs.items():
             short = key.rpartition("}")[2]
             if short == "macro" and value.strip() or short in ("onLoad", "onAction", "onload", "onclick") or EVENT.match(short) and (svg or "vml" in where):
@@ -371,8 +408,9 @@ def look_at_xml(body: bytes, svg: bool = False, outside=frozenset(), named: bool
         fields.look(left[0])
 
 
-def links(body: bytes, source: str, outside: set) -> list:
-    """[(its kind, the part it names, or "" for an outside hyperlink)] of one list of links. The ids of the outside ones go into `outside`."""
+def links(body: bytes, source: str, outside: dict) -> list:
+    """[(its kind, the part it names, or "" for an outside hyperlink)] of one list of links. The ids of the outside ones go into `outside`,
+    with whether they lead to the web: a workbook's link to a place in itself may be written as an outside one, "#'Q1-2026'!A1"."""
     found = []
 
     def start(name, attrs):
@@ -384,10 +422,11 @@ def links(body: bytes, source: str, outside: set) -> list:
         kind, target = attrs.get("Type", ""), attrs.get("Target", "")
         mode = attrs.get("TargetMode") or "Internal"
         if mode != "Internal":
-            if mode != "External" or not kind.endswith("/hyperlink") or not WEB.match(target.strip()):
+            place = source.startswith("xl/") and target.startswith("#") and bool(PLACE.match(target))        # the same as for HYPERLINK("#...")
+            if mode != "External" or not kind.endswith("/hyperlink") or not (place or WEB.match(target.strip())):
                 raise Say(reason_of(kind) or OUTSIDE)
             found.append((kind, ""))
-            outside.add(attrs.get("Id", ""))
+            outside[attrs.get("Id", "")] = not place
             return
         if SCHEME.match(target) or "\\" in target:
             raise Say(OUTSIDE)
@@ -457,7 +496,7 @@ def office(data: bytes, inner: bool = False) -> str:
             continue
         folder, _, own = info.filename.rpartition("/")
         source = folder[:-len("_rels")] + own[:-len(".rels")] if folder.endswith("_rels") else ""
-        for kind, target in links(unpacked(z, info), source, outside.setdefault(source.casefold(), set())):
+        for kind, target in links(unpacked(z, info), source, outside.setdefault(source.casefold(), {})):
             if kind.endswith("/package"):
                 if inner or kind_of(source) != CHART or kind_of(target) != BOOK:
                     raise Say(EMBEDDED)
@@ -482,13 +521,13 @@ def office(data: bytes, inner: bool = False) -> str:
             if office(body, inner=True) != "xlsx":
                 raise Say(EMBEDDED)
         elif kind == "image/svg+xml" or low.endswith(".svg"):
-            look_at_xml(body, svg=True, outside=outside.get(low, ()))
+            look_at_xml(body, svg=True, outside=outside.get(low, {}))
         elif low.endswith((".xml", ".rels", ".vml")) or kind.endswith(("/xml", "+xml")) or kind == VML:
             if reason_of(kind):
                 raise Say(reason_of(kind))
             if not kind:
                 raise Say(UNKNOWN_PART)
-            look_at_xml(body, outside=outside.get(low, ()), named=kind == CHART and MAIN.get(kind_of(main)) != "xlsx")
+            look_at_xml(body, outside=outside.get(low, {}), named=kind == CHART and MAIN.get(kind_of(main)) != "xlsx")
         elif kind.startswith(("image/", "audio/", "video/")) or kind in PLAIN_PARTS:
             if body.startswith(PROGRAM):
                 raise Say(EMBEDDED)

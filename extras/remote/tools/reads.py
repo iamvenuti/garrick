@@ -30,7 +30,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import common
+from . import common, true_name
 
 sys.dont_write_bytecode = True
 
@@ -258,7 +258,7 @@ class Reads:
             return None, None, common.said("Name a zone, a project or a thread, such as Work, Acme Review or Acme Review/Pricing.")
         if len(bits) > 3:
             return None, None, common.said(common.NOT_THERE)
-        low = lambda t: " ".join(str(t).split()).casefold()
+        low = lambda t: true_name.fold(" ".join(str(t).split()))         # an accent has two forms, and a chat may send the other one (#1029)
         first = self.zone_named(bits[0])
         if common.nowhere(self.session):
             return None, None, common.choose_zone_refusal(self.session)

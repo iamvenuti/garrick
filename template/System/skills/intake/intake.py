@@ -1505,10 +1505,16 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
     folder.mkdir(exist_ok=True)
     write_new(root, place["folder"], target, note_text(text, via, created, review, mark).encode("utf-8"))
     added: List[str] = []
-    label = _label_for(zone, place["project"], place["thread"]) if lines else ""
-    for line in lines:
-        if add_todo(zone, label, line, (target.stem, target.relative_to(zone).as_posix())):
-            added.append(line)
+    try:
+        label = _label_for(zone, place["project"], place["thread"]) if lines else ""
+        for line in lines:
+            if add_todo(zone, label, line, (target.stem, target.relative_to(zone).as_posix())):
+                added.append(line)
+    except BaseException:                        # a list that takes no line: the note goes again, and the list is as it was
+        target.unlink()
+        if added:
+            todo_file.write_bytes(before)
+        raise
     return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before, "held": held}
 
 

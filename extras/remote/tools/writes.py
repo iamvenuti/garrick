@@ -40,7 +40,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import checkpoint_shape, common, line_check, manifest, marks, recent, revise, run_op, wrap_verb
+from . import checkpoint_shape, common, line_check, manifest, marks, recent, revise, run_op, true_name, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -335,6 +335,8 @@ class Writes:
         if not self.may_write(canonical):
             return None, None, common.write_reach_refusal()
         fields, why = self.clean(verb, given)
+        if fields is not None:                                  # from here on a place has its folder's own name: in the path, the commit, the record and the answer (#1029)
+            fields, why = true_name.fields(self.ws / "Zones" / canonical, verb, fields)
         if fields is None:
             return None, None, say("not_prepared", why)
         return canonical, fields, None

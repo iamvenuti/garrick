@@ -198,14 +198,29 @@ def _live(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> Dict[str, 
     return out
 
 
+def _from_before(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> List[str]:
+    """The zones that an earlier Garrick turned on for a writing connection (no `several` in the entry) and that are not surely gone. An entry whose
+    folder is another one by now is dead. One whose zone the list lacks is not: a list that is being saved lacks zones it has, and nothing in it
+    says so (#1028). Nor is one whose folder cannot be looked at. Such a one reaches nothing itself (`_live`), and it still counts beside another."""
+    out = []
+    for zone, entry in (grant.get("zones") or {}).items():
+        if not isinstance(entry, dict) or entry.get("several") is True or not (entry.get("read") or entry.get("write")) or not marker_of(entry):
+            continue
+        now = zone_marker(ws, zone)
+        if entry_holds(ws, zone, entry) if now else zone not in known or not no_folder(ws, zone):
+            out.append(zone)
+    return out
+
+
 def _counts(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> Dict[str, Dict[str, Any]]:
     """The zones a connection holds. For a connection that only reads they are the live ones. A writing connection holds every live zone that the
     owner turned on since a connection may hold several (`several` in the entry). What an earlier Garrick stored counts as it counted it: one live zone
-    is held, and of more than one it reached none, so none is held until the owner turns it on again (#908)."""
+    is held, and of more than one it reached none, so none is held until the owner turns it on again (#908). No state of the list of zones makes one of
+    two the only one (`_from_before`)."""
     live = _live(ws, grant, known)
     if grant.get("kind") == "reader":
         return live
-    before = [z for z, e in live.items() if e.get("several") is not True]
+    before = _from_before(ws, grant, known)
     return {z: e for z, e in live.items() if e.get("several") is True or len(before) == 1}
 
 
@@ -311,7 +326,8 @@ READER_PLACES = "The projects and threads this connection may reach, with their 
 def _gone(ws: Path, grant: Optional[Dict[str, Any]]) -> bool:
     """Take out the entries of a grant that can never count again: for a zone the workspace no longer has, and for one turned on while it was open
     that is walled now. Nothing goes when the zone list cannot be read, or was saved a moment ago: one read half saved lacks zones and shows open ones as
-    walled (`_stamp`). Such an entry reaches nothing meanwhile (`_live`), and the next look takes it out. True when something went."""
+    walled (`_stamp`). Such an entry reaches nothing meanwhile (`_live`), and the next look takes it out. Where it is one of two or more from an earlier
+    Garrick, of which the connection holds none, they all go: the one that is left is not turned on by the loss of the other (#1028). True when something went."""
     before = _stamp(ws)
     known = {z["zone"]: z["walled"] for z in zones(ws)}
     if before is None or before != _stamp(ws):
@@ -320,7 +336,8 @@ def _gone(ws: Path, grant: Optional[Dict[str, Any]]) -> bool:
     if not known or not (any(z not in known or (known[z] and was_open(e)) for z, e in held.items())
                          or any(not known.get(z) for z in _sib("store").went_walled(grant))):
         return False
-    _sib("store").prune_zones(grant["id"], known, [z for z, walled in known.items() if walled])
+    old = _from_before(ws, grant, known)
+    _sib("store").prune_zones(grant["id"], known, [z for z, walled in known.items() if walled], old if len(old) > 1 and not set(old) <= set(known) else ())
     return True
 
 

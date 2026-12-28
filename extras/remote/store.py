@@ -486,11 +486,12 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
         return True
 
 
-def prune_zones(gid: str, known, walled=()) -> None:
+def prune_zones(gid: str, known, walled=(), old=()) -> None:
     """Drop the entries of a grant whose zone is not among `known` any more, so a later zone of the same name starts with nothing, and those that
     were turned on while the zone was open and that is among `walled` now. Of one of those that was on, `went_walled` keeps the zone's name and the
     marker of its folder, so that Settings can say why it is off (context.reach_rows). It is no entry: it stands apart from them and nothing that says
-    what a connection holds or reaches looks at it. It goes when the zone is open again or gone, and when the owner sets that zone."""
+    what a connection holds or reaches looks at it. It goes when the zone is open again or gone, and when the owner sets that zone.
+    `old` is the zones of entries from an older Garrick that go too, unless the owner turned one on meanwhile (`several`)."""
     names, walls = set(known), set(walled)
     with txn() as db:
         g = db["grants"].get(gid)
@@ -501,6 +502,9 @@ def prune_zones(gid: str, known, walled=()) -> None:
                 entry = g["zones"].pop(zone)
                 if zone in names and (entry.get("read") or entry.get("write")):
                     why[zone] = entry["open_marker"]
+            for zone in old:
+                if isinstance(g["zones"].get(zone), dict) and g["zones"][zone].get("several") is not True:
+                    del g["zones"][zone]
             g.pop("went_walled", None)
             if why:
                 g["went_walled"] = why

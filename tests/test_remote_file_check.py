@@ -366,6 +366,8 @@ class AnOfficeFile(Case):
             self.fine(self.link_of("#" + to), of=to)
         for to in self.NO_PLACE + ("", "'Q1-2026'!A1 ", " A1", "#A1", "Table1[#All]", "A1?x=//host.example", "//host.example/s"):
             self.refused(self.m.OUTSIDE, self.link_of("#" + to), of="#" + to)
+        for to in ("#%5Bb.xlsx%5DS!A1", "#%5C%5Chost.example%5Cs%5Cb.xlsx!Total", "#%2F%2Fhost.example%2Fs%2Fb.xlsx!Total", "#file%3A%2F%2F%2Fx%2Fb.xlsx!Total", "#C%3A%5Cx%5Cb.xlsx!Total", "#'Growth %'!A1"):
+            self.refused(self.m.OUTSIDE, self.link_of(to), of="with a percent sign: " + to)
         for to in ("b.xlsx#Sheet1!A1", " #A1", "'Q1-2026'!A1", "https:#A1"):
             self.refused(self.m.OUTSIDE, self.link_of(to), of=to)
         self.refused(self.m.OUTSIDE, self.link_of("#A1", 'location="//host.example/s"'), of="with another place beside it")
@@ -381,12 +383,20 @@ class AnOfficeFile(Case):
             self.refused(self.m.OUTSIDE, cell(to), of=to)
 
     def test_a_field_whose_name_holds_an_accented_letter(self):
-        for word in ("D\u00c9DE", "\u00dcRD", "\u00c9LINK", "IMPORT\u00c9"):
+        for word in ("D\u00c9DE", "D\u00e9\u00e8DE", "\u00dcBERSCHRIFT", "R\u00c9F"):
             self.fine(field("begin", " %s " % word, "separate", "end"), "Offer.docx", of=word)
         for sign in ("\u200b", "\u034f", "\u00ad", "\u2060", "\ufe0f", "\u3164", "\u115f", "\u180b", "\u0301", "\ue000", "\U000e0041", "\u2800", "\u00bb", "\u201c"):
             for word in (sign + "HYPERLINK", "HYPER%sLINK" % sign, "HYPERLINK" + sign):
                 self.refused(self.m.OUTSIDE, field("begin", ' %s "file:///x" ' % word, "separate", "end"), "Offer.docx", of=repr(word))
             self.refused(self.m.CONNECTED, field("begin", " D%sDE a b" % sign, "separate", "end"), "Offer.docx", of="%r in DDE" % sign)
+        # With anything beside it, before or after a refused name, or as a word of its own, it hides nothing. Nor does a letter that is no accented one.
+        self.refused(self.m.CONNECTED, field("begin", " D\u00c9DE ", "begin", " QUOTE x ", "end", "separate", "end"), "Offer.docx", of="another field beside it")
+        file = '"file:///x"'
+        for text, say in ((" \u00e9 HYPERLINK " + file, self.m.OUTSIDE), ("HYPERLINK\u00e9 " + file, self.m.OUTSIDE), (" DDE\u00e9 excel a b", self.m.CONNECTED), (" \u00aaDDE excel a b", self.m.CONNECTED),
+                          (' INCLUDEPICTURE\u00e9 "https://a.example/x.png"', self.m.CONNECTED), (' LINK\u017f Excel.Sheet.12 "x"', self.m.CONNECTED), ("\u00e9HYPERLINK " + file, self.m.OUTSIDE), ("\u00e9\u00e8HYPERLINK\u00e9\u00e8 " + file, self.m.OUTSIDE),
+                          (" \u00c9LINK Excel.Sheet a", self.m.CONNECTED), (" D\u00c9DE excel a b", self.m.CONNECTED), ("HYPER\u00e9LINK " + file, self.m.OUTSIDE), (" INCLUDE\u00c9TEXT " + file, self.m.CONNECTED), (" D\u02b0DE ", self.m.CONNECTED), (" D\u02b0DE a b", self.m.CONNECTED), (" D\u0416DE a b", self.m.CONNECTED), (" \u00e9 \u00e8 DDEAUTO a b", self.m.CONNECTED), ('HYPERLINK\u00e9"file:///x"', self.m.OUTSIDE)):
+            self.refused(say, field("begin", text, "separate", "end"), "Offer.docx", of=ascii(text))
+            self.refused(say, words('<w:fldSimple w:instr="%s"/>' % self.safe(text)), "Offer.docx", of="a simple field: " + ascii(text))
 
     def test_a_formula_longer_than_any_program_takes(self):
         self.refused(self.m.TOO_LARGE, formula("1+" * 40000 + "1"))

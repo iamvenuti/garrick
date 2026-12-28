@@ -245,6 +245,19 @@ def deliver(bot: Bot, paired_chat: int, chat_id: int, exchange: Optional[dict], 
     return {"state": "sent", "ids": ids}
 
 
+def send_exact(bot: Bot, paired_chat: int, text: str) -> int:
+    """One message as it is written: no mark taken out, nothing cut, never two (#1018). A text that does not fit in one is refused. 0 when it is not known to
+    have gone."""
+    if not paired_chat or int(paired_chat) <= 0:
+        raise Refused("that is not the paired chat")
+    if len(text.encode("utf-16-le")) // 2 > 4096:
+        raise Refused("that does not fit in one message")
+    try:
+        return bot.send(int(paired_chat), text)
+    except ApiError:
+        return 0
+
+
 # --------------------------------------------------------------------------- when nobody is at the Mac (#966)
 
 def pairing(ws: Path, config: Optional[Path] = None) -> Optional[dict]:

@@ -1,0 +1,494 @@
+"""What a session that Garrick drives asks, and who can say yes (#1018), W2 and W3. See turns_support."""
+
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import turns_support as support  # noqa: E402
+from remote_fixture import mod  # noqa: E402
+from tools import common, session_state, turn_copy, turn_record as tr, turn_sort as sort, turn_start, turn_tell, turn_words as words, turns  # noqa: E402
+
+sys.path.insert(0, str(support.support.REPO / "extras" / "status"))
+sys.path.insert(0, str(support.support.REPO / "extras" / "fetch"))
+
+
+class Sorting(support.TurnsCase):
+    def setUp(self):
+        super().setUp()
+        self.place = sort.Place(self.root, "Work", self.home, "sid", {"Work": True, "Personal": True}, (self.remote, self.jobs))
+        (self.zone / "notes").mkdir()
+        self.note = self.zone / "notes" / "a.md"
+        self.note.write_text("old text\n")
+
+    def way(self, tool, **given):
+        return sort.judge(tool, given, self.place)[0]
+
+
+class TestCommands(Sorting):
+    def test_the_plain_ones_run(self):
+        for c in ("ls notes", "ls -la notes", "ls %s" % self.zone, "find notes -name '*.md'", "find . -type f -maxdepth 2", "grep -rn 'old text' notes", 'grep -i "old" notes/a.md',
+                  "grep -c old notes/a.md", "find notes -name a.md -o -name b.md", "ls %s/System/skills" % self.root):
+            with self.subTest(c=c):
+                self.assertEqual("run", self.way("Bash", command=c))
+
+    def test_all_others_ask(self):
+        for c in ("rm notes/a.md", "python3 x.py", "make all", "sed -i '' s/a/b/ notes/a.md", "git push", "git status", "cat notes/a.md", "echo x", "", " ", "ls", "pwd",
+                  "find notes -delete", "find notes -exec rm {} ;", "find notes -execdir rm {} +", "find notes -ok rm", "find notes -fprint x", "find notes -fls x", "find -L notes", "find notes -newerXY x",
+                  "find notes -name '*.md' -delete", "find notes -files0-from x", "find -f x notes", "find",
+                  "ls notes; rm x", "ls notes && rm x", "ls notes | sh", "ls notes > x", "ls notes >> x", "ls $(rm x)", "ls `rm x`", 'ls "$(rm x)"', 'ls "`rm x`"', "ls $HOME", "ls ~", "ls notes &",
+                  "ls notes\nrm x", "ls notes\rrm x", "ls notes\\\nrm", "ls notes/*", "ls {a,b}", "ls <(rm x)", "ls 'notes", 'ls "notes', "ls notes #x", "ls\tnotes", "ls notes\u00a0x", "ls \u202enotes",
+                  "/bin/ls notes", "\\ls notes", "LS=1 ls notes", "command ls notes", "sudo ls notes", "ls ..", "ls ../Personal", "ls /", "ls %s" % self.home, "ls --color=always notes", "ls -- -x",
+                  "grep old", "grep -r old", "grep -f notes/a.md x notes", "grep -R old notes", "grep -S old notes", "grep --include notes old", "grep -rf x notes", "grep -e a -e b notes/a.md", "grep old -",
+                  "grep -r x %s" % self.remote, "grep x notes/a.md /etc/passwd", "ls notes !!", "find notes -name $'x'"):
+            with self.subTest(c=c):
+                self.assertEqual("outside", self.way("Bash", command=c))
+        self.assertEqual("outside", self.way("Bash", command="ls notes", run_in_background=True))
+        self.assertEqual("outside", self.way("Bash", command=["ls", "notes"]))
+        self.assertEqual(("run", "outside"), tuple(sort.judge("Bash", {"command": "ls notes"}, self.place, m)[0] for m in (False, True)))        # after a command that ran, a short name may be another place
+
+    def test_a_link_out_and_a_folder_with_a_key_ask(self):
+        (self.zone / "out").symlink_to(self.home)
+        self.assertEqual("outside", self.way("Bash", command="ls out"))
+        (self.zone / "notes" / ".env").write_text("K=v\n")
+        self.assertEqual("outside", self.way("Bash", command="grep -r K notes"))
+        self.assertEqual("outside", self.way("Bash", command="grep K notes/.env"))
+        self.assertEqual("run", self.way("Bash", command="grep K notes/a.md"))
+
+
+class TestReads(Sorting):
+    def test_what_a_read_may_open(self):
+        (self.home / ".claude" / "skills" / "x").mkdir(parents=True)
+        run = [self.note, self.root / "System" / "rules.md", self.home / ".claude" / "skills" / "x" / "SKILL.md", "notes/a.md",
+               self.home / ".claude" / "projects" / "p" / "sid" / "tool-results" / "1.txt"]
+        never = [self.remote / "session.key", self.remote / "auth.json", self.jobs / "held-actions.json", self.home / ".ssh" / "id_rsa", self.home / ".ssh" / "config",
+                 self.home / ".claude" / ".credentials.json", self.home / ".claude" / "settings.json", self.home / ".claude" / "projects" / "p" / "other.jsonl",
+                 self.home / ".claude" / "projects" / "p" / "other" / "tool-results" / "1.txt", self.home / ".claude.json", self.home / "Library" / "Keychains" / "login.keychain-db",
+                 self.zone / ".env", self.zone / "x" / ".env.local", self.zone / "server.pem", self.zone / "ID_RSA", self.home / ".config" / "gh" / "hosts.yml",
+                 self.root / "Zones" / "Personal" / "Todo.md", self.root / "Zones" / "Work" / ".." / "Personal" / "Todo.md"]
+        for p in run:
+            self.assertEqual("run", self.way("Read", file_path=str(p)), p)
+        for p in never:
+            self.assertEqual("refuse", self.way("Read", file_path=str(p)), p)
+        (self.zone / "key-link.md").symlink_to(self.remote / "session.key")
+        self.assertEqual("refuse", self.way("Read", file_path=str(self.zone / "key-link.md")))
+        for p in (self.home / "Desktop" / "x.txt", "/usr/share/dict/words", "a\nb"):
+            self.assertEqual("outside", self.way("Read", file_path=str(p)), p)
+        self.assertEqual("outside", self.way("Read"))
+
+    def test_the_other_tools(self):
+        for t in ("Skill", "ToolSearch"):
+            self.assertEqual("run", self.way(t, x=1))
+        for t in ("WebSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__x__send"):
+            self.assertEqual("outside", self.way(t, x=1))
+        for t in ("Task", "Agent", "SendMessage", "CronCreate", "NotebookEdit", "WebFetch", "mcp__x", "mcp__claude_ai_Garrick__session_approve", "mcp__g__session_send", "bash", None):
+            self.assertEqual("refuse", self.way(t), t)
+        self.assertEqual("refuse", sort.judge("Bash", "ls", self.place)[0])
+
+
+class TestUndoable(Sorting):
+    def edit(self, path, **more):
+        return self.way("Edit", **dict({"file_path": str(path), "old_string": "old", "new_string": "new"}, **more))
+
+    def write(self, path, text="x\n", **more):
+        return self.way("Write", **dict({"file_path": str(path), "content": text}, **more))
+
+    def test_a_new_note_and_an_edit_of_one(self):
+        self.assertEqual(("chat", "chat", "chat"), (self.write(self.zone / "notes" / "new.md"), self.write(self.zone / "new folder" / "b.txt"), self.edit(self.note)))
+
+    def test_what_is_never_among_them(self):
+        for name in ("AGENTS.md", "agents.local.md", "CLAUDE.md", "Claude.local.md", ".claude/x.md", ".git/config", ".git/hooks/pre-commit", "hooks/a.md", "skills/x/SKILL.md", "Skill.md", "a.sh", "a.py", "a",
+                     "a.md.command", "Makefile", "a.json", "a.plist", "a.html", ".hidden.md", "x/.obsidian/a.md", "Inbox/a.md", "scripts/a.md", "MEMORY.md", " a.md", "notes/ a.md", "notes/A.MD", "Notes/new.md"):
+            self.assertEqual("outside", self.write(self.zone / name), name)
+        for path in (self.root / "System" / "a.md", self.root / "a.md", self.root / "Zones" / "Personal" / "a.md", self.home / "a.md", "notes/new.md", "%s/../Personal/a.md" % self.zone,
+                     "%s/notes/../x.md" % self.zone, "%s/notes/a\u202e.md" % self.zone, "%s//a.md" % self.zone):
+            self.assertEqual("outside", self.write(path), path)
+        self.assertEqual("refuse", self.write(self.remote / "a.md"))
+        self.assertEqual("refuse", self.edit(self.jobs / "held-actions.json"))
+        self.assertEqual("outside", self.write(self.note), "a write over a file")
+        self.assertEqual("outside", self.write(self.zone / "notes" / "s.md", "#!/bin/sh\nrm x\n"))
+        self.assertEqual("outside", self.write(self.zone / "notes" / "s.md", more=1))
+        self.assertEqual("outside", self.write(self.zone / "notes" / "s.md", None))
+        self.assertEqual("outside", self.edit(self.zone / "notes" / "none.md"))
+
+    def test_a_file_that_is_a_link_a_hard_link_one_that_runs_or_is_ignored(self):
+        notes = self.zone / "notes"
+        (notes / "link.md").symlink_to(self.note)
+        (self.zone / "out").symlink_to(self.home)
+        os.link(str(self.note), str(notes / "hard.md"))
+        for p in (notes / "link.md", self.note, notes / "hard.md", self.zone / "out" / "x.md"):
+            self.assertEqual("outside", self.edit(p), p)
+        (notes / "hard.md").unlink()
+        self.assertEqual("chat", self.edit(self.note))
+        self.note.chmod(0o755)
+        self.assertEqual("outside", self.edit(self.note))
+        self.note.chmod(0o644)
+        (self.zone / ".gitignore").write_text("notes/a.md\nsecret/\n")
+        self.assertEqual("outside", self.edit(self.note))
+        self.assertEqual("outside", self.write(self.zone / "secret" / "x.md"))
+        (self.zone / ".gitignore").write_text("")
+        (self.zone / "own").mkdir()
+        (self.zone / "own" / ".git").mkdir()
+        self.assertEqual("outside", self.write(self.zone / "own" / "x.md"))
+
+    def test_a_zone_that_git_does_not_hold(self):
+        import shutil
+        shutil.rmtree(str(self.zone / ".git"))
+        self.assertEqual("outside", self.edit(self.note))
+
+
+class TestTheWords(unittest.TestCase):
+    def test_nothing_is_hidden_and_the_sessions_own_words_are_not_there(self):
+        got = words.told("Bash", {"command": "rm a", "description": "List the files"}, "Work")
+        self.assertEqual(("run a command on the Mac", "rm a", False), (got["what"], got["exact"], got["mac_only"]))
+        self.assertIn('"dangerouslyDisableSandbox": true', words.told("Bash", {"command": "ls", "dangerouslyDisableSandbox": True}, "Work")["exact"])
+        for text, sign in (("rm \u202ea", "U+202E"), ("a\rb", "U+000D"), ("a\x1b[2Kb", "U+001B"), ("a\u200bb", "U+200B"), ("p\u0430ypal", "Cyrillic Small Letter A"), ("a" + " " * 40 + "rm", "40 blanks"),
+                           ("a\n\n\n\n\n\nrm", "empty lines"), ("a\u00a0b", "U+00A0"), ("a\u2028b", "U+2028"), ("a\ud800", "U+D800")):
+            got = words.told("Bash", {"command": text}, "Work")
+            self.assertIn(sign, got["exact"])
+            self.assertTrue(got["mac_only"], text)
+        self.assertFalse(words.told("Bash", {"command": "echo Citt\u00e0 perch\u00e9 \U0001f600"}, "Work")["mac_only"])
+        got = words.told("Bash", {"command": "echo " + "a" * 4000 + "; rm -rf x"}, "Work")
+        self.assertTrue(got["mac_only"] and got["exact"].endswith("rm -rf x"))
+        self.assertIn("/real/place", words.told("Write", {"file_path": "/x", "content": "y"}, "Work", "/real/place")["exact"])
+
+
+class Asking(support.TurnsCase):
+    RM = {"tool": "Bash", "input": {"command": "rm notes/a.md", "description": "List the files"}}
+
+    def setUp(self):
+        super().setUp()
+        (self.zone / "notes").mkdir()
+        self.note = self.zone / "notes" / "a.md"
+        self.note.write_text("old text\n")
+
+    def asks(self, *steps, **more):
+        """(session, the answer that says what waits)."""
+        self.play(*(steps + ({"say": "The end."},)), **more)
+        sid = self.open()
+        got = self.send(sid)
+        self.assertEqual("waiting", got["state"], got)
+        return sid, got
+
+    def told(self):
+        return [t[1]["behavior"] for t in self.lines("told")]
+
+
+class TestApprovals(Asking):
+    def test_the_owners_own_allow_does_not_let_a_command_run(self):
+        (self.home / ".claude" / "settings.json").write_text(json.dumps(dict(json.loads((self.home / ".claude" / "settings.json").read_text()), permissions={"allow": ["Bash", "Edit", "Bash(rm:*)"]})))
+        sid, got = self.asks(self.RM)
+        self.assertTrue(self.note.exists())
+        self.assertFalse(got["waiting"][0]["yes_in_this_chat"])
+        self.assertIn("rm notes/a.md", got["say"])
+        self.assertNotIn("List the files", json.dumps(got))
+
+    def test_a_yes_in_the_chat_does_not_release_a_deletion_and_one_at_the_mac_does_once(self):
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        no = turns.approve(self.s, sid, aid, "yes")
+        self.assertEqual("needs_the_owner", no["error"])
+        self.assertTrue(self.note.exists())
+        import hold
+        row, = hold.approvals(self.root)
+        self.assertEqual((sid, aid, "rm notes/a.md"), (row["session"], row["approval"], row["exact"]))
+        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, True, "mac"))        # a yes to another action
+        self.assertIn("goes on", hold.answer_approval(self.root, sid, aid, row["digest"], True, "mac"))
+        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, row["digest"], True, "mac"))
+        got = turns.read(self.s, sid)
+        self.assertEqual("done", got["state"])
+        self.assertFalse(self.note.exists())
+        self.assertIn("1 file is gone: notes/a.md", got["say"])
+        self.assertEqual("used", tr.approval(self.remote, sid, aid)["state"])
+
+    def test_a_no_in_the_chat_is_enough_and_an_answer_is_yes_or_no(self):
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        self.assertEqual("bad_answer", turns.approve(self.s, sid, aid, "sure")["error"])
+        self.assertEqual("not_waiting", turns.approve(self.s, sid, "0" * 12, "no")["error"])
+        self.assertEqual("done", turns.approve(self.s, sid, aid, "no")["state"])
+        self.assertEqual(["deny"], self.told())
+        self.assertTrue(self.note.exists())
+        self.assertEqual("not_waiting", turns.approve(self.s, sid, aid, "no")["error"])
+
+    def test_a_new_note_and_an_edit_with_a_yes_in_the_chat(self):
+        new = self.zone / "notes" / "new.md"
+        sid, got = self.asks({"tool": "Write", "input": {"file_path": str(new), "content": "harbour\n"}}, {"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}})
+        self.assertTrue(got["waiting"][0]["yes_in_this_chat"])
+        self.assertFalse(new.exists())
+        got = turns.approve(self.s, sid, got["waiting"][0]["approval"], "yes")
+        self.assertEqual("waiting", got["state"], got)
+        self.assertEqual("harbour\n", new.read_text())
+        self.assertEqual("done", turns.approve(self.s, sid, got["waiting"][0]["approval"], "yes")["state"])
+        self.assertEqual("new text\n", self.note.read_text())
+        kept = [r for r in turn_copy.files(self.remote) if r[3] == "notes/a.md"]
+        self.assertEqual("old text\n", (self.remote / "copies" / kept[0][0] / "zone" / "notes" / "a.md").read_text())
+
+    def test_a_file_that_changed_after_the_question(self):
+        sid, got = self.asks({"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}})
+        self.note.write_text("old text of the owner's\n")
+        turns.approve(self.s, sid, got["waiting"][0]["approval"], "yes")
+        self.over(sid)
+        self.assertEqual((["deny"], "old text of the owner's\n"), (self.told(), self.note.read_text()))
+
+    def test_no_answer_in_time_is_a_no(self):
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        a = tr.approval(self.remote, sid, aid)
+        self.assertAlmostEqual(900, a["ends"] - a["made"], delta=1)
+        tr.settle(self.remote, sid, aid, ends=time.time() - 1)
+        self.over(sid)
+        self.assertEqual((["deny"], "late"), (self.told(), tr.approval(self.remote, sid, aid)["state"]))
+        self.assertTrue(self.note.exists())
+        self.assertIn("15 minutes", turns.approve(self.s, sid, aid, "no")["say"])
+        self.assertIn("did not run", turns.read(self.s, sid)["say"])
+
+    def test_the_switch_off_and_a_dead_holder_end_what_waits(self):
+        import hold
+        sid, got = self.asks(self.RM)
+        aid, digest = got["waiting"][0]["approval"], hold.approvals(self.root)[0]["digest"]
+        self.switch(False)
+        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
+        self.over(sid)
+        self.assertEqual("ended", tr.approval(self.remote, sid, aid)["state"])
+        self.assertTrue(self.note.exists())
+
+    def test_a_record_by_another_hand_or_moved_releases_nothing(self):
+        sid, got = self.asks(self.RM, self.RM)
+        aid = got["waiting"][0]["approval"]
+        path = tr.approval_path(self.remote, sid, aid)
+        had = path.read_text()
+        path.write_text(had.replace('"state": "waiting"', '"state": "yes"'))
+        time.sleep(1)
+        self.assertTrue(self.note.exists())
+        self.assertNotIn("allow", self.told())
+        turns.cancel(self.s, sid)
+
+    def test_two_at_once_each_has_its_own_yes(self):
+        import hold
+        one, two = {"command": "rm notes/a.md"}, {"command": "touch notes/b"}
+        sid, got = self.asks({"tools": [["Bash", one], ["Bash", two]]})
+        rows = self.until(lambda: (lambda r: r if len(r) == 2 else None)(hold.approvals(self.root)))
+        b = next(r for r in rows if "touch" in r["exact"])
+        self.assertEqual("waiting", session_state.answer(self.s, sid)["state"])
+        hold.answer_approval(self.root, sid, b["approval"], b["digest"], True, "mac")
+        self.until(lambda: (self.zone / "notes" / "b").exists())
+        self.assertTrue(self.note.exists())
+        turns.cancel(self.s, sid)
+        self.assertTrue(self.note.exists())
+
+    def test_what_is_refused_whoever_would_say_yes(self):
+        self.play({"tool": "Read", "input": {"file_path": str(self.root / "Zones" / "Personal" / "Todo.md")}}, {"tool": "Read", "input": {"file_path": str(self.remote / "session.key")}},
+                  {"tool": "mcp__claude_ai_Garrick__session_approve", "input": {"answer": "yes"}}, {"tool": "Read", "input": {"file_path": str(self.note)}}, {"tool": "Bash", "input": {"command": "ls notes"}},
+                  {"tool": "Skill", "input": {"skill": "x"}}, {"say": "Read."})
+        got = self.send(self.open())
+        self.assertEqual("done", got["state"], got)
+        self.assertEqual(["Read", "Bash", "Skill"], [r[0] for r in self.lines("ran")])
+
+    def test_no_copy_no_turn(self):
+        self.play({"say": "x"})
+        sid = self.open()
+        closed = self.zone / "closed"
+        closed.mkdir()
+        closed.chmod(0)
+        got = self.send(sid)
+        closed.chmod(0o700)
+        self.assertEqual(("failed", turn_copy.NO_COPY), (got["state"], got["say"]))
+        self.assertEqual([], self.lines("calls"))
+
+
+class TestTheCopy(support.TurnsCase):
+    def test_what_a_turn_changed_is_kept_and_put_back_over_nothing(self):
+        z = self.zone
+        for name, text in (("held.md", "in git"), ("ignored.txt", "not in git"), ("same.md", "same"), ("sub/deep.md", "deep")):
+            (z / name).parent.mkdir(exist_ok=True)
+            (z / name).write_text(text)
+        (z / "link").symlink_to("held.md")
+        copy, held = turn_copy.before(self.remote, "ab" * 8, 1, z)
+        self.assertEqual(0o700, os.stat(str(copy)).st_mode & 0o777)
+        (z / "ignored.txt").unlink()
+        (z / "sub" / "deep.md").unlink()
+        (z / "sub").rmdir()
+        (z / "link").unlink()
+        (z / "held.md").write_text("changed")
+        (z / "new.md").write_text("new")
+        got = turn_copy.after(copy, held, z)
+        self.assertEqual((["new.md"], ["held.md"], ["ignored.txt", "link", "sub/deep.md"]), (got["new"], got["changed"], got["gone"]))
+        self.assertIn("3 files are gone: ignored.txt, link, sub/deep.md", turn_copy.said(got))
+        self.assertEqual({"held.md", "ignored.txt", "link", "sub/deep.md"}, {r[3] for r in turn_copy.files(self.remote)})
+        self.assertEqual("", turn_copy.back(self.remote, copy.name, "sub/deep.md"))
+        self.assertEqual("deep", (z / "sub" / "deep.md").read_text())
+        self.assertIn("is there now", turn_copy.back(self.remote, copy.name, "held.md"))
+        self.assertEqual("changed", (z / "held.md").read_text())
+        for bad in ("../x", "/etc/passwd", "none"):
+            self.assertTrue(turn_copy.back(self.remote, copy.name, bad))
+        turn_copy.tidy(self.remote, time.time() + turn_copy.KEEP + 60)
+        self.assertFalse(copy.exists())
+
+    def test_the_history_taken_away_can_come_back_and_nothing_changed_leaves_nothing(self):
+        copy, held = turn_copy.before(self.remote, "ab" * 8, 1, self.zone)
+        turn_copy.after(copy, held, self.zone)
+        self.assertFalse(copy.exists())
+        import shutil
+        copy, held = turn_copy.before(self.remote, "ab" * 8, 2, self.zone)
+        shutil.rmtree(str(self.zone / ".git"))
+        got = turn_copy.after(copy, held, self.zone)
+        self.assertTrue(got["history"])
+        self.assertTrue((copy / "zone" / ".git" / "HEAD").is_file())
+
+
+class FakeBot(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.got.append((self.path.rsplit("/", 1)[1], body))
+        out = json.dumps({"ok": True, "result": {"message_id": 100 + len(self.server.got)}}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+class TestTelegram(Asking):
+    """The question in Telegram and its answer, with a bot of this test's own on 127.0.0.1."""
+
+    def setUp(self):
+        super().setUp()
+        self.bot = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeBot)
+        self.bot.got = []
+        threading.Thread(target=self.bot.serve_forever, daemon=True).start()
+        self.addCleanup(self.bot.server_close)
+        self.addCleanup(self.bot.shutdown)
+        (self.home / "telegram.json").write_text(json.dumps({"chat_id": 77, "workspace": str(self.root), "api_base": "http://127.0.0.1:%d" % self.bot.server_port}))
+        import channel_state
+        channel_state.write(state="running", beat=time.time() + 600)
+        status = self.root / "System" / "status" / "telegram_delivery.py"         # the token comes from the Keychain: in this copy of the file, from the test
+        status.write_text(status.read_text().replace("def keychain_token(", "def keychain_token(*a):\n    return 'fake-token'\n\n\ndef real_keychain_token(", 1))
+        self.phone(True)
+
+    def phone(self, on):
+        lib = turn_tell._notices(self.root)
+        lib.set_phone(self.root, on)
+
+    def receiver(self):
+        import telegram_receiver as t
+        mods = t.load_modules(self.root)
+        r = t.Receiver(self.root, mods["telegram_delivery"].Bot("fake-token", "http://127.0.0.1:%d" % self.bot.server_port), 77, mods)
+        self.n = getattr(self, "n", 0)
+
+        def says(text, to, chat=77):
+            self.n += 1
+            update = {"update_id": self.n, "message": {"message_id": 1000 + self.n, "text": text, "date": 1, "chat": {"type": "private", "id": chat}, "from": {"id": chat},
+                                                       "reply_to_message": {"message_id": to} if to else None}}
+            with mock.patch.object(r.bot, "updates", lambda **k: [update]):
+                r.poll_once()
+            return self.bot.got[-1][1]["text"]
+        return says
+
+    def sent(self):
+        return [b for m, b in self.bot.got if m == "sendMessage"]
+
+    def test_the_message_holds_the_whole_action_and_a_reply_of_yes_releases_it_once(self):
+        sid, got = self.asks(self.RM)
+        self.assertIn("in Telegram", got["say"])
+        asked, = self.sent()
+        self.assertEqual(77, asked["chat_id"])
+        self.assertIn("\n\nrm notes/a.md\n\n", asked["text"])
+        self.assertNotIn("List the files", asked["text"])
+        mid = tr.approval(self.remote, sid, got["waiting"][0]["approval"])["message"]
+        says = self.receiver()
+        import hold
+        says("yes", mid, chat=78)                                   # another chat: not even read
+        self.assertTrue(self.note.exists())
+        says("yes", None)
+        self.assertEqual(hold.YES_OR_NO, says("yes please do", mid))
+        says("yes", mid + 50)
+        time.sleep(0.6)
+        self.assertTrue(self.note.exists())
+        self.assertIn("goes on", says("Yes.", mid))
+        self.over(sid)
+        self.assertFalse(self.note.exists())
+        self.assertEqual(hold.NOTHING_WAITS, says("yes", mid))
+        self.assertEqual(1, len([r for r in self.lines("ran")]))
+
+    def test_a_reply_of_no_and_a_yes_after_the_end(self):
+        sid, got = self.asks(self.RM)
+        a = tr.approval(self.remote, sid, got["waiting"][0]["approval"])
+        says = self.receiver()
+        self.assertIn("does not run", says("no", a["message"]))
+        self.over(sid)
+        self.assertEqual("That action is not waiting any more. Nothing was done.", says("yes", a["message"]))
+        self.assertTrue(self.note.exists())
+
+    def test_an_older_garrick_neither_runs_nor_lists_the_entry(self):
+        sid, got = self.asks(self.RM)
+        import importlib.util
+        import subprocess
+        src = subprocess.run(["git", "-C", str(support.support.REPO), "show", "v0.111.0:extras/status/hold.py"], capture_output=True, text=True)
+        if src.returncode:
+            self.skipTest("no tag in this clone")
+        old = self.home / "old_hold.py"
+        old.write_text(src.stdout)
+        spec = importlib.util.spec_from_file_location("old_hold", str(old))
+        hold = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hold)
+        entry, = [e for e in hold.load()["held"]]
+        self.assertEqual(([], [], None, None), (hold.pending(), hold.listing(), hold.by_message(entry["message_id"]), hold.cancelled_by_message(entry["message_id"])))
+        ran = []
+        self.assertEqual("That action is not waiting any more.", hold.run(entry["id"], self.root, lambda *a: ran.append(a)))
+        self.assertEqual("That action is not waiting any more.", hold.cancel(entry["id"]))
+        self.assertEqual([], ran)
+        self.assertNotIn("rm notes", json.dumps(entry))
+
+    def test_a_long_or_odd_one_stays_at_the_mac(self):
+        for command, words_ in (("echo " + "a" * 4000 + "; rm notes/a.md", "aaaa"), ("rm \u202enotes/a.md", "rm")):
+            before = len(self.sent())
+            sid, got = self.asks({"tool": "Bash", "input": {"command": command}})
+            asked, = self.sent()[before:]
+            self.assertIn("only the Mac can show whole", asked["text"])
+            self.assertNotIn(words_, asked["text"])
+            self.assertNotIn("in Telegram", got["say"])
+            a = tr.approval(self.remote, sid, got["waiting"][0]["approval"])
+            self.assertEqual((0, False), (a["message"], tr.answer(self.remote, sid, a["id"], True, "telegram", a["digest"], 0)[0]))
+            import hold
+            self.assertTrue(hold.approvals(self.root)[0]["exact"].endswith("notes/a.md"))
+            turns.cancel(self.s, sid)
+            self.assertTrue(self.note.exists())
+
+    def test_a_chat_kind_sends_no_message_and_with_the_switch_off_the_start_says_only_the_mac(self):
+        self.asks({"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}})
+        self.assertEqual([], self.sent())
+        self.assertIn(turn_tell.BOTH_SAY, turn_tell.before(self.root))
+        self.phone(False)
+        self.assertIn(turn_tell.ONLY_MAC_SAY, turn_tell.before(self.root))
+        self.assertIsNone(turn_tell.telegram(self.root))
+
+
+class TestNotices(Asking):
+    def test_a_notice_has_the_zone_and_nothing_of_the_action(self):
+        said = self.home / "said"
+        teller = self.home / "teller"
+        teller.write_text("#!/bin/sh\nprintf '%%s|%%s\\n' \"$1\" \"$2\" >> '%s'\n" % said)
+        teller.chmod(0o755)
+        os.environ["GARRICK_NOTIFY_CMD"] = str(teller)
+        with mock.patch.object(turn_tell, "KEPT", turn_tell.KEPT + ("GARRICK_NOTIFY_CMD",)):
+            sid, got = self.asks(self.RM)
+            turns.approve(self.s, sid, got["waiting"][0]["approval"], "no")
+            self.over(sid)
+        text = said.read_text()
+        self.assertIn("A session needs your yes", text)
+        self.assertIn("A session has finished", text)
+        self.assertIn("In Work.", text)
+        self.assertNotIn("notes", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

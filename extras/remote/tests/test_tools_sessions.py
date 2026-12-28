@@ -45,7 +45,7 @@ mine = home + "/.claude/sessions/%%d.json" %% os.getpid()
 json.dump({"pid": os.getpid(), "startedAt": int(time.time() * 1000) - (9000000 if how == "left-over" else 0), "bridgeSessionId": None if how == "no-control" else "session_0123456789abcdefABCD%%04d" %% (os.getpid() %% 10000)}, open(mine, "w"))
 if how != "stays":
     print("ready")
-while not os.path.exists(home + "/leave"):
+while os.path.isdir(home) and not os.path.exists(home + "/leave"):     # a test that is over takes the folder away: nothing is left waiting for a file in it
     time.sleep(0.05)
 ''' % sys.executable
 

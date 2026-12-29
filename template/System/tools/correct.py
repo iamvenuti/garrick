@@ -4,6 +4,7 @@
     python3 System/tools/correct.py --old OLD --new NEW               every live copy of OLD, listed; changes nothing
     python3 System/tools/correct.py --old OLD --new NEW --json        the same, for a program
     python3 System/tools/correct.py --old OLD --new NEW --apply [--why "..."] [--leave PATH ...] [--today YYYY-MM-DD]
+    python3 System/tools/correct.py --changed --old OLD --new NEW [--date YYYY-MM-DD] [--home PATH] [--apply]     "OLD changed to NEW"
 
 A value one session wrote, a later one reads as fact: an address, an account,
 a name, a share path. When it turns out wrong, correcting the one file in
@@ -71,6 +72,26 @@ when `hits` is None, and never edits a raw record. Each Hit has `path`,
 Applied has `changed`, `corrected`, `superseded`, `commits` as (repository, commit),
 `uncommitted` and `refused` as (path, reason), and `rebuilt`. A refusal is a
 ValueError with one line to say.
+
+**A value that changed** (`--changed`, #760) was right until a day, and is another since. A correction would mark the records that
+quoted it as wrong, and lose it. So:
+
+- The owner names the fact's **home** with `--home`: a hub, a thread note, or `System/context.md` or `names.md`, that holds OLD now.
+  Without one, or with one that does not hold it, the notes that could be the home are listed and nothing is changed. It is never
+  guessed, also when there is only one.
+- The home gets NEW, and one line under its `## Changed facts` heading, made when it is not there: `- NEW since 2026-03-01; OLD
+  until then`. One earlier value at most: the next change of the same fact replaces the line. git holds the older ones.
+- Every other live file is fixed as a correction fixes it, with no line. What is a record is left: a dated entry (a paragraph, a
+  heading, a list item or a table row that opens with a date, or a ticked action with its day) from before the day, and every
+  history file. A dated entry of the day itself, or one with a date that does not read, is listed for the owner. So is every other line
+  that holds a date in any form and any place, stands under a heading that holds one, or is a quotation: it may tell of a day gone by.
+- A wiki page (its `date:`, else `published:`, `updated:` or `created:`) from before the day is a record: not changed, not marked. One from after it is
+  fixed, and marked where the raw record it rests on is from after the day too, as a correction marks it. A page of the day itself,
+  or with no date that reads, is listed for the owner. A raw record is never edited.
+- The day is `--date`, else today. A day that has not come is refused: until then OLD is right.
+
+It previews first, and writes on `--apply`, with one commit and one walls check for each repository, as a correction does. A second
+run of the same change alters nothing. `check.py` warns about a line under `## Changed facts` that lost its date or gives one value twice.
 
 Exit codes: 0, also when nothing holds OLD; 1 for a refusal, or a commit a
 wall check refused; 2 when no workspace is found. Standard library only,
@@ -144,8 +165,25 @@ def spans(text: str, old: str, new: str) -> List[Tuple[int, int]]:
     """Where OLD stands in `text`, leaving out an OLD that is part of a NEW
     already there."""
     inside = [(m.start(), m.end()) for m in re.finditer(re.escape(new), text)] if new and old in new else []
+    inside += _earlier(text, old)
     return [(m.start(), m.end()) for m in pattern(old).finditer(text)
             if not any(a <= m.start() and m.end() <= b for a, b in inside)]
+
+
+def _earlier(text: str, old: str) -> List[Tuple[int, int]]:
+    """Where a line of `## Changed facts` keeps an earlier value that only has OLD as a part of it: that value was right in its day,
+    and is another value, so it is not OLD (#760)."""
+    out: List[Tuple[int, int]] = []
+    if FACTS.lower() not in text.lower():
+        return out
+    facts, at = fact_lines(text), 0
+    for i, line in enumerate(text.split("\n")):
+        fact = facts.get(i)
+        if fact and old != fact[2] and old in fact[2]:
+            start = at + len("- %s since %s; " % fact[:2])
+            out.append((start, start + len(fact[2])))
+        at += len(line) + 1
+    return out
 
 
 def replaced(text: str, old: str, new: str) -> str:
@@ -312,7 +350,7 @@ def superseded(text: str, new: str, why: str, today: str) -> str:
     """The page with `superseded:` in its frontmatter, unless it has one, and a
     line at its end saying its record holds a value corrected since. The wrong
     value is not repeated: the raw record keeps it, and git."""
-    reason = "Corrected %s: the raw record holds a value corrected since; the right one is %s.%s" % (
+    reason = "Corrected %s: the raw record still has the old value; the right one is %s.%s" % (
         today, new, " " + why.strip() if why.strip() else "")
     line = "**Superseded, %s.** The raw record behind this page holds a value corrected since: the right one is %s.%s" % (
         _day(today), new, " " + why.strip() if why.strip() else "")
@@ -439,7 +477,6 @@ def apply(root, old: str, new: str, hits: Optional[List[Hit]] = None, why: str =
     done = Applied()
     touched: Dict[Path, Optional[Path]] = {}
     before: Dict[Path, str] = {}                         # what a refused repository's files are put back to
-    made: set = set()                                    # what this correction made, which was not there before
     pages: List[Path] = []
     for hit in hits:
         if hit.kind == "raw":
@@ -470,6 +507,16 @@ def apply(root, old: str, new: str, hits: Optional[List[Hit]] = None, why: str =
             (done.corrected if own else done.superseded).append(_rel(root, page))
             if _rel(root, page) not in done.changed:
                 done.changed.append(_rel(root, page))
+    message = 'Correct "%s" to "%s"' % (old, new) + ("\n\n" + why.strip() if why.strip() else "")
+    return _finish(root, touched, before, done, message, commit, rebuild, verify)
+
+
+def _finish(root: Path, touched: Dict[Path, Optional[Path]], before: Dict[Path, str], done: Applied, message: str, commit: bool, rebuild: bool,
+            verify: Callable[[Path, List[str]], str]) -> Applied:
+    """What follows the writing of the files in `touched` (file, its repository): the Meetings index rebuilt where a page of it
+    changed, then one commit for each repository, each after its own walls check; a refusal puts that repository's files back to
+    what `before` holds."""
+    made: set = set()                                    # what this correction made, which was not there before
     if not touched:
         return done
     meetings = root / "Wikis" / "Meetings" / "wiki"
@@ -495,7 +542,6 @@ def apply(root, old: str, new: str, hits: Optional[List[Hit]] = None, why: str =
                 done.uncommitted.append((_rel(root, path), "in no repository, so changed and not committed"))
             else:
                 groups.setdefault(repo, []).append(path)
-        message = 'Correct "%s" to "%s"' % (old, new) + ("\n\n" + why.strip() if why.strip() else "")
         for repo, files in sorted(groups.items()):
             ok, said = _commit(repo, sorted(files), message, verify)
             if ok:
@@ -514,6 +560,491 @@ def apply(root, old: str, new: str, hits: Optional[List[Hit]] = None, why: str =
                             done.corrected = [c for c in done.corrected if c != rel_f]
                             done.superseded = [c for c in done.superseded if c != rel_f]
     return done
+
+
+# --------------------------------------------------------------------------- a value that changed (#760)
+
+HOMES = ("hub", "thread", "context")                     # the notes that may be a fact's home
+FACTS = "Changed facts"
+FACTS_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+%s[ \t]*:?[ \t]*#*[ \t]*$" % FACTS, re.I)    # as a hand may write it, so it is never doubled
+FACT_RE = re.compile(r"^- (.+?) since (\d{4}-\d{2}-\d{2}); (.+) until then$")
+_LEVEL_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)$")
+_RULE_RE = re.compile(r"^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$")
+_FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d{1,3}[.)])[ \t]+(?:\[(.)\][ \t]+)?(.*)$")
+_DONE_RE = re.compile(r"✅[ \t]*(\S*)")
+_STATE_RE = re.compile(r"^State of play[ \t]*$", re.I)
+_NUMBER = {name.lower()[:n]: i + 1 for i, name in enumerate(MONTHS) for n in (3, len(name))}
+_NUMBER["sept"] = 9
+_WEEKDAY = r"(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?,?[ \t]+)?"
+_WORD = r"([^\W\d_]{3,})\.?"
+# What a line may open with and count as dated, and how each is read. A form with no reader is a date nobody can place.
+_DATES = [(re.compile(form, re.I), read) for form, read in (
+    (r"(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)", lambda g: (g[0], g[1], g[2], g[2])),
+    (r"(\d{4})-(\d{2})(?![\d-])", lambda g: (g[0], g[1], None, None)),
+    (_WEEKDAY + r"(\d{1,2})(?:st|nd|rd|th)?(?:[ \t]*[-–][ \t]*(\d{1,2})(?:st|nd|rd|th)?)?[ \t]+" + _WORD + r",?[ \t]+(\d{4})(?!\d)",
+     lambda g: (g[3], g[2], g[0], g[1] or g[0])),
+    (_WEEKDAY + _WORD + r"[ \t]+(\d{1,2})(?:st|nd|rd|th)?,?[ \t]+(\d{4})(?!\d)", lambda g: (g[2], g[0], g[1], g[1])),
+    (r"(%s)[ \t]+(\d{4})(?!\d)" % "|".join(sorted(_NUMBER, key=len, reverse=True)), lambda g: (g[1], g[0], None, None)),
+    (r"\d{1,4}[./]\d{1,2}[./]\d{1,4}(?!\d)", None),
+)]
+UNREAD = "unread"                                        # a date that is there and cannot be read
+MAYBE = "maybe"                                          # under a smaller heading that follows a dated entry: its entry, or not
+_MONTHS = r"(?:%s)" % "|".join(sorted(_NUMBER, key=len, reverse=True))
+_TIME_RE = re.compile(r"(?<!\d)(?:%s)" % "|".join((
+    r"\d{4}-\d{1,2}(?:-\d{1,2})?(?!\d)",                                                      # 2026-11-02, 2026-11
+    r"\d{1,4}[./]\d{1,2}[./]\d{1,4}(?!\d)", r"\d{1,2}/\d{1,2}(?!\d)",                         # 2/11/2026, 2.11.26, 2/11
+    r"(?:19|20)?\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)",                         # 20261102, 261102
+    r"\d{1,2}(?:st|nd|rd|th)?[ \t-]{1,3}(?:of[ \t]{1,3})?%s\b" % _MONTHS,                     # 2 November, 2nd of Nov
+)) + r"|\b%s\.?[ \t-]{1,3}\d{1,4}(?!\d)|\bweek[ \t]{1,3}(?:of\b|\d)|\b[QH][1-4]\b" % _MONTHS, re.I)     # November 2, week of, Q4
+_YEAR_RE = re.compile(r"(?<![\w.,-])(?:19|20)\d{2}(?!\w)")
+LIVE, RECORD, ASK = "live", "record", "ask"
+
+
+def opening(text: str):
+    """The day or days a text opens with, as (first, last); UNREAD for a date nobody can place; None when it opens with none."""
+    text = text.lstrip(" \t*_[(")
+    for form, reader in _DATES:
+        m = form.match(text)
+        if not m:
+            continue
+        if reader is None:
+            return UNREAD
+        year, month, first, last = reader(m.groups())
+        try:
+            month = int(month) if month.isdigit() else _NUMBER[month.lower()]
+            if first is None:
+                after = datetime.date(int(year) + month // 12, month % 12 + 1, 1)
+                return datetime.date(int(year), month, 1), after - datetime.timedelta(days=1)
+            days = datetime.date(int(year), month, int(first)), datetime.date(int(year), month, int(last))
+        except (KeyError, ValueError, OverflowError):
+            return UNREAD
+        return days if days[0] <= days[1] else UNREAD
+    return None
+
+
+def verdict(when, day: datetime.date) -> str:
+    """LIVE for what is from after `day`, RECORD for what is from before it, ASK for that day itself and for a date that cannot be read."""
+    if when in (None, UNREAD, MAYBE):
+        return ASK
+    return RECORD if when[1] < day else LIVE if when[0] > day else ASK
+
+
+def holds_date(line: str, old: str = "", year: bool = True) -> bool:
+    """Whether a date stands anywhere in a line, in any form a hand writes it, with or without its year; with `year` a year alone too.
+    What stands in OLD itself is no date of the line."""
+    if old:
+        line = pattern(old).sub(" \u00b7 ", line)
+    return bool(_TIME_RE.search(line) or (year and _YEAR_RE.search(line)))
+
+
+def told_then(text: str, old: str, title: bool = True) -> Dict[int, str]:
+    """{line index: why} for each line that may tell of a day, though it does not open with it: a quotation, a line with a date in it, and
+    what stands under a heading with one. The change never rewrites such a line; the owner decides. Without
+    `title` the first-level heading is left out: a wiki page's own date already says what day the whole page is from."""
+    out: Dict[int, str] = {}
+    lines, fence, dated = text.split("\n"), "", []        # dated: the levels of the headings above that hold a date
+    for i in range(len(lines)):
+        line = lines[i]
+        mark = _FENCE_RE.match(line)
+        if fence:
+            fence = "" if mark and mark.group(1) == fence else fence
+        elif mark:
+            fence = mark.group(1)
+        else:
+            head = _LEVEL_RE.match(line)
+            if head:
+                level = len(head.group(1))
+                dated = [n for n in dated if n < level]
+                if (title or level > 1) and holds_date(line, old, year=level > 1):
+                    dated.append(level)
+        if line.lstrip().startswith(">"):
+            out[i] = "a quotation"
+        elif holds_date(line, old):
+            out[i] = "a line that holds a date"
+        elif dated:
+            out[i] = "under a heading that holds a date"
+    return out
+
+
+def _body(lines: List[str]) -> int:
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].rstrip() in ("---", "..."):
+                return i + 1
+    return 0
+
+
+def dated_lines(text: str) -> List[object]:
+    """For each line, what `opening` gives for the dated entry it stands in, or None. An entry opens with its date: a heading, down to
+    the next of its level; a paragraph in bold, down to the next one, a heading or a rule, as history.py reads them (under State of
+    play a smaller heading stays inside, and elsewhere what is under it is MAYBE of the entry); a plain paragraph; a list item with what is indented under it; a table row by its first cell.
+    A ticked action is an entry of the day it was done."""
+    lines = [l.rstrip("\r") for l in text.split("\n")]
+    out: List[object] = [None] * len(lines)
+    heading = item = entry = plain = None                # heading: (level, days); item: (indent, days)
+    above = under = 0                                    # the level of the last heading, and of the one the entry stands under
+    state = below = False
+    fence, fresh = "", True
+    for i in range(_body(lines), len(lines)):
+        line = lines[i]
+        row = None
+        mark = _FENCE_RE.match(line)
+        if fence:
+            if mark and mark.group(1) == fence:
+                fence = ""
+        elif mark:
+            fence = mark.group(1)
+        elif not line.strip():
+            plain, fresh = None, True
+        elif _LEVEL_RE.match(line):
+            level, words = len(_LEVEL_RE.match(line).group(1)), _LEVEL_RE.match(line).group(2)
+            if heading and level <= heading[0]:
+                heading = None
+            if level <= 2 or not (state and below) and level <= under:
+                entry = None
+            elif entry and not (state and below):
+                entry = MAYBE
+            above = level
+            if level <= 2:
+                state, below = bool(level == 2 and _STATE_RE.match(words)), False
+            when = opening(words)
+            if when:
+                heading, entry = (level, when), None
+            item, plain, fresh = None, None, True
+        elif _RULE_RE.match(line):
+            entry, item, plain, below, fresh = None, None, None, True, True
+        else:
+            listed = _ITEM_RE.match(line)
+            indent = len(line) - len(line.lstrip(" \t"))
+            if item and indent <= item[0]:
+                item = None
+            if listed:
+                when = opening(listed.group(3))
+                if when is None and (listed.group(2) or "") in ("x", "X"):
+                    done = _DONE_RE.search(line)
+                    when = (opening(done.group(1)) if done else None) or UNREAD
+                if when:
+                    item = (indent, when)
+            elif line.lstrip().startswith("|"):
+                row = opening(line.lstrip()[1:])
+            elif fresh and indent < 4:
+                when = opening(line)
+                if when and line.lstrip().startswith(("**", "__")):
+                    entry, under = when, above
+                else:
+                    plain = when
+            fresh = False
+        out[i] = row or (item and item[1]) or plain or entry or (heading and heading[1]) or None
+    return out
+
+
+def fact_lines(text: str) -> Dict[int, Optional[Tuple[str, str, str]]]:
+    """{line index: (value, day, earlier value)} for each list line under `## Changed facts`, None for one that is not in that form."""
+    out: Dict[int, Optional[Tuple[str, str, str]]] = {}
+    inside, fence = 0, ""                                # inside: the level of the heading it stands under
+    lines = text.split("\n")
+    for i in range(_body(lines), len(lines)):
+        line = lines[i].rstrip()
+        mark = _FENCE_RE.match(line)
+        if fence:
+            fence = "" if mark and mark.group(1) == fence else fence
+        elif mark:
+            fence = mark.group(1)
+        elif _LEVEL_RE.match(line):
+            level = len(_LEVEL_RE.match(line).group(1))
+            inside = level if FACTS_RE.match(line) else inside if inside and level > inside else 0
+        elif inside and _ITEM_RE.match(line):
+            m = FACT_RE.match(line) if line.endswith(" until then") else None      # asked first, so that the match is one pass
+            try:
+                out[i] = m.groups() if m and datetime.date.fromisoformat(m.group(2)) else None
+            except ValueError:
+                out[i] = None
+    return out
+
+
+def broken_facts(text: str) -> Dict[int, str]:
+    """{line number: "date" or "same"} for the lines under `## Changed facts` that give two values and no date that reads between them, or
+    one value twice (check.py). Each line is read once from end to end, however long it is."""
+    if FACTS.lower() not in text.lower():
+        return {}
+    lines, out = text.split("\n"), {}
+    for i, fact in sorted(fact_lines(text).items()):
+        if fact:
+            if fact[0] == fact[2]:
+                out[i + 1] = "same"
+        elif ";" in lines[i]:
+            since = re.search(r"\bsince\b", lines[i])
+            if lines[i].rstrip(". \t\r").endswith("until then") or (since and ";" in lines[i][since.end():]):
+                out[i + 1] = "date"
+    return out
+
+
+def page_days(text: str):
+    """The day a wiki page is from: its `date:`, else the day its source was published, else its `updated:`, else its `created:`."""
+    fm = parse_frontmatter_text(text)
+    for key in ("date", "published", "updated", "created"):
+        if fm.get(key):
+            value = str(fm[key]).strip()
+            if re.match(r"\d{4}$", value):
+                return datetime.date(int(value), 1, 1), datetime.date(int(value), 12, 31)
+            return opening(value) or UNREAD
+    return None
+
+
+def raw_days(raw: Path, page: str):
+    """The day a raw record is from: the date its file name carries, YYMMDD first or YYYY-MM-DD, else its page's."""
+    for form, century in ((r"(\d{4})-(\d{2})-(\d{2})(?!\d)", 0), (r"(\d{2})(\d{2})(\d{2})(?!\d)", 2000)):
+        m = re.search(r"(?<!\d)" + form, raw.name) if not century else re.match(form, raw.name)
+        if m:
+            try:
+                d = datetime.date(century + int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                return d, d
+            except ValueError:
+                return UNREAD
+    return page_days(page)
+
+
+@dataclass
+class Change:
+    """What `--changed` would do. `edits` is every file it writes, whole; the lists are (kind, path, line number, text, why)."""
+    old: str
+    new: str
+    day: datetime.date
+    home: Optional[Path] = None
+    why_no_home: str = ""
+    line: str = ""
+    candidates: List[Hit] = field(default_factory=list)
+    changes: List[Tuple[str, Path, int, str, str]] = field(default_factory=list)
+    records: List[Tuple[str, Path, int, str, str]] = field(default_factory=list)
+    asks: List[Tuple[str, Path, int, str, str]] = field(default_factory=list)
+    edits: Dict[Path, Tuple[str, str]] = field(default_factory=dict)          # file: (as read, as it will be)
+    corrected: List[Path] = field(default_factory=list)
+    superseded: List[Path] = field(default_factory=list)
+    repos: Dict[Path, Optional[Path]] = field(default_factory=dict)
+
+
+def _with_fact(text: str, line: str, at: Optional[int]) -> str:
+    """The home with the fact's line: in place of line `at`, else last under `## Changed facts`, which is made at the end if missing."""
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(eol)
+    if at is not None:
+        lines[at] = line
+        return eol.join(lines)
+    facts = fact_lines(eol.join(lines))
+    if facts:
+        lines.insert(max(facts) + 1, line)
+        return eol.join(lines)
+    fenced = ""
+    for i in range(_body(lines), len(lines)):
+        mark = _FENCE_RE.match(lines[i])
+        if mark:
+            fenced = "" if fenced == mark.group(1) else fenced or mark.group(1)
+        elif not fenced and FACTS_RE.match(lines[i]):
+            lines[i + 1:i + 1] = ["", line] + ([""] if i + 1 < len(lines) and lines[i + 1].strip() else [])
+            return eol.join(lines)
+    return text.rstrip("\r\n") + eol + eol + "## " + FACTS + eol + eol + line + eol
+
+
+def plan_change(root, old: str, new: str, date: Optional[str] = None, home: Optional[str] = None, why: str = "",
+                today: Optional[str] = None, leave: Iterable[str] = (), memory: Optional[List[Path]] = None) -> Change:
+    """What "OLD changed to NEW" would do, with nothing written. A ValueError says why it cannot be done at all."""
+    root = Path(root).resolve()
+    old, new = (old or "").strip(), (new or "").strip()
+    if not old or not new:
+        raise ValueError("Say both values: --old, what it was, and --new, what it is now.")
+    if old == new:
+        raise ValueError("The old value and the new one are the same; nothing changed.")
+    if len(old.splitlines()) > 1 or len(new.splitlines()) > 1:
+        raise ValueError("A value that changed is kept in one line, so neither value may hold a line break.")
+    try:
+        now = datetime.date.fromisoformat(today) if today else datetime.date.today()
+        day = datetime.date.fromisoformat(date) if date else None
+    except ValueError:
+        raise ValueError('"%s" is not a date (YYYY-MM-DD).' % (date or today))
+    if now > datetime.date.today():
+        raise ValueError("%s has not come yet, so it cannot be today." % now)
+    if day and day > now:
+        raise ValueError('%s has not come yet. Until then "%s" is right, so nothing is changed. Run this again on that day.' % (day, old))
+    left = {(root / Path(p).expanduser()).resolve() for p in leave}
+    hits = [h for h in find_hits(root, old, new, memory) if h.path.resolve() not in left]
+    at_home = (root / Path(home).expanduser()).resolve() if home else None
+    texts = {h.path: _read(h.path) or "" for h in hits}
+    facts = {h.path: fact_lines(texts[h.path]) for h in hits if h.kind in HOMES}
+    if day is None:                                      # the same change again, on a later day: the day it already has
+        for h in hits:
+            for fact in facts.get(h.path, {}).values():
+                if h.path.resolve() == at_home and fact and (fact[0], fact[2]) == (new, old):
+                    day = datetime.date.fromisoformat(fact[1])
+    plan = Change(old, new, day or now)
+    index = root / "Wikis" / "Meetings" / "wiki" / "index.md" if root.joinpath(*INGEST).is_file() else None
+    fixes: Dict[Path, set] = {}                          # file: the lines whose OLD is replaced
+    for h in hits:
+        text = texts[h.path]
+        if h.kind == "raw":
+            plan.records += [(h.kind, h.path, n, t, "a raw record, never edited") for n, t in h.lines]
+            continue
+        plan.repos[h.path] = h.repo
+        entries, then = dated_lines(text), told_then(text, old, title=h.kind != "wiki")
+        whole = page_days(text) if h.kind == "wiki" else None
+        for n, t in h.lines:
+            when, said = entries[n - 1], LIVE
+            reason = ""
+            if "\ufffd" in text:
+                said, reason = ASK, "the file holds bytes that are not text"
+            elif h.kind == "history":
+                said, reason = RECORD, "a history file"
+            elif h.path == index:
+                said, reason = RECORD, "rebuilt from the pages"
+            elif n - 1 in facts.get(h.path, {}):
+                fact = facts[h.path][n - 1]
+                if fact and fact[0] == old:
+                    if h.path.resolve() == at_home:
+                        continue                         # this fact's own line, which the change replaces
+                    said, reason = ASK, "a line of changed facts gives this value, so this note may be the home"
+                elif fact:
+                    said, reason = RECORD, "the line of a changed fact"
+                else:
+                    said, reason = ASK, "a line under %s that cannot be read" % FACTS
+            else:
+                if h.kind == "wiki" and (whole or not when):
+                    said = verdict(whole, plan.day)
+                    reason = {RECORD: "a page from before that day", LIVE: "", ASK: "a page with no date that can be read" if whole in (None, UNREAD)
+                              else "a page from that day itself"}[said]
+                if when and said == LIVE:
+                    said = verdict(when, plan.day)
+                    reason = {RECORD: "an entry from before that day", LIVE: "", ASK: "an entry with a date that cannot be read" if when == UNREAD
+                              else "it may belong to the dated entry above it" if when == MAYBE else "an entry from that day itself"}[said]
+                if said == LIVE and n - 1 in then:
+                    said, reason = ASK, then[n - 1]
+            if said == LIVE:
+                fixes.setdefault(h.path, set()).add(n)
+                plan.changes.append((h.kind, h.path, n, t, ""))
+            else:
+                (plan.records if said == RECORD else plan.asks).append((h.kind, h.path, n, t, reason))
+    for h in hits:
+        if h.kind in HOMES and (h.path in fixes or any(f and (f[0] == old or (f[0], f[2]) == (new, old)) for f in facts[h.path].values())):
+            plan.candidates.append(h)
+    found = next((h for h in plan.candidates if h.path.resolve() == at_home), None)
+    if found is None:
+        plan.why_no_home = ("no home was named" if at_home is None else
+                            '%s is not a hub, a thread note, or a file of System that holds "%s" as it stands now' % (_rel(root, at_home), old)
+                            + (". What it holds there is for you to decide first" if any(p.resolve() == at_home for _, p, _, _, _ in plan.asks) else ""))
+        return plan
+    plan.home = found.path
+    plan.line = "- %s since %s; %s until then" % (new, plan.day, old)
+    read_back = FACT_RE.match(plan.line)
+    if not read_back or read_back.groups() != (new, plan.day.isoformat(), old):
+        raise ValueError("One of the values reads like the dated line itself, so that line could not be read back. Nothing was changed.")
+    own = {i: f for i, f in facts[found.path].items() if f and (f[0] == old or (f[0], f[2]) == (new, old))}
+    if len(own) > 1:
+        raise ValueError("%s has more than one line of changed facts for this value. Keep the right one, then run this again." % _rel(root, found.path))
+    for fact in own.values():
+        if fact[0] == old and datetime.date.fromisoformat(fact[1]) > plan.day:
+            raise ValueError('%s says "%s" only since %s, which is after %s. Say the right day with --date.' % (_rel(root, found.path), old, fact[1], plan.day))
+
+    def fixed(path: Path, text: str) -> str:
+        out, at = [], 0
+        for a, b in spans(text, old, new):
+            if text.count("\n", 0, a) + 1 in fixes.get(path, ()):
+                out += [text[at:a], new]
+                at = b
+        return "".join(out) + text[at:]
+
+    for path in fixes:
+        plan.edits[path] = (texts[path], fixed(path, texts[path]))
+    before, after = plan.edits.get(found.path, (texts[found.path],) * 2)
+    after = _with_fact(after, plan.line, next(iter(own), None))
+    if after != before:
+        plan.edits[found.path] = (before, after)
+    asked = {path for _, path, _, _, _ in plan.asks}
+    for h in hits:                                       # the pages that rest on a raw record from after that day
+        for page in h.pages if h.kind == "raw" else ():
+            text = _read(page)
+            if text is None or "\ufffd" in text or page in asked or page.resolve() in left:
+                continue
+            if verdict(raw_days(h.path, text), plan.day) != LIVE or verdict(page_days(text), plan.day) != LIVE:
+                continue
+            was, now_is = plan.edits.get(page, (text, text))
+            mine = was != now_is or _corrected_for(text, new)
+            marked = (corrected if mine else superseded)(now_is, new, why, now.isoformat())
+            if marked != now_is:
+                plan.edits[page] = (was, marked)
+                plan.repos.setdefault(page, repo_of(page))
+                (plan.corrected if mine else plan.superseded).append(page)
+    return plan
+
+
+def apply_change(root, plan: Change, why: str = "", commit: bool = True, rebuild: bool = True,
+                 verify: Optional[Callable[[Path, List[str]], str]] = None) -> Applied:
+    """Write what `plan_change` found, and commit once for each repository, as `apply` does. Without a home nothing is written."""
+    root = Path(root).resolve()
+    if plan.home is None:
+        raise ValueError("Nothing was changed: %s. Name the note that is the home of this fact with --home." % plan.why_no_home)
+    verify = verify or (lambda repo, paths: walls_refusal(root, repo, paths))
+    done = Applied()
+    touched: Dict[Path, Optional[Path]] = {}
+    before: Dict[Path, str] = {}
+    for path, (was, _) in plan.edits.items():
+        if _read(path) != was:
+            raise ValueError("%s was changed by another session a moment ago, so nothing was written. Run this again." % _rel(root, path))
+    for path, (was, text) in plan.edits.items():
+        before[path] = was
+        path.write_bytes(text.encode("utf-8"))
+        touched[path] = plan.repos.get(path)
+        done.changed.append(_rel(root, path))
+    done.corrected = [_rel(root, p) for p in plan.corrected]
+    done.superseded = [_rel(root, p) for p in plan.superseded]
+    message = 'Change "%s" to "%s", since %s' % (plan.old, plan.new, plan.day) + ("\n\n" + why.strip() if why.strip() else "")
+    return _finish(root, touched, before, done, message, commit, rebuild, verify)
+
+
+NOT_READ = ("Not looked at: working notes, and what is in Sources, Deliverables and the inboxes. A document there may still hold the old "
+            "value.")
+
+
+def change_json(root: Path, plan: Change) -> dict:
+    rows = lambda found: [{"kind": k, "path": _rel(root, p), "line": n, "text": t, "why": w} for k, p, n, t, w in found]
+    return {"old": plan.old, "new": plan.new, "date": plan.day.isoformat(), "home": _rel(root, plan.home) if plan.home else None,
+            "whyNoHome": plan.why_no_home, "line": plan.line, "candidates": listing(plan.candidates, root), "changes": rows(plan.changes),
+            "records": rows(plan.records), "asks": rows(plan.asks), "files": [_rel(root, p) for p in plan.edits], "notLookedAt": NOT_READ}
+
+
+def change_report(root: Path, plan: Change) -> str:
+    out: List[str] = []
+
+    def rows(title: str, found: List[Tuple[str, Path, int, str, str]]) -> None:
+        if found:
+            out.extend(["", title])
+            out.extend("%s\t%s:%d: %s%s" % (k, _rel(root, p), n, t[:160], " (%s)" % w if w else "") for k, p, n, t, w in found)
+
+    if plan.home is None:
+        out.append("Nothing was changed: %s." % plan.why_no_home)
+        if plan.candidates:
+            out.append('These notes hold "%s" now, and one of them is the home of this fact:' % plan.old)
+            for h in plan.candidates:
+                out.append("%s\t%s" % (h.kind, _rel(root, h.path)))
+                out += ["\t%d: %s" % (n, t[:160]) for n, t in h.lines]
+            out.append("Garrick does not choose the home, also when there is only one. Run this again with --home and the path of the right one.")
+        else:
+            out.append('No hub, thread note or file of System holds "%s" as it stands now, so this fact has no home yet.' % plan.old)
+        return "\n".join(out)
+    out.append('"%s" changed to "%s" on %s.' % (plan.old, plan.new, plan.day))
+    out.append("Home: %s, with the line under %s:" % (_rel(root, plan.home), FACTS))
+    out.append("\t" + plan.line)
+    rows('Would change to "%s":' % plan.new, plan.changes)
+    rows("Records, left as they are:", plan.records)
+    rows("For you to decide, not changed:", plan.asks)
+    marks = plan.corrected + plan.superseded
+    if marks:
+        out += ["", "Marked, because a record from after that day still holds the old value: %s." % ", ".join(_rel(root, p) for p in marks)]
+    out += ["", NOT_READ, ""]
+    if plan.edits:
+        out.append("%d file%s would change. On a yes, run again with --apply: one commit per repository." % (
+            len(plan.edits), "" if len(plan.edits) == 1 else "s"))
+    else:
+        out.append("This change is already made; nothing to write.")
+    return "\n".join(out)
 
 
 # --------------------------------------------------------------------------- saying it
@@ -559,13 +1090,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--leave", action="append", default=[], metavar="PATH", help="a file to leave as it is")
     ap.add_argument("--today", help="YYYY-MM-DD to stamp instead of today")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--changed", action="store_true", help="OLD was right until a day and NEW is since: the records from before it stay")
+    ap.add_argument("--date", metavar="YYYY-MM-DD", help="with --changed: the day NEW began (default: today)")
+    ap.add_argument("--home", metavar="PATH", help="with --changed: the note that is the home of the fact, and keeps the earlier value")
     a = ap.parse_args(argv)
+    if not a.changed and (a.date or a.home):
+        ap.error("--date and --home go with --changed")
     try:
         root = Path(a.root).expanduser().resolve() if a.root else workspace_root(HERE)
     except FileNotFoundError:
         print("correct: not inside a Garrick workspace", file=sys.stderr)
         return 2
     try:
+        if a.changed:
+            plan = plan_change(root, a.old, a.new, a.date, a.home, a.why, a.today, a.leave)
+            said = change_json(root, plan)
+            if not a.apply:
+                print(json.dumps(said, indent=1) if a.json else change_report(root, plan))
+                return 0
+            if plan.home is None:
+                print(json.dumps(said, indent=1) if a.json else change_report(root, plan), file=sys.stdout if a.json else sys.stderr)
+                return 1
+            done = apply_change(root, plan, a.why)
+            return _said(a, done, said if a.json else None, root, plan)
         hits = find_hits(root, a.old, a.new)
         left = {(root / Path(p).expanduser()).resolve() for p in a.leave}
         hits = [h for h in hits if h.path.resolve() not in left]
@@ -577,17 +1124,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
+    return _said(a, done)
+
+
+def _said(a, done: Applied, plan_said: Optional[dict] = None, root: Optional[Path] = None, plan: Optional[Change] = None) -> int:
+    """What a run with --apply prints, and its exit code: a correction's, or with `plan` a change's."""
     if a.json:
-        print(json.dumps({"old": a.old, "new": a.new, "changed": done.changed, "corrected": done.corrected, "superseded": done.superseded,
+        print(json.dumps({**(plan_said or {}), "old": a.old, "new": a.new, "changed": done.changed, "corrected": done.corrected, "superseded": done.superseded,
                           "commits": done.commits, "uncommitted": done.uncommitted, "refused": done.refused,
                           "rebuilt": done.rebuilt}, indent=1))
     else:
         if not done.changed and done.refused:
-            print("Nothing changed: the walls check refused the correction, and it was put back.")
+            print("Nothing changed: the walls check refused the %s, and it was put back." % ("change" if plan else "correction"))
+        elif not done.changed and plan:
+            print("This change is already made; nothing changed.")
         elif not done.changed:
             print('Nothing live holds "%s"; nothing changed.' % a.old)
         else:
-            print("Corrected %d file%s." % (len(done.changed), "" if len(done.changed) == 1 else "s"))
+            print("%s %d file%s." % ("Changed" if plan else "Corrected", len(done.changed), "" if len(done.changed) == 1 else "s"))
         for repo, commit in done.commits:
             print("Committed in %s: %s" % (repo, commit))
         for path, why in done.uncommitted:
@@ -598,6 +1152,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("Marked corrected: %s" % page)
         for page in done.superseded:
             print("Marked superseded: %s" % page)
+        for kind, path, n, text, reason in plan.asks if plan else ():
+            print("For you to decide, not changed: %s:%d: %s (%s)" % (_rel(root, path), n, text[:160], reason))
     return 1 if done.refused else 0
 
 

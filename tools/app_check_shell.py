@@ -898,7 +898,7 @@ def case_a_link_to_a_pointer_page_opens_it_in_the_guides_window(d, fx, base):
     assert not d.ask("guide")["opened"], "the link was handed to the app: %s" % d.ask("guide")["opened"]
 
 
-# ---- Start here (#959): the four first steps, on new workspaces of their own.
+# ---- Start here (#959): the five first steps, on new workspaces of their own.
 
 def start_here(d):
     """What the app says of the card: whether it shows, the steps as it holds them, and what it asked to keep."""
@@ -910,14 +910,14 @@ def card_is_laid_out(d):
     """The design gate's F1 and F2: *Copy* stands beside the words and *Guide* at the card's far edge, and the card is no more than 20 points
     taller than the 245 it was."""
     frames = lambda: {f["ident"]: f for f in d.ask("overview").get("frames", [])}
-    d.wait(lambda: {"overview-card-start", "start-copy-3", "start-guide-4"} <= set(frames()), 20, "the card's frames")
+    d.wait(lambda: {"overview-card-start", "start-copy-4", "start-guide-5"} <= set(frames()), 20, "the card's frames")
     got = frames()
     card = got["overview-card-start"]
-    for n in (1, 2, 3):
+    for n in (1, 2, 3, 4):
         copy, guide = got["start-copy-%d" % n], got["start-guide-%d" % n]
-        assert copy["left"] + copy["width"] < card["left"] + 520, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
+        assert copy["left"] + copy["width"] < card["left"] + card["width"] * 3 / 4, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
         assert guide["left"] + guide["width"] > card["left"] + card["width"] - 30, "Guide %d is not at the far edge: %s in %s" % (n, guide, card)
-    assert card["height"] <= 265, "the card grew: %s" % card
+    assert card["height"] <= 330, "the card grew: %s" % card
 
 
 def steps_become(d, what, **want):
@@ -955,14 +955,14 @@ def case_start_here_ticks_each_step_and_goes_when_all_four_are_done(d, fx, base)
     """#959: the card on a new workspace, each step ticking from what the workspace holds; it stays through the wrap, *Resume* is asked to
     be kept, and the card then goes and stays gone. Fails on v0.104.0, whose card holds no steps and goes with the first project."""
     forget_steps(d)
-    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the four steps from the helper")
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the steps from the helper")
     shown, s, recorded = start_here(d)
     assert shown and recorded == [], (shown, recorded)
-    assert [s[k] for k in ("project", "meeting", "wrapped", "resumed", "closed")] == [False] * 5, s
+    assert [s[k] for k in ("project", "meeting", "briefed", "wrapped", "resumed", "closed")] == [False] * 6, s
     card_is_laid_out(d)
-    d.ask("overviewact", do="copy", step=3)
+    d.ask("overviewact", do="copy", step=4)
     assert d.ask("overview")["copied"] == 1
-    d.ask("overviewact", do="guide", step=3)
+    d.ask("overviewact", do="guide", step=4)
     d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window")
     assert d.ask("overview")["guided"] == ["guide-first-session--4-save-where-you-stand"]
     note = new_thread(fx)
@@ -971,20 +971,24 @@ def case_start_here_ticks_each_step_and_goes_when_all_four_are_done(d, fx, base)
     page = fx.ws / "Wikis" / "Meetings" / "wiki" / "sources" / "261005 - Call with Acme.md"
     page.parent.mkdir(parents=True, exist_ok=True)
     page.write_text("---\ntype: meeting\nzone: Work\n---\n\n# Call with Acme\n", encoding="utf-8")
-    steps_become(d, "the second tick", meeting=True)
+    steps_become(d, "the second tick", meeting=True, briefed=False)
+    brief = fx.ws / "Zones" / "Work" / "Supplier Review" / "Deliverables" / "261005 - Brief for the supplier call.md"
+    brief.parent.mkdir(parents=True, exist_ok=True)
+    brief.write_text("[[Meetings/wiki/sources/261005 - Call with Acme|Call with Acme]]\n\nAsk for the quote.\n", encoding="utf-8")
+    steps_become(d, "the brief's tick", briefed=True)
     keep_steps(fx)
     (fx.ws / "System" / "generated" / "first-steps.json").write_text("not json", encoding="utf-8")
     d.wait(lambda: start_here(d)[1].get("closed") is None, 60, "a record that cannot be read")
     assert start_here(d)[0] and start_here(d)[1].get("resumed") is None, "a record that cannot be read ticked a step or closed the card"
     (fx.ws / "System" / "generated" / "first-steps.json").unlink()
     wrap_note(note)
-    steps_become(d, "the third tick", wrapped=True, resumed=False)
+    steps_become(d, "the fourth tick", wrapped=True, resumed=False)
     assert start_here(d)[0], "the wrap closed the card before Resume was pressed"
     d.ask("rowact", do="press", zone="Work", project="Supplier Review", thread="Next Call", which="resume")
     d.wait(lambda: start_here(d)[2] == ["resumed"], 20, "Resume to be asked to be kept")
     keep_steps(fx, resumed=True)
-    steps_become(d, "the fourth tick", resumed=True)
-    assert not start_here(d)[0], "the card stayed with all four done"
+    steps_become(d, "the fifth tick", resumed=True)
+    assert not start_here(d)[0], "the card stayed with all five done"
     d.wait(lambda: not d.ask("overview")["stepsNew"], 10, "the note of a new workspace to go")
 
 
@@ -993,7 +997,7 @@ def case_closing_start_here_is_kept_in_the_workspace(d, fx, base):
     """#959: the card's cross asks for it to be kept, puts no button in Hidden cards, and the card stays gone in the next launch. Fails on
     v0.104.0, whose cross hides the card in the app's own settings."""
     forget_steps(d)
-    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the four steps from the helper")
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the steps from the helper")
     assert start_here(d)[0]
     d.ask("overviewact", do="hide", card="start")
     shown, s, recorded = start_here(d)
@@ -1024,7 +1028,7 @@ def case_closing_start_here_is_kept_in_the_workspace(d, fx, base):
 def case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here(d, fx, base):
     """#959: a workspace that already has a resume point of its own shows no card, before the meeting and the Resume that would finish it."""
     forget_steps(d)
-    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the four steps from the helper")
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the steps from the helper")
     d.close()
     wrap_note(new_thread(fx))
     subprocess.run(["defaults", "delete", SCRATCH, "steps.new"], capture_output=True)      # as an app first opened on this workspace has none

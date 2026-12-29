@@ -161,7 +161,7 @@ class SkillTest(unittest.TestCase):
         cls.dispatcher = SKILL.read_text(encoding="utf-8")
         cls.head = cls.dispatcher.split("---", 2)[1]
         wrap_ref = (REFERENCE / "wrap.md").read_text(encoding="utf-8")
-        cls.wrap = wrap_ref[wrap_ref.index("## Wrap:"):wrap_ref.index("## Close for the day")]
+        cls.wrap = wrap_ref[wrap_ref.index("## Wrap:"):wrap_ref.index("## The wall check")]
         cls.back = (REFERENCE / "catch-up.md").read_text(encoding="utf-8").split("## Back:", 1)[1]
         cls.text = "\n".join(f.read_text(encoding="utf-8") for f in [SKILL] + sorted(REFERENCE.glob("*.md")))
 
@@ -184,7 +184,7 @@ class SkillTest(unittest.TestCase):
     def test_the_wrap_asks_nothing_before_it_makes_its_call(self):
         wrap = self.wrap
         self.assertIn("**Ask nothing.**", wrap)
-        self.assertLess(wrap.index("**Ask nothing.**"), wrap.index("python3 System/tools/wrap.py <<'EOF'"))
+        self.assertLess(wrap.index("**Ask nothing.**"), wrap.index("python3 System/tools/wrap.py < "))
         self.assertNotIn("Anything only in your head", wrap)
         self.assertNotIn("Ask the one question", wrap)
         self.assertNotIn("the answer to the question", wrap)

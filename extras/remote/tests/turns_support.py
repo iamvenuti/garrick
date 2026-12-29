@@ -155,7 +155,7 @@ class TurnsCase(support.ToolsCase):
         (self.home / "help").write_text(HELP)
         self.jobs = Path(self._tmp.name).resolve() / "logs" / "garrick-jobs"
         self.jobs.mkdir(parents=True)
-        env = {"HOME": str(self.home), "GARRICK_CLAUDE": str(exe), "GARRICK_REMOTE_TOKEN": "secret-token", "GARRICK_JOBS_DIR": str(self.jobs),
+        env = {"HOME": str(self.home), "GARRICK_CLAUDE": str(exe), "GARRICK_CODEX": str(self.home / "no-codex"), "GARRICK_REMOTE_TOKEN": "secret-token", "GARRICK_JOBS_DIR": str(self.jobs),
                "GARRICK_TELEGRAM_CONFIG": str(self.home / "telegram.json"), "GARRICK_NOTIFY_CMD": ""}
         p = mock.patch.dict(os.environ, env)
         p.start()

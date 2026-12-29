@@ -40,7 +40,7 @@ extension StatusApp {
 	// field, and never makes a second. Compact, it is the field and the last reply; it grows for
 	// an answer, a question back or a wall reset, and shows the whole exchange (#261).
 	@objc func showAsk(_ sender: Any? = nil) {
-		guard askOn() else { return }
+		guard askReady() else { return }
 		if askPanel == nil {
 			let width = max(CGFloat(defaults.double(forKey: kAskWidth)), askWidthLeast)
 			let p = AskPanel(contentRect: NSRect(x: 0, y: 0, width: defaults.object(forKey: kAskWidth) == nil ? askWidthDefault : width, height: 132),

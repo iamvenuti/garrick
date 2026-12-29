@@ -295,7 +295,7 @@ class CommandsTest(unittest.TestCase):
                       "folder", source)
         self.assertIn("which is refused while the row is not there", source)
         self.assertIn("is not a party tag in System/context.md", source)
-        self.assertIn("git add -- System/context.md", flat(route()))
+        self.assertIn("git -C . add -- System/context.md", flat(route()))
 
 
 class FirstSessionTest(unittest.TestCase):

@@ -67,37 +67,44 @@ struct OverviewLayout: Equatable {
 	}
 }
 
-// The four first steps (#959), as the helper's `work` document says them: each true, false, or nil where the workspace cannot be read, which shows no tick
+// The five first steps (#959), as the helper's `work` document says them: each true, false, or nil where the workspace cannot be read, which shows no tick
 // and closes nothing. `example` is the worked example's zone, whose rows count for no step.
 struct FirstSteps: Equatable {
-	var project, meeting, wrapped, resumed, closed: Bool?
+	var project, meeting, briefed, wrapped, resumed, closed: Bool?
 	var example = ""
 
 	init?(_ doc: Any?) {
 		guard let d = doc as? [String: Any] else { return nil }
 		func flag(_ k: String) -> Bool? { d[k] as? Bool }
-		project = flag("project"); meeting = flag("meeting"); wrapped = flag("wrapped"); resumed = flag("resumed"); closed = flag("closed")
+		project = flag("project"); meeting = flag("meeting"); briefed = flag("briefed"); wrapped = flag("wrapped"); resumed = flag("resumed"); closed = flag("closed")
 		example = d["example"] as? String ?? ""
 	}
 
-	var done: [Bool?] { [project, meeting, wrapped, resumed] }
+	var done: [Bool?] { [project, meeting, briefed, wrapped, resumed] }
 	var all: Bool { done.allSatisfy { $0 == true } }
 }
 
 // A step's one line: its title, the words to say (none where the step is a button of Garrick's own), what stands after them or instead of them, and its
 // place in the Guide. docs/first-session-in-detail.md says
-// the same words in *The four steps*; tests/test_first_steps.py holds them together.
+// the same words in *The five steps*; tests/test_first_steps.py holds them together.
 struct FirstStep {
 	let title: String, say: String?, line: String, guide: String
 }
 
 let firstSteps = [
-	FirstStep(title: "Ask for something you need", say: "help me prepare my next supplier call", line: "",
+	FirstStep(title: "Say what you need to prepare", say: "help me prepare my next supplier call with Northwind Paper, for Acme", line: "",
 	          guide: "guide-first-session--1-say-what-you-need-to-prepare"),
-	FirstStep(title: "Give Garrick one conversation", say: "file these as notes of my call", line: "with your notes", guide: "guide-first-session--2-give-it-one-conversation"),
+	FirstStep(title: "Give Garrick one conversation", say: "file these as notes of my call", line: "with your own notes; Copy takes this sentence with sample notes after it",
+	          guide: "guide-first-session--2-give-it-one-conversation"),
+	FirstStep(title: "Get a brief from Garrick", say: "prepare a brief for the supplier call and save it", line: "",
+	          guide: "guide-first-session--3-get-something-useful-back"),
 	FirstStep(title: "Save where you stand", say: "wrap it", line: "", guide: "guide-first-session--4-save-where-you-stand"),
 	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on the row of the work you saved.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
 ]
+
+// The invented supplier's call to paste in step 2; docs/first-session.md holds the same words.
+let firstNotes = "Call with Northwind Paper for Acme. They hold the price to March if Acme orders 40 pallets a quarter. "
+	+ "Delivery moves to Wednesdays. I owe Acme a comparison of both offers by Friday."
 
 final class OverviewModel: ObservableObject {
 	@Published var steps: FirstSteps?
@@ -158,7 +165,7 @@ final class OverviewModel: ObservableObject {
 		return s.closed != true && !s.all && (stepsNew || s.wrapped == false)
 	}
 
-	// *Settings* can bring a closed card back, until its four steps are done.
+	// *Settings* can bring a closed card back, until its five steps are done.
 	var canReturn: Bool { steps.map { $0.closed == true && !$0.all } ?? false }
 
 	func bringBack() {
@@ -188,7 +195,7 @@ final class OverviewModel: ObservableObject {
 		copied += 1
 		if !driving {
 			NSPasteboard.general.clearContents()
-			NSPasteboard.general.setString(words, forType: .string)
+			NSPasteboard.general.setString(step == 1 ? words + ":\n" + firstNotes : words, forType: .string)
 		}
 		onCopy()
 	}

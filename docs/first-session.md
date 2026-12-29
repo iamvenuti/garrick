@@ -1,28 +1,32 @@
 # Your first day
 
-Do these steps with one real piece of work. You don't have to set anything up first. The *Start here* card in the app shows four of these steps, and ticks each one for you.
+Try these five steps with an invented supplier: you look after Acme, and Northwind Paper supplies it. Or use real work. The *Start here* card in the app shows the same steps and ticks each one.
 
 ## 1. Say what you need to prepare
 
 Tell your assistant, in your own words:
 
-> Help me prepare my next supplier call.
+> Help me prepare my next supplier call with Northwind Paper, for Acme.
 
-If the supplier is new to Garrick, it asks you one question, then makes a place for the work.
+For a new supplier it asks one question, then makes a place for the work.
 
 ## 2. Give it one conversation
 
 Paste an email or your notes from a call, and say:
 
-> File these as notes of my call with Acme.
+> File these as notes of my call: [paste your notes]
 
-Read the summary it writes, and correct what is wrong. Only use text you are allowed to share with your assistant.
+The invented notes, which the card's *Copy* takes too:
+
+> Call with Northwind Paper for Acme. They hold the price to March if Acme orders 40 pallets a quarter. Delivery moves to Wednesdays. I owe Acme a comparison of both offers by Friday.
+
+Correct what is wrong in its summary. Paste only text you may share with your assistant.
 
 ## 3. Get something useful back
 
-> Prepare a short brief for the call: what we decided, what I owe them, and what to ask next.
+> Prepare a brief for the supplier call and save it.
 
-Check it before you use it.
+Check what it says was decided, what you owe and what to ask.
 
 ## 4. Save where you stand
 

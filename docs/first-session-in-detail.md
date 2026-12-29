@@ -2,16 +2,19 @@
 
 The aim is to leave with a brief you can use and a next action you can find tomorrow. Use either the desktop app or your terminal assistant, opened on your **own Garrick workspace**. No Obsidian, cmux, mail connection or recorder is needed. Nothing has to be set up first.
 
-## The four steps
+<a id="the-four-steps"></a>
 
-In the Mac app, a new workspace opens its Overview on a card, *Start here*, with these four steps. Say these to your assistant. Each step ticks itself when your workspace holds its result, so you never tick one, and the [worked example](example.md) counts for none of them.
+## The five steps
 
-1. **Ask for something you need.** Say “help me prepare my next supplier call”. It is done when a project exists.
-2. **Give Garrick one conversation.** Say “file these as notes of my call” with your notes. It is done when Meetings holds a page.
-3. **Save where you stand.** Say “wrap it”. It is done when a piece of work has a resume point of its own.
-4. **Come back to it.** Press *Resume* on the row of the work you saved. It is done when you have pressed *Resume* once.
+In the Mac app, a new workspace opens its Overview on a card, *Start here*, with these five steps. Say these to your assistant. Each step ticks itself when your workspace holds its result, so you never tick one, and the [worked example](example.md) counts for none of them.
 
-The card goes when all four are done, or when you close it. *Show it again*, in Settings under *About*, brings a closed card back. It asks you nothing, sends nothing and starts no assistant. A workspace that already has a piece of work with a resume point never shows it.
+1. **Say what you need to prepare.** Say “help me prepare my next supplier call with Northwind Paper, for Acme”. It is done when a project exists.
+2. **Give Garrick one conversation.** Say “file these as notes of my call” with your own notes; Copy takes this sentence with sample notes after it. It is done when Meetings holds a page.
+3. **Get a brief from Garrick.** Say “prepare a brief for the supplier call and save it”. It is done when a brief rests on a filed page.
+4. **Save where you stand.** Say “wrap it”. It is done when a piece of work has a resume point of its own.
+5. **Come back to it.** Press *Resume* on the row of the work you saved. It is done when you have pressed *Resume* once.
+
+The card goes when all five are done, or when you close it. *Show it again*, in Settings under *About*, brings a closed card back. It asks you nothing, sends nothing and starts no assistant. A workspace that already has a piece of work with a resume point never shows it.
 
 ## 1. Say what you need to prepare
 

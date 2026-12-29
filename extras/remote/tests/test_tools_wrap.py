@@ -196,7 +196,7 @@ CHILD = textwrap.dedent('''
             os._exit(9)
         done = subprocess.run([sys.executable, os.path.join(ws, "System", "tools", "wrap.py"), "--root", ws, "--json"],
                               input=json.dumps(dict(req["input"], zone=req["zone"], project=req["project"], thread=req["thread"])), capture_output=True, text=True,
-                              env=dict(os.environ, GARRICK_COMMIT_TRAILERS=trailers))
+                              cwd=ws, env=dict(os.environ, GARRICK_COMMIT_TRAILERS=trailers))
         assert json.loads(done.stdout)["outcome"] == "saved", done.stdout
         if point == "after":
             os._exit(9)

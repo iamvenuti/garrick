@@ -109,6 +109,8 @@ def attention_text(html):
 
 import fake_cmux  # noqa: E402
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 
 def setUpModule():
     fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
@@ -708,7 +710,9 @@ class TestApp(unittest.TestCase):
         # so the app no longer looks for its command-line launcher; isExecutableFile asks only whether the read helper's Python is there (P7d).
         self.assertEqual({"attributesOfItem", "fileExists", "createDirectory", "contentsOfDirectory", "isExecutableFile"},
                          set(re.findall(r"FileManager\.default\.(\w+)", swift)))
-        self.assertEqual(["helper.noPython = !FileManager.default.isExecutableFile(atPath: python)"],
+        # Ask also asks whether there is an assistant to run (#1042, AppAskSupport.swift).
+        self.assertEqual(["return FileManager.default.fileExists(atPath: real, isDirectory: &dir) && !dir.boolValue && FileManager.default.isExecutableFile(atPath: real)",
+                          "helper.noPython = !FileManager.default.isExecutableFile(atPath: python)"],
                          re.findall(r".*FileManager\.default\.isExecutableFile.*", swift.replace("\t", "")))
         self.assertEqual(["try? FileManager.default.createDirectory(at: jobsDir,"], re.findall(r"try\? FileManager\.default\.createDirectory\(at: \w+,", swift))
         # The kept documents (L4 of the 0.97.0 review): one file each, in the app's own folder under Application Support, never in the workspace
@@ -844,7 +848,7 @@ class TestApp(unittest.TestCase):
         self.assertIn('let askDefault: [String: Any] = ["code": "KeyG", "mods": ["cmd"], "label": "⌘G"]', swift)
         self.assertIn("if let set = defaults.dictionary(forKey: kAskHotkey) { return set[\"code\"] == nil ? nil : set }", swift)  # set, or none
         self.assertIn("return sameKey(defaults.dictionary(forKey: kHotkey), askDefault) ? nil : askDefault", swift)   # ⌘G gives way to the menu's
-        self.assertIn("let wanted = askOn() && !checking && !recording ? askSpec() : nil", swift)   # with Ask on, not while recording
+        self.assertIn("let wanted = askReady() && !checking && !recording ? askSpec() : nil", swift)   # while Ask answers, not while recording
         self.assertIn("if register(wanted, 2, &askKey) == noErr", swift)
         self.assertIn("if which == 2 { return showAsk() }", swift)
         self.assertIn("askMenuItem?.keyEquivalent = key", swift)                      # File › Ask Garrick… shows what is set

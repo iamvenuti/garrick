@@ -144,7 +144,8 @@ def commit(ws: Path, repo: Path, when: str, say) -> Tuple[int, List[str]]:
         say("%s: in the middle of a merge, rebase or cherry-pick, or with conflicts unresolved; nothing committed. "
             "Finish it by hand." % rel(ws, repo))
         return FAILED, []
-    git(repo, "add", "-A")
+    # Everything but a wrap's request file (System/tools/wrap_lock.py): words that no wrap has saved yet, and may never save.
+    git(repo, "add", "-A", "--", ".", ":(exclude,glob)**/.wrap-*.json")
     held: List[str] = []
     for _ in range(5):                     # a file held can be what made another refuse
         found, error = refused(ws, repo)

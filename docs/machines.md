@@ -20,7 +20,7 @@ With no role set, or a file Garrick cannot read, the role is One computer.
 
 ## Two computers and one workspace
 
-![Two computers and one workspace. On the left, the home server, which is always on: the sessions and the nightly jobs write to the workspace, the copy that counts, and commit there. On the right, the laptop copy: a read-only copy of the workspace, the status page, and the drop folders. A sync tool joins them. The workspace goes one way, from the server to the laptop: send only on the server, receive only on the laptop. Back from the laptop come only the drop folders, which sync in both directions and hold the inbox files and the Todo requests, and the results of the shared-library check. The shared library is reached from the laptop only, and its result goes to the server through the drop folders.](assets/two-computers-one-workspace.png)
+![Two computers and one workspace. On the left, the home server, which is always on: the sessions and the nightly jobs write to the workspace, the copy that counts, and commit there. On the right, the laptop copy: a read-only copy of the workspace, the Garrick app, and the drop folders. A sync tool joins them. The workspace goes one way, from the server to the laptop: send only on the server, receive only on the laptop. Back from the laptop come only the drop folders, which sync in both directions and hold the inbox files and the Todo requests, and the results of the shared-library check. The shared library is reached from the laptop only, and its result goes to the server through the drop folders.](assets/two-computers-one-workspace.png)
 
 The home server holds the workspace, runs your sessions and the nightly jobs, and makes the commits. The main folder syncs one way, from the server to the laptop. Back from the laptop come only the drop folders (each zone's `Inbox/`, and the workspace's own), the Todo outbox and the result of the shared-library check.
 
@@ -31,7 +31,7 @@ Both computers must hold the workspace at the same absolute path, because hooks,
 A shared library under a zone's `.shared/` may be reachable from one computer only, for example because of an organisation's sign-in. Nothing on the server reads through a link that does not resolve: `drift.py` skips it, says once that the link is not reachable here, and does not fail every row under it.
 
 - The `threads` skill's Wrap records the `published.md` row, as it does everywhere, and adds a line to the zone's `Todo.md` to copy the file from the computer that reaches the share. A copy to a share is a send, so it asks first when it is made.
-- On the computer that reaches the share, run `python3 System/tools/drift.py --save`. On a laptop copy this does not write `System/generated/drift.json`. It writes what it found, one zone at a time, to `Zones/<Zone>/Inbox/.machines/drift-<name>.json`, a drop folder. On the home server, `drift.py --save` reads those files, if they are less than two weeks old, and the status page shows the rows. A link they cover is no longer reported as not reachable.
+- On the computer that reaches the share, run `python3 System/tools/drift.py --save`. On a laptop copy this does not write `System/generated/drift.json`. It writes what it found, one zone at a time, to `Zones/<Zone>/Inbox/.machines/drift-<name>.json`, a drop folder. On the home server, `drift.py --save` reads those files, if they are less than two weeks old, and the Garrick app shows the rows. A link they cover is no longer reported as not reachable.
 
 ### After an update on the home server
 
@@ -45,9 +45,9 @@ Building needs Apple's command line tools (`xcode-select --install`). An app bui
 
 ## A tick on the laptop
 
-![A tick on the laptop. You tick a line on the laptop's status page. The page writes a request in the Todo outbox, a drop folder, and the row says it waits for the server. The sync tool carries the request home. The home server's next page build applies it: it ticks the line in Todo.md and commits. The sync tool carries the new Todo.md back to the laptop, the laptop copy refreshes, and the row shows ticked. If the line changed on the server in between, the request is held, nothing is applied, and the Todo tab asks: Show me the line, or Drop it.](assets/a-tick-on-the-laptop.png)
+![A tick on the laptop. You tick a line in the Garrick app on the laptop. The page writes a request in the Todo outbox, a drop folder, and the row says it waits for the server. The sync tool carries the request home. The home server's next page build applies it: it ticks the line in Todo.md and commits. The sync tool carries the new Todo.md back to the laptop, the laptop copy refreshes, and the row shows ticked. If the line changed on the server in between, the request is held, nothing is applied, and the Todo tab asks: Show me the line, or Drop it.](assets/a-tick-on-the-laptop.png)
 
-A laptop copy never edits `Todo.md`. On its status page, the four Todo actions (tick, untick, reword, add) are written as requests in `Zones/<Zone>/Inbox/.outbox/`, and the row shows "waits for the server".
+A laptop copy never edits `Todo.md`. In its Garrick app, the four Todo actions (tick, untick, reword, add) are written as requests in `Zones/<Zone>/Inbox/.outbox/`, and the row shows "waits for the server".
 
 A tick made by hand in Obsidian counts too. When the page refreshes, it compares the `Todo.md` the sync last delivered, which it keeps in the jobs folder outside the workspace, with the file, and turns each new `[x]` into a request. No launchd agent does this.
 
@@ -105,7 +105,7 @@ Each time the nightly job or the backup ends on the home server, `job.py` writes
 
 - a row in *Waiting on you now*, on the Overview;
 - one warning in `check.py`;
-- a notice: one when the limit is passed, one a day after that, and one when the server is back. It follows the switch *a scheduled job fails or recovers* in Settings, under *Notifications*. The Garrick App sends it, so with the app closed no notice comes until you open it.
+- a notice: one when the limit is passed, one a day after that, and one when the server is back. It follows the switch *a scheduled job fails or recovers* in Settings, under *Notifications*. The Garrick app sends it, so with the app closed no notice comes until you open it.
 
 It does not say that the server is down: a sync that stopped looks the same from the laptop. Look at the server first, then at the sync.
 

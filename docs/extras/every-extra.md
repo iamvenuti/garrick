@@ -6,15 +6,15 @@ Each extra says in its own manifest, `extras/<name>/extra.json`, what it needs, 
 
 | Extra | Needs | Setup | Cost | What leaves this Mac |
 |---|---|---|---|---|
-| [The Garrick App](../app/overview.md) | python3, Apple's command line tools | About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app | Nothing. A question in the Ask box runs your assistant, which counts against its plan | To the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it |
+| [The Garrick app](../app/overview.md) | python3, Apple's command line tools | About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app | Nothing. A question in the Ask box runs your assistant, which counts against its plan | To the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it |
 | [Scheduled jobs](scheduled-jobs.md) | python3, Claude Code or Codex | About fifteen minutes a job: copy its plist, edit the paths, load it | Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day | To the company behind your assistant: an assistant job's prompt, and what the assistant reads in the workspace to do it; To your online backups: the backup job sends the workspace, each zone and each wiki to the online copy of its history, where it has one, after the wall check |
 | [desk, for cmux](cmux.md) | cmux, python3 | About ten minutes, with cmux installed | Nothing from Garrick; cmux is a separate app | Nothing |
 | [The zone guard and the other hooks](../../extras/hooks/README.md) | python3, Claude Code or Codex | About five minutes: add the hooks to your assistant's settings | Nothing | Nothing |
 | [The Garrick band](../../extras/mods/README.md) | Claude Code | None: the install and the update turn it on | Nothing | Nothing |
-| [Mail and Telegram](ways-in.md) | the Garrick App, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To the company behind your assistant: a request from the chat, and what the assistant reads to answer it |
-| [Remote access](remote-access.md) | the Garrick App, an address | About twenty minutes, in Settings › Remote access | Nothing from Garrick. A relay or a server of your own may charge | To a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json` |
+| [Mail and Telegram](ways-in.md) | the Garrick app, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To the company behind your assistant: a request from the chat, and what the assistant reads to answer it |
+| [Remote access](remote-access.md) | the Garrick app, an address | About twenty minutes, in Settings › Remote access | Nothing from Garrick. A relay or a server of your own may charge | To a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json` |
 
-## The Garrick App
+## The Garrick app
 
 The Mac app over your zones, projects and threads: what is open, what waits on you and what the check found, with actions that commit through the same checks as the scripts. [Its page](../app/overview.md) says how to set it up.
 
@@ -40,13 +40,13 @@ Runs the check, the backup and an assistant on a schedule through launchd, each 
 
 ## desk, for cmux
 
-One cmux terminal tab per thread: open, wrap and close a thread's tab by voice or from the Garrick App, with a sidebar that lists the tabs by thread. [Its page](cmux.md) says how to set it up.
+One cmux terminal tab per thread: open, wrap and close a thread's tab by voice or from the Garrick app, with a sidebar that lists the tabs by thread. [Its page](cmux.md) says how to set it up.
 
 - **Needs** cmux: the terminal whose tabs desk opens and closes.
 - **Needs** python3: runs desk.
 - **Setup:** About ten minutes, with cmux installed.
 - **Cost:** Nothing from Garrick; cmux is a separate app.
-- **Secret:** The cmux socket password, for the Garrick App's tab buttons, kept in cmux's Settings, and a file only you can read: ~/Library/Logs/garrick-jobs/cmux-socket.password.
+- **Secret:** The cmux socket password, for the Garrick app's tab buttons, kept in cmux's Settings, and a file only you can read: ~/Library/Logs/garrick-jobs/cmux-socket.password.
 - **Leaves this Mac:** nothing.
 - **The check looks for:** the desk skill is in place.
 
@@ -75,7 +75,7 @@ A Claude Code mod: the current thread, its status and how full the context is, a
 
 The scripts that save mail, and notes you mail to yourself, into the inboxes, and the Telegram receiver: one private chat with your work threads. [Its page](ways-in.md) says how to set it up.
 
-- **Needs** the Garrick App first.
+- **Needs** the Garrick app first.
 - **Needs** python3: runs the script and the receiver; the receiver runs with /usr/bin/python3, which trusts the macOS Keychain.
 - **Setup:** About fifteen minutes for mail, and ten for Telegram.
 - **Cost:** Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan.
@@ -92,7 +92,7 @@ The scripts that save mail, and notes you mail to yourself, into the inboxes, an
 
 Garrick's own service that lets an assistant on a phone or another computer read your workspace and save a note or a Todo action, with a reach you set at the Mac. [Its page](remote-access.md) says how to set it up.
 
-- **Needs** the Garrick App first.
+- **Needs** the Garrick app first.
 - **Needs** an address: a relay or a server of your own brings the assistant's calls to this Mac.
 - **Setup:** About twenty minutes, in Settings › Remote access.
 - **Cost:** Nothing from Garrick. A relay or a server of your own may charge.

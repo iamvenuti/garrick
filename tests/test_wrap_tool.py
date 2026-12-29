@@ -25,7 +25,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 import fixtures  # noqa: E402
-from fixtures import GIT_ENV, HAVE_GIT, commit_all, git, write  # noqa: E402
+from fixtures import away_from_any_workspace, GIT_ENV, HAVE_GIT, commit_all, git, write  # noqa: E402
 from zone_fixture import build  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -34,6 +34,7 @@ TODAY = datetime.date(2026, 11, 22)
 sys.path.insert(0, str(TOOLS))
 import wrap  # noqa: E402
 import wrap_lock as wl  # noqa: E402
+setUpModule = away_from_any_workspace
 
 NOTE = textwrap.dedent("""\
     ---

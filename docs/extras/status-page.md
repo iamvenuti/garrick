@@ -1,4 +1,4 @@
-# The Garrick App in detail
+# The Garrick app in detail
 
 This page is split by screen. Each heading below says where its text is now; start at [Overview](../app/overview.md).
 

@@ -1369,8 +1369,9 @@ class TestTheAppKeepsIt(unittest.TestCase):
     def test_keep_does_nothing_under_check(self):
         keep = self.body("askKeep")
         self.assertTrue(keep.strip().startswith("if checking { return }"), keep)
-        self.assertIn('askCall(["keep"])', keep)
-        self.assertIn('askCall(["stop"])', keep)
+        self.assertIn("askCall([op])", keep)
+        # askTick names it: "keep" while Ask answers, "stop" once after it no longer does, else nothing.
+        self.assertIn('func askTick() -> String? { askReady() ? "keep" : (askKept ? "stop" : nil) }', self.swift)
 
     def test_quit_stops_it_and_waits(self):
         quit_ = self.body("applicationWillTerminate")

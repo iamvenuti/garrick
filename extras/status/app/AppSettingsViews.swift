@@ -150,11 +150,12 @@ struct SRow<C: View>: View {
 	var symbol: String?
 	var slot = false               // keep the icon's place when there is no icon, so every name in the list starts at one x (Look)
 	var soft = false               // a hint that must be read, such as what to do first: the lede's ink, not the grey
+	var loud = false               // the one sentence on the screen that must be read, such as why Ask is off: the primary ink
 	let control: C
 	@State private var open = false
-	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false, soft: Bool = false,
+	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false, soft: Bool = false, loud: Bool = false,
 	     @ViewBuilder control: () -> C) {
-		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot; self.soft = soft
+		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot; self.soft = soft; self.loud = loud
 		self.control = control()
 	}
 	var body: some View {
@@ -168,7 +169,7 @@ struct SRow<C: View>: View {
 							.accessibilityIdentifier("set-label-" + id)
 					}.foregroundColor(tint ?? .primary).frame(minHeight: tall ? PageMeasure.line : 0, alignment: .leading)
 					if !hint.isEmpty {
-						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : loud ? .primary : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 							.accessibilityIdentifier("set-hint-" + id)
 					}
 				}.frame(maxWidth: .infinity, alignment: .leading)
@@ -426,7 +427,7 @@ final class RecorderField: NSTextField {
 	var refuse: (String) -> Void = { _ in }
 	var dictation = false
 
-	override var acceptsFirstResponder: Bool { true }
+	override var acceptsFirstResponder: Bool { isEnabled }        // a dimmed row takes no keys
 
 	var held = false          // this field has the keyboard, so the app's hot keys are off
 	var stored = ""           // the saved shortcut, shown while the field does not have the keyboard
@@ -534,6 +535,7 @@ struct KeyField: NSViewRepresentable {
 	}
 
 	func updateNSView(_ f: RecorderField, context: Context) {
+		f.isEnabled = context.environment.isEnabled
 		f.stored = label
 		f.current = current
 		f.dictation = dictation
@@ -758,11 +760,27 @@ struct AskSettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Ask", lede: "Ask Garrick a question from any app, or from a Telegram chat.")
 			if m.has("ask") {
-				SRow("menu-ask", "Ask box", hint: "Answers from your workspace, from any app.",
-				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.") {
-					Check(id: "menu-ask", label: "Ask box", on: m.appv["ask"] as? Bool != false) { m.setAsk($0) }
+				// Where Ask cannot run, the box shows the owner's choice, dimmed: it is not at work. It still takes a no, before an assistant is there.
+				let ticked = m.appv["ask"] as? Bool != false
+				let why = ticked ? m.appStr("askwhy") : ""
+				SRow("menu-ask", "Ask box", hint: why.isEmpty ? "Answers from your workspace, from any app." : why,
+				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.",
+				     loud: !why.isEmpty) {
+					Check(id: "menu-ask", label: "Ask box", on: ticked) { m.setAsk($0) }
+						.opacity(why.isEmpty ? 1 : AskSettingsView.dim)
 				}
 			}
+			Group { rows }.disabled(!inForce).opacity(inForce ? 1 : AskSettingsView.dim)
+			if m.value(["channels", "settings"]) != nil { ChannelsView(m: m, askInForce: inForce) }
+		}
+	}
+
+	static let dim = 0.65
+	// Whether Ask answers: switched on, with nothing in the way.
+	var inForce: Bool { !m.has("ask") || (m.appv["ask"] as? Bool != false && m.appStr("askwhy").isEmpty) }
+
+	// The Ask box's own rows, under its switch.
+	@ViewBuilder var rows: some View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
@@ -795,7 +813,7 @@ struct AskSettingsView: View {
 				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the \(controlPaneName()) permission.") : m.appSaid("dictation")) {
 					VStack(alignment: .leading, spacing: 4) {
 						Menu1(id: "menu-dictation", label: "Dictation", value: mode,
-						      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
+						      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")], disabled: !inForce) { m.tell(["dictation": $0]) }
 						if !m.appSaid("dictation").isEmpty {          // the permission is missing: the button opens its pane (#946)
 							Act(id: "dictation-pane", title: "Open System Settings", small: true) { openControlPane() }
 						}
@@ -810,13 +828,12 @@ struct AskSettingsView: View {
 					}
 				}
 			}
-			if m.value(["channels", "settings"]) != nil { ChannelsView(m: m) }
-		}
 	}
 }
 
 struct ChannelsView: View {
 	@ObservedObject var m: SettingsModel
+	var askInForce = true
 	static let choices: [(String, String, String)] = [("faster", "Faster", "Short answers, soonest."), ("balanced", "Balanced", "Right for most questions."),
 	                                                   ("fuller", "Fuller", "More thought. Slower, and it costs more.")]
 	var body: some View {
@@ -826,7 +843,7 @@ struct ChannelsView: View {
 				let failed = (m.value(["channels", "capability", "failed"]) as? [String] ?? []).map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", ")
 				Note(id: "capability", text: "Running at Read: \(said). Check: \(failed).")
 			}
-			block("ask")
+			block("ask").disabled(!askInForce)     // the controls draw themselves dimmed, as Telegram's do: a second dimming loses their words
 			SubHead(title: "Telegram", help: "Telegram keeps your messages and the answers on its servers. Remember this before you ask about a walled zone.")
 			block("telegram")
 			held
@@ -835,7 +852,7 @@ struct ChannelsView: View {
 
 	@ViewBuilder func block(_ c: String) -> some View {
 		let state = m.str(["channels", "telegram", "state"])
-		let off = c == "telegram" && state == "off"
+		let off = (c == "telegram" && state == "off") || (c == "ask" && !askInForce)
 		if c == "telegram" && state != "running" && !state.isEmpty {
 			HStack(spacing: PageMeasure.gap) {
 				Note(id: "telegram-service", text: "Telegram is not connected. Ask your assistant to connect it.")
@@ -1562,7 +1579,7 @@ struct RemoteSettingsView: View {
 
 	// What else the owner lets this connection do: a row for each switch the extra lists (switches.py), with what it gives away above the box. No list, no part.
 	@ViewBuilder func switches(_ g: SetJSON, _ id: String) -> some View {
-		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, w in
+		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { i, w in
 			let key: String = w["key"] as? String ?? ""
 			let title: String = w["title"] as? String ?? ""
 			let on: Bool = w["on"] as? Bool == true
@@ -1579,11 +1596,21 @@ struct RemoteSettingsView: View {
 						if shut { switchDetail(cannot, id, key) }
 					}
 				}
-			}
+			}.padding(.top, i > 0 || g["sessions"] != nil ? 20 : 0)      // clear of the box before it, so what a switch gives away does not read as that box's
 		}
 	}
 	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {
-		Text(verbatim: text).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+		// Its paragraphs stand closer to each other than two switches do: the empty line between them is a low one.
+		var words = AttributedString()          // plain: a String put in it is not read as Markdown
+		for (i, part) in text.components(separatedBy: "\n\n").enumerated() {
+			if i > 0 {
+				var low = AttributedString("\n")
+				low.font = .system(size: 6)
+				words += AttributedString("\n") + low
+			}
+			words += AttributedString(part)
+		}
+		return Text(words).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
 			.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
 	}
 
@@ -1591,6 +1618,7 @@ struct RemoteSettingsView: View {
 		if let rows = g["writes"] as? [SetJSON] {
 			if rows.isEmpty {
 				Note(id: "remote-writes", text: "This connection has not saved anything in the last seven days.")
+					.padding(.top, g["sessions"] != nil || !(g["switches"] as? [SetJSON] ?? []).isEmpty ? 20 : 0)      // about the connection, not the switch before it
 			} else {
 				Fold(m, "writes-" + (g["id"] as? String ?? ""), "Its last changes") {
 					VStack(alignment: .leading, spacing: 2) {
@@ -1757,7 +1785,7 @@ struct StartBackRow: View {
 	@ObservedObject var o: OverviewModel
 	var body: some View {
 		if o.canReturn {
-			SRow("start-back", "The Start here card", hint: "You closed it.", help: "The four first steps, at the top of the Overview.") {
+			SRow("start-back", "The Start here card", hint: "You closed it.", help: "The five first steps, at the top of the Overview.") {
 				Act(id: "start-back", title: "Show it again") { o.bringBack() }
 			}
 		}

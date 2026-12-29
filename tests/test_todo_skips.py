@@ -27,6 +27,9 @@ from fixtures import build_workspace, write  # noqa: E402
 
 import check  # noqa: E402  (fixtures puts the tools folder on sys.path)
 import garrick_lib  # noqa: E402
+import os
+
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 REPO = Path(__file__).resolve().parent.parent
 

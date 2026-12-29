@@ -81,11 +81,16 @@ NOT_STARTED_SAY = "The background assistant could not be started, so this goes t
 NO_LIBRARY_SAY = "The background assistant is not installed here (the jobs extra is missing), so this goes to a visible one."
 
 
+ASK_COPY = False    # set by ask.py, whose own copy of agent.py the engine may then load (#1042)
+
+
 def agent_lib():
     """agent.py of the jobs extra: beside this file's folder in a workspace (System/jobs/), or in a Garrick clone."""
     src = HERE.parent / "jobs" / "agent.py"
     if not src.is_file():
         src = HERE.parent.parent / "extras" / "jobs" / "agent.py"
+    if not src.is_file() and ASK_COPY:      # ask.py alone: the Telegram channel and the inbox run still need the jobs extra
+        src = HERE / "agent.py"
     if not src.is_file():       # no jobs extra and no clone (#880): the caller says so in a sentence, nothing half-loaded is kept
         raise FileNotFoundError("no assistant library: %s" % src)
     key = "garrick_engine_agent_%x" % abs(hash(str(src)))
@@ -139,14 +144,25 @@ def mcp_config(ws: Path, zone: str, channel: str, exchange: str, state: Path) ->
         HOLD_SERVER: {"command": py, "args": [str(HERE / "hold_tools.py")], "env": env}}}
 
 
+NO_DENY_SAY = ("The list of what the assistant must never do is missing or was changed, so nothing was run. "
+               "Ask your assistant to put it back.")
+
+
+class NoDenyList(Exception):
+    """The deny profile cannot be read, or lost an entry: the turn stops."""
+
+
 def session_settings(ws: Path, level: str) -> dict:
     """The settings file the session loads: Garrick's deny profile, and at Act the guard on every write."""
     a = agent_lib()
+    why = a.profile_problem(Path(a.PROFILE))
+    if why:
+        raise NoDenyList(why)
     try:
-        base = json.loads(Path(a.PROFILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        base = {}
-    out = {"permissions": {"deny": list((base.get("permissions") or {}).get("deny") or [])}}
+        deny = list(json.loads(Path(a.PROFILE).read_text(encoding="utf-8"))["permissions"]["deny"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise NoDenyList(str(exc))
+    out = {"permissions": {"deny": deny}}
     if level in ("act", "full"):
         import engine_guard
         out["hooks"] = {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [
@@ -228,7 +244,11 @@ def run(ws: Path, channel: str, text: str, zone: str, exchange: Optional[dict] =
     except FileNotFoundError:     # agent.py is not here (#880): as for a command that could not start, a sentence, never the error
         return {"ok": False, "unavailable": True, "say": NO_LIBRARY_SAY, "held": [], "session": exchange.get("session"),
                 "tier": planned["tier"], "autonomy": level}
-    cmd, env = build(ws, channel, zone, planned, level, exchange, folder_for(exchange["id"]), cap, commit, only)
+    try:
+        cmd, env = build(ws, channel, zone, planned, level, exchange, folder_for(exchange["id"]), cap, commit, only)
+    except NoDenyList:
+        return {"ok": False, "say": NO_DENY_SAY, "held": [], "session": exchange.get("session"),
+                "tier": planned["tier"], "autonomy": level}
     code, got = (runner or default_runner)(cmd, planned["tier"], folder_for(exchange["id"]), env)
     held = [e for e in hold.pending(channel=channel) if e.get("exchange") == exchange["id"] and e["id"] not in known]
     if got.get("refused"):

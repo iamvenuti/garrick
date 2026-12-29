@@ -107,6 +107,20 @@ class BackupTest(unittest.TestCase):
         for flag in ('"--no-verify"', '"--force"', '"-f"', '"rebase"', '"merge"'):
             self.assertNotIn(flag, code)                                # never passed to git
 
+    def test_a_wraps_request_file_is_never_backed_up(self):
+        """Its words were never saved: a session wrote them and ended before the wrap ran (#1041)."""
+        thread = self.work / "Acme Review" / "Threads" / "Pricing"
+        write(thread / "Pricing.md", "# Pricing\n")
+        write(thread / ".wrap-k7q2m9xd.json", "{}")
+        self.assertEqual(backup.OK, self.run_backup())
+        tracked = git(self.work, "ls-files").split("\n")
+        self.assertIn("Acme Review/Threads/Pricing/Pricing.md", tracked)
+        self.assertNotIn("Acme Review/Threads/Pricing/.wrap-k7q2m9xd.json", tracked)
+        self.assertTrue((thread / ".wrap-k7q2m9xd.json").is_file())
+        head = git(self.work, "rev-parse", "HEAD")
+        self.assertEqual(backup.OK, self.run_backup())                   # alone, it makes no commit
+        self.assertEqual(head, git(self.work, "rev-parse", "HEAD"))
+
     def test_a_remote_ahead_is_left_alone(self):
         self.assertEqual(backup.OK, self.run_backup())
         other = Path(self._tmp.name) / "other"

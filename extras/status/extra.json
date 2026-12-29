@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "name": "status",
- "title": "The Garrick App",
+ "title": "The Garrick app",
  "summary": "The Mac app over your zones, projects and threads: what is open, what waits on you and what the check found, with actions that commit through the same checks as the scripts.",
  "page": "docs/app/overview.md",
  "requires": {

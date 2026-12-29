@@ -2507,7 +2507,10 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
     try:
         shut_folds(d)
         for name, kind, was, cannot in (("switch off", "", False, ""), ("switch on", "", True, ""), ("reader", "reader", False, "This is not for a connection that only reads.")):
-            feed(d, seed(fx, remote=zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])))
+            told = zones_view({"Studio": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])
+            for g in told["grants"]:
+                g.pop("writes", None)            # what it saved is no part of this case, and its line would push the zones out of the picture
+            feed(d, seed(fx, remote=told))
             view(d, "remote", 1280, 1400, False)
             open_reach(d)
             for width in CARD_SIZES:
@@ -2518,7 +2521,7 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
                     held_inside(items, width)
                     assert on(items, "set-remote-switch-g1-seeded") == was, name
                     in_columns(items, [z for z, _ in CARD_ZONES])
-                    boxes = ["set-remote-g1-Studio-read", "set-remote-g1-Studio-write"]                 # both off: only what can be pressed looks like it
+                    boxes = ["set-remote-g1-Home-read", "set-remote-g1-Home-write"]                     # both off: only what can be pressed looks like it
                     assert [items[b]["enabled"] for b in boxes] == [True, not kind], (name, [items[b]["enabled"] for b in boxes])
                     grounds = [middle(d, items, b) for b in boxes]
                     assert (grounds[0] == grounds[1]) == (not kind), "%s: the Write box looks as the Read box does: %s" % (name, grounds)
@@ -2756,3 +2759,99 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
 
 CASES.append(("Settings, Remote access lets a connection start a session only when it is turned on",
               case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on))
+
+
+# ---- Ask where it does not answer (the design verdict of 0.113.0) -------------------------------------------------------------
+# A second app of the same build in each state. Where Ask does not answer, the rows under its switch are dimmed and take no press, the box still
+# shows the owner's choice, and the stored choices are as they were.
+
+ASK_ROWS = ("set-menu-askkey", "set-menu-askclose-click", "set-menu-dictation", "set-ch-ask-faster", "set-ch-ask-autonomy")
+
+
+def ask_state(d, fx, claude, shot, check, after=None):
+    need_screen()
+    two = None
+    try:
+        two = A.ask_app(d, fx, claude)
+        feed(two, seed(fx))
+        view(two, "ask", 840, 800)
+        items = ax_wait(two, "set-menu-ask")
+        check(items)
+        if SHOTS["dir"]:
+            for dark in (False, True):
+                view(two, "ask", 840, 800, dark)
+                ax_wait(two, "set-menu-ask")
+                shoot(two, shot, dark, 840)
+        if after:
+            after(two)
+    finally:
+        if two:
+            two.close()
+
+
+def dimmed(items):
+    live = [i for i in ASK_ROWS if items[i]["enabled"]]
+    assert not live, "rows that still take input: %s" % live
+
+
+def case_settings_ask_with_no_assistant_dims_its_rows_and_says_why(d, fx, base):
+    def check(items):
+        assert "Claude Code was not found" in txt(items["set-hint-menu-ask"]), txt(items["set-hint-menu-ask"])
+        assert on(items, "set-menu-ask") and items["set-menu-ask"]["enabled"], "the box does not show the choice, open to a no: %s" % items["set-menu-ask"]
+        dimmed(items)
+
+    def no(two):                              # a no before an assistant is there: taken, sent, and nothing says any more that Ask comes on
+        sent(two)
+        press(two, "set-menu-ask")
+        assert sent(two) == [{"verb": "settings", "ask": False}], "the no was not sent"
+        items = ax_wait(two, "set-menu-ask")
+        assert not on(items, "set-menu-ask"), "the box did not take the no"
+        assert "comes on" not in txt(items["set-hint-menu-ask"]), "it still says that Ask comes on"
+    ask_state(d, fx, fx.base / "no-claude-here", "Ask with no assistant", check, no)
+
+
+def case_settings_ask_with_no_deny_list_dims_its_rows_and_says_why(d, fx, base):
+    claude = fx.base / "stand-in-claude"
+    A.stand_in_claude(claude)
+    kept = [(p, p.read_bytes()) for p in (fx.ws / "System").glob("*/headless-settings.json")]
+    assert kept, "the fixture has no deny list to take away"
+
+    def check(items):
+        assert "headless-settings.json" in txt(items["set-hint-menu-ask"]), txt(items["set-hint-menu-ask"])
+        assert on(items, "set-menu-ask") and items["set-menu-ask"]["enabled"], items["set-menu-ask"]
+        dimmed(items)
+    try:
+        for p, _ in kept:
+            p.unlink()
+        ask_state(d, fx, claude, "Ask with no deny list", check)
+    finally:
+        for p, data in kept:
+            p.write_bytes(data)
+
+
+def case_settings_ask_switched_off_dims_its_rows(d, fx, base):
+    claude = fx.base / "stand-in-claude"
+    A.stand_in_claude(claude)
+    path = fx.ws / "System" / "garrick-settings.json"
+    before = path.read_bytes() if path.exists() else None
+    saved = json.loads(before) if before else {}
+    stored = json.dumps(dict(saved, ask=False))
+
+    def check(items):
+        assert not on(items, "set-menu-ask") and items["set-menu-ask"]["enabled"], "the switch is not open to be ticked: %s" % items["set-menu-ask"]
+        dimmed(items)
+    try:
+        path.write_text(stored)
+        ask_state(d, fx, claude, "Ask switched off", check)
+        assert path.read_text() == stored, "looking at the section changed a stored choice"
+    finally:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(before)
+
+
+CASES_ASK_STATES = [("Settings, Ask with no assistant dims its rows and says why", case_settings_ask_with_no_assistant_dims_its_rows_and_says_why),
+                    ("Settings, Ask with no deny list dims its rows and says why", case_settings_ask_with_no_deny_list_dims_its_rows_and_says_why),
+                    ("Settings, Ask switched off dims its rows", case_settings_ask_switched_off_dims_its_rows)]
+CASES.extend(CASES_ASK_STATES)

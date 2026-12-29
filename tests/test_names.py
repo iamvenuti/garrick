@@ -26,6 +26,8 @@ import garrick_lib as lib  # noqa: E402
 import names_move  # noqa: E402
 import update  # noqa: E402
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 CONTEXT = "System/context.md"
 NAMES = "System/names.md"
 POINTER_HEADING = "## People and Aliases"

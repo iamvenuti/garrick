@@ -219,7 +219,7 @@ class TestDocs(Case):
         docs = self.root / "System" / "garrick-docs"
         listed = dict(guide.contents(docs, guide.doc_pages(docs)))
         self.assertEqual(["app/%s.md" % n for n in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")],
-                         listed["The Garrick App"][:8])
+                         listed["The Garrick app"][:8])
         self.assertNotIn("extras/status-page.md", [p for names in listed.values() for p in names])
 
     def test_install_update_and_the_release_hashes_ship_the_same_docs(self):
@@ -1202,12 +1202,102 @@ class TestAllowRules(Case):
                         "zone", "Side Projects", "--holds", "Ventures"], cwd=str(self.root),
                        capture_output=True, text=True, env=self.env, check=True)
         self.commit(self.root, "a zone added")
+        self.before_0113()
         p = self.plan()
-        self.assertEqual(5, len(p["allowlist"]["add"]))         # five words, in the one spelling a space allows
+        self.assertEqual(5 + len(self.DAY), len(p["allowlist"]["add"]))  # five words, in the one spelling a space allows
         self.apply()
         for word in ("status", "diff", "log", "add", "commit"):
             self.assertIn('Bash(git -C "Zones/Side Projects" %s:*)' % word, self.allow())
         self.assertNotIn("Bash(git -C Zones/Side Projects commit:*)", self.allow())
+
+    # #1041: the three commands of a first day, spelled at each depth of folder.
+    DAY = ["Bash(python3 %sSystem/tools/%s:*)" % ("../" * depth, command)
+           for command in ("wrap.py", "recover.py offer", "recall.py related") for depth in (0, 2, 3, 4, 5)]
+
+    def before_0113(self, drop=()):
+        """The workspace as an earlier release left it: its rules without the three commands of a
+        first day, `drop` also gone from the record, so never written there."""
+        old = [r for r in self.recorded() if r not in self.DAY and r not in drop]
+        self.write_allow(old, record=old)
+        return old
+
+    def test_an_owner_who_said_yes_gets_the_three_commands(self):
+        old = self.before_0113()
+        self.assertEqual(sorted(self.DAY), sorted(self.plan()["allowlist"]["add"]))
+        self.apply()
+        self.assertEqual(sorted(old + self.DAY), sorted(self.allow()))
+        self.assertEqual(sorted(old + self.DAY), sorted(self.recorded()))
+        self.assertEqual("", self.git(self.root, "status", "--porcelain"))
+
+    def test_the_preview_and_the_short_report_name_the_three_commands(self):
+        self.before_0113()
+        p = self.plan()
+        words = "save where a thread stands, offer work nobody wrapped and name related notes"
+        self.assertIn(words, update.report(p).replace("commands that ", "commands that "))
+        short = update.short_report(p, self.apply())
+        self.assertIn(words, short["line"])
+        self.assertTrue(short["good"], short)
+        again = self.plan()
+        self.assertNotIn(words, update.short_report(again, self.apply())["line"])
+
+    def test_a_workspace_that_skipped_releases_gets_every_new_rule(self):
+        old = self.before_0113(drop=["Bash(python3 System/tools/%s:*)" % t for t in ("next_up.py", "briefing.py", "fade.py")]
+                               + ["Bash(python3 %sSystem/tools/recall.py %s:*)" % ("../" * d, w)
+                                  for d in (0, 2, 3, 4, 5) for w in ("search", "stats", "read")])
+        self.apply()
+        self.assertIn("Bash(python3 System/tools/next_up.py:*)", self.allow())
+        self.assertTrue(set(self.DAY) <= set(self.allow()))
+        self.assertTrue(set(old) <= set(self.allow()))
+
+    def nothing_added(self, why):
+        before = self.allow()
+        p = self.plan()
+        self.assertEqual([], p["allowlist"]["add"])
+        self.assertIn(why, p["allowlist"]["held"])
+        self.assertIn("install.py --allowlist", update.report(p))
+        result = self.apply()
+        self.assertEqual(before, self.allow())
+        self.assertIn("No allow rule was added", update.say_applied(p, result))
+        self.assertIn("no rule for them was added", " ".join(n["say"] for n in update.short_report(p, result)["needs"]))
+        # Said once: the next update adds nothing and says nothing about it.
+        again = self.plan()
+        self.assertEqual([], again["allowlist"]["add"])
+        self.assertNotIn("held", again["allowlist"])
+        self.assertNotIn("No allow rule", update.report(again))
+        self.assertEqual(before, self.allow())
+
+    def test_a_rule_the_owner_took_out_means_nothing_is_added(self):
+        old = self.before_0113()
+        self.write_allow([r for r in old if r != old[3]] + [self.MINE])
+        self.nothing_added("taking it back")
+        self.assertEqual(sorted(old), sorted(self.recorded()))     # so the next update asks the same
+
+    def test_a_changed_record_means_nothing_is_added(self):
+        old = self.before_0113()
+        gone = "Bash(python3 System/tools/check.py:*)"
+        self.write_allow([r for r in old if r != gone], record=[r for r in old if r != gone])
+        self.nothing_added("was changed")
+        word = "Bash(git -C Zones/Work commit:*)"
+        self.write_allow([r for r in old if r != word], record=[r for r in old if r != word])
+        self.assertEqual([], self.plan()["allowlist"]["add"])
+
+    def test_a_record_that_does_not_read_means_nothing_is_added(self):
+        self.before_0113()
+        (self.root / self.RECORD).write_text("{ not json")
+        self.commit(self.root, "broken record")
+        before = self.allow()
+        p = self.plan()
+        self.assertIn("not JSON", p["allowlist"]["problem"])
+        self.apply()
+        self.assertEqual(before, self.allow())
+
+    def test_settings_with_no_record_are_left_alone(self):
+        (self.root / self.RECORD).write_text(json.dumps({"notifications": {"morning": "all"}}) + "\n")
+        self.write_allow([r for r in self.allow() if r not in self.DAY])
+        self.assertIsNone(self.plan()["allowlist"])
+        before = (self.root / self.SETTINGS).read_bytes()
+        self.apply()
+        self.assertEqual(before, (self.root / self.SETTINGS).read_bytes())
 
     def test_a_workspace_that_declined_is_never_given_them(self):
         (self.root / self.RECORD).write_text("{}\n")
@@ -2098,10 +2188,11 @@ class TestACleanMerge(Case):
         places = (("System/status", "extras/status"), ("System/jobs", "extras/jobs"), ("System/skills/desk", "extras/cmux/desk"),
                   ("System/cmux", "extras/cmux"), ("System/remote", "extras/remote"))
         out = {"hooks/" + p.name: p for p in (REPO / "extras/hooks").glob("*.py")}
+        placed = {dst: REPO / src for pairs in update.install.BESIDE.values() for src, dst in pairs}      # put beside another extra's files
         for path in list(update.shipped([])) + list(update.extras_shipped(["status", "jobs", "cmux", "remote"])):
             if path.endswith(".py"):
                 here = next((REPO / (src + path[len(dst):]) for dst, src in places if path.startswith(dst + "/")), REPO / "template" / path)
-                out[path] = here
+                out[path] = placed.get(path, here)
         return out
 
     @staticmethod

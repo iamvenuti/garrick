@@ -29,6 +29,7 @@ def waits(n, exact, what="run a command on the Mac", why="", minutes=14, means="
 
 SHORT = waits(1, "rm notes/old.md", means="It can delete or replace files, and Garrick may not be able to put them back. Garrick cannot tell what else this command does.")
 LONG = waits(2, "\n".join("python3 build.py --part %d --out Deliverables/part-%d.html" % (n, n) for n in range(1, 41)), why="It is too long for a message, so only the Mac shows it whole.")
+CODEX = dict(waits(4, "rm notes/old.md"), name="Acme notes (Codex)")          # as turn_record.named gives it
 OTHER = waits(3, "touch notes/new.txt", minutes=1)
 
 
@@ -86,6 +87,9 @@ def case_an_action_that_waits_is_drawn_whole_in_ask(d, fx, base):
     got = d.ask("approvals", feed=[], ended={"approval": OTHER["approval"], "say": late})
     assert not got["hidden"] and got["count"] == 0 and got["said"] == "Acme notes in Work: " + late, got
     shoot(d, "one that has just ended")
+    got = d.ask("approvals", feed=[CODEX])
+    assert got["what"] == "Acme notes (Codex) in Work wants to run a command on the Mac.", got
+    shoot(d, "one of Codex")
     d.ask("approvals", feed=[SHORT])
     got = d.ask("approvals", feed=[], ended={"approval": OTHER["approval"], "say": late})
     assert got["said"] == "Acme notes in Work: Garrick does not know whether it ran.", "the end of another action is told for this one: %s" % got
@@ -144,33 +148,41 @@ def case_a_no_at_the_mac_reaches_the_hold_through_page_action(d, fx, base):
 case_a_no_at_the_mac_reaches_the_hold_through_page_action.live = True
 
 
-def work_words(kind):
+def work_words(kind, key="work"):
     spec = importlib.util.spec_from_file_location("app_check_turn_switches", str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "switches.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return dict(mod.words(mod.row("work"), kind), key="work", on=False, cannot="" if kind == "write" else mod.not_for(mod.row("work")))
+    return dict(mod.words(mod.row(key), kind), key=key, on=False, cannot="" if kind == "write" else mod.not_for(mod.row(key)))
 
 
-def case_the_card_has_the_switch_for_work(d, fx, base):
-    """#1018: the switch is on the connection's card by its row, off until pressed, with what it gives away above it, at the least width too; a connection that only reads
+def case_the_card_has_the_switches_for_work(d, fx, base):
+    """#1018: one switch for Claude Code and one for Codex, which only turn on by themselves. Each is on the connection's card by its row, off until pressed, with what it gives away above it, at the least width too; a connection that only reads
     cannot have it."""
     S.need_screen()
     folder = os.environ.get("GARRICK_TURNS_SHOTS")
     try:
         S.shut_folds(d)
         for name, kind, was in (("switch off", "", False), ("switch on", "", True), ("reader", "reader", False)):
-            line = dict(work_words(kind or "write"), on=was)
-            S.feed(d, S.seed(fx, remote=S.zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, [line])))
+            lines = [dict(work_words(kind or "write"), on=was), dict(work_words(kind or "write", "codex"), on=False)]
+            S.feed(d, S.seed(fx, remote=S.zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, lines)))
             S.view(d, "remote", 1280, 1400, False)
             S.open_reach(d)
-            for width in (S.LEAST, 1280):
+            for width in S.CARD_SIZES:
                 for dark in (False, True):
                     d.ask("settingsact", do="size", width=width, height=1400, dark=dark)
                     time.sleep(0.5)
                     items = S.ax_wait(d, "set-remote-switch-g1-work")
                     S.held_inside(items, width)
-                    assert S.on(items, "set-remote-switch-g1-work") == was and items["set-remote-switch-g1-work"]["enabled"] == (not kind), name
-                    assert S.val(items, "set-remote-switch-detail-g1-work") == (line["cannot"] or line["detail"]), name
+                    for line in lines:
+                        at = "set-remote-switch-g1-" + line["key"]
+                        assert S.on(items, at) == line["on"] and items[at]["enabled"] == (not kind) and items[at]["label"] == line["title"], (name, line["key"])
+                        assert S.val(items, "set-remote-switch-detail-g1-" + line["key"]) == (line["cannot"] or line["detail"]), (name, line["key"])
+                    if not kind:                                     # what a switch gives away stands nearer to its own box than to the one before
+                        own = S.gap(items, "set-remote-switch-detail-g1-codex", "set-remote-switch-g1-codex")
+                        group = S.gap(items, "set-remote-switch-g1-work", "set-remote-switch-detail-g1-codex")
+                        assert group >= own + 16, (name, width, own)
+                        # what the connection saved is no note of the last switch
+                        assert S.gap(items, "set-remote-switch-g1-codex", "set-note-remote-writes") >= group - 4, (name, width, group)
                     if folder:
                         os.makedirs(folder, exist_ok=True)
                         d.ask("settingsshot", path=os.path.join(folder, "card, %s-%d-%s.png" % (name, width, "dark" if dark else "light")))
@@ -178,6 +190,8 @@ def case_the_card_has_the_switch_for_work(d, fx, base):
             if not kind:
                 S.press(d, "set-remote-switch-g1-work")
                 assert S.sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "work", "on": not was}]
+                S.press(d, "set-remote-switch-g1-codex")
+                assert S.sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "codex", "on": True}]
     finally:
         S.shut_folds(d)
         S.clean(d)
@@ -186,5 +200,5 @@ def case_the_card_has_the_switch_for_work(d, fx, base):
 CASES = [
     ("sessions: an action that waits is drawn whole in Ask", case_an_action_that_waits_is_drawn_whole_in_ask),
     ("sessions: a no at the Mac reaches the hold through page_action.py", case_a_no_at_the_mac_reaches_the_hold_through_page_action),
-    ("sessions: the card has the switch for work", case_the_card_has_the_switch_for_work),
+    ("sessions: the card has the switch for work", case_the_card_has_the_switches_for_work),
 ]

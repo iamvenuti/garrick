@@ -23,11 +23,12 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
-from fixtures import build_workspace, meeting_page, project_hub, thread_note, write  # noqa: E402
+from fixtures import away_from_any_workspace, build_workspace, meeting_page, project_hub, thread_note, write  # noqa: E402
 from recover_fixture import HOSTS, Claude, Codex, iso  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLS = REPO / "template" / "System" / "tools"
+setUpModule = away_from_any_workspace
 
 
 def load(path, name):
@@ -647,7 +648,8 @@ class TestTheWall(Case):
         """The body of a here-document is input when a script is named."""
         up, root = "../../../../../", str(self.root)
         read = "echo '{\"verb\": \"checkpoint\", \"read\": true, \"zone\": \"Work\", \"project\": \"Acme Review\", \"thread\": \"Pricing\"}' \\\n  | python3 %sSystem/tools/scaffold.py checkpoint"
-        forms = [read] + ["python3 %%sSystem/tools/%s <<'EOF'\n%s\nEOF" % (tool, self.CHECKPOINT)
+        named = "python3 %sSystem/tools/scaffold.py checkpoint --read --zone Work --project \"Acme Review\" --thread Pricing"
+        forms = [read, named] + ["python3 %%sSystem/tools/%s <<'EOF'\n%s\nEOF" % (tool, self.CHECKPOINT)
                           for tool in ("scaffold.py checkpoint", "wrap.py", "recover.py save")]
         for host in HOSTS:
             for form in forms:

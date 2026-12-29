@@ -3,7 +3,7 @@
 Recordings, mail and files you drop in are how things come into a Garrick workspace. Once sorted, they join the three things Garrick holds: what you're working on, what was said and what you read, as [the diagram page](../architecture/overview.html) shows. Getting each one here happens in two separate steps:
 
 - **Fetching** puts a file in an inbox. It is done by hand, by a script, or by your assistant's own mail connector, and it decides nothing.
-- **Sorting** decides where the file goes. That is core Garrick: the *Ways in* rules in the `intake` skill, applied by the `intake` skill when you say "process the inbox", or when you press *Process the Inbox* in the Garrick App, which runs it in the background and asks you only what it cannot settle.
+- **Sorting** decides where the file goes. That is core Garrick: the *Ways in* rules in the `intake` skill, applied by the `intake` skill when you say "process the inbox", or when you press *Process the Inbox* in the Garrick app, which runs it in the background and asks you only what it cannot settle.
 
 Core never talks to a mail provider and holds no credentials. Everything on this page about fetching is optional.
 
@@ -237,7 +237,7 @@ You say what to fetch in `System/fetch-sources.json`. It is your file: Garrick s
 
 **One source cannot stop another.** Each runs on its own, with everything it starts, and ends at its limit. A source that fails, takes too long or prints no `ITEMS` line is tried once more, after the others. If it fails again the run fails, and the job's row names it. The whole run stays within 3000 seconds (the job's own limit is 3300), so each source gets its limit or a fair share of the time left. The last result of each source (last try, last answer, last new item, number of items, error) is kept in `fetch.sources.json` in the jobs folder.
 
-A file that is not there is no failure: the run says how to make one. A file that is not good JSON fails the run and says where. A source with a fault is reported, and the others still run. *Run now* in the Garrick App fetches every source. From a terminal, `--only <name>` fetches one (repeatable); a name that is not declared runs nothing.
+A file that is not there is no failure: the run says how to make one. A file that is not good JSON fails the run and says where. A source with a fault is reported, and the others still run. *Run now* in the Garrick app fetches every source. From a terminal, `--only <name>` fetches one (repeatable); a name that is not declared runs nothing.
 
 **A source that needs an assistant.** Some recordings must be checked against your rules before their transcript is downloaded. When a source has something new, it can start that check as a job of its own, `python3 System/jobs/job.py <name> --agent --detach -- <command>`, under the usual caps. The fetch does not wait for it, the job is listed as *started by fetch*, and when it gives no answer the source decides nothing and tries again next hour.
 

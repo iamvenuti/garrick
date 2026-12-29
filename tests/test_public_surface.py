@@ -20,6 +20,9 @@ import subprocess
 import sys
 import unittest
 from unittest import mock
+import os
+
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 SYSTEM = ROOT / "template/System"

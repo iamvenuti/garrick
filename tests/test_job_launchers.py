@@ -25,6 +25,8 @@ sys.dont_write_bytecode = True
 
 from test_notes import REPO  # noqa: E402
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 JOBS = REPO / "extras" / "jobs"
 LAUNCHERS = JOBS / "launchers"
 TOOLS = REPO / "template" / "System" / "tools"

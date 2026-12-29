@@ -58,7 +58,7 @@ extension StatusApp {
 			                           "imported": o.imported, "copied": o.copied, "saved": defaults.string(forKey: "overview.layout") ?? NSNull(),
 			                           "shown": !n.nativeWork.pane.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
 			                           "steps": o.steps.map { s in ["project": s.project as Any? ?? NSNull(), "meeting": s.meeting as Any? ?? NSNull(), "wrapped": s.wrapped as Any? ?? NSNull(),
-			                                                "resumed": s.resumed as Any? ?? NSNull(), "closed": s.closed as Any? ?? NSNull()] as [String: Any] } ?? NSNull(),
+			                                                "briefed": s.briefed as Any? ?? NSNull(), "resumed": s.resumed as Any? ?? NSNull(), "closed": s.closed as Any? ?? NSNull()] as [String: Any] } ?? NSNull(),
 			                           "stepsNew": o.stepsNew, "recorded": o.recorded, "guided": o.guided,
 			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn, "narrow": o.narrow,
 			                           "graphLoads": exploreCard?.loads ?? 0, "graphPlace": graphPlaceIsOverview() ? "overview" : "window"]

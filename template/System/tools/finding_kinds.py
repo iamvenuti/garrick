@@ -65,6 +65,7 @@ TABLE: Dict[str, Row] = {
     "walls": KINDS["wall"],
     "anonymous": Row(QUESTION, "names a party or a person, in a project that is meant to name nobody", "Only you can say whether the name may stay."),
     "band": Row(CLOSED, "does not load the band Garrick draws in Claude Code", MACHINE),
+    "changed": Row(CLOSED, "has a changed fact that does not read: no date stands between its two values, or they are the same", YOURS),
     "claude-md": Row(QUESTION, "is an instruction file that stops Claude Code reading Garrick's own", UNREAD + " Garrick does not remove a file it did not write."),
     "cmux": Row(CLOSED, "has a cmux setting that Garrick expects to be different", MACHINE),
     "connectors": Row(QUESTION, "has a connected service whose results are not checked against the walls", UNGUARDED),

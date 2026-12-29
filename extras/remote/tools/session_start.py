@@ -372,6 +372,8 @@ def mac_name(ws) -> str:
 
 
 DRIVERS = ("app", "garrick")         # who a session is worked with by: the owner in the Claude app, or this chat through Garrick (turns.py, #1018)
+ENGINE_SAY = "A session is one of claude or of codex. Nothing was started."
+CODEX_HERE_SAY = "A Codex session gets its work from this chat only, not in the Claude app: call this again with driven_by garrick. Nothing was started."
 DRIVER_SAY = "A session is driven by app or by garrick. Nothing was started."
 
 
@@ -402,14 +404,18 @@ def records():
     return mod
 
 
-def plan_of(s, zone, project, thread, driven_by="app"):
+def plan_of(s, zone, project, thread, driven_by="app", engine=None):
     """({zone, project, thread, name, folder, mac, digest}, None) for what a call names, or (None, the refusal). In this order: the switch, the
     Mac's role, the characters of the names, the zone and the reach, the place, Claude Code's own two yeses (one, for a session that Garrick drives)."""
     if driven_by not in DRIVERS:
         return None, common.refusal("bad_name", DRIVER_SAY)
-    garrick = driven_by == "garrick"
-    if not (turns().allowed(s.grant_id) if garrick else allowed(s.grant_id)):
-        return None, common.refusal("sessions_off", turns().OFF_SAY if garrick else OFF_SAY)
+    if engine not in (None, "", "claude", "codex"):
+        return None, common.refusal("bad_name", ENGINE_SAY)
+    garrick, codex = driven_by == "garrick", engine == "codex"
+    if codex and not garrick:
+        return None, common.refusal("bad_name", CODEX_HERE_SAY)
+    if not (turns().allowed(s.grant_id, None, "codex" if codex else None) if garrick else allowed(s.grant_id)):
+        return None, common.refusal("sessions_off", turns().off_say("codex" if codex else None) if garrick else OFF_SAY)
     roaming = common.host_refusal(s.workspace)
     if roaming:
         return None, common.refusal("not_this_mac", roaming)
@@ -441,13 +447,15 @@ def plan_of(s, zone, project, thread, driven_by="app"):
         return None, common.refusal("bad_name", NAME_SAY)
     if instructions(found[1]) or instructions(found[2]):
         return None, common.refusal("bad_name", INSTRUCTIONS_SAY)
-    bad = accepted(where, not garrick)
+    bad = "" if codex else accepted(where, not garrick)           # Claude Code's own yes: Codex works by this start's limits, whatever it trusts
     if bad:
         return None, common.refusal("needs_the_mac", bad)
     plan = {"zone": found[0], "project": found[1], "thread": found[2], "name": named(*found),
             "folder": str(where), "mac": mac_name(s.workspace)}
     if garrick:
         plan["driven_by"] = driven_by
+    if codex:
+        plan["engine"] = "codex"
     st = os.stat(str(where))
     plan["digest"] = hashlib.sha256(json.dumps([plan, s.grant_id, s.reach_id() if hasattr(s, "reach_id") else "", st.st_dev, st.st_ino],
                                                sort_keys=True).encode("utf-8")).hexdigest()
@@ -583,7 +591,7 @@ def unlisted(grant_id, root) -> tuple:
     preview and the start stay while either is on; the list, the end and the state stay for one with a session open, or nothing in the chat could end it.
     What cannot be read leaves out all of them."""
     try:
-        app, work = allowed(grant_id, root), records().allowed(grant_id, root)
+        app, work = allowed(grant_id, root), records().allowed(grant_id, root) or records().allowed(grant_id, root, "codex")
         held = [] if app and work else records().of_grant(grant_id, root)
         out = () if app or work else STARTS if held or open_of(grant_id, root) else STARTS + ENDS
         return out + (() if work else tuple(t for t in TURNS if t not in ("session_read", "session_cancel") or not held))
@@ -678,13 +686,13 @@ def mine(s, rec) -> bool:
 
 # ------------------------------------------------------------------ the four tools
 
-def preview(s, zone, project=None, thread=None, driven_by="app") -> dict:
-    plan, bad = plan_of(s, zone, project, thread, driven_by)
+def preview(s, zone, project=None, thread=None, driven_by="app", engine=None) -> dict:
+    plan, bad = plan_of(s, zone, project, thread, driven_by, engine)
     if bad:
         return bad
     garrick = driven_by == "garrick"
     if garrick:
-        bad = turns().can_open(s)
+        bad = turns().can_open(s, plan)
         if bad:
             return bad
     elif not asking_here():
@@ -701,7 +709,7 @@ def preview(s, zone, project=None, thread=None, driven_by="app") -> dict:
         write(folder() / (rec["id"] + ".json"), rec)
     where = shown(plan["folder"])
     if garrick:
-        return {"state": "preview", "zone": plan["zone"], "folder": where, "mac": plan["mac"], "name": plan["name"], "driven_by": driven_by,
+        return {"state": "preview", "zone": plan["zone"], "folder": where, "mac": plan["mac"], "name": plan["name"], "driven_by": driven_by, **turns().whose(plan),
                 "confirmation": token(rec), "say": turns().preview_say(s, plan)}
     return {"state": "preview", "zone": plan["zone"], "folder": where, "mac": plan["mac"], "name": plan["name"], "confirmation": token(rec),
             "say": "This would start a Claude Code session named %s, in %s, on %s. It waits in the Claude app, and no thread is read until the owner writes to it. "
@@ -714,15 +722,15 @@ def asking_here():
     return asking(exe) if exe else None
 
 
-def start(s, zone, project=None, thread=None, confirmation=None, driven_by="app") -> dict:
-    plan, bad = plan_of(s, zone, project, thread, driven_by)
+def start(s, zone, project=None, thread=None, confirmation=None, driven_by="app", engine=None) -> dict:
+    plan, bad = plan_of(s, zone, project, thread, driven_by, engine)
     if bad:
         return bad
     if confirmation in (None, ""):
         return common.refusal("needs_confirmation", NEEDS_YES)
     garrick, exe = driven_by == "garrick", claude()
     if garrick:
-        bad = turns().can_open(s)
+        bad = turns().can_open(s, plan)
         if bad:
             return bad
     mode = None if garrick else asking(exe) if exe else None

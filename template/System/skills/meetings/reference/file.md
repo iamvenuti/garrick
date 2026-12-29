@@ -55,8 +55,9 @@ One meeting at a time, even when several files are waiting.
    and the moved path (`<YYMMDD-slug>\t<path>`) on success. Use that slug for
    everything below; never rename or re-derive it by hand, so the page and
    its raw record always agree.
-6. **Write the meeting page**, `Wikis/Meetings/wiki/sources/<slug>.md`, per
-   the schema in `Wikis/Meetings/AGENTS.md`:
+6. **Write the meeting page**, `Wikis/Meetings/wiki/sources/<slug>.md`, with
+   your own file tool, never a script (the same goes for every page and list
+   below), per the schema in `Wikis/Meetings/AGENTS.md`:
    ```yaml
    ---
    title: <what the meeting was about>
@@ -150,8 +151,7 @@ One meeting at a time, even when several files are waiting.
    the zone's own, separate repository. That is two commits, not one, and
    only when step 8 wrote something:
    ```sh
-   git -C Wikis add -- "Meetings/raw/<slug>.<ext>" "Meetings/wiki/sources/<slug>.md" \
-     "Meetings/wiki/people/<person-slug>.md" "Meetings/wiki/index.md" "Meetings/wiki/log.md"
+   git -C Wikis add -- "Meetings/raw/<slug>.<ext>" "Meetings/wiki/sources/<slug>.md" "Meetings/wiki/people/<person-slug>.md" "Meetings/wiki/index.md" "Meetings/wiki/log.md"
    git -C Wikis commit -m "Meetings: ingest <slug>, <short title>"
    git -C "Zones/<Zone>" add -- Todo.md archive/
    git -C "Zones/<Zone>" commit -m "<Zone>: actions from <short title>"

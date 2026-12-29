@@ -12,7 +12,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
+import unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent / "template" / "System" / "tools"
@@ -28,6 +30,15 @@ from garrick_lib import (  # noqa: E402
 )
 
 HAVE_GIT = shutil.which("git") is not None
+
+
+def away_from_any_workspace():
+    """A module's setUpModule where a tool looks at the current folder (wrap_lock.crossing): this repository may lie in a
+    walled zone of a real workspace, and a test never reads this Mac."""
+    back, folder = os.getcwd(), tempfile.mkdtemp()
+    os.chdir(folder)
+    unittest.addModuleCleanup(shutil.rmtree, folder, True)
+    unittest.addModuleCleanup(os.chdir, back)
 
 GIT_ENV = dict(
     os.environ,

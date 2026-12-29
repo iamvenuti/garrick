@@ -25,6 +25,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 
 ZONES = ("Work", "Birch", "Personal")

@@ -22,10 +22,12 @@ import argparse
 import importlib.util
 import json
 import os
+import plistlib
 import posixpath
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import urllib.parse
 from pathlib import Path
@@ -119,6 +121,11 @@ ALLOWED_TOOLS = (
 RECALL_TOOL = "System/tools/recall.py"
 RECALL_WORDS = ("search", "stats", "read")
 RECALL_DEPTHS = (0, 2, 3, 4, 5)
+# The three commands a first day runs beside the tools above, one word of the
+# tool where it has other words, which still ask (#1041): saving a thread's
+# place, offering what nobody wrapped, and naming related notes. Spelled from
+# the folder a session was opened in, as Recall is.
+DAY_COMMANDS = (("System/tools/wrap.py", ""), ("System/tools/recover.py", "offer"), (RECALL_TOOL, "related"))
 # git's words that only look at history, or save it on this Mac.
 ALLOWED_GIT = ("status", "diff", "log", "add", "commit")
 # The words no rule may carry: the first five reach the internet, the rest can
@@ -150,12 +157,24 @@ EXTRAS = (
     # at the Mac, in Settings. Its own tests stay in the repository.
     ("remote", "remote access", (("extras/remote", "System/remote", ("tests",)),)),
 )
+# The Ask box's own copy of the jobs extra's agent.py and its deny list (#1042), one source each:
+# beside the app's files, never in System/jobs/, which Garrick reads as "the jobs extra is installed".
+BESIDE = {"status": (("extras/jobs/agent.py", "System/status/agent.py"),
+                     ("extras/jobs/headless-settings.json", "System/status/headless-settings.json"))}
 # How long the status extra's first run may take before the installer gives
 # up on it and says how to run it by hand.
 PAGE_TIMEOUT = 300
 # Set to 1, the status extra is put in place but not run: a test suite
 # installs hundreds of workspaces and needs the first run in a few of them.
+# The Garrick app is then not built either.
 NO_PAGE = "GARRICK_INSTALL_NO_PAGE"
+# Where a test says the app goes (#1044). "off": it is neither built nor opened. A folder: a scratch
+# build goes into it, which macOS is never told about, and nothing is opened; the path that would
+# have been opened is written to <folder>/opened. Not set: ~/Applications, and it is opened.
+APP_TO = "GARRICK_INSTALL_APP"
+# The longest a build may take, in seconds, and the variable a test shortens it with.
+BUILD_TIMEOUT = 900
+BUILD_LIMIT = "GARRICK_INSTALL_APP_SECONDS"
 
 
 class InstallError(Exception):
@@ -291,12 +310,13 @@ def check_zone_name(name, others, pl):
     return None
 
 
-def validate(cfg, pl):
-    """Return a list of problems; empty means the config can be installed."""
+def validate(cfg, pl, described=True):
+    """Return a list of problems; empty means the config can be installed. `described` False is
+    the questions, which no longer ask what the owner does (#1044)."""
     problems = []
     if not cfg["owner"]["name"]:
         problems.append("The owner's name is missing.")
-    if not cfg["owner"]["description"]:
+    if described and not cfg["owner"]["description"]:
         problems.append("The one-line description of what the owner does is missing.")
     if not cfg["zones"]:
         problems.append("At least one zone is needed.")
@@ -528,9 +548,9 @@ def render_context(template_text, cfg):
             continue
         if section == "Me" and line.startswith("<"):
             desc = owner["description"]
-            if not desc.endswith((".", "!", "?")):
+            if desc and not desc.endswith((".", "!", "?")):
                 desc += "."
-            out.append(f"{owner['name']}. {desc}")
+            out.append(f"{owner['name']}. {desc}".rstrip())
             i += 1
             continue
         if section in rows and line.startswith("|"):
@@ -588,6 +608,8 @@ def claude_allow_rules(zones):
     rules = ["Bash(python3 %s:*)" % tool for tool in ALLOWED_TOOLS]
     rules += ["Bash(python3 %s%s %s:*)" % ("../" * depth, RECALL_TOOL, word)
               for depth in RECALL_DEPTHS for word in RECALL_WORDS]
+    rules += ["Bash(python3 %s%s%s:*)" % ("../" * depth, tool, " " + word if word else "")
+              for tool, word in DAY_COMMANDS for depth in RECALL_DEPTHS]
     for repo in [".", "Wikis"] + ["Zones/%s" % z for z in zones]:
         spellings = ['"%s"' % repo] if repo.startswith("Zones/") else []
         if PLAIN_PATH.match(repo):
@@ -667,7 +689,8 @@ def allowed_lines(rules):
     return [
         f"Your assistant may run Garrick's own tools, and git's {joined(ALLOWED_GIT)} inside the workspace, "
         f"without asking each time: {len(rules)} rules in {CLAUDE_SETTINGS}, for Claude Code.",
-        f"Nothing else: no {joined(REFUSED_GIT, 'or')}, and nothing outside the workspace.",
+        f"No rule is for {joined(REFUSED_GIT, 'or')}, or for any other command. Garrick's own tools may also "
+        "note where you stopped in Claude's memory folder for this workspace.",
         "Codex has one approval setting for your whole account rather than one per workspace, so there is "
         "nothing to write for it: choose the setting that lets Codex work inside the workspace on its own "
         "and ask before it runs commands outside the workspace or reaches the internet.",
@@ -754,10 +777,12 @@ def source_version():
     return {"commit": "unknown", "date": "", "from": "copy"}
 
 
-def install(cfg, target, force=False, quiet=False):
+def install(cfg, target, force=False, quiet=False, asked=False):
+    """`asked`: the questions were put to a person, so no description of them is needed, and main()
+    says what to do next once the app is made."""
     pl = lib()
     cfg = normalise(cfg)
-    problems = validate(cfg, pl)
+    problems = validate(cfg, pl, described=not asked)
     if problems:
         raise InstallError("The setup has problems:\n  - " + "\n  - ".join(problems))
     check_git()
@@ -889,7 +914,8 @@ def install(cfg, target, force=False, quiet=False):
     else:
         say("  No command is allowed in advance, so your assistant asks before each one.")
     if page and not unbuilt:
-        say("  The Garrick app's files are in System/status, and \"Set up Garrick\" makes the app.")
+        if not asked:
+            say("  The Garrick app's files are in System/status, and \"Set up Garrick\" makes the app.")
     elif page:
         say(f"  The Garrick app's files are in System/status, but their first run did not finish: {unbuilt}")
         say(f"  To run it again: python3 System/status/status.py --workspace {shlex.quote(str(root))}")
@@ -899,9 +925,14 @@ def install(cfg, target, force=False, quiet=False):
             "Nothing needs changing.")
         say(f"  To use your own address instead, run this in {root}:")
         say(f"    {OWN_ADDRESS}")
-    say("")
-    say(f"Next: open {root} in your Claude or ChatGPT app, or start claude or codex there, and say \"set up Garrick\".")
+    if not asked:
+        say("")
+        say(next_line(root))
     return root
+
+
+def next_line(root):
+    return f"Next: open {root} in your Claude or ChatGPT app, or start claude or codex there, and say \"set up Garrick\"."
 
 
 # --------------------------------------------------------------------------- the parts outside the workspace (#860, #862)
@@ -1381,6 +1412,138 @@ def outside_parts(root, source=None):
 # --------------------------------------------------------------------------- the status page
 
 
+def app_place():
+    """(folder the app goes in, whether it is a test's) or None where the installer builds no app.
+    Only a person at a terminal on a Mac gets one. A home that is not the account's own, or
+    GARRICK_NO_OUTSIDE=1, is a test's or a tool's: nothing is built there unless APP_TO names a folder."""
+    given = os.environ.get(APP_TO, "")
+    if os.environ.get(NO_PAGE) == "1" or given == "off" or sys.platform != "darwin":
+        return None
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    if given:
+        return Path(given).expanduser().resolve(), True
+    if os.environ.get(NO_OUTSIDE) == "1" or fake_home():
+        return None
+    return Path.home() / "Applications", False
+
+
+OLD_APP = "Garrick's Status.app"     # make-app.sh's name before 0.10.0, which a build still replaces
+APP_ID = "local.garrick.status"     # make-app.sh's bundle identifier
+STOP_WAIT = 10                      # seconds a stopped build gets to remove its work folder
+
+
+def others_app(dest, root):
+    """Whether `dest` holds a Garrick app that is not this workspace's, under either name. make-app.sh
+    removes an app of the old name only when it carries Garrick's identifier, so another program of
+    that name is none of this one's business."""
+    app = dest / "Garrick.app"
+    if os.path.lexists(str(app)) and workspace_of(app) != root.resolve():
+        return True
+    old = dest / OLD_APP
+    if not os.path.lexists(str(old)):
+        return False
+    try:
+        with open(old / "Contents" / "Info.plist", "rb") as f:
+            ours = plistlib.load(f).get("CFBundleIdentifier") == APP_ID
+    except Exception:
+        return False
+    return ours and workspace_of(old) != root.resolve()
+
+
+def finder_off(root):
+    """Whether System/garrick-settings.json says no Finder menu. A file that does not read counts as
+    off, as make-app.sh counts it."""
+    markers = part_markers(root)
+    return markers is None or markers.get("finder", True) is False
+
+
+def stop_build(build):
+    """End a build and everything it started: asked first, so that make-app.sh removes its work folder
+    and the compiler ends what it began in groups of its own, then killed."""
+    try:
+        os.killpg(build.pid, signal.SIGTERM)
+        build.communicate(timeout=STOP_WAIT)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        os.killpg(build.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    build.communicate()
+
+
+def workspace_of(app):
+    """The workspace an app bundle was built for, or None where it cannot be read."""
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as f:
+            return Path(plistlib.load(f)["GarrickWorkspace"]).resolve()
+    except Exception:
+        return None
+
+
+def make_app(root, say=print):
+    """The last step of an install a person ran in a terminal (#1044): build the Garrick app for this
+    workspace and open it. An app that is there for another workspace is never replaced. Nothing here
+    fails the install: each way out is one sentence."""
+    place = app_place()
+    script = root / "System" / "status" / "app" / "make-app.sh"
+    if not script.is_file():
+        return
+    if place is None:
+        if sys.platform == "darwin" and os.environ.get(NO_PAGE) != "1" and os.environ.get(APP_TO) != "off":
+            if sys.stdin.isatty() and sys.stdout.isatty():
+                say("The Garrick app was not made: this run is set to change nothing outside the workspace, or its "
+                    "home folder is not your account's. \"set up Garrick\" offers it.")
+            else:
+                say("The Garrick app is made only from a terminal: \"set up Garrick\" offers it.")
+        return
+    dest, test = place
+    app = dest / "Garrick.app"
+    if others_app(dest, root):
+        say("The Garrick app in %s is for another workspace, so it was left as it is: say \"set up Garrick\" "
+            "to change that." % dest)
+        return
+    say("Making the Garrick app; this takes a minute or two.")
+    try:
+        limit = float(os.environ.get(BUILD_LIMIT) or BUILD_TIMEOUT)
+    except ValueError:
+        limit = BUILD_TIMEOUT
+    cmd = ["bash", str(script), "--workspace", str(root), "--dest", str(dest)] + (["--scratch"] if test else [])
+    why = ""
+    try:
+        # A group of its own, so a build that hangs is ended with everything it started.
+        build = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, start_new_session=True)
+        try:
+            _, err = build.communicate(timeout=limit)
+        except BaseException:
+            stop_build(build)
+            raise
+        if build.returncode != 0:
+            why = (err.strip().splitlines() or ["make-app.sh stopped with exit code %d" % build.returncode])[-1]
+    except subprocess.TimeoutExpired:
+        why = "the build took too long and was stopped"
+    except OSError as exc:
+        why = str(exc)
+    if "no Swift compiler" in why:
+        say("The Garrick app was not made: Apple's command line tools are missing. Your workspace is ready, and "
+            "\"set up Garrick\" offers the app again.")
+        return
+    if why:
+        say("The Garrick app was not made (%s). Your workspace is ready, and \"set up Garrick\" offers the app again."
+            % why.replace("make-app: ", "").rstrip("."))
+        return
+    if test:
+        (dest / "opened").write_text(str(app) + "\n", encoding="utf-8")
+    elif subprocess.run(["open", str(app)], stdin=subprocess.DEVNULL, capture_output=True).returncode != 0:
+        say("The Garrick app is in %s, and did not open by itself." % dest)
+        return
+    say("The Garrick app is in %s, open on Start here." % dest)
+    if not test and not finder_off(root) and (app / "Contents" / "PlugIns" / "GarrickFinder.appex").is_dir():
+        say("Garrick is in Finder's right-click menu. To turn it off, %s." % TURN_OFF["finder"])
+
+
 def put_extra(w, root, name):
     """Copy one of EXTRAS into the workspace, each of its folders where the
     table says, as its page says to copy it by hand. update.py's
@@ -1394,6 +1557,9 @@ def put_extra(w, root, name):
         for src, dest, skip in there:
             w.mkdir(root / dest)
             w.copy_tree(REPO / src, root / dest, skip=skip)
+        for src, dest in BESIDE.get(name, ()):
+            if there and (REPO / src).is_file():
+                w.copy_file(REPO / src, root / dest)
         return bool(there)
     raise InstallError(f"Garrick has no extra called {name}.")
 
@@ -1437,31 +1603,24 @@ def home_relative(answer):
     return p if p.is_absolute() else Path.home() / p
 
 
-def interview(pl, target=None, force=False):
-    check_git()  # before the first question, not after the last
-    print("Garrick setup. A few questions, one at a time. Press Enter to accept what is in [brackets].\n")
+def permission_question():
+    return ("May your assistant run Garrick's own tools, and git's %s inside the workspace, without asking each time? "
+            "That includes saving where a thread stands, and looking for unwrapped work and related notes when you open "
+            "one. None of them sends anything off your Mac. (y/n)" % joined(ALLOWED_GIT))
 
-    while True:
-        # --target keeps its usual meaning, relative to the current folder.
-        folder = Path(target).expanduser() if target else home_relative(
-            ask("Where should the workspace go?", suggestion()))
-        try:
-            root = check_target(folder, force=force)
-            break
-        except InstallError as exc:
-            print(exc, "\n")
-            target = None
 
-    name = ""
-    while not name:
-        name = ask("What is your name?")
-    desc = ""
-    while not desc:
-        desc = ask("In one line: what do you do, and for whom?")
+def shown(folder):
+    """A folder as the questions say it: under ~ where it is in the home folder."""
+    try:
+        return "~/" + str(Path(folder).relative_to(Path.home().resolve()))
+    except ValueError:
+        return str(folder)
 
+
+def ask_zones(pl, now):
     while True:
         raw = ask("Zones are the separate sides of your life, each kept apart. Type their names separated by commas.",
-                  ", ".join(DEFAULT_ZONES))
+                  ", ".join(now))
         names = [n.strip() for n in raw.split(",") if n.strip()]
         errors, seen = [], []
         for n in names:
@@ -1470,51 +1629,76 @@ def interview(pl, target=None, force=False):
                 errors.append(err)
             seen.append(n)
         if names and not errors:
-            break
+            return names
         print("\n".join(errors or ["Name at least one zone."]), "\n")
-    zones = [{"name": n, "holds": ask(f"What goes in {n}, in a few words? (Enter to skip)")} for n in names]
 
-    # One round for parties, which Enter skips. Each name becomes a party with a tag
-    # taken from the name; its zone is asked only when there is more than one.
-    # Domains, flags, people and aliases are not asked: the first session adds
-    # them when something needs them, and a --config file can still carry them.
-    raw = ask("Who do you work for or with? Names, separated by commas. Enter to skip.")
-    parties = []
-    for pname in [n.strip() for n in raw.split(",") if n.strip()]:
-        if any(p["name"].lower() == pname.lower() for p in parties):
-            continue
-        zone = names[0]
-        if len(names) > 1:
-            while True:
-                zone = ask(f"Which zone is {pname} in? ({', '.join(names)})", names[0])
-                match = [n for n in names if n.lower() == zone.lower()]
-                if match:
-                    zone = match[0]
-                    break
-                print(f"That is not one of your zones: {', '.join(names)}.\n")
-        taken = {p["tag"]: p["name"] for p in parties}
-        tag = pl.tag_for(pname, taken, zone)
-        while not tag:  # only a name with no letter to start a tag from, such as 4Birch
-            tag = ask(f"A short tag for {pname}, used in notes: one lowercase word that starts with a letter.").strip("`")
-            if tag in taken:
-                print(f"{tag} is already the tag for {taken[tag]}. Pick another.\n")
-                tag = ""
-            elif not pl.TAG_RE.match(tag):
-                print(f"A tag is {pl.TAG_RULE}, such as acme or acme-uk.\n")
-                tag = ""
-        parties.append({"name": pname, "what": "", "zone": zone, "tag": tag, "domains": [], "walled": True})
 
-    allow = ask("May your assistant run Garrick's own tools, and git's %s inside the workspace, without "
-                "asking each time? None of them sends anything off your Mac. (y/n)" % joined(ALLOWED_GIT),
-                "y").lower() in ("y", "yes")
+def ask_folder(force, default):
+    while True:
+        folder = home_relative(ask("Where should the workspace go?", default))
+        try:
+            return check_target(folder, force=force)
+        except InstallError as exc:
+            print(exc, "\n")
 
-    cfg = {"owner": {"name": name, "description": desc}, "zones": zones, "parties": parties,
+
+def app_words(wanted, root):
+    """What the go-ahead line says of the Garrick app, or "" where this install builds none."""
+    place = app_place()
+    if place is None:
+        return ""
+    if not wanted:
+        return ", and the Garrick app is not built"
+    if any(os.path.lexists(str(place[0] / name)) for name in ("Garrick.app", OLD_APP)):
+        return ", and the Garrick app already in %s is left as it is if it is another workspace's" % shown(place[0])
+    menu = "" if finder_off(root) else ", with its entry in Finder's right-click menu"
+    return ", and the Garrick app is built and opened" + menu
+
+
+def interview(pl, target=None, force=False):
+    """Three questions: the name, the permission and the go-ahead (#1044). The go-ahead line says where
+    the workspace goes, its zones and the app; an answer that is neither yes nor no changes them. What
+    someone works on and for whom is asked when the first piece of work needs it."""
+    check_git()  # before the first question, not after the last
+    print("Garrick setup. Three questions. Press Enter to accept what is in [brackets].\n")
+
+    root = None
+    try:
+        # --target keeps its usual meaning, relative to the current folder.
+        root = check_target(Path(target).expanduser() if target else home_relative(suggestion()), force=force)
+    except InstallError as exc:
+        print(exc, "\n")
+        root = ask_folder(force, suggestion())
+
+    name = ""
+    while not name:
+        name = ask("What is your name?")
+
+    allow = ask(permission_question(), "y").lower() in ("y", "yes")
+
+    names, build = list(DEFAULT_ZONES), True
+    while True:
+        zones = ("one zone, %s" % names[0] if len(names) == 1
+                 else "%d zones, %s" % (len(names), joined(names)))
+        print("Ready: Garrick goes in %s, with %s%s." % (shown(root), zones, app_words(build, root)))
+        answer = ask("Go ahead? (y to go ahead, n to stop, anything else to change these)", "y").strip().lower()
+        if answer in ("y", "yes"):
+            break
+        if answer in ("n", "no"):
+            print("Nothing was written.")
+            sys.exit(1)
+        root = ask_folder(force, shown(root))
+        names = ask_zones(pl, names)
+        if app_place() is not None:
+            build = ask("Build the Garrick app and open it? (y/n)", "y" if build else "n").lower() in ("y", "yes")
+
+    # The owner's own affairs are a party with no outside party in it, so a new workspace has a row for the
+    # walls to read. Only where there is a zone called Personal to hold it: no zone is guessed.
+    own = [{"name": OWN_PARTY, "what": "Personal matters, no outside party", "zone": n, "tag": "personal"}
+           for n in names if n == "Personal"]
+    cfg = {"owner": {"name": name, "description": ""}, "zones": [{"name": n} for n in names], "parties": own,
            "allow-commands": allow}
-    print(f"Ready to install in {root}: {count(zones, 'zone', 'zones')}, {count(parties, 'party', 'parties')}.")
-    if ask("Go ahead? (y/n)", "y").lower() not in ("y", "yes"):
-        print("Nothing was written.")
-        sys.exit(1)
-    return cfg, root
+    return cfg, root, build
 
 
 # --------------------------------------------------------------------------- the example
@@ -1565,8 +1749,8 @@ def main(argv=None):
                 raise InstallError(f"Could not read {args.config}: {exc}")
             target = args.target or cfg.get("target") or DEFAULT_TARGET
         else:
-            cfg, target = interview(lib(), args.target, args.force)
-        root = install(cfg, Path(target).expanduser(), force=args.force)
+            cfg, target, build = interview(lib(), args.target, args.force)
+        root = install(cfg, Path(target).expanduser(), force=args.force, asked=not args.config)
         for line in outside_parts(root):
             print("  " + line)
         if args.example:
@@ -1575,6 +1759,11 @@ def main(argv=None):
                 why = build_page(root)          # Explore's page and the check's result at install had no example yet
                 if why:
                     print(f"The Garrick app's first run with the example did not finish: {why}", file=sys.stderr)
+        if not args.config:
+            if build:
+                make_app(root)                 # last, after everything is committed
+            print("")
+            print(next_line(root))
     except InstallError as exc:
         print(exc, file=sys.stderr)
         return 1

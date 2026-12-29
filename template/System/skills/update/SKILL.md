@@ -174,6 +174,9 @@ the same line.
    change or was skipped. If nothing applies, say nothing about it. Do not
    say it on a check, a preview or a merge of files this update left. If the
    user asks "what changed for me?", answer the same way.
+   **If the report says no allow rule was added** and the user asks how to
+   allow Garrick's commands, give them `python3 install.py --allowlist
+   <workspace>`, from the newer Garrick, to type. Never run it for them.
 4. **Merge the `.new` files that are left**, next section, now or whenever the user wants.
 5. **Split the instruction files** the report listed under *Split*, in the
    section after that, now or whenever the user wants.

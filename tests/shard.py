@@ -95,10 +95,12 @@ TOUCH_MAP = {
     "extras/jobs/launchers/": ["test_job_launchers", "test_update_logins"],
     "extras/jobs/launchd/": ["test_job_launchers", "test_update", "test_update_logins"],
     "extras/jobs/notes_job.py": ["test_notes_process", "test_jobs"],
-    "extras/status/ask.py": ["test_ask", "test_failures_plain"],
+    "extras/status/ask.py": ["test_ask", "test_ask_default", "test_failures_plain"],
+    "extras/status/app/AppAskSupport.swift": ["test_ask_default", "test_failures_plain", "test_failure_words"],
     "extras/status/app/Garrick.swift": ["test_failures_plain", "test_failure_words"],
     "extras/status/channels.py": ["test_channels", "test_status", "test_page_action", "test_operations"],
-    "extras/status/engine.py": ["test_channels", "test_ask", "test_ask_agent"],
+    "extras/status/engine.py": ["test_channels", "test_ask", "test_ask_agent", "test_ask_default"],
+    "extras/jobs/headless-settings.json": ["test_ask_default", "test_jobs"],
     "extras/status/engine_guard.py": ["test_channels"],
     "extras/status/inbox_run.py": ["test_inbox_run", "test_page_action", "test_decisions"],
     "extras/status/inbox_guard.py": ["test_inbox_run"],
@@ -131,7 +133,7 @@ TOUCH_MAP = {
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
-    # A skill split into references (#941): the wall rules stay in the core, and each phrase leads to a file. Its readers too.
+    # A skill split into references (#941): each wall rule once, in the file its request loads (#1046), and each phrase leads to a file. Its readers too.
     "template/System/skills/meetings/": ["test_skills", "test_docs", "test_skill_split", "test_meetings", "test_autonomy",
                                          "test_onboarding", "test_recall_results", "test_work_in"],
     "template/System/skills/todo/SKILL.md": ["test_skills", "test_docs", "test_skill_split", "test_todo", "test_autonomy",
@@ -271,6 +273,10 @@ for _key in ("template/System/tools/server_sign.py", "template/System/tools/mach
              "template/System/tools/finding_kinds.py", "extras/jobs/job.py", "extras/status/duties.py", "extras/status/status_rows.py",
              "extras/status/live.py", "tests/test_server_sign.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_server_sign"]
+# daily-01110 (D2, #760): a value that changed keeps the earlier one with its date.
+for _key in ("template/System/tools/correct.py", "template/System/tools/check.py", "template/System/tools/finding_kinds.py",
+             "template/System/skills/threads/reference/correct.md", "tests/test_changed_fact.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_changed_fact"]
 TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
@@ -294,6 +300,9 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.sw
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # look-0940 (T1, #851): the Todo cases are counted by the two pins of the case list.
 TOUCH_MAP["tools/app_check_todo.py"] = TOUCH_MAP.get("tools/app_check_todo.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.113.0 (#1048): the scripted first day. It pays for a model; the module holds that nothing runs it by itself.
+for _key in ("tests/acceptance/first_day.py", "tests/acceptance/first_day.sb", "tests/test_first_day.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_first_day"]
 # callers-0980 (P7l): the page gates that retired, each named with its replacement.
 for _key in ("tests/retired_gates.json", "tests/test_retired_gates.py", "tests/shard.py", "tests/shard-times.json", "tools/settings_controls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_retired_gates"]
@@ -349,7 +358,7 @@ for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/
              "tests/test_codex_scripts.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_codex_scripts"]
 # recall-01090 (#932): the hook after a compaction, which reads with recover.py and is told of in the threads and setup skills.
-for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/wrap.md",
+for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/checkpoint.md",
              "tests/recover_fixture.py", "tests/test_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 for _key in ("update.py", "tests/test_update_compaction.py"):
@@ -371,6 +380,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
     "test_make_app_sdk", "test_new_session", "test_nurture_mac", "test_page_action", "test_read_guard", "test_remote_app_agent",
@@ -381,6 +391,7 @@ MACOS_ONLY = {
 # A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
 # test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
 RUNS_ON_LINUX = {
+    "test_install_app",
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
     "test_first_steps", "test_jobs", "test_machine_checks", "test_needs_card_buttons", "test_notifications", "test_server_sign", "test_outside_home", "test_outside_parts",
@@ -558,6 +569,9 @@ for _key in ("extras/status/live.py", "install.py", "update.py"):
 for _key in ("extras/status/live.py", "extras/status/status_reads.py", "extras/status/status_rows.py", "template/System/tools/view.py",
              "template/System/tools/garrick_lib.py", "tests/live_case.py", "tests/test_live_waiting.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_less"]
+# live-01130 (D9, D10, #1047): what starts a build, and the pause after an expensive one.
+for _key in ("extras/status/live.py", "tests/live_case.py", "tests/test_live_quiet.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_quiet"]
 
 # client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
 for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",
@@ -684,6 +698,10 @@ TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/ap
 
 # 0.103.0 (core-01030, S1): where the public names are (#873). It adds a module to a run and maps no file by itself, so a file with
 # nothing else in TOUCH_MAP still runs the full suite.
+for _key in ("install.py", "update.py", "extras/jobs/agent.py"):     # #1042: Ask's own copy of the two files
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_ask_default"]
+for _key in ("install.py", "tests/test_install_app.py", "tools/app_check.py", "tools/app_seed_overview.py", "examples/"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_app"]      # #1044: the guard on every caller
 PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
                   "tests/public_surface.json")
 # app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.
@@ -737,6 +755,15 @@ for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/so
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
 TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
 TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
+# skills-01130 (#1041): the wrap's and the checkpoint's request file, which the tool reads and removes.
+for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
+             "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_request_file"]
+for _key in ("install.py", "template/System/skills/threads/", "template/System/skills/meetings/", "template/System/skills/intake/",
+             "template/System/skills/todo/", "tests/test_taught_commands.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_taught_commands"]
+# skills-01130 (#1046): the wrap, the checkpoint, close for the day and an action, each in a file of its own.
+TOUCH_MAP["template/System/skills/threads/reference/"] += ["test_wrap", "test_compaction", "test_memory_pointer"]
 
 
 def touched(files, names=None):

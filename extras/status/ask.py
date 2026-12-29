@@ -104,8 +104,12 @@ caps reached leave Ask its own. A request past a cap is refused, calls
 nothing, and says in plain words which limit it reached and the time it
 can answer again (capped()); the variables are for the docs, not the box.
 A Claude session as a whole stops at GARRICK_MAX_CALL_USD, and the next
-request starts another. ask.py needs agent.py, from the scheduled jobs
-extra, in System/jobs/ beside System/status/.
+request starts another. ask.py needs agent.py: the scheduled jobs extra's,
+in System/jobs/ beside System/status/, else its own.
+
+Without the jobs extra it uses the copy of agent.py and of the deny list
+beside this file (#1042); the ledger is the same one, in the jobs folder, so
+it goes on where it was when the extra is added.
 
 **One session with Garrick's read tools (#358, #476).** With Claude as the
 harness it is how Ask works; Codex gets the fixed pipeline. session_for() returns an AgentSession: one `claude -p`, sealed as the others
@@ -391,16 +395,48 @@ _AGENT = None
 _PA = None
 
 
+def agent_path() -> Optional[Path]:
+    """agent.py: the scheduled jobs extra's where it is installed (System/jobs/ in a
+    workspace, extras/jobs/ in Garrick's source), so there is one ledger of calls, else
+    the copy the install and the update put beside this file (#1042). None for neither."""
+    for folder in (HERE.parent / "jobs", HERE):
+        if (folder / "agent.py").is_file():
+            return folder / "agent.py"
+    return None
+
+
 def agent():
-    """agent.py, from the scheduled jobs extra: System/jobs/ in a workspace,
-    extras/jobs/ in Garrick's source, beside this file's folder either way."""
+    """agent.py, as agent_path() finds it."""
     global _AGENT
     if _AGENT is None:
-        path = HERE.parent / "jobs" / "agent.py"
-        if not path.is_file():
-            raise Bad("ask needs agent.py from the scheduled jobs extra in %s" % path.parent)
+        path = agent_path()
+        if path is None:
+            raise Bad("ask needs agent.py, which is missing from %s" % HERE)
         _AGENT = _load("garrick_agent", path)
     return _AGENT
+
+
+# The sentences of where Ask cannot run; the app's askCannot() says the same ones.
+NO_FILES = "Ask is off: some of its files are missing from this workspace. Ask your assistant to update Garrick."
+NO_LIST = ("Ask is off: the list of what it must never do (headless-settings.json) is missing or was changed. "
+           "Ask your assistant to put it back.")
+NO_ASSISTANT = "Ask is off: %s was not found on this Mac. Install it, and Ask comes on within two minutes."
+
+
+def cannot() -> Optional[str]:
+    """Why Ask cannot run here, in one sentence, or None. Nothing is called where it says why."""
+    if agent_path() is None:
+        return NO_FILES
+    a = agent()
+    if a.profile_problem(a.PROFILE):
+        return NO_LIST
+    h = a.harness()
+    if h == "claude":
+        given = os.environ.get("GARRICK_CLAUDE")
+        found = handoff().find_claude() or (None if given else shutil.which("claude"))
+    else:
+        found = shutil.which(h)
+    return None if found else NO_ASSISTANT % ("Codex" if h == "codex" else "Claude Code")
 
 
 _HANDOFF = None
@@ -472,6 +508,7 @@ def engine_lib():
     if _ENGINE is None:
         sys.path.insert(0, str(HERE))
         _ENGINE = _load("garrick_ask_engine", HERE / "engine.py")
+        _ENGINE.ASK_COPY = True
     return _ENGINE
 
 
@@ -2964,6 +3001,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         out = off()
     elif args.op in ("ask", "warm") and not flag_on(ws):
         out = off()
+    elif args.op in ("ask", "warm", "keep") and cannot():
+        out = {"say": cannot(), "ok": False}
     else:
         try:
             if args.op == "ask":

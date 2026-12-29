@@ -16,8 +16,8 @@
     python3 System/tools/scaffold.py layout  --zone Work --project Acme --join [--resume-from Pricing] [--check]
     python3 System/tools/scaffold.py delete  --zone Work --project Acme [--thread Pricing] [--confirm Pricing]
     python3 System/tools/scaffold.py undo    --zone Work --commit <the commit it reported>
-    echo '{"verb":"checkpoint","zone":"Work","project":"Acme","thread":"Pricing", ...}' \
-      | python3 System/tools/scaffold.py checkpoint
+    python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme [--thread Pricing]
+    python3 System/tools/scaffold.py checkpoint < <a request file: {"verb": "checkpoint", "zone": "Work", ...}>
 
 A name has to look like a name and store safely as a folder: letters and
 digits, spaces, hyphens, apostrophes, `&`, and a full stop inside an acronym.
@@ -948,10 +948,14 @@ def target_of(root, args):
 
 
 def uncommitted(zone_dir, paths):
-    """The paths, relative to the zone, among `paths` that git reports as changed."""
+    """The paths, relative to the zone, among `paths` that git reports as changed. A wrap's request file is none: preflight() has
+    its own answer to one."""
     rels = [str(p.relative_to(zone_dir)) for p in paths]
     out = git_value(["status", "--porcelain", "--untracked-files=all", "--"] + rels, zone_dir)
-    return [line[3:].strip().strip('"') for line in out.splitlines() if line.strip()]
+    requests = request_tool()
+    mine = {p.name for d in paths if requests is not None and d.is_dir() for some in requests.requests_under(d).values() for p in some}
+    return [name for line in out.splitlines() if line.strip() for name in [line[3:].strip().strip('"')]
+            if not (line[:2] == "??" and name.rsplit("/", 1)[-1] in mine)]
 
 
 def mid_turn(root, folder):
@@ -981,6 +985,10 @@ def zone_notes(zone_dir):
             yield zone_dir / name
 
 
+# A wrap's request file is never committed: `git add` of a folder leaves it out.
+NO_REQUESTS = [":(exclude,glob)**/.wrap-*.json"]
+
+
 def preflight(zone_dir, folder, verb):
     """Refuse a rename or a deletion that git could not put back exactly:
     a merge or rebase under way, anything already staged (it would go into
@@ -1003,6 +1011,17 @@ def preflight(zone_dir, folder, verb):
     loose = [l[3:].strip().strip('"') for l in status.splitlines() if l[:2] in ("!!", "??")]
     made = [p for p in loose if machine_made(p)]
     loose = [p for p in loose if p not in made]
+    requests = request_tool()
+    left = requests.requests_under(folder) if requests is not None else {}
+    if left.get("young"):
+        raise Refusal(f"A wrap or a checkpoint is being written in {left['young'][0].parent.name}. Wait until it has run, ten minutes at most, then {verb}.")
+    if left.get("broken"):
+        raise Refusal(f"{left['broken'][0].relative_to(zone_dir).as_posix()} holds the words of a wrap that never ran, and they do not read. "
+                      f"Look at it, remove it or move it out, then {verb}.")
+    if left.get("old"):                         # their words were never saved, and no call takes them now
+        made += [p.relative_to(zone_dir).as_posix() for p in left["old"]]
+        gone = {p.name for p in left["old"]}    # by name: git writes a path with an accent in its own way
+        loose = [p for p in loose if p.rsplit("/", 1)[-1] not in gone]
     if loose:
         raise Refusal(f"{loose[0]}{' and %d more' % (len(loose) - 1) if len(loose) > 1 else ''} is in {folder.name} but "
                       f"not in the zone's history, so nothing could bring it back. Commit it or move it out, then {verb}.")
@@ -1395,7 +1414,7 @@ def cmd_rename(root, args, today):
             if changed != text:
                 touched.add(path)
                 path.write_text(changed, encoding="utf-8")
-        git_ok(["add", "-A", "--", rel_new] + [str(t.relative_to(zone_dir)) for t in touched], zone_dir)
+        git_ok(["add", "-A", "--", rel_new] + [str(t.relative_to(zone_dir)) for t in touched] + NO_REQUESTS, zone_dir)
         problem = wall_hook_problem(zone_dir)
         if problem:
             raise Refusal(f"{problem}, so nothing was committed.")
@@ -1787,7 +1806,7 @@ def cmd_move(root, args, today):
             if changed != text:
                 touched.add(path)
                 path.write_text(changed, encoding="utf-8")
-        git_ok(["add", "-A", "--", rel_new] + [str(t.relative_to(zone_dir)) for t in touched if t.exists()], zone_dir)
+        git_ok(["add", "-A", "--", rel_new] + [str(t.relative_to(zone_dir)) for t in touched if t.exists()] + NO_REQUESTS, zone_dir)
         problem = wall_hook_problem(zone_dir)
         if problem:
             raise Refusal(f"{problem}, so nothing was committed.")
@@ -2194,7 +2213,7 @@ def cmd_layout(root, args, today):
                 (project_dir / kind).mkdir(exist_ok=True)
                 if not any((project_dir / kind).iterdir()):
                     (project_dir / kind / ".gitkeep").touch()
-        git_ok(["add", "-A", "--", rel(project_dir)] + [rel(p) for p in outside], zone_dir)
+        git_ok(["add", "-A", "--", rel(project_dir)] + [rel(p) for p in outside] + NO_REQUESTS, zone_dir)
         problem = wall_hook_problem(zone_dir)
         if problem:
             raise Refusal(f"{problem}, so nothing was committed.")
@@ -2385,6 +2404,7 @@ _LIST_RE = re.compile(r"^(?:[-*+]\s*(?:\[[ xX]\]\s*)?|#{1,6}\s+|>\s*)+")
 # has: nothing here composes a second version of them.
 CHECKPOINT_WHY = {
     "request": "A checkpoint is one JSON object on standard input, and {why}.",
+    "crossing": "Not written: {why}.",
     "nothing": "There is nothing to checkpoint: no items, and nothing to drop.",
     "id": "{id} {why}, and an item keeps the id and the kind it was written with: "
           "drop it, or send the new one on its own.",
@@ -2679,15 +2699,56 @@ def cmd_checkpoint(root, args, today):
     here would run the zone's wall check in the middle of the work."""
     state = {"base": None, "key": None, "at": None, "items": []}
     try:
-        return checkpoint_run(root, args, state)
+        reply = checkpoint_run(root, args, state)
     except Refusal as exc:
         reply = {"ok": False, "wrote": False, "refused": getattr(exc, "name", "where"), "say": str(exc)}
         reply.update(state)
-        return reply
+    if state.get("left"):
+        reply["say"] += " %s beside the note holds the words of a wrap that never ran, and they do not read: look at it, then remove it." % " and ".join(state["left"])
+    return reply
+
+
+def request_tool():
+    """wrap_lock.py, which knows a request file; None in a tools folder that an update left half copied."""
+    try:
+        import wrap_lock
+        return wrap_lock if hasattr(wrap_lock, "crossing") else None
+    except ImportError:
+        return None
+
+
+def checkpoint_words(root, args):
+    """(the request's text, the folder of the request file it came in or None, the lock tool or None). The file is removed as it is read (`wrap_lock.py`,
+    take_request); any other input is only read."""
+    if getattr(args, "stdin", None) is not None:
+        return args.stdin, None, None
+    named = {k: getattr(args, k, None) for k in ("zone", "project", "thread")}
+    requests = request_tool()
+    if (getattr(args, "read", False) or any(named.values())) and requests is not None:
+        requests.drop_request(root, sys.stdin)  # this call does not read it, so no words stay behind
+    if getattr(args, "read", False):            # one plain command, with nothing on standard input
+        return json.dumps(dict({k: v for k, v in named.items() if v}, verb="checkpoint", read=True)), None, requests
+    if any(named.values()):
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why="--zone, --project and --thread go with --read"))
+    if requests is None:
+        return sys.stdin.read(), None, None
+    text, folder, why = requests.take_request(root, sys.stdin)
+    if why:
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=why))
+    return text, folder, requests
 
 
 def checkpoint_run(root, args, state):
-    req = checkpoint_request(args.stdin if getattr(args, "stdin", None) is not None else sys.stdin.read())
+    words, folder, requests = checkpoint_words(root, args)
+    req = checkpoint_request(words)
+    if folder is not None:
+        why = requests.request_elsewhere(folder, (req.get("zone"), req.get("project"), req.get("thread")))
+        if why:
+            raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=why))
+    gate = None if req.get("read") else request_tool()
+    crossed = gate.crossing(root, req.get("zone")) if gate is not None else ""
+    if crossed:                                 # as for a wrap: a walled zone's session writes in that zone alone
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["crossing"].format(why=crossed))
     ops = operations()
     if ops is not None and "checkpoint" in getattr(ops, "DECLARED", {}):
         why = ops.validate("checkpoint", req)
@@ -2699,6 +2760,11 @@ def checkpoint_run(root, args, state):
         raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why="it names no zone or project"))
     zone_dir, project_dir, thread_dir, note = target_of(root, names)
     name = "%s, %s" % (project_dir.name, thread_dir.name) if thread_dir else project_dir.name
+    if requests is not None:
+        # one that a session which ended never handed over; what does not read stays, and the reply names it
+        broken = requests.sweep_requests(note.parent)
+        if broken:
+            state["left"] = broken
     raw = note.read_bytes()
     try:
         text = raw.decode("utf-8")
@@ -2842,7 +2908,11 @@ def main(argv=None):
         k.add_argument("--zone", required=True)
         k.add_argument("--project", required=True)
         k.add_argument("--thread", help="the thread; without it, the project, and every thread in it with it")
-    c = sub.add_parser("checkpoint", help="write or read a thread note's checkpoint; the request is JSON on stdin")
+    c = sub.add_parser("checkpoint", help="write or read a thread note's checkpoint; the request is JSON on stdin, or --read with the names")
+    c.add_argument("--read", action="store_true", help="read the checkpoint of the thread that --zone, --project and --thread name; nothing is read from stdin")
+    c.add_argument("--zone")
+    c.add_argument("--project")
+    c.add_argument("--thread", help="leave it out for a project whose hub keeps the resume point")
     c.add_argument("--now", help="the time to stamp instead of now, as 2026-10-15T14:32:10+02:00")
     u = sub.add_parser("undo", help="revert a rename, a move, a deletion or a new project or thread, while it is the zone's last commit")
     u.add_argument("--zone", required=True)
@@ -2850,7 +2920,12 @@ def main(argv=None):
     for each in (y, p, t, r, mv, ly):
         each.add_argument("--check", action="store_true",
                           help="say what this would do, and make nothing")
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        if exc.code and request_tool() is not None:
+            request_tool().drop_request(HERE.parents[1], sys.stdin)
+        raise
 
     try:
         try:

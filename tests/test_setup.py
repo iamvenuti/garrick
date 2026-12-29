@@ -79,6 +79,18 @@ class Installed(unittest.TestCase):
                               capture_output=True, text=True, env=self.env, cwd=str(self.root))
 
 
+class TestTheHandOver(unittest.TestCase):
+    """Setup always ends with work (#1043): step 7 looks at the projects alone."""
+
+    def test_no_project_gets_the_short_way_whether_or_not_a_party_is_known(self):
+        text = (REPO / "template" / "System" / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        step = " ".join(text.split("7. **Hand over.**", 1)[1].split("\n## ", 1)[0].split())
+        first = step.split("- ", 2)[1]
+        self.assertIn("No projects yet, whether or not", first)
+        self.assertIn("short way first", first)
+        self.assertNotIn("No parties", step)
+
+
 class TestFindApps(unittest.TestCase):
     def test_known_by_bundle_id_not_by_name(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.112.0] - 2026-12-29
+
 A chat on your phone can now give work to a Claude Code session on your Mac and read you the answer. What the session wants to do waits for your yes, unless it only reads or searches the web. You can also ask what an open session is doing, and get your to-dos without the next actions mixed in.
 
 **What to do once, after the update.** Giving work to a session is off until you turn it on. Open Settings, *Remote access*, and turn on *May give work to a Claude Code session on this Mac* on the card of each connection that may do it. Then refresh the connector in your assistant's app and start a new chat. Pair Telegram and turn on *Tell my phone* if you want to answer away from the Mac: without them, a yes to a command can be given only at the Mac. That needs the new Garrick app. The update quits and opens the app by itself when it can. If its report asks you to, or you updated with the button in the app, quit Garrick and open it again once.

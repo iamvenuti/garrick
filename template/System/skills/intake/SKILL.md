@@ -28,6 +28,9 @@ or typed, per *Listening mode* at the end.
 ## Where things are
 
 All paths are relative to the workspace root.
+**One command at a time, as written, from the workspace root**: no `cd`, `;`,
+`&&`, pipe or here-document, except where a reference gives one, which waits
+for a yes. Read files with your file tool, whole, never `cat` or `grep`.
 
 | What | Path |
 |---|---|
@@ -67,7 +70,9 @@ Recordings, mail and files you drop in. Getting them here is fetching, done by h
 
 ## Which reference to read
 
-Read this file, then only the reference that carries out the request.
+Read this file, then only the reference that carries out the request: **whole,
+every time, before you act**. The wall rules of that request stand there, and
+nowhere else.
 
 | Request | Reference |
 |---|---|
@@ -135,101 +140,3 @@ removed by hand keeps its question.
 - **It never sends, replies to or forwards anything.** It files what arrived.
 - **It never touches an item it was not asked about.** Processing the inbox
   covers what `list` showed; one named item means that item only.
-
-## The wall rules of the references
-
-Each stands in its reference too, where it applies. It is also here, so that no wall rule depends on a reference being opened.
-
-### From "Process the inbox", in `reference/process.md`
-
-6. **For project material, the project.** The candidates are the projects in
-   that zone. One: use it and say its name. Several: ask, "Acme Review or
-   Supplier Audit?" A project that names the item's party in its hub's
-   `party:` index is the likelier. Never offer one in another zone.
-
-- **Material that came by mail**: first the mail itself, as a
-  conversation, through *File a mail* up to its page. Then each
-  attachment the project needs:
-  ```sh
-  python3 System/skills/intake/intake.py extract-attachment --mail <slug> --project "Zones/<Zone>/<Project>" --name "<attachment name>"
-  ```
-  It saves the attachment into the project's `Sources/`; the raw record
-  keeps its own copy. It refuses a mail with no finished page, a project
-  or a project in another zone.
-
-- **Material dropped as a file**:
-  ```sh
-  python3 System/skills/intake/intake.py file-to-project --file "Zones/<Zone>/Inbox/<file>" --project "Zones/<Zone>/<Project>" [--parties <tag>]
-  ```
-  `--parties` is whose material it is, an index and optional. It moves the
-  file into the project's `Sources/`, and refuses a mail, a project in
-  another zone, and a name already there (pass `--name`
-  for another).
-
-- **A mail that is itself material**, only when the user said so (step
-  4), the same command with `--as-material`:
-  ```sh
-  python3 System/skills/intake/intake.py file-to-project --file "Zones/<Zone>/Inbox/<file>" --project "Zones/<Zone>/<Project>" [--parties <tag>] --as-material
-  ```
-  It runs the same zone checks, and asks first when the mail's addresses name a party of another walled zone, and saves the mail whole
-  into `Sources/`. A `.eml` gets one header added at the top,
-  `X-Garrick-Parties`, naming the parties given, as an index; nothing else in it changes. Never pass
-  the flag to get round the refusal for a mail that is a conversation.
-
-**When a command refuses because of a wall, stop.** Leave the item where
-it is, and say only the sentence the rule gives: "A wall holds some
-material back from this project, so I have not used it. Nothing was
-written." Not the project, not the party, not the person, not the
-subject, not the file. Never retry with other parties to get round it.
-
-9. **Commit, one repository at a time.** Meetings and Knowledge pages go in
-   the `Wikis` repository, in separate commits, as each skill says. A file
-   saved into a project goes in its zone's repository, by name:
-   ```sh
-   git -C "Zones/<Zone>" add -- "<Project>/Sources/<file>"
-   git -C "Zones/<Zone>" commit -m "<Project>: <what it is> received from <person>"
-   ```
-   The zone's pre-commit hook runs the wall check on it. Nothing in an
-   Inbox is ever committed. Never push.
-
-### From Running unattended, in `reference/unattended.md`
-
-- **Write only where intake files things:** the inboxes, `Wikis/Meetings/`, `Wikis/Knowledge/`, a project's or a thread's `Sources/`,
-  a zone's `Todo.md`, and the `Needs you` question files below. Run no command but these: `intake.py` with `list`,
-  `parse`, `file-conversation`, `file-reading`, `file-to-project`, `extract-attachment`, `skip` or `ask`, and `ingest.py`
-  with `land`, `index`, `log` or `link`. Anything else is refused, `learn`, `person` and `move-to-zone` among it: what
-  decides a wall is the user's to write. Send, share and delete nothing, and never delete anything that is not an inbox
-  item you have just filed.
-
-- **Never ask in the conversation.** An item you would ask about stays in its inbox, and you write the question as a file:
-  ```sh
-  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" --question "Acme Review or Acme Renewal?" \
-      --option "Acme Review=File it in Acme Review" --option "Acme Renewal=File it in Acme Renewal"
-  ```
-  The question is one short line and each answer a short label and what it does. It names nothing from a walled zone
-  other than the item's own: for a transcript or a mail across two walled zones it asks only which zone files it. The
-  helper refuses a question that names another walled zone's party or person.
-
-- **Something to read that names a party** is refused by `file-reading` with "Needs your answer first", whatever zone the
-  party is in, because every zone reads Knowledge. Leave it in its inbox and ask. The one answer an unattended
-  run can carry out is a button, and the line says what to do otherwise:
-  ```sh
-  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" \
-      --question "Is this mail written to you? If it is published, say 'file this mail' in a session." \
-      --option "Written to me=File it in Meetings"
-  ```
-  When the refusal names another walled zone, or says the addresses cannot be read, the run cannot file it in Meetings
-  either. Then give no button:
-  ```sh
-  python3 System/skills/intake/intake.py ask --file "Zones/<Zone>/Inbox/<file>" \
-      --question "This mail needs you to say where it goes: say 'file this mail' in a session."
-  ```
-
-- **An item that is in the Meetings inbox or the workspace's own `Inbox/`, and whose zone the rules do not settle, gets no
-  question file**, because no zone may hold it. Leave it where it is and go on; the page then says it needs the user.
-
-### From A note to yourself, in `reference/note.md`
-
-- **A destination in two zones** is refused: a note is about one place.
-
-- **A note waiting in a zone's inbox** is filed only in that zone.

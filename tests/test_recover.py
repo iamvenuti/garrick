@@ -647,7 +647,8 @@ class TestTheWall(Case):
         """The body of a here-document is input when a script is named."""
         up, root = "../../../../../", str(self.root)
         read = "echo '{\"verb\": \"checkpoint\", \"read\": true, \"zone\": \"Work\", \"project\": \"Acme Review\", \"thread\": \"Pricing\"}' \\\n  | python3 %sSystem/tools/scaffold.py checkpoint"
-        forms = [read] + ["python3 %%sSystem/tools/%s <<'EOF'\n%s\nEOF" % (tool, self.CHECKPOINT)
+        named = "python3 %sSystem/tools/scaffold.py checkpoint --read --zone Work --project \"Acme Review\" --thread Pricing"
+        forms = [read, named] + ["python3 %%sSystem/tools/%s <<'EOF'\n%s\nEOF" % (tool, self.CHECKPOINT)
                           for tool in ("scaffold.py checkpoint", "wrap.py", "recover.py save")]
         for host in HOSTS:
             for form in forms:

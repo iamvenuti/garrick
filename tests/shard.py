@@ -131,7 +131,7 @@ TOUCH_MAP = {
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
-    # A skill split into references (#941): the wall rules stay in the core, and each phrase leads to a file. Its readers too.
+    # A skill split into references (#941): each wall rule once, in the file its request loads (#1046), and each phrase leads to a file. Its readers too.
     "template/System/skills/meetings/": ["test_skills", "test_docs", "test_skill_split", "test_meetings", "test_autonomy",
                                          "test_onboarding", "test_recall_results", "test_work_in"],
     "template/System/skills/todo/SKILL.md": ["test_skills", "test_docs", "test_skill_split", "test_todo", "test_autonomy",
@@ -353,7 +353,7 @@ for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/
              "tests/test_codex_scripts.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_codex_scripts"]
 # recall-01090 (#932): the hook after a compaction, which reads with recover.py and is told of in the threads and setup skills.
-for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/wrap.md",
+for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/checkpoint.md",
              "tests/recover_fixture.py", "tests/test_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 for _key in ("update.py", "tests/test_update_compaction.py"):
@@ -741,6 +741,15 @@ for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/so
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
 TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
 TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
+# skills-01130 (#1041): the wrap's and the checkpoint's request file, which the tool reads and removes.
+for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
+             "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_request_file"]
+for _key in ("install.py", "template/System/skills/threads/", "template/System/skills/meetings/", "template/System/skills/intake/",
+             "template/System/skills/todo/", "tests/test_taught_commands.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_taught_commands"]
+# skills-01130 (#1046): the wrap, the checkpoint, close for the day and an action, each in a file of its own.
+TOUCH_MAP["template/System/skills/threads/reference/"] += ["test_wrap", "test_compaction", "test_memory_pointer"]
 
 
 def touched(files, names=None):

@@ -1,6 +1,6 @@
 # The wall check
 
-Read after `SKILL.md`. `wrap.md` and `lifecycle.md` repeat this text, so a wrap or a finish needs no other read.
+Read after `SKILL.md`. `wrap.md`, `checkpoint.md`, `action.md` and `lifecycle.md` repeat this text, so a wrap, a checkpoint, an action or a finish needs no other read.
 
 ## The wall check
 

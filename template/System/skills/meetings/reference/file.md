@@ -150,8 +150,7 @@ One meeting at a time, even when several files are waiting.
    the zone's own, separate repository. That is two commits, not one, and
    only when step 8 wrote something:
    ```sh
-   git -C Wikis add -- "Meetings/raw/<slug>.<ext>" "Meetings/wiki/sources/<slug>.md" \
-     "Meetings/wiki/people/<person-slug>.md" "Meetings/wiki/index.md" "Meetings/wiki/log.md"
+   git -C Wikis add -- "Meetings/raw/<slug>.<ext>" "Meetings/wiki/sources/<slug>.md" "Meetings/wiki/people/<person-slug>.md" "Meetings/wiki/index.md" "Meetings/wiki/log.md"
    git -C Wikis commit -m "Meetings: ingest <slug>, <short title>"
    git -C "Zones/<Zone>" add -- Todo.md archive/
    git -C "Zones/<Zone>" commit -m "<Zone>: actions from <short title>"

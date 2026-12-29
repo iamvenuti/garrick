@@ -11,6 +11,17 @@ These are the rules in `System/rules.md` that this request carries out, word for
 
 ## List: "where am I", "what's open"
 
+To list every thread with its status and last update:
+
+```sh
+find Zones -mindepth 5 -maxdepth 5 -path 'Zones/*/*/Threads/*/*.md' | while IFS= read -r f; do
+  case "$f" in */_*) continue;; esac
+  [ "$(basename "$f" .md)" = "$(basename "$(dirname "$f")")" ] || continue
+  printf '%s\t%s\t%s\n' "$(grep -m1 '^updated:' "$f" | cut -d' ' -f2)" \
+    "$(grep -m1 '^status:' "$f" | cut -d' ' -f2)" "$f"
+done | sort -r
+```
+
 1. List the live threads, most recently updated first (`updated:` in the
    frontmatter, or an unwrapped checkpoint's own time where that is later;
    where two tie, the later commit to the note). Parked threads are
@@ -115,7 +126,7 @@ threads included, and it reads names only.
    question around it ("is there a thread on", "do I have anything for").
 2. **Match every name in the workspace:** each project (a folder under
    `Zones/<Zone>/`, not `Inbox/`) and each thread, with the `spoken:` form in
-   its note. The listing under *Where things are* prints every thread with its
+   its note. The listing under *List* prints every thread with its
    status, finished ones too. A name matches when every heard word is the
    start of a word in the thread's name, its project's or its zone's, or in a
    spoken form, ignoring case and accents (`freight` finds Freight Terms,

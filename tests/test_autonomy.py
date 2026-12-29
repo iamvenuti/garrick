@@ -566,13 +566,13 @@ class WallRefusalTest(unittest.TestCase):
     # operations.py holds them for the status page: a tick the zone's wall check
     # refused ends on them in the card that stays on the page (#107).
     ROUTES = (REPO / "template" / "System" / "rules.md",
-              SKILLS / "meetings" / "SKILL.md",
-              SKILLS / "meetings" / "reference" / "prep.md",
-              SKILLS / "intake" / "SKILL.md",
+              SKILLS / "meetings" / "reference" / "prep.md",                    # the core held a copy until 0.113.0 (#1046)
               SKILLS / "intake" / "reference" / "process.md",
               SKILLS / "intake" / "intake.py",
               SKILLS / "threads" / "reference" / "wall-check.md",
               SKILLS / "threads" / "reference" / "wrap.md",
+              SKILLS / "threads" / "reference" / "checkpoint.md",             # each request that writes loads it (#1046)
+              SKILLS / "threads" / "reference" / "action.md",
               SKILLS / "threads" / "reference" / "lifecycle.md",
               SKILLS / "nurture" / "SKILL.md",
               REPO / "template" / "System" / "tools" / "operations.py",

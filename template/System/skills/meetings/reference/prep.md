@@ -212,8 +212,8 @@ something needs it.
 
    ```sh
    python3 System/tools/scaffold.py party --name "<Party>" --zone <Zone> --what "<what it is>"
-   git add -- System/context.md
-   git commit -m "<Party> added as a party (<tag>)"
+   git -C . add -- System/context.md
+   git -C . commit -m "<Party> added as a party (<tag>)"
    python3 System/tools/scaffold.py project --zone <Zone> --name "<Project>" [--party <tag>] --thread "<Thread>"
    git -C "Zones/<Zone>" add -- "<Project>"
    git -C "Zones/<Zone>" commit -m "New project <Project> (<tag>), first thread <Thread>"

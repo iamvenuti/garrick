@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The wrap, as one command: the assistant writes the judgment, this does the transaction.
 
-    python3 System/tools/wrap.py < wrap.json
+    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json
     python3 System/tools/wrap.py --json --input wrap.json
 
 The threads skill's *Wrap* gathers what the session did and decided, runs the
@@ -12,7 +12,12 @@ this order: the lock (`wrap_lock.py`), the Resume here block, the dated entry,
 mover, the Todo archive, staging by literal path, one commit through the zone's
 own hooks, the finish record, and the lock's end.
 
-The input, one JSON object. A key not listed here, or a required key missing,
+The input, one JSON object on standard input. A request file, `.wrap-<random>.json`
+in the folder of the note that is wrapped, is removed as soon as it is read,
+whatever the outcome; one older than ten minutes, anywhere else, in the folder of
+other work than the one it names, or with a name that two sessions could choose at
+once fails the wrap (`wrap_lock.py`, take_request), with `--input` too. Any other
+file, a pipe and a here-document are only read. A key not listed here, or a required key missing,
 fails the wrap with nothing written.
 
     zone      the zone's folder name                                     required
@@ -730,17 +735,38 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--json", action="store_true", help="print the receipt as JSON")
     ap.add_argument("--root", help="the workspace (default: the one this script sits in)")
     ap.add_argument("--today", help=argparse.SUPPRESS)
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        if exc.code:
+            wl.drop_request(HERE.parents[1], sys.stdin)
+        raise
     root = Path(args.root).resolve() if args.root else HERE.parents[1]
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(143)))
+    folder, why = None, ""
     try:
-        raw = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
-        data = json.loads(raw)
+        if args.input == "-":
+            raw, folder, why = wl.take_request(root, sys.stdin)
+        else:
+            with open(args.input, encoding="utf-8") as given:
+                raw, folder, why = wl.take_request(root, given)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            if not why:
+                raise
+            data = None
     except (OSError, ValueError):
         out = receipt("failed", "Failed: the input is not readable JSON.")
     else:
         today = datetime.date.fromisoformat(args.today) if args.today else None
-        out = run(root, data, today)
+        if not why and isinstance(data, dict):
+            why = wl.request_elsewhere(folder, (data.get("zone"), data.get("project"), data.get("thread")))
+        if why:
+            release_held(root, data)
+            out = receipt("failed", "Failed: %s." % why)
+        else:
+            out = run(root, data, today)
     if args.json:
         print(json.dumps(out, ensure_ascii=False))
     else:

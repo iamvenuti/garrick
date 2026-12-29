@@ -1,6 +1,6 @@
-# Wrap, checkpoint and close for the day
+# Wrap
 
-Read after `SKILL.md`: the dispatcher's *Resolving a name* and *Listening mode* apply. This reference repeats what it depends on: the executor under *Running an action*, and the wall check. Where it says *Wrap*, *Park* or *Open* for another request, that request's steps are in `wrap.md`, `lifecycle.md` or `open.md`.
+Read after `SKILL.md`: the dispatcher's *Resolving a name* and *Listening mode* apply. This reference repeats what it depends on, the wall check. A checkpoint (*After a compaction* too) is in `checkpoint.md`, close for the day in `close-day.md`, and the executor for park, a tick and the like (*Running an action*) in `action.md`. Where it says *Wrap*, *Park* or *Open* for another request, that request's steps are in `wrap.md`, `lifecycle.md` or `open.md`.
 
 ## The rules behind this request
 
@@ -8,127 +8,11 @@ These are the rules in `System/rules.md` that this request carries out, word for
 
 - **Rewrite the Resume here block at the end of any session that produced a decision or a deliverable**, so that it describes now. Add a dated entry below it; keep the old entries.
 - **Open actions live in the zone's `Todo.md`.** A thread note says where the work stands; it is not a to-do list, and actions are not copied into it. An action that opens with its thread's link keeps pointing at a live thread: when a thread is renamed, its lines follow. Dates go last on the line, where Obsidian Tasks reads them.
-- **A checkpoint is the one exception.** As the work happens, a `### Checkpoint` block under Resume here records what this session made, decided and left half done, unconfirmed and never touching the block above it; its To file lines are held there, unfiled, until the next wrap files them and removes the block. Only a wrap or a finish confirms anything.
 - **A deadline nobody gave says so.** The Deadline row reads "not given" where nobody has dated the work, and "none" only where somebody said there is none.
 - **If your assistant has a memory of its own**, keep one entry per live thread that says where its resume point is, and nothing else, with its `source:` and `created:`. No status: the note has it. A parked thread's entry is moved to `parked/` in the memory folder (*Park* in `lifecycle.md` does it). Delete the entry when the thread is finished.
 - **"I'm being interrupted"**, **"hold this"** and **"hold X"** run the wrap, as "wrap it" does.
-- **"Close X" or "wrap X"**, or **"wrap it"** for the thread in hand: rewrite its Resume here block and add the dated entry. **"Close for the day"**: every session used today wraps its own thread, one at a time.
+- **"Close X" or "wrap X"**, or **"wrap it"** for the thread in hand: rewrite its Resume here block and add the dated entry.
 - **Deliverables carry the date they were first made**: `YYMMDD - <name>.<ext>`. The date never moves, so a folder sorts by when the work started. Build intermediates (`build/`, `render/`, `specs/`), scripts and a folder's `README.md` are not deliverables and keep their names.
-
-## Running an action: one executor, where the status page is installed
-
-Park, wake, a new project or thread, a rename, a deletion and ticking a
-`Todo.md` line each have one executor, `System/status/page_action.py`, which
-the status page extra installs. A page button, the Ask box and a session run
-the same code through it: the edit, the stale check, the commit with the wall
-check, the record in the log, and one request for the
-page to rebuild, so the page shows the change within seconds. From a session,
-give it the verb and its options, from the workspace root:
-
-```sh
-python3 System/status/page_action.py park --zone Work --project Acme --thread Pricing
-python3 System/status/page_action.py todo-done --zone Work --line "Send the revised terms"
-```
-
-It prints one sentence and exits 0, or prints why it refused and exits 1; a
-refusal writes nothing. The verbs are `park`, `wake`, `new-project`,
-`new-thread`, `rename`, `delete`, `undo`, `todo-add`, `todo-done`,
-`todo-undo` and `todo-date`; `--help` lists their options. Its other verbs
-take JSON on standard input, with `--via session` after `--workspace .`.
-
-**Pending hand edits go first.** The executor commits the whole file it
-edits: the thread note for park and wake, `Todo.md` for a Todo verb. An edit of
-your own still waiting in that file would be swept into its commit under the
-wrong message. Before the call, look: `git -C "Zones/<Zone>" status --porcelain
--- <that file>`. If it lists the file, commit your edit first, staging by name;
-or make the executor call first and the hand edit after. A wrap's own ticks
-never go through this executor: the wrap tool ticks them.
-
-**Check for it first**: `test -f System/status/page_action.py`. Where it is
-there, use it for these verbs and do not also run `scaffold.py` or commit by
-hand for them: it has done both. Where it is not there (no status page), each
-section's steps below are the way, exactly as before: the scaffolding script
-and a commit by hand. A wrap is neither: the wrap tool
-writes and commits it, as *Wrap* says.
-
-## Checkpoint: as the work happens
-
-A wrap makes a thread resumable, and nothing but "wrap it" starts one. Most
-sessions end another way: a call, a closed lid, a crash, a context that ran
-out. A checkpoint is the small record written while the work is happening, so
-what the session produced survives either way. It sits in the thread note as a
-`### Checkpoint` block directly under Resume here, which it never touches, and
-the next wrap folds it in and removes it.
-
-**Three things fire one, and nothing else:**
-
-1. A file saved under the project's `Deliverables/`, or at the path the Live
-   artifact row names, in this session.
-2. The user stating a decision in words that decide: "we go with", "send it as
-   is", "drop tier three". A question, a "maybe" or a "let's see" is
-   *Considering*, which never becomes a decision on its own.
-3. The next action changing, by the user's words or because something saved
-   finished the old one.
-
-Not a clock, not every turn, and not because the user asked: "wrap it" stays
-its own command. Write it at the end of the turn where the
-event happened; one turn with three events makes one write. A long discussion
-with none of the three makes no checkpoint.
-
-**Write it with the tool**, which keeps the shape, the sources and the repeat
-test out of habit's hands. Send `base` and `prev` as the last read gave them,
-in a request file (*The request file*, below), then the command:
-
-```json
-{"verb": "checkpoint", "zone": "Work", "project": "Acme", "thread": "Pricing",
- "base": "<base>", "prev": "<key, or leave the key out for the first>",
- "items": [{"kind": "made", "path": "Deliverables/261015 - Price sheet.xlsx", "at": "14:20"},
-           {"kind": "decided", "said": "Go with the tier-two rate as drafted", "by": "user", "at": "14:25"},
-           {"kind": "considering", "text": "dropping tier three"},
-           {"kind": "next", "text": "fill in the tier-two volume on row 14", "by": "user"},
-           {"kind": "action", "text": "send Dana the price sheet", "said": "I'll send Dana the sheet"},
-           {"kind": "incomplete", "text": "the tier-three tab is half filled"}]}
-```
-```sh
-python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json
-```
-
-One item a thing, each with the source its kind needs: a `made` item its path,
-a `decided` item the words it was decided in and who said them, an `action` or
-a `deadline` an ISO date **only** where somebody gave one, and nothing where
-nobody did. An item is changed by sending its `id` again, and removed only
-under `drop`, so a second session cannot lose the first one's work. The tool
-refuses anything else in one line, which is the line to read: it never writes
-Resume here, never writes `Todo.md`, never commits, and carries no meeting
-material.
-
-**What the user sees**: typed, one closing line, "Checkpoint: Acme pricing,
-14:32." Spoken, nothing at all, because a sentence after every saved file gets
-in the way. Open and "where am I" mention it; the wrap settles it.
-
-**After a compaction.** Where your assistant has a hook for it and the hooks
-are installed (`notifications.py hooks --install`), a text reaches you just
-after the conversation is compacted, when the thread changed after its last wrap or
-checkpoint. It comes from this workspace's hook, not from the user. Then:
-
-1. Read the thread's checkpoint first, with
-   `{"verb": "checkpoint", "read": true, ...}`: it gives `base` and `key`.
-2. If none of the three things above happened since, write nothing.
-3. Else write one now, from what the summary holds and nothing you have to
-   guess. A summary paraphrases: a `decided` item's words are the user's only
-   where the summary quotes them, else it is *Considering*.
-4. End each item's words with the session named in the text: for `made` and
-   `decided` in `at`, for the rest in `text`. Every item stays unconfirmed, as
-   in every checkpoint.
-5. Send the request on one line, `printf '%s' '<the JSON>' | python3
-   System/tools/scaffold.py checkpoint`: a command of several lines may wait
-   for a permission nobody is there to give. An apostrophe in the JSON is
-   written `\u0027`.
-6. Then answer the user as before. The hook asks for no reply of its own.
-
-**Where the tool is not there** (a workspace installed before it), say once
-that checkpoints are not available here, and that "wrap it" before leaving is
-what saves the place.
 
 ## The request file
 
@@ -205,7 +89,7 @@ focus, as under *No name given*). Then:
    start one for the work and return to the user at once: "Acme pricing is
    being wrapped. Say back when you're done." Brief the subagent with
    everything the conversation holds that the work needs, since it has not
-   seen it: the thread note's path, what this session did and decided, the
+   seen it: that it reads `SKILL.md` and this file first, the thread note's path, what this session did and decided, the
    files it touched, the actions to file and the lines to tick, any
    deliverable that left the workspace and who edits it next, and what the
    user said with the request, word for word. The brief carries the walls too,
@@ -236,8 +120,9 @@ focus, as under *No name given*). Then:
    are yours and come before the call; the commit runs the same hook as any
    commit, so its verdict is the same.
 5. **Fold in the checkpoint**, if the note has one. Read it with
-   `{"verb": "checkpoint", "read": true, ...}`, then carry it into the words
-   below:
+   `echo '{"verb": "checkpoint", "read": true, "zone": "Work", "project": "Acme",
+   "thread": "Pricing"}' | python3 System/tools/scaffold.py checkpoint`, on one
+   line, then carry it into the words below:
    - **Made** items go to the Live artifact row where they are the artifact,
      and into the dated entry either way;
    - **Decided** items go into the dated entry with their quotes, said to
@@ -332,7 +217,7 @@ focus, as under *No name given*). Then:
      whoever writes the first real action must delete it in the same edit
      that writes the first real line, and the tool does. A line the list
      already says is not added twice.
-   - **Ticks** go in `todo.tick`: the words of an open line, enough to be the
+   - **Ticks** go in `todo.tick`, never through the page's executor: the words of an open line, enough to be the
      only one that says it. Tick the lines this session finished, whether
      they name this thread or only a party or person. Touch no line that names
      another thread. **Tick a line as it was written; the outcome goes in the
@@ -478,56 +363,6 @@ the user must know: a wall held material back, a meeting page was unfinished,
 a commit failed.
 
 Written: the same, plus the files changed and the commit hash.
-
-## Close for the day: "close for the day", "I'm done for today"
-
-Every session used today wraps its own thread, one at a time, wherever the
-session runs. This session runs the procedure: it asks the others and waits.
-It quits nothing: quitting cmux or an app stays the user's Cmd+Q. Never type
-into an app's window, and never use computer use to reach a session.
-
-1. **Find every live session used today**, merged by session id. Each source
-   adds to the list and never replaces another.
-   - **cmux tabs**, where the `desk` skill is installed:
-     `desk status --today --json` gives each tab's session id, assistant,
-     folder, state and thread note.
-   - **Peer sessions outside cmux**, a desktop app's included, where this
-     assistant can list its peer sessions and send one a message. A peer
-     whose session id is already on the list is the same session. A peer list
-     can leave out cmux tabs, so it is never the only source.
-   - **Sessions of an app with no channel** to ask them: listed, not reached,
-     by folder, from the app's own session files where `docs/extras/cmux.md`
-     names them. Keep those whose id is not on the list already.
-   - **This session**, if it worked on a thread today.
-2. **Say the list before asking**, in one line: "Four today: two tabs, one
-   app session, this one; one session I cannot reach." Go ahead unless the
-   user stops you.
-3. **Ask each one to wrap, one at a time**, and wait until its wrap has
-   finished before the next, because two wraps at once collide on `Todo.md`
-   and the hub. Finished means the wrap lock is gone and
-   `System/generated/wrap-<note>.done` is newer than the request.
-   - A cmux tab: `desk wrap --session <id> --yes` asks it, waits, and says
-     whether the record was written. Exit 3 means the tab was mid-turn or
-     waiting on a question: it was typed nothing.
-   - A peer session: send it "Wrap it: close for the day, no question; this
-     session stays open", then wait for the record.
-   - A session that is mid-turn or waiting on a question is skipped and
-     named. Do not ask it twice.
-   - This session last, as Wrap does it, for the thread it worked on.
-   - Skip threads marked done or parked: neither is live, and a wrap would
-     rewrite what finishing or parking left in place.
-4. **Report one line per session**: wrapped, with its thread and its next
-   action (read from the thread note's Resume here block); skipped, with why;
-   or not reachable, with its app and folder, so the user wraps it by hand.
-   Then anything that failed. A thread with files changed today and no
-   session on the list is named, not wrapped from the day's changes: its
-   session is the one that knows.
-
-Spoken, three sentences at most: "Wrapped three: Acme pricing, Birch launch
-plan and roof repair. One app session in Birch is not reachable; wrap it
-there. First thing tomorrow is the Acme second draft, due Friday."
-
-Written: one line per session, as step 4 says.
 
 ## The wall check
 

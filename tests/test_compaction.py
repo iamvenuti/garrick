@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -43,6 +44,8 @@ class SpeaksTest(CompactCase):
         text = self.say(s)
         for words in ('"Pricing" in the project "Acme Review"', '"Work"', s.id[:13], "checkpoint", "unconfirmed", "After a compaction"):
             self.assertIn(words, text)
+        path = re.search(r"in (System/skills/\S+\.md)\.", text).group(1)                    # the file it names holds the section
+        self.assertIn("After a compaction", (Path(__file__).resolve().parent.parent / "template" / path).read_text(encoding="utf-8"))
         text = text.replace(s.id[:13], "")                                           # random hex, and it can hold a "40"
         for words in ("tier two", "40", "sheet", "Dana", "Birch", "Beds"):
             self.assertNotIn(words, text.lower() if words.islower() else text)

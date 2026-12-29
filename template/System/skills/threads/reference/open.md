@@ -87,7 +87,7 @@ These are the rules in `System/rules.md` that this request carries out, word for
      the offer named: save from each one before you go on, because a
      checkpoint hides the older ones. Send what was made, decided or left
      half done as checkpoint items (the kinds are under Checkpoint in
-     `wrap.md`), one call a session. `base` and `prev` are step 3's `base`
+     `checkpoint.md`), one call a session. `base` and `prev` are step 3's `base`
      and `key` for the first call, then the `base` and `key` the last reply
      gave. Write an apostrophe inside the JSON as `\u0027`:
      ```sh

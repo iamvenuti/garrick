@@ -961,7 +961,7 @@ def after_compaction(payload: dict, ws: Optional[Path] = None, env=None) -> str:
     return ("Garrick: this conversation was just compacted, and detail is gone. The thread %s (zone %s) changed after its "
             "last wrap or checkpoint. If a file was saved, a decision stated or the next action changed since then, write "
             "a checkpoint now, from what the summary holds, every item unconfirmed and with session %s as its source. "
-            "Follow \"After a compaction\" in System/skills/threads/reference/wrap.md. If none of those happened, write "
+            "Follow \"After a compaction\" in System/skills/threads/reference/checkpoint.md. If none of those happened, write "
             "nothing." % (name, _named(target.zone), sid or "this one"))
 
 

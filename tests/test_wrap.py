@@ -161,7 +161,7 @@ class SkillTest(unittest.TestCase):
         cls.dispatcher = SKILL.read_text(encoding="utf-8")
         cls.head = cls.dispatcher.split("---", 2)[1]
         wrap_ref = (REFERENCE / "wrap.md").read_text(encoding="utf-8")
-        cls.wrap = wrap_ref[wrap_ref.index("## Wrap:"):wrap_ref.index("## Close for the day")]
+        cls.wrap = wrap_ref[wrap_ref.index("## Wrap:"):wrap_ref.index("## The wall check")]
         cls.back = (REFERENCE / "catch-up.md").read_text(encoding="utf-8").split("## Back:", 1)[1]
         cls.text = "\n".join(f.read_text(encoding="utf-8") for f in [SKILL] + sorted(REFERENCE.glob("*.md")))
 

@@ -55,29 +55,16 @@ or wrap anything inside it.
 A thread is **live** unless its frontmatter says `status: done` (finished) or
 `status: parked` (set aside until it is woken).
 
-To list every thread with its status and last update:
-
-```sh
-find Zones -mindepth 5 -maxdepth 5 -path 'Zones/*/*/Threads/*/*.md' | while IFS= read -r f; do
-  case "$f" in */_*) continue;; esac
-  [ "$(basename "$f" .md)" = "$(basename "$(dirname "$f")")" ] || continue
-  printf '%s\t%s\t%s\n' "$(grep -m1 '^updated:' "$f" | cut -d' ' -f2)" \
-    "$(grep -m1 '^status:' "$f" | cut -d' ' -f2)" "$f"
-done | sort -r
-```
-
 A zone's own `AGENTS.md` adds to this skill and wins where it says so.
 
 Where the `desk` skill is installed (the cmux extra), "open X", "close X" and
 "close for the day" go to it first: it opens, wraps or closes each thread in
-its own tab, and the session in that tab runs this skill. "Close for the day"
-has every session used today wrap its own thread (see its section).
+its own tab, and the session in that tab runs this skill.
 
 ## The rules behind the commands
 
 `System/rules.md` keeps one resume point per thread and open actions in
-`Todo.md`, and leaves the rest to this skill. These are the rules it moved
-here, word for word. The commands below carry them out.
+`Todo.md`, and leaves the rest to this skill.
 
 **Threads**, **Voice** and **Files** are the groups the rules come in. Each rule is kept in the reference whose request it governs, under *The rules behind this request*, so a request reads only its own.
 
@@ -91,14 +78,22 @@ a new note or work nobody wrapped.
 | Request | Reference |
 |---|---|
 | Open | `reference/open.md` |
-| Wrap, Checkpoint, Close for the day | `reference/wrap.md` |
+| Wrap | `reference/wrap.md` |
+| Checkpoint | `reference/checkpoint.md` |
+| Close for the day | `reference/close-day.md` |
+| Running an action | `reference/action.md` |
 | Finish, Park, New, Rename, Move, Delete, New zone | `reference/lifecycle.md` |
 | Correct | `reference/correct.md` |
 | List, Next, Catch up, Find, Back | `reference/catch-up.md` |
 | The wall check | `reference/wall-check.md` |
 
-Wrap, Finish and New run the wall check as part of their own reference, which
-repeats it.
+Wrap, Checkpoint, an action, Finish and New run the wall check as part of
+their own reference, which repeats it.
+
+"Hold X" is a wrap. A background wrap reads `wrap.md` twice: this session, to
+brief it, and the subagent, before it writes. Close for the day reads `wrap.md`
+too, when this session wraps a thread of its own; so does a finish that finds a
+checkpoint. An action is one Todo line to tick, reopen or date, or an undo.
 
 ## Resolving a name
 

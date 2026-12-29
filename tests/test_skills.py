@@ -97,7 +97,7 @@ def skill_text(name: str) -> str:
 
 def listing_snippet() -> str:
     """The shell lines the threads skill gives for listing every thread."""
-    text = (SKILLS / "threads" / "SKILL.md").read_text(encoding="utf-8")
+    text = (THREADS / "reference" / "catch-up.md").read_text(encoding="utf-8")
     after = text.split("To list every thread with its status and last update:", 1)[1]
     return re.search(r"```sh\n(.*?)```", after, re.S).group(1)
 
@@ -585,11 +585,36 @@ class ThreadsDispatcherTest(unittest.TestCase):
         self.assertEqual(1, len(re.findall(r"(?m)^description:", text)))      # one trigger list
 
     def test_a_wrap_reads_the_dispatcher_and_one_reference(self):
-        """The wrap carries what it runs on: the executor, the wall check and the call to the wrap tool."""
+        """The wrap carries what it runs on: the wall check and the call to the wrap tool. What a plain wrap does not need, the
+        checkpoint, close for the day and the executor, has files of its own (#1046), and the wrap says where."""
         wrap = flat((THREADS / "reference" / "wrap.md").read_text(encoding="utf-8"))
-        for needle in ("## Running an action", "## The wall check", "python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json",
+        for needle in ("## The request file", "## The wall check", "`checkpoint.md`", "`close-day.md`", "`action.md`", "python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json",
                        "python3 System/tools/wrap_lock.py end --abandon", "python3 System/tools/history.py resume"):
             self.assertIn(needle, wrap, needle)
+        for gone in ("## Running an action", "## Checkpoint", "## Close for the day"):
+            self.assertNotIn(gone, wrap)
+        read = sum(len((THREADS / f).read_text(encoding="utf-8")) for f in ("SKILL.md", "reference/wrap.md"))
+        self.assertLess(read, 38400, "a plain wrap reads %d characters; 45,200 before the split" % read)
+
+    def test_what_two_references_carry_is_the_same_in_both(self):
+        """A text repeated so that a reference stands alone says the same in each."""
+        text = {n: (THREADS / "reference" / (n + ".md")).read_text(encoding="utf-8") for n in ("wrap", "checkpoint", "lifecycle", "action")}
+        self.assertEqual(flat(section(text["wrap"], "## The request file")), flat(section(text["checkpoint"], "## The request file")))
+        walls = {n: flat((THREADS / "reference" / (n + ".md")).read_text(encoding="utf-8").split("\n## The wall check\n", 1)[1].split("\n## ", 1)[0])
+                 for n in ("wall-check", "wrap", "checkpoint", "action", "lifecycle")}         # each request that writes loads it
+        for name in walls:
+            self.assertEqual(walls["wall-check"], walls[name], name)
+        heading = "## Running an action: one executor, where the status page is installed"
+        for rule in ("**Pending hand edits go first.**", "**Check for it first**", "commit your edit first, staging by name"):
+            for name in ("lifecycle", "action"):
+                self.assertIn(rule, flat(section(text[name], heading)), name)
+
+    def test_the_dispatcher_says_when_a_request_reads_two(self):
+        text = flat((THREADS / "SKILL.md").read_text(encoding="utf-8"))
+        for needle in ("A background wrap reads `wrap.md` twice: this session, to brief it, and the subagent, before it writes",
+                       "Close for the day reads `wrap.md` too, when this session wraps a thread of its own; so does a finish that finds a checkpoint"):
+            self.assertIn(needle, text)
+        self.assertIn("that it reads `SKILL.md` and this file first", flat((THREADS / "reference" / "wrap.md").read_text(encoding="utf-8")))
 
 
 class RepositoryInstructionsTest(unittest.TestCase):

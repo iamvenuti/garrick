@@ -755,7 +755,7 @@ def first_missing(root, path):
 RULES = "System/rules.md"
 RULE_SKILLS = tuple("System/skills/%s/SKILL.md" % name for name in ("threads", "intake", "nurture", "desk")) + tuple(
     "System/skills/threads/reference/%s.md" % name
-    for name in ("open", "wrap", "lifecycle", "correct", "catch-up", "wall-check"))
+    for name in ("open", "wrap", "checkpoint", "close-day", "action", "lifecycle", "correct", "catch-up", "wall-check"))
 
 
 # The threads skill calls System/tools/wrap.py (#645): a workspace holds the skill back until the tool is in place, so that the

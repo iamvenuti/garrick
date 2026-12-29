@@ -349,7 +349,7 @@ for _key in ("template/System/tools/recall_sessions.py", "template/System/tools/
              "tests/test_codex_scripts.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_codex_scripts"]
 # recall-01090 (#932): the hook after a compaction, which reads with recover.py and is told of in the threads and setup skills.
-for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/wrap.md",
+for _key in ("template/System/tools/notifications.py", "template/System/tools/recover.py", "template/System/skills/threads/reference/checkpoint.md",
              "tests/recover_fixture.py", "tests/test_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 for _key in ("update.py", "tests/test_update_compaction.py"):
@@ -741,6 +741,8 @@ TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
 for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
              "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_request_file"]
+# skills-01130 (#1046): the wrap, the checkpoint, close for the day and an action, each in a file of its own.
+TOUCH_MAP["template/System/skills/threads/reference/"] += ["test_wrap", "test_compaction", "test_memory_pointer"]
 
 
 def touched(files, names=None):

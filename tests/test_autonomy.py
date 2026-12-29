@@ -573,6 +573,8 @@ class WallRefusalTest(unittest.TestCase):
               SKILLS / "intake" / "intake.py",
               SKILLS / "threads" / "reference" / "wall-check.md",
               SKILLS / "threads" / "reference" / "wrap.md",
+              SKILLS / "threads" / "reference" / "checkpoint.md",             # each request that writes loads it (#1046)
+              SKILLS / "threads" / "reference" / "action.md",
               SKILLS / "threads" / "reference" / "lifecycle.md",
               SKILLS / "nurture" / "SKILL.md",
               REPO / "template" / "System" / "tools" / "operations.py",

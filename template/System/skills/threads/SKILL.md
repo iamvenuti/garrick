@@ -37,6 +37,9 @@ command below gives both.
 ## Where things are
 
 All paths are relative to the workspace root.
+**One command at a time, as written, from the workspace root**: no `cd`, `;`,
+`&&`, pipe or here-document, which wait for a yes. Read files with your file
+tool, whole, never `cat` or `grep`.
 
 | What | Path |
 |---|---|
@@ -66,7 +69,7 @@ its own tab, and the session in that tab runs this skill.
 `System/rules.md` keeps one resume point per thread and open actions in
 `Todo.md`, and leaves the rest to this skill.
 
-**Threads**, **Voice** and **Files** are the groups the rules come in. Each rule is kept in the reference whose request it governs, under *The rules behind this request*, so a request reads only its own.
+Each rule is kept in the reference whose request it governs, under *The rules behind this request*, so a request reads only its own.
 
 ## Which reference to read
 

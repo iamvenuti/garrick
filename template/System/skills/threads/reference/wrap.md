@@ -120,9 +120,8 @@ focus, as under *No name given*). Then:
    are yours and come before the call; the commit runs the same hook as any
    commit, so its verdict is the same.
 5. **Fold in the checkpoint**, if the note has one. Read it with
-   `echo '{"verb": "checkpoint", "read": true, "zone": "Work", "project": "Acme",
-   "thread": "Pricing"}' | python3 System/tools/scaffold.py checkpoint`, on one
-   line, then carry it into the words below:
+   `python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme
+   --thread Pricing`, then carry it into the words below:
    - **Made** items go to the Live artifact row where they are the artifact,
      and into the dated entry either way;
    - **Decided** items go into the dated entry with their quotes, said to
@@ -144,8 +143,8 @@ focus, as under *No name given*). Then:
    Made and Decided items carry their sources and fold without a question; a
    Next action that differs from the confirmed one is asked about.
    **Read the notes made since the last wrap**: `python3
-   System/skills/intake/intake.py notes --project Zones/<Zone>/<Project>
-   --thread <Thread>` lists them (a note to yourself, in the thread's
+   System/skills/intake/intake.py notes --project "Zones/<Zone>/<Project>"
+   --thread "<Thread>"` lists them (a note to yourself, in the thread's
    `Notes/`). Read each, and offer to fold in whatever it settles, in one
    line each; a note stays as it is, and only the user's yes changes the
    Resume here block. When the user settles a note marked `review: pending`,
@@ -179,10 +178,10 @@ focus, as under *No name given*). Then:
    place: an artifact nobody can regenerate is a dead end the moment it needs
    a change. Every path and link in the block must lead to something that
    exists now; `check.py` warns about one that does not.
-   **Keep the block short.** `python3 System/tools/history.py resume "<note>"`
-   prints the limit (`resume-max-words`, 400), the `resume-trim` setting and
-   the target as JSON. If your block would be over the limit, what happens
-   depends on `"trim"`: with `"auto"`, write it at the target, 75% of the
+   **Keep the block short.** The limit is `resume-max-words` in
+   `System/garrick-settings.json`, 400 where the file does not set it. If your
+   block would be over the limit, what happens depends on `resume-trim` in the
+   same file: with `"auto"`, write it at the target, 75% of the
    limit, and say so in the reply; with `"ask"`, the default and what any other
    value counts as, write the block you want and offer the shrink in one line
    after the receipt: "The Resume block is 920 words, over its 400. Want a
@@ -257,8 +256,8 @@ focus, as under *No name given*). Then:
      `| YYYY-MM-DD | `<file>` | `<destination>` | <recipients> | share or here |`,
      the destination relative to the folder the hub names in `shared:`, or the
      folder it went into (`Decks/`) when it kept its name, and commit that
-     file by name, `git -C "Zones/<Zone>" add -- <path>` and a plain
-     `git commit`, **before** the call. A clause may follow `share` or
+     file by name, `git -C "Zones/<Zone>" add -- <path>` and
+     `git -C "Zones/<Zone>" commit -m "<message>"`, **before** the call. A clause may follow `share` or
      `here`, such as who edits it there. Say so in the Live artifact row when
      the shared copy is the one that counts. `python3 System/tools/drift.py`
      compares them from then on. In a thread-first project the ledger is the

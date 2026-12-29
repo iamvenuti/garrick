@@ -37,10 +37,9 @@ These are the rules in `System/rules.md` that this request carries out, word for
    here, with the tool rather than by eye, so both hashes are in hand from the
    start:
    ```sh
-   echo '{"verb": "checkpoint", "read": true, "zone": "Work", "project": "Acme", "thread": "Pricing"}' \
-     | python3 System/tools/scaffold.py checkpoint
+   python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme --thread Pricing
    ```
-   The reply gives `base`, `key`, the items with their ids, and one line to
+   Leave `--thread` out for a project that is one job. The reply gives `base`, `key`, the items with their ids, and one line to
    say. There is usually none, and then there is nothing to add.
 4. Reply in two sentences: **where it stands**, then **the next action**. Fold
    in who it is waiting on when it is blocked, and the deadline when it is
@@ -53,7 +52,7 @@ These are the rules in `System/rules.md` that this request carries out, word for
    last wrap; read it, don't resume from it."
    **Notes since the last wrap** (`Notes/`, from the intake skill's notes to
    yourself): run `python3 System/skills/intake/intake.py notes --project
-   Zones/<Zone>/<Project> --thread <Thread>` (leave `--thread` out for a
+   "Zones/<Zone>/<Project>" --thread "<Thread>"` (leave `--thread` out for a
    one-thread project). When it lists any, add one line: "Two notes since your
    last wrap." Name those awaiting review (`review: pending`), and the changes the hourly
    notes step made since the last session: the dated entries that open "From a

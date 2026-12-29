@@ -741,6 +741,9 @@ TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
 for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
              "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_request_file"]
+for _key in ("install.py", "template/System/skills/threads/", "template/System/skills/meetings/", "template/System/skills/intake/",
+             "template/System/skills/todo/", "tests/test_taught_commands.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_taught_commands"]
 # skills-01130 (#1046): the wrap, the checkpoint, close for the day and an action, each in a file of its own.
 TOUCH_MAP["template/System/skills/threads/reference/"] += ["test_wrap", "test_compaction", "test_memory_pointer"]
 

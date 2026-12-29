@@ -226,6 +226,29 @@ class TestTheBlock(CheckpointCase):
         self.assertFalse(reply["stale"])
         self.assertIn("unwrapped checkpoint", reply["say"])
 
+    def flags(self, *argv):
+        """The command with no request: whatever stands on standard input is left there."""
+        out, left = io.StringIO(), io.StringIO("not read")
+        with mock.patch.object(sys, "stdin", left), contextlib.redirect_stdout(out):
+            code = scaffold.main(["--root", str(self.root), "checkpoint"] + list(argv))
+        self.assertEqual("not read", left.read())
+        return code, json.loads(out.getvalue())
+
+    def test_one_plain_command_reads_what_the_request_reads(self):
+        """`--read` with the names, so that opening a thread needs no pipe (#1041)."""
+        self.first()
+        before = self.note.read_bytes()
+        names = ("--zone", "Work", "--project", PROJECT, "--thread", THREAD)
+        code, reply = self.flags("--read", *names)
+        self.assertEqual(self.send(read=True), (code, reply))
+        self.assertEqual((0, before), (code, self.note.read_bytes()))
+        code, reply = self.flags(*names)                          # the names alone never write
+        self.assertEqual((1, "request"), (code, reply["refused"]))
+        self.assertIn("--read", reply["say"])
+        code, reply = self.flags("--read", "--zone", "Work")
+        self.assertEqual((1, "request"), (code, reply["refused"]))
+        self.assertEqual(before, self.note.read_bytes())
+
     def test_a_read_says_so_when_the_resume_point_has_moved_on_since(self):
         self.first()
         text = self.note.read_text(encoding="utf-8")

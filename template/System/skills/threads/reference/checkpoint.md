@@ -33,8 +33,12 @@ event happened; one turn with three events makes one write. A long discussion
 with none of the three makes no checkpoint.
 
 **Write it with the tool**, which keeps the shape, the sources and the repeat
-test out of habit's hands. Send `base` and `prev` as the last read gave them,
-in a request file (*The request file*, below), then the command:
+test out of habit's hands. Read it first, then send `base` and `prev` as the last read gave them,
+in a request file (*The request file*, below), then the second command:
+
+```sh
+python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme --thread Pricing
+```
 
 ```json
 {"verb": "checkpoint", "zone": "Work", "project": "Acme", "thread": "Pricing",
@@ -68,8 +72,8 @@ are installed (`notifications.py hooks --install`), a text reaches you just
 after the conversation is compacted, when the thread changed after its last wrap or
 checkpoint. It comes from this workspace's hook, not from the user. Then:
 
-1. Read the thread's checkpoint first, with
-   `{"verb": "checkpoint", "read": true, ...}`: it gives `base` and `key`.
+1. Read the thread's checkpoint first, with `checkpoint --read` as above: it
+   gives `base` and `key`.
 2. If none of the three things above happened since, write nothing.
 3. Else write one now, from what the summary holds and nothing you have to
    guess. A summary paraphrases: a `decided` item's words are the user's only
@@ -77,10 +81,7 @@ checkpoint. It comes from this workspace's hook, not from the user. Then:
 4. End each item's words with the session named in the text: for `made` and
    `decided` in `at`, for the rest in `text`. Every item stays unconfirmed, as
    in every checkpoint.
-5. Send the request on one line, `printf '%s' '<the JSON>' | python3
-   System/tools/scaffold.py checkpoint`: a command of several lines may wait
-   for a permission nobody is there to give. An apostrophe in the JSON is
-   written `\u0027`.
+5. Send the request in a request file, as any checkpoint.
 6. Then answer the user as before. The hook asks for no reply of its own.
 
 **Where the tool is not there** (a workspace installed before it), say once

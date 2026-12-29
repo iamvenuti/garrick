@@ -16,8 +16,8 @@
     python3 System/tools/scaffold.py layout  --zone Work --project Acme --join [--resume-from Pricing] [--check]
     python3 System/tools/scaffold.py delete  --zone Work --project Acme [--thread Pricing] [--confirm Pricing]
     python3 System/tools/scaffold.py undo    --zone Work --commit <the commit it reported>
-    echo '{"verb":"checkpoint","zone":"Work","project":"Acme","thread":"Pricing", ...}' \
-      | python3 System/tools/scaffold.py checkpoint
+    python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme [--thread Pricing]
+    python3 System/tools/scaffold.py checkpoint < <a request file: {"verb": "checkpoint", "zone": "Work", ...}>
 
 A name has to look like a name and store safely as a folder: letters and
 digits, spaces, hyphens, apostrophes, `&`, and a full stop inside an acronym.
@@ -2691,6 +2691,11 @@ def checkpoint_words(root, args):
     take_request); any other input is only read."""
     if getattr(args, "stdin", None) is not None:
         return args.stdin, None, None
+    named = {k: getattr(args, k, None) for k in ("zone", "project", "thread")}
+    if getattr(args, "read", False):            # one plain command, with nothing on standard input
+        return json.dumps(dict({k: v for k, v in named.items() if v}, verb="checkpoint", read=True)), None, None
+    if any(named.values()):
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why="--zone, --project and --thread go with --read"))
     try:
         import wrap_lock
         take = wrap_lock.take_request
@@ -2865,7 +2870,11 @@ def main(argv=None):
         k.add_argument("--zone", required=True)
         k.add_argument("--project", required=True)
         k.add_argument("--thread", help="the thread; without it, the project, and every thread in it with it")
-    c = sub.add_parser("checkpoint", help="write or read a thread note's checkpoint; the request is JSON on stdin")
+    c = sub.add_parser("checkpoint", help="write or read a thread note's checkpoint; the request is JSON on stdin, or --read with the names")
+    c.add_argument("--read", action="store_true", help="read the checkpoint of the thread that --zone, --project and --thread name; nothing is read from stdin")
+    c.add_argument("--zone")
+    c.add_argument("--project")
+    c.add_argument("--thread", help="leave it out for a project whose hub keeps the resume point")
     c.add_argument("--now", help="the time to stamp instead of now, as 2026-10-15T14:32:10+02:00")
     u = sub.add_parser("undo", help="revert a rename, a move, a deletion or a new project or thread, while it is the zone's last commit")
     u.add_argument("--zone", required=True)

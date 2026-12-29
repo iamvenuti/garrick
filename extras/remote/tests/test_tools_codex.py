@@ -172,8 +172,12 @@ class Start(CodexCase):
         for words in ("a session of Codex, not of Claude Code", "no connectors, no web search", "what this Mac says of itself: its settings files, name, serial number, network setup, accounts and apps",
                       "Every command that does more", "A command or a script that only reads there does not ask"):
             self.assertIn(words, got["say"])
-            if words[:4] in ("what", "Ever"):
-                self.assertIn(words, mod("switches").row("codex")["detail"])
+        said = {k: mod("switches").row(k)["detail"] for k in ("work", "codex")}
+        many = {k: len([x for x in v.replace("\n\n", " ").split(". ") if x]) for k, v in said.items()}
+        self.assertLessEqual(many["codex"], many["work"] + 1, many)                   # what a switch gives away is read before it is ticked
+        for words in ("The switch above does not cover Codex", "Without asking, the session may read, also by a command or a script,", "in Telegram or at the Mac", "and Codex's",
+                      "the names in your context file, for every zone", "Garrick cannot check who said yes", "its commands reach no network", "what this Mac says of itself", "Every command that does more"):
+            self.assertIn(words, said["codex"])
 
     def test_a_yes_for_claude_code_is_none_for_codex(self):
         self.switch_codex(False)

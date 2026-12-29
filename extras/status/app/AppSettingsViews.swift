@@ -1583,7 +1583,11 @@ struct RemoteSettingsView: View {
 		}
 	}
 	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {
-		Text(verbatim: text).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+		// Its paragraphs stand closer to each other than two switches do: the empty line between them is a low one.
+		let parts: [String] = text.components(separatedBy: "\n\n")
+		let low = Text(verbatim: "\n").font(.system(size: 6))
+		let words: Text = parts.dropFirst().reduce(Text(verbatim: parts[0])) { Text("\($0)\(Text(verbatim: "\n"))\(low)\(Text(verbatim: $1))") }
+		return words.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
 			.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
 	}
 
@@ -1591,6 +1595,7 @@ struct RemoteSettingsView: View {
 		if let rows = g["writes"] as? [SetJSON] {
 			if rows.isEmpty {
 				Note(id: "remote-writes", text: "This connection has not saved anything in the last seven days.")
+					.padding(.top, g["sessions"] != nil || !(g["switches"] as? [SetJSON] ?? []).isEmpty ? 20 : 0)      // about the connection, not the switch before it
 			} else {
 				Fold(m, "writes-" + (g["id"] as? String ?? ""), "Its last changes") {
 					VStack(alignment: .leading, spacing: 2) {

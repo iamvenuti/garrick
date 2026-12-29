@@ -371,6 +371,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
     "test_make_app_sdk", "test_new_session", "test_nurture_mac", "test_page_action", "test_read_guard", "test_remote_app_agent",

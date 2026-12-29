@@ -150,11 +150,12 @@ struct SRow<C: View>: View {
 	var symbol: String?
 	var slot = false               // keep the icon's place when there is no icon, so every name in the list starts at one x (Look)
 	var soft = false               // a hint that must be read, such as what to do first: the lede's ink, not the grey
+	var loud = false               // the one sentence on the screen that must be read, such as why Ask is off: the primary ink
 	let control: C
 	@State private var open = false
-	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false, soft: Bool = false,
+	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false, soft: Bool = false, loud: Bool = false,
 	     @ViewBuilder control: () -> C) {
-		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot; self.soft = soft
+		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot; self.soft = soft; self.loud = loud
 		self.control = control()
 	}
 	var body: some View {
@@ -168,7 +169,7 @@ struct SRow<C: View>: View {
 							.accessibilityIdentifier("set-label-" + id)
 					}.foregroundColor(tint ?? .primary).frame(minHeight: tall ? PageMeasure.line : 0, alignment: .leading)
 					if !hint.isEmpty {
-						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : loud ? .primary : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 							.accessibilityIdentifier("set-hint-" + id)
 					}
 				}.frame(maxWidth: .infinity, alignment: .leading)
@@ -426,7 +427,7 @@ final class RecorderField: NSTextField {
 	var refuse: (String) -> Void = { _ in }
 	var dictation = false
 
-	override var acceptsFirstResponder: Bool { true }
+	override var acceptsFirstResponder: Bool { isEnabled }        // a dimmed row takes no keys
 
 	var held = false          // this field has the keyboard, so the app's hot keys are off
 	var stored = ""           // the saved shortcut, shown while the field does not have the keyboard
@@ -534,6 +535,7 @@ struct KeyField: NSViewRepresentable {
 	}
 
 	func updateNSView(_ f: RecorderField, context: Context) {
+		f.isEnabled = context.environment.isEnabled
 		f.stored = label
 		f.current = current
 		f.dictation = dictation
@@ -758,11 +760,26 @@ struct AskSettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Ask", lede: "Ask Garrick a question from any app, or from a Telegram chat.")
 			if m.has("ask") {
-				SRow("menu-ask", "Ask box", hint: m.appStr("askwhy").isEmpty ? "Answers from your workspace, from any app." : m.appStr("askwhy"),
-				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.") {
-					Check(id: "menu-ask", label: "Ask box", on: m.appv["ask"] as? Bool != false) { m.setAsk($0) }
+				// Where Ask cannot run, the box still shows the owner's choice, dimmed: it is not at work, and nothing is stored differently.
+				let why = m.appStr("askwhy")
+				SRow("menu-ask", "Ask box", hint: why.isEmpty ? "Answers from your workspace, from any app." : why,
+				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.",
+				     loud: !why.isEmpty) {
+					Check(id: "menu-ask", label: "Ask box", on: m.appv["ask"] as? Bool != false, disabled: !why.isEmpty) { m.setAsk($0) }
+						.opacity(why.isEmpty ? 1 : AskSettingsView.dim)
 				}
 			}
+			Group { rows }.disabled(!inForce).opacity(inForce ? 1 : AskSettingsView.dim)
+			if m.value(["channels", "settings"]) != nil { ChannelsView(m: m, askInForce: inForce) }
+		}
+	}
+
+	static let dim = 0.45
+	// Whether Ask answers: switched on, with nothing in the way.
+	var inForce: Bool { !m.has("ask") || (m.appv["ask"] as? Bool != false && m.appStr("askwhy").isEmpty) }
+
+	// The Ask box's own rows, under its switch.
+	@ViewBuilder var rows: some View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
@@ -795,7 +812,7 @@ struct AskSettingsView: View {
 				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the \(controlPaneName()) permission.") : m.appSaid("dictation")) {
 					VStack(alignment: .leading, spacing: 4) {
 						Menu1(id: "menu-dictation", label: "Dictation", value: mode,
-						      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
+						      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")], disabled: !inForce) { m.tell(["dictation": $0]) }
 						if !m.appSaid("dictation").isEmpty {          // the permission is missing: the button opens its pane (#946)
 							Act(id: "dictation-pane", title: "Open System Settings", small: true) { openControlPane() }
 						}
@@ -810,13 +827,12 @@ struct AskSettingsView: View {
 					}
 				}
 			}
-			if m.value(["channels", "settings"]) != nil { ChannelsView(m: m) }
-		}
 	}
 }
 
 struct ChannelsView: View {
 	@ObservedObject var m: SettingsModel
+	var askInForce = true
 	static let choices: [(String, String, String)] = [("faster", "Faster", "Short answers, soonest."), ("balanced", "Balanced", "Right for most questions."),
 	                                                   ("fuller", "Fuller", "More thought. Slower, and it costs more.")]
 	var body: some View {
@@ -826,7 +842,7 @@ struct ChannelsView: View {
 				let failed = (m.value(["channels", "capability", "failed"]) as? [String] ?? []).map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", ")
 				Note(id: "capability", text: "Running at Read: \(said). Check: \(failed).")
 			}
-			block("ask")
+			Group { block("ask") }.disabled(!askInForce).opacity(askInForce ? 1 : AskSettingsView.dim)
 			SubHead(title: "Telegram", help: "Telegram keeps your messages and the answers on its servers. Remember this before you ask about a walled zone.")
 			block("telegram")
 			held
@@ -835,7 +851,7 @@ struct ChannelsView: View {
 
 	@ViewBuilder func block(_ c: String) -> some View {
 		let state = m.str(["channels", "telegram", "state"])
-		let off = c == "telegram" && state == "off"
+		let off = (c == "telegram" && state == "off") || (c == "ask" && !askInForce)
 		if c == "telegram" && state != "running" && !state.isEmpty {
 			HStack(spacing: PageMeasure.gap) {
 				Note(id: "telegram-service", text: "Telegram is not connected. Ask your assistant to connect it.")

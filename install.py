@@ -1526,6 +1526,10 @@ def make_app(root, say=print):
         why = "the build took too long and was stopped"
     except OSError as exc:
         why = str(exc)
+    if "no Swift compiler" in why:
+        say("The Garrick app was not made: Apple's command line tools are missing. Your workspace is ready, and "
+            "\"set up Garrick\" offers the app again.")
+        return
     if why:
         say("The Garrick app was not made (%s). Your workspace is ready, and \"set up Garrick\" offers the app again."
             % why.replace("make-app: ", "").rstrip("."))

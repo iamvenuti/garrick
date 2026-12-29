@@ -145,9 +145,12 @@ class TestTheLastStep(unittest.TestCase):
 
     def test_a_build_that_fails_is_one_sentence(self):
         said = self.build('echo "make-app: no Swift compiler. Install the command line tools." >&2\nexit 1\n')
-        self.assertIn("was not made (no Swift compiler", said)
-        self.assertIn("set up Garrick", said)
+        self.assertEqual("Making the Garrick app; this takes a minute or two. The Garrick app was not made: Apple's command "
+                         "line tools are missing. Your workspace is ready, and \"set up Garrick\" offers the app again.", said)
         self.assertFalse((self.dest / "opened").exists())
+
+    def test_another_failure_keeps_its_own_words(self):
+        self.assertIn("was not made (the app did not build)", self.build('echo "make-app: the app did not build." >&2\nexit 1\n'))
 
     def test_a_build_that_hangs_is_stopped(self):
         with mock.patch.dict(os.environ, {"GARRICK_INSTALL_APP_SECONDS": "1"}):

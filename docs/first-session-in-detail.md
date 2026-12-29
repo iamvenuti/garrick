@@ -9,8 +9,8 @@ The aim is to leave with a brief you can use and a next action you can find tomo
 In the Mac app, a new workspace opens its Overview on a card, *Start here*, with these five steps. Say these to your assistant. Each step ticks itself when your workspace holds its result, so you never tick one, and the [worked example](example.md) counts for none of them.
 
 1. **Say what you need to prepare.** Say “help me prepare my next supplier call with Northwind Paper, for Acme”. It is done when a project exists.
-2. **Give it one conversation.** Say “file these as notes of my call” with your notes, or the sample ones: Copy takes them too. It is done when Meetings holds a page.
-3. **Get a brief from it.** Say “prepare a brief for the supplier call and save it”. It is done when a brief rests on a filed page.
+2. **Give Garrick one conversation.** Say “file these as notes of my call” with your own notes; Copy takes this sentence with sample notes after it. It is done when Meetings holds a page.
+3. **Get a brief from Garrick.** Say “prepare a brief for the supplier call and save it”. It is done when a brief rests on a filed page.
 4. **Save where you stand.** Say “wrap it”. It is done when a piece of work has a resume point of its own.
 5. **Come back to it.** Press *Resume* on the row of the work you saved. It is done when you have pressed *Resume* once.
 

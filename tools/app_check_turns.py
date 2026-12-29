@@ -167,7 +167,7 @@ def case_the_card_has_the_switches_for_work(d, fx, base):
             S.feed(d, S.seed(fx, remote=S.zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, lines)))
             S.view(d, "remote", 1280, 1400, False)
             S.open_reach(d)
-            for width in (S.LEAST, 1280):
+            for width in S.CARD_SIZES:
                 for dark in (False, True):
                     d.ask("settingsact", do="size", width=width, height=1400, dark=dark)
                     time.sleep(0.5)
@@ -179,7 +179,10 @@ def case_the_card_has_the_switches_for_work(d, fx, base):
                         assert S.val(items, "set-remote-switch-detail-g1-" + line["key"]) == (line["cannot"] or line["detail"]), (name, line["key"])
                     if not kind:                                     # what a switch gives away stands nearer to its own box than to the one before
                         own = S.gap(items, "set-remote-switch-detail-g1-codex", "set-remote-switch-g1-codex")
-                        assert S.gap(items, "set-remote-switch-g1-work", "set-remote-switch-detail-g1-codex") >= own + 16, (name, width, own)
+                        group = S.gap(items, "set-remote-switch-g1-work", "set-remote-switch-detail-g1-codex")
+                        assert group >= own + 16, (name, width, own)
+                        # what the connection saved is no note of the last switch
+                        assert S.gap(items, "set-remote-switch-g1-codex", "set-note-remote-writes") >= group - 4, (name, width, group)
                     if folder:
                         os.makedirs(folder, exist_ok=True)
                         d.ask("settingsshot", path=os.path.join(folder, "card, %s-%d-%s.png" % (name, width, "dark" if dark else "light")))

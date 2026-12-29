@@ -2507,7 +2507,10 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
     try:
         shut_folds(d)
         for name, kind, was, cannot in (("switch off", "", False, ""), ("switch on", "", True, ""), ("reader", "reader", False, "This is not for a connection that only reads.")):
-            feed(d, seed(fx, remote=zones_view({"Studio": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])))
+            told = zones_view({"Studio": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])
+            for g in told["grants"]:
+                g.pop("writes", None)            # what it saved is no part of this case, and its line would push the zones out of the picture
+            feed(d, seed(fx, remote=told))
             view(d, "remote", 1280, 1400, False)
             open_reach(d)
             for width in CARD_SIZES:

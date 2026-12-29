@@ -312,6 +312,7 @@ class TheBound(unittest.TestCase):
         self.assertEqual(live.MIN_GAP, live.pause(0.0))
         self.assertEqual(5.0, live.pause(0.5))
         self.assertEqual(15.0, live.pause(60.0))
+        self.assertGreater(lc.LATER, live.MAX_GAP)      # what the helper's tests wait for a second change
 
 
 if __name__ == "__main__":

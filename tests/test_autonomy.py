@@ -40,6 +40,7 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 SKILLS = REPO / "template" / "System" / "skills"
 TOOLS = REPO / "template" / "System" / "tools"
+setUpModule = fixtures.away_from_any_workspace
 
 
 def _load(path, name):

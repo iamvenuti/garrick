@@ -4,6 +4,31 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+A new user now gets from the download to a finished day without a stop on the way. The installer asks three questions and opens the app, the first task ends in a brief, "wrap it" asks for no approval, and the next morning "open" picks the work up again. A chat on your phone can also give work to a Codex session, and Garrick can tell a fact that changed from one that was wrong.
+
+**What to do once, after the update.** If you use Claude Code, the update allows three more of Garrick's own commands, so that wrapping and opening a thread ask for nothing. It does this only where your earlier yes to Garrick's commands still stands unchanged, and it says so. Codex sessions from a phone are off until you turn them on: open Settings, *Remote access*, and turn on *May give work to a Codex session on this Mac* on the card of each connection that may do it.
+
+### Added
+
+- The installer builds the Garrick app and opens it when you run it yourself in a terminal (#1044). It leaves an app that belongs to another workspace alone, and "set up Garrick" offers to change it.
+- A chat can give work to a Codex session on your Mac, as it can to Claude Code since 0.112.0 (#1018). It has a switch of its own. The session works inside Codex's sandbox. A command that only reads what the session may read runs without a question; anything that needs to leave the sandbox waits for your yes in Telegram or at the Mac. A Codex session has no connectors and no web search, and its commands reach no network, even after a yes. It can read this Mac's own settings files, such as its name, its network setup and the list of its apps. [Give a session work from the chat](docs/extras/remote-access.md#give-a-session-work-from-the-chat) has the rest.
+- "X changed to Y", or "since 1 March it's Y", for a value that was right until then (#760). Every live file gets the new value, and one note keeps the earlier one with its day. Pages from before that day stay as they are. "That's wrong, it's Y" still works as before. See [A value that changed](docs/commands.md#a-value-that-changed).
+- A page called *Why Garrick* comes first in the Guide, and *Other ways in* holds the install routes that used to crowd the README (#1045).
+
+### Changed
+
+- The installer asks your name, one permission, and whether to go ahead (#1044). It no longer asks about folders, zones, clients and what you do. The last question says where Garrick goes and which zones it makes, and any answer but yes or no lets you change them.
+- "Set up Garrick" asks one thing, whether you will mostly type, dictate or talk, and then offers to start your first piece of work. The rest is there when you say "what else can Garrick do" (#1044).
+- *Start here* in the app has a fifth step, the brief, which is made from the conversation you just filed (#1045).
+- The instructions your assistant reads for a wrap, a checkpoint, filing and the inbox are shorter (#1046). A plain wrap reads about 9,300 tokens of them, down from 11,300, and a checkpoint about 4,750. No rule was dropped.
+- The app's helper does less (#1047). While a program keeps writing a file that is not a note, such as a log in a zone, the helper uses about 0.2% of one processor core; it was 10.8%. For a note saved every second it is 5.2%, down from 10.7%.
+
+### Fixed
+
+- "Wrap it" no longer asks for approval on a default install (#1041).
+- Ask works after a default install. Where it cannot, because there is no assistant or a file of its own is missing, it is off and says why (#1042).
+- Setup always ends with a piece of work to open, also when you named a client (#1043).
+
 ## [0.112.0] - 2026-12-29
 
 A chat on your phone can now give work to a Claude Code session on your Mac and read you the answer. What the session wants to do waits for your yes, unless it only reads or searches the web. You can also ask what an open session is doing, and get your to-dos without the next actions mixed in.

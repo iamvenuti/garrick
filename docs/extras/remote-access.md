@@ -445,7 +445,7 @@ At the Mac, one sentence under the action says what Garrick can tell about it, s
 
 **In Telegram** you get a message with the whole action in it. Reply *yes* to that message. A *yes* that is no reply, or a reply to another message, does nothing. The message leaves this computer: it holds the exact command or the exact words of a mail, and Telegram's servers see it. Garrick uses this way when Telegram is [paired](telegram.md), its receiver runs, and *Tell my phone* is on in Settings, Notifications. An action that is too long for one message, or that holds characters you could not see or could mistake, is not sent: the message says that it waits at the Mac.
 
-**At the Mac** the action shows in the [Ask box](../app/ask.md), above the field, with its exact text and the buttons *Yes, this once* and *No*. With Ask switched off and no Telegram there is no place for that yes, and the start of a session says so.
+**At the Mac** the action shows in the [Ask box](../app/ask.md), above the field, with its exact text and the buttons *Yes, this once* and *No*. With Ask switched off and no Telegram there is no place for that yes, and the start of a session says so. Where Ask cannot run, because no assistant is found on the Mac or the list of what Ask must never do is missing or changed, the Ask box does not open either: the action waits for a yes on Telegram, and with none it lapses after its 15 minutes.
 
 You also get a notice, "A session needs your yes" and "A session has finished", in the ways you have turned on. It names the zone and nothing else. With no way turned on the start says so.
 

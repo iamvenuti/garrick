@@ -6,7 +6,7 @@ A job whose launchd plist sets `GARRICK_NOTIFY` or `GARRICK_NOTIFY_CMD` keeps se
 
 ## Counting which cards you open
 
-`python3 System/tools/usage.py` prints the report: card opens per card, the wraps by outcome, and what Ask did by outcome, for the last 30 days, or `--days 7` for fewer. Both come from records Garrick already keeps, and are counted for each zone on its own, never added across zones. Wraps come from the App's action log alone: only wraps started from the App are in it, a wrap that conflicted or failed shows as refused, and the log is shared by every workspace on this Mac. Ask actions come from the operations journal (this workspace) and the same log. The report says so under each figure, and says the autonomy level of an Ask action is in no record. It names every source it could not read, writes nothing, and runs where the Garrick App is not installed, saying then that it has no card data.
+`python3 System/tools/usage.py` prints the report: card opens per card, the wraps by outcome, and what Ask did by outcome, for the last 30 days, or `--days 7` for fewer. Both come from records Garrick already keeps, and are counted for each zone on its own, never added across zones. Wraps come from the App's action log alone: only wraps started from the App are in it, a wrap that conflicted or failed shows as refused, and the log is shared by every workspace on this Mac. Ask actions come from the operations journal (this workspace) and the same log. The report says so under each figure, and says the autonomy level of an Ask action is in no record. It names every source it could not read, writes nothing, and runs where the Garrick app is not installed, saying then that it has no card data.
 
 ## Set it up
 

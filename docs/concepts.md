@@ -122,10 +122,6 @@ Something one session wrote down and later sessions read as fact: a memory entry
 
 What "that's wrong, it's Y" does: `System/tools/correct.py` lists every live copy of the wrong value and on your one yes fixes them all, one commit per repository. A raw record is never edited: the page that rests on it gets `corrected:`, with the date and the right value, when its own text was fixed, and `superseded:` when the correction could not fix it. A corrected page fades and wakes by the ordinary rules, and what pins it still holds. See [Correcting a value](commands.md#correcting-a-value).
 
-### Changed fact
-
-A value that was right until a day, and is another since. `correct.py --changed` puts the new value in every live file, and keeps the earlier one with its day in one note only, the fact's home, under `## Changed facts`. Pages and entries from before that day stay as they are, and a line that may tell of an earlier day is listed for you. See [A value that changed](commands.md#a-value-that-changed).
-
 ## The two wikis
 
 ### The Meetings wiki
@@ -166,6 +162,10 @@ Old pages leave working memory by age, kind and use, and stay findable: *working
 The judgment about what to keep that the months in the settings can't hold, in plain words: "a meeting where a decision was taken outlives one that only exchanged updates". Garrick's, replaced by each update; yours goes in `System/retention.local.md`, which wins.
 
 ## Keeping the record true
+
+### Changed fact
+
+A value that was right until a day, and is another since. `correct.py --changed` puts the new value in every live file, and keeps the earlier one with its day in one note only, the fact's home, under `## Changed facts`. Pages and entries from before that day stay as they are, and a line that may tell of an earlier day is listed for you. See [A value that changed](commands.md#a-value-that-changed).
 
 ### Nurture
 

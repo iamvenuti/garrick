@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from . import common, session_start as ss, turn_copy, turn_record as tr, turn_start, turn_tell, turn_words as words, writes
+from . import common, session_start as ss, turn_copy, turn_engine, turn_record as tr, turn_start, turn_tell, turn_words as words, writes
 
 WAIT = 40                           # seconds a call waits for a turn before it says that it still runs
 MOST_PROMPT = 8000                  # characters
@@ -114,7 +114,8 @@ def row(rec) -> dict:
 
 def can_open(s):
     """The refusal of a start that no session could come from, or None."""
-    why = turn_start.can(ss.claude() or "")[1]
+    engine = turn_engine.of(None)
+    why = engine.can(engine.exe() or "")[1]
     return common.refusal("no_claude", why) if why else None
 
 
@@ -136,8 +137,8 @@ def open_one(s, plan) -> dict:
             raise turn_start.Stop(turn_start.NO_GUARD_SAY)
         walled = {z["zone"]: z["walled"] for z in tr._sib("context").zones(Path(rec["ws"]))}
         tr.of(base, sid).mkdir(mode=0o700)
-        made = turn_start.settings(hooks, tr.of(base, sid) / "began", turn_start.closed(base, turn_tell.jobs_dir(), turn_tell.guard_dir(), hooks, ss.home()), ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
-        turn_start.trial(made, rec["ws"], rec["zone"], walled, ss.home(), rec["conversation"], turn_tell.guard_dir())
+        closed = turn_start.closed(base, turn_tell.jobs_dir(), turn_tell.guard_dir(), hooks, ss.home())
+        turn_engine.of(rec).trial(rec["ws"], rec["zone"], walled, hooks, tr.of(base, sid), closed, rec["conversation"], turn_tell.guard_dir())
         rec = tr.keep(base, tr.folder(base) / (sid + ".json"), rec)
         if not tr.still(base, rec):
             tr.forget(base, sid)
@@ -189,8 +190,9 @@ def send(s, session, prompt, confirmation=None) -> dict:
         if (reap(base, rec) or {}).get("state") in tr.BUSY:
             return common.refusal("still_running", BUSY_SAY)
         return {"state": "read_back", "session": rec["id"], "name": rec["name"], "prompt": prompt, "confirmation": tr.offer(base, rec, prompt), "say": READ_BACK % ss.quoted(prompt)}
-    exe = ss.claude()
-    mode, why = turn_start.can(exe or "")
+    engine = turn_engine.of(rec)
+    exe = engine.exe()
+    mode, why = engine.can(exe or "")
     if why:
         return common.refusal("no_claude", why)
     with tr.locked(base):                                           # one send at a time on this Mac: a repeat finds the first one's record

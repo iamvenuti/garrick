@@ -4,8 +4,8 @@
     turn_hold.py hold ROOT SESSION TURN EXE MODE            the prompt on standard input
 
 It holds `<session>/run` locked for as long as it lives, so a service that restarts finds the turn again, and one that died is told from one that works. It
-starts Claude Code in the zone's folder, writes the prompt to its standard input, and reads its stream line by line. Before each tool Claude Code
-asks, and this answers by turn_sort.judge and, for a file and a plain command, by the read guard as well:
+starts the session's engine in the zone's folder, writes the prompt to its standard input, and reads its stream line by line. What the lines mean is
+the engine's own file (turn_engine.py). Before each tool the engine asks, and this answers by turn_sort.judge and, for a file and a plain command, by the read guard as well:
 
     run       goes on at once
     refuse    is told no
@@ -41,6 +41,7 @@ if str(HERE) not in sys.path:
 
 import session_start as ss  # noqa: E402
 import turn_copy  # noqa: E402
+import turn_engine as engines  # noqa: E402
 import turn_record as tr  # noqa: E402
 import turn_sort as sort  # noqa: E402
 import turn_start as begin  # noqa: E402
@@ -51,12 +52,13 @@ LONGEST = 2 * 3600                  # seconds of a turn, its waits included
 LOOK = 2                            # seconds between two looks at whether the owner still lets it
 MOST_LINE = 16_000_000              # bytes of one line of the stream
 MOST_STREAM = 400_000_000           # and of all of it
-MOST_TEXT = 200_000                 # characters of an answer that are kept
+MOST_TEXT = engines.MOST_TEXT        # characters of an answer that are kept
 MOST_WAITING = 5                    # approvals at once in one turn
 MOST_ASKED = 40                     # and in all of it
 LEAVING = 10                        # seconds Claude Code has to end by itself after its answer
 PROMPT = "The owner's message:\n\n%s"
 
+Over = engines.Over
 NO = "The owner said no. Do not try another way."
 NO_ANSWER = "The owner did not answer within 15 minutes, so it did not run. Do not try another way."
 CHANGED = "That file changed after the owner was asked, so it did not run. Look at it again before you ask again."
@@ -67,10 +69,6 @@ WHY = {"told": "The turn was stopped.", "off": "The owner's settings at the Mac 
        "long": "The turn took more than two hours, so it was stopped.", "stream": "Claude Code gave more than Garrick reads, or something it could not read, so the turn was stopped.",
        "loose": "Claude Code did not work with the rules that Garrick gave it, so the turn was stopped.", "died": "Claude Code ended without an answer.",
        "error": "Claude Code ended the turn with an error.", "holder": "Something failed in Garrick, so the turn was stopped."}
-
-
-class Over(Exception):
-    """Stop the turn, for one of WHY's reasons."""
 
 
 class Turn:
@@ -91,8 +89,9 @@ class Turn:
         self.closed = begin.closed(self.root, self.jobs, self.guard_dir, self.hooks, ss.home())
         self.place = sort.Place(self.ws, self.zone, ss.home(), self.rec["conversation"], walled, self.closed)
         self.child, self.copy, self.held = None, None, {}
-        self.waiting, self.names, self.asked, self.moved, self.checked = {}, {}, set(), False, False
+        self.waiting, self.moved = {}, False
         self.many, self.last, self.result, self.ran = 0, "", None, False
+        self.engine = engines.of(self.rec).Engine(self)
 
     def put(self, **fields):
         self.now = tr.put_turn(self.root, self.sid, dict(self.now, **fields))
@@ -107,27 +106,23 @@ class Turn:
             raise begin.Stop(turn_copy.NO_COPY)
         if not self.hooks:
             raise begin.Stop(begin.NO_GUARD_SAY)
-        text = begin.rules(self.ws, self.zone, self.rec.get("project") or "", self.rec.get("thread") or "")
-        made = begin.settings(self.hooks, self.dir / "began", self.closed, ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
-        begin.trial(made, self.ws, self.zone, self.place.walled, ss.home(), self.rec["conversation"], self.guard_dir)
-        self.guard_run = made["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        for name, body in (("rules.md", text), ("settings.json", json.dumps(made))):
-            self.leave(name)
-            with os.fdopen(os.open(str(self.dir / name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-                f.write(body)
-        self.leave("began")
+        self.engine.prepare(begin.rules(self.ws, self.zone, self.rec.get("project") or "", self.rec.get("thread") or ""))
+
+    def lay(self, name, body):
+        """A file of the start, in the session's own folder, for as long as the turn lasts."""
+        self.leave(name)
+        with os.fdopen(os.open(str(self.dir / name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+            f.write(body)
 
     def leave(self, name):
         with contextlib.suppress(OSError):
             (self.dir / name).unlink()
 
     def start(self):
-        argv = begin.argv(self.exe, self.mode, self.dir / "rules.md", self.dir / "settings.json", self.ws, self.rec["conversation"], self.rec["opened"])
-        self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(self.cwd), env=begin.environment(),
-                                      start_new_session=True)
+        self.child = subprocess.Popen(self.engine.argv(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(self.cwd),
+                                      env=self.engine.environment(), start_new_session=True)
         self.put(state="working", pid=self.child.pid, began=ss.began(self.child.pid) or "")
-        self.send({"type": "control_request", "request_id": "init", "request": {"subtype": "initialize", "hooks": {}}})
-        self.send({"type": "user", "message": {"role": "user", "content": PROMPT % self.prompt}, "parent_tool_use_id": None, "session_id": ""})
+        self.engine.first(PROMPT % self.prompt)
         self.prompt = ""
 
     def send(self, data):
@@ -169,72 +164,16 @@ class Turn:
             *lines, kept = kept.split(b"\n")
             for line in lines:
                 if line.strip() and self.result is None:
-                    self.line(line)
-
-    def line(self, raw):
-        try:
-            m = json.loads(raw.decode("utf-8"))
-            kind = m.get("type")
-        except (ValueError, AttributeError, RecursionError):
-            raise Over("stream")
-        if kind == "system" and m.get("subtype") == "init":
-            tools = m.get("tools")
-            if m.get("session_id") != self.rec["conversation"] or m.get("permissionMode") not in ss.MODES or not isinstance(tools, list) \
-                    or any(t not in sort.TOOLS and not str(t).startswith("mcp__") for t in tools):
-                raise Over("loose")
-            if not self.rec["opened"]:
-                self.rec = tr.change(self.root, self.sid, opened=True) or self.rec
-        elif kind == "control_request":
-            self.request(m)
-        elif kind == "assistant":
-            self.in_force()
-            for b in self.blocks(m):
-                if b.get("type") == "text":
-                    self.last = str(b.get("text") or "")[:MOST_TEXT]
-                elif b.get("type") == "tool_use":
-                    if b.get("name") not in sort.TOOLS and not sort.CONNECTOR.fullmatch(str(b.get("name"))):
-                        raise Over("loose")
-                    self.names[str(b.get("id"))] = b["name"]
-        elif kind == "user":
-            for b in self.blocks(m):
-                if b.get("type") == "tool_result" and not b.get("is_error"):
-                    name = self.names.get(str(b.get("tool_use_id")))
-                    if name is not None and name not in sort.FREE and str(b.get("tool_use_id")) not in self.asked:
-                        raise Over("loose")                         # something ran that Garrick was not asked about
-        elif kind == "result":
-            self.in_force()
-            self.result = m
-
-    @staticmethod
-    def blocks(m):
-        got = m.get("message")
-        got = got.get("content") if isinstance(got, dict) else None
-        return [b for b in got if isinstance(b, dict)] if isinstance(got, list) else []
-
-    def in_force(self):
-        """The start's settings were taken: their hook left its mark for this very conversation."""
-        if self.checked:
-            return
-        try:
-            self.checked = (self.dir / "began").read_text(encoding="utf-8") == self.rec["conversation"]
-        except (OSError, UnicodeDecodeError):
-            self.checked = False
-        if not self.checked:
-            raise Over("loose")
+                    self.engine.line(line)
 
     # -------------------------------------------------------------- a call that asks
 
-    def request(self, m):
-        rid, r = m.get("request_id"), m.get("request")
-        if not isinstance(r, dict) or not isinstance(rid, str):
-            raise Over("stream")
-        if r.get("subtype") != "can_use_tool":
-            return self.send({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": "Garrick does not answer that."}})
-        self.in_force()
+    def request(self, rid, r):
+        """One call that the engine asks about, as `r["tool_name"]` and `r["input"]`: it goes on, is told no, or waits for the owner."""
         tool, given = r.get("tool_name"), r.get("input")
         way, more = sort.judge(tool, given, self.place, self.moved)
         if way == sort.RUN and tool in ("Read", "Bash"):
-            why = begin.guard(self.guard_run, begin.event(tool, given, self.cwd, self.rec["conversation"]), self.cwd, ss.home())
+            why = self.engine.guard(tool, given)
             if why:
                 way, more = sort.REFUSE, sort.WALL_SAY if why == "failed" else why
         if way == sort.REFUSE:
@@ -316,12 +255,11 @@ class Turn:
             tr.settle(self.root, self.sid, aid, taken=True)
 
     def yes(self, rid, r, changed=None):
-        self.asked.add(str(r.get("tool_use_id")))
         self.put(tool=str(r["tool_name"])[:200])
-        self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "allow", "updatedInput": changed or r["input"]}}})
+        self.engine.yes(rid, r, changed)
 
     def no(self, rid, say):
-        self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "deny", "message": say}}})
+        self.engine.no(rid, say)
 
     # -------------------------------------------------------------- after
 
@@ -360,7 +298,7 @@ class Turn:
         try:
             self.stop()
         finally:
-            for name in ("rules.md", "settings.json", "began", "cancel"):
+            for name in self.engine.FILES + ("cancel",):
                 self.leave(name)
         changes = ""
         if self.copy is not None:
@@ -374,7 +312,7 @@ class Turn:
         tell.finished(self.root, self.rec, state)
 
     def text(self):
-        got = self.result.get("result") if self.result else ""
+        got = self.engine.said() if self.result else ""
         return (got if isinstance(got, str) and got.strip() else self.last)[:MOST_TEXT]
 
     def go(self):
@@ -383,7 +321,7 @@ class Turn:
             self.look()
             self.start()
             self.loop()
-            bad = self.result.get("subtype") != "success" or self.result.get("is_error")
+            bad = self.engine.bad()
             self.finish("failed" if bad else "done", "error" if bad else "")
         except begin.Stop as e:
             self.finish("failed", "start", str(e))

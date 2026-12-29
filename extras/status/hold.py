@@ -17,6 +17,10 @@ never committed. Each entry carries what it would do (`what`), where (`where`), 
 through the assistant with that one tool allowed once the owner has said yes, or `{"write": <path under a shared
 folder>, "text": ...}`, which code writes itself, and refuses to write over a file that is there.
 
+**What a session that Garrick drives asks (#1018)** is in the same file and is no held action: its state is `asks`, never `held`, so nothing here lists
+it, runs it or cancels it, and a Garrick from before it leaves it alone. The entry only says which approval a Telegram message asked about.
+The approval itself is in the remote service's own folder (System/remote/tools/turn_record.py), and `answer_approval` is the one way to it.
+
 Standard library only, Python 3.9 or later.
 """
 
@@ -334,3 +338,75 @@ def listing(now: Optional[float] = None) -> List[dict]:
         out.append({"id": e["id"], "what": e["what"], "where": e["where"], "channel": e["channel"], "zone": e["zone"],
                     "kind": e["kind"], "detail": shown(e), "hours_left": left // 3600 + (1 if left % 3600 else 0)})
     return out
+
+
+# --------------------------------------------------------------------------- what a session that Garrick drives asks (#1018)
+
+ASKS = "asks"
+APPROVAL_KEEP = 7 * 24 * 3600   # seconds an entry stays after its end, so that a late `yes` to its message is told that nothing waits
+YES_OR_NO = "Reply yes or no to that message. Nothing was done."
+NOTHING_WAITS = "That action is not waiting any more. Nothing was done."
+
+
+def note_approval(session: str, approval: str, zone: str, digest: str, ends: float, message_id: int, now: Optional[float] = None) -> dict:
+    """Keep which approval a Telegram message asked about. It holds no word of the action, and there is nothing in it to run."""
+    now = now or time.time()
+    entry = {"id": secrets.token_hex(4), "channel": "session", "zone": zone, "exchange": "", "what": "", "where": "", "kind": "approval", "state": ASKS,
+             "at": now, "expires": ends, "request": {}, "session": session, "approval": approval, "digest": digest, "message_id": int(message_id)}
+    with locked():
+        data = load()
+        data["held"] = [e for e in data["held"] if e.get("state") != ASKS or e.get("expires", 0) + APPROVAL_KEEP > now] + [entry]
+        save(data)
+    return entry
+
+
+def approval_by_message(message_id: Optional[int]) -> Optional[dict]:
+    """The approval that a message asked about, still waiting or not, or None."""
+    if message_id is None or not path().is_file():
+        return None
+    return next((e for e in load()["held"] if e.get("state") == ASKS and e.get("message_id") == int(message_id)), None)
+
+
+def _turns(ws: Path):
+    """(the remote extra's turn_record.py, the service's folder), or (None, None) where it is not installed."""
+    import importlib.util
+    here = Path(__file__).resolve().parent
+    for folder in (Path(ws) / "System" / "remote" / "tools", here.parent / "remote" / "tools"):
+        src = folder / "turn_record.py"
+        if src.is_file():
+            mod = sys.modules.get("garrick_turn_record")
+            if mod is None or getattr(mod, "__file__", "") != str(src):
+                spec = importlib.util.spec_from_file_location("garrick_turn_record", str(src))
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = mod
+                spec.loader.exec_module(mod)
+            given = os.environ.get("GARRICK_REMOTE_HOME")
+            return mod, Path(given).expanduser() if given else Path.home() / "Library" / "Application Support" / "Garrick" / "remote"
+    return None, None
+
+
+def answer_approval(ws: Path, session: str, approval: str, digest: str, yes: bool, by: str, message_id: int = 0) -> str:
+    """The owner's yes or no to one approval, from the reply to its message or from the dialog at the Mac. It releases that one action, once, or nothing."""
+    try:
+        mod, root = _turns(ws)
+        return mod.answer(root, session, approval, yes, by, digest, message_id)[1] if mod else NOTHING_WAITS
+    except Exception:
+        return "Garrick does not know whether it ran."
+
+
+def approvals(ws: Path) -> List[dict]:
+    """The approvals that wait now, for the Mac: {session, approval, digest, name, zone, what, exact, why, way, minutes}. Reads only."""
+    try:
+        mod, root = _turns(ws)
+        return mod.open_now(root, ws) if mod else []
+    except Exception:
+        return []
+
+
+def approval_outcome(ws: Path, session: str, approval: str, digest: str) -> str:
+    """What became of an approval that the box at the Mac had on show and that waits no more, in a sentence with no word of the action. Reads only."""
+    try:
+        mod, root = _turns(ws)
+        return mod.outcome(root, ws, session, approval, digest)
+    except Exception:
+        return "Garrick does not know whether it ran."

@@ -4,6 +4,25 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+A chat on your phone can now give work to a Claude Code session on your Mac and read you the answer. What the session wants to do waits for your yes, unless it only reads or searches the web. You can also ask what an open session is doing, and get your to-dos without the next actions mixed in.
+
+**What to do once, after the update.** Giving work to a session is off until you turn it on. Open Settings, *Remote access*, and turn on *May give work to a Claude Code session on this Mac* on the card of each connection that may do it. Then refresh the connector in your assistant's app and start a new chat. Pair Telegram and turn on *Tell my phone* if you want to answer away from the Mac: without them, a yes to a command can be given only at the Mac. That needs the new Garrick app. The update quits and opens the app by itself when it can. If its report asks you to, or you updated with the button in the app, quit Garrick and open it again once.
+
+### Added
+
+- A chat can give work to a Claude Code session on your Mac (#1018). You say what you want done, the assistant reads your words back, and after your yes the session does it with your rules, your skills and your connectors. The chat gets the answer, and you can go on in the same session, stop it or end it. This needs Claude Code, and a connection that may write. The session is seen only in the chat, not in the Claude app. The connection's card in Settings counts it and can end it, and *Pause* or *Turn off* stops its work.
+- Each action of such a session is checked by Garrick, whatever your Claude Code settings allow. Reading in its zone, in Knowledge and in the Meetings pages the walls allow runs without a question, and so does a short plain web search, whose words go to the search service. A new or changed note waits for your yes, and a yes in the chat is enough. Everything else, such as a deletion, any command that does more than look or the use of a connector, needs your yes in Telegram or at the Mac: a reply to the message that shows the exact action, or the button in the Ask box. A file of another walled zone is refused by its path, whoever says yes, but a command you say yes to can still reach one, so read it first. After 15 minutes with no answer, the action does not run.
+- Garrick copies the zone before each prompt and keeps what the session changed or removed for seven days. [Two commands](docs/commands.md#put-back-a-file-that-a-session-changed) list the copies and put one file back. A mail that was sent cannot be put back, and Garrick cannot see what a script does once you let it run. [Give a session work from the chat](docs/extras/remote-access.md#give-a-session-work-from-the-chat) says what this protects and what it does not.
+- "What is my session doing?" gets an answer for a session that a chat opened (#1034): working, waiting for you, or finished, with the last thing it did and when. Where the notices for a waiting session are not set up, the answer says that it may not see a permission prompt.
+
+### Changed
+
+- "What are my to-dos?" in a remote chat lists only the lines of your Todo lists, and "what are the next actions?" only the next actions of your threads (#1035). A to-do can be ticked by the words the answer gives. Two identical lines cannot be told apart from a chat, so those are marked to be ticked at the Mac.
+
+### Fixed
+
+- When a project's `Notes` folder is a link, an error in a remote chat no longer shows where the link leads.
+
 ## [0.111.0] - 2026-12-28
 
 If you keep your workspace on a home server and a laptop, the laptop now tells you when it has had no sign of the server for more than a day. The rest of this release repairs remote access: which files it lets in, where an upload goes, and names in other capitals.

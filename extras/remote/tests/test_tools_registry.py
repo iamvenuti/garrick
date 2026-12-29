@@ -18,10 +18,10 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from tools import common, manifest, register  # noqa: E402
 
 READ_TOOLS = ["places", "thread_state", "search", "read", "owed", "browse", "list_files", "read_file"]
-WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end"]
+WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end", "session_status", "session_send", "session_read", "session_cancel", "session_approve"]
 # What each tool does to the workspace. A new tool is listed here before anything passes, and one that changes something is never marked read-only.
 FILE_TOOLS = ["save_file", "upload_link", "file_link"]          # a whole file in or out (#1017, #951)
-CHANGES = {*FILE_TOOLS, "save", "prepare", "execute", "session_preview", "session_start", "session_end"}
+CHANGES = {*FILE_TOOLS, "save", "prepare", "execute", "session_preview", "session_start", "session_end", "session_send", "session_cancel", "session_approve"}
 
 
 def build(session_for):
@@ -78,10 +78,10 @@ class TestTheToolList(unittest.TestCase):
             self.assertNotIn(name, self.listed)
 
     def test_the_read_tools_are_marked_read_only_and_the_rest_are_not_marked_so_by_accident(self):
-        self.assertEqual({"status", "check_name", "session_list"}, set(WRITE_TOOLS + FILE_TOOLS) - CHANGES)
+        self.assertEqual({"status", "check_name", "session_list", "session_status", "session_read"}, set(WRITE_TOOLS + FILE_TOOLS) - CHANGES)
         for name, tool in self.listed.items():
             self.assertIs(tool.annotations.read_only_hint, name not in CHANGES, name)
-            self.assertEqual(name == "session_end", tool.annotations.destructive_hint, name)          # it stops work, and says so
+            self.assertEqual(name in ("session_end", "session_cancel", "session_approve"), tool.annotations.destructive_hint, name)          # they stop work or let something run, and say so
 
     def test_no_tool_changes_a_reach_a_grant_or_a_setting(self):
         for name, tool in self.listed.items():
@@ -172,7 +172,8 @@ class TestARefusalIsAnError(support.ToolsCase):
             "save": {"zone": "Work", "operation_id": "a-save-01", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
             "status": {"operation_id": "0" * 16},
-            "session_preview": {"zone": "Work"}, "session_start": {"zone": "Work"}, "session_list": {}, "session_end": {"session": "0" * 16},
+            "session_preview": {"zone": "Work"}, "session_start": {"zone": "Work"}, "session_list": {}, "session_end": {"session": "0" * 16}, "session_status": {}, "session_send": {"session": "0" * 16, "prompt": "x"}, "session_read": {"session": "0" * 16}, "session_cancel": {"session": "0" * 16},
+            "session_approve": {"session": "0" * 16, "approval": "0" * 12, "answer": "no"},
             "save_file": {"place": "Pricing", "name": "a.txt", "content": "YQ==", "operation_id": "a-file-01"}, "upload_link": {"place": "Pricing"}, "file_link": {"id": "x"}}
 
     def handle(self):
@@ -222,7 +223,7 @@ class TestARefusalIsAnError(support.ToolsCase):
                 ran.append(name)
                 result(self.server, name, dict(self.ARGS[name], handle=handle))
         self.assertEqual(before, tree())
-        self.assertEqual(set(READ_TOOLS) | {"status", "check_name", "session_list"}, set(ran))
+        self.assertEqual(set(READ_TOOLS) | {"status", "check_name", "session_list", "session_status", "session_read"}, set(ran))
 
     def test_check_name_gives_the_answer_of_the_verb(self):
         handle = self.handle()

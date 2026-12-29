@@ -731,6 +731,7 @@ class Switches(Entries):
         with self.seeded():
             self.assertFalse(self.act.run(self.root, {"action": "switch", "grant": reader, "name": "seeded", "on": True})["ok"])
             self.assertEqual(self.sw.NOT_FOR, self.card(reader)["switches"][0]["cannot"])
+            self.assertEqual("This connection only reads, so it cannot give work to a session.", self.sw.not_for({"kinds": ("write",), "cannot": "This connection only reads, so it cannot give work to a session."}))
             for bad in ({"name": "other", "on": True}, {"name": "seeded", "on": "yes"}, {"on": True}, {"name": "seeded"}):
                 self.assertFalse(self.act.run(self.root, dict(bad, action="switch", grant=self.gid))["ok"], bad)
             self.assertTrue(self.sw.put(self.gid, "seeded", True))
@@ -763,7 +764,7 @@ class Switches(Entries):
             self.assertEqual("This is only for a connection that only reads.", self.card(self.gid)["switches"][0]["cannot"])
 
     def test_with_no_line_in_the_list_there_is_no_such_part_on_the_card(self):
-        self.assertEqual([], [r for r in self.sw.ROWS if r["key"] == "work"])
+        self.assertEqual([("write",)], [r["kinds"] for r in self.sw.ROWS if r["key"] == "work"])       # its line came with #1018
         with unittest.mock.patch.object(self.sw, "ROWS", []):
             self.assertEqual([], self.card(self.gid)["switches"])
 

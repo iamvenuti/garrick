@@ -272,6 +272,7 @@ for _key in ("template/System/tools/server_sign.py", "template/System/tools/mach
              "extras/status/live.py", "tests/test_server_sign.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_server_sign"]
 TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
+TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_joins"]

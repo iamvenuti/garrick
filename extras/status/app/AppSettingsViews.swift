@@ -1569,22 +1569,28 @@ struct RemoteSettingsView: View {
 			let cannot: String = w["cannot"] as? String ?? ""
 			let shut: Bool = !on && !cannot.isEmpty
 			VStack(alignment: .leading, spacing: 6) {
-				Text(verbatim: shut ? cannot : (w["detail"] as? String ?? "")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
-					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
+				if !shut { switchDetail(w["detail"] as? String ?? "", id, key) }
 				HStack(alignment: .top, spacing: 8) {
 					Check(id: "remote-switch-" + id + "-" + key, label: title, on: on, disabled: shut, greyed: shut) {
 						m.remote("switch", ["grant": id, "name": key, "on": $0])
 					}
-					Text(verbatim: title).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+					VStack(alignment: .leading, spacing: 2) {
+						Text(verbatim: title).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+						if shut { switchDetail(cannot, id, key) }
+					}
 				}
 			}
 		}
+	}
+	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {
+		Text(verbatim: text).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+			.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {
 			if rows.isEmpty {
-				Note(id: "remote-writes", text: "It has not saved anything in the last seven days.")
+				Note(id: "remote-writes", text: "This connection has not saved anything in the last seven days.")
 			} else {
 				Fold(m, "writes-" + (g["id"] as? String ?? ""), "Its last changes") {
 					VStack(alignment: .leading, spacing: 2) {

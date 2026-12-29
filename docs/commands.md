@@ -480,6 +480,15 @@ python3 System/tools/recover.py no --zone Work --project Acme [--thread Pricing]
 python3 System/tools/recover.py save < items.json   # the items, through scaffold.py checkpoint
 ```
 
+## Put back a file that a session changed
+
+A session that [a chat gave work to](extras/remote-access.md#give-a-session-work-from-the-chat) works on a zone that was copied before each prompt. The copy keeps what changed or went, for seven days. Nothing is written over: when a file has that name now, move it away first, or take the old one from the path the answer gives.
+
+```sh
+python3 System/remote/tools/turn_copy.py list ~/"Library/Application Support/Garrick/remote"                   # each copy and its files
+python3 System/remote/tools/turn_copy.py back ~/"Library/Application Support/Garrick/remote" COPY "FILE"       # one file, as it was
+```
+
 ## The two memories
 
 `Wikis/Meetings/` and `Wikis/Knowledge/` are empty after install. Their schemas (what a page needs, where raw material goes, what must never cross between them) are in each folder's own `AGENTS.md`.

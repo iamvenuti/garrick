@@ -125,7 +125,10 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = ["D1: an old sign of the home server is one row until a new one comes",      # daily-01110 (#931)
+ADDED = ["sessions: an action that waits is drawn whole in Ask",      # work-01120 (#1018)
+         "sessions: a no at the Mac reaches the hold through page_action.py",      # work-01120 (#1018)
+         "sessions: the card has the switch for work",      # work-01120 (#1018)
+         "D1: an old sign of the home server is one row until a new one comes",      # daily-01110 (#931)
          "Settings, Remote access has the same row for every zone, open and walled",      # voice-01100 (#1014)
          "Settings, Remote access shows a connection's switches, and a reader",      # voice-01100 (#1014)
          "Settings, Remote access draws an older extra as it was",      # voice-01100 (#1014)

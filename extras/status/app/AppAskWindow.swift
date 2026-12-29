@@ -146,14 +146,16 @@ extension StatusApp {
 			askFoot = NSStackView(views: [NSView(), askNewButton])
 			askFoot.orientation = .horizontal
 
-			let stack = NSStackView(views: [askLogBox, entry, askChoices, askWorking, askReply, askPermitRow, askFoot])
+			askApproval = NSHostingView(rootView: ApprovalView(m: approvalModel))
+			askApproval.isHidden = !approvalModel.shown
+			let stack = NSStackView(views: [askApproval, askLogBox, entry, askChoices, askWorking, askReply, askPermitRow, askFoot])
 			stack.orientation = .vertical
 			stack.alignment = .leading
 			// The exchange takes whatever height the window has (#309); everything else keeps its own.
 			stack.distribution = .fill
 			askLogBox.setContentHuggingPriority(.init(1), for: .vertical)
 			askLogBox.setContentCompressionResistancePriority(.init(1), for: .vertical)
-			for v in [askWorking, askReply, askPermitRow, askFoot, askChoices] as [NSView] {
+			for v in [askApproval, askWorking, askReply, askPermitRow, askFoot, askChoices] as [NSView] {
 				v.setContentHuggingPriority(.defaultHigh, for: .vertical)
 				v.setContentCompressionResistancePriority(.required, for: .vertical)
 			}
@@ -180,7 +182,7 @@ extension StatusApp {
 				askLogLeast,
 				askInputHeight,
 			])
-			for v in [askLogBox, entry, askChoices, askWorking, askReply, askPermitRow, askFoot] as [NSView] {
+			for v in [askApproval, askLogBox, entry, askChoices, askWorking, askReply, askPermitRow, askFoot] as [NSView] {
 				v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
 			}
 			askPanel = p
@@ -192,6 +194,7 @@ extension StatusApp {
 			p.setFrameOrigin(NSPoint(x: screen.midX - p.frame.width / 2, y: screen.maxY - screen.height / 4 - p.frame.height))
 			askFit()                    // a tall saved height, or a smaller screen than last time: the whole window is on it (#894)
 		}
+		approvalsStart()                // what a session waits for shows above the exchange (#1018)
 		if driving { return }           // --drive: the window is made and placed, never shown, and no session is started
 		p.makeKeyAndOrderFront(nil)
 		p.makeFirstResponder(askField)

@@ -131,7 +131,7 @@ TOUCH_MAP = {
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
-    # A skill split into references (#941): the wall rules stay in the core, and each phrase leads to a file. Its readers too.
+    # A skill split into references (#941): each wall rule once, in the file its request loads (#1046), and each phrase leads to a file. Its readers too.
     "template/System/skills/meetings/": ["test_skills", "test_docs", "test_skill_split", "test_meetings", "test_autonomy",
                                          "test_onboarding", "test_recall_results", "test_work_in"],
     "template/System/skills/todo/SKILL.md": ["test_skills", "test_docs", "test_skill_split", "test_todo", "test_autonomy",

@@ -76,7 +76,7 @@ class TaughtCommands(unittest.TestCase):
     def test_the_ways_teach_the_commands_the_first_day_needs(self):
         found = {way: "\n".join(commands((SKILLS / path).read_text(encoding="utf-8"))) for way, path in WAYS.items()}
         for way, needle in (("open", "scaffold.py checkpoint --read --zone Work"), ("open", "intake.py notes"), ("open", "recall.py related"),
-                            ("open", "recover.py offer"), ("wrap", "wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json"),
+                            ("open", "recover.py offer"), ("wrap", "wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json"),
                             ("checkpoint", "scaffold.py checkpoint < Zones/"), ("file", "ingest.py land"), ("file", 'git -C Wikis commit'),
                             ("brief", "git -C . commit"), ("inbox", "intake.py list")):
             self.assertIn(needle, found[way], way)

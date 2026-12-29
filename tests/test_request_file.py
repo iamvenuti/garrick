@@ -2,7 +2,7 @@
 
     cd tests && python3 -m unittest test_request_file
 
-The assistant writes `.wrap-<random>.json` beside the note and runs one command with `<`. Each command here runs in a shell of
+The assistant writes `.wrap-<eight random letters and digits>.json` beside the note and runs one command with `<`. Each command here runs in a shell of
 its own, as an assistant runs it. The workspaces are the ones of the wrap's, the recovery's and the read guard's own tests.
 """
 
@@ -204,6 +204,21 @@ class Wrap(Files):
         with open(path) as given, mock.patch.object(wl, "claim", side_effect=AssertionError("claimed")):
             self.assertEqual(("", None, wl.PLACE_REQUEST), wl.take_request(self.root, given))
         self.assertFalse(path.exists())
+
+    def test_one_in_a_wrong_place_stays_when_it_may_be_the_users(self):
+        """Refused all the same. A file git tracks, and one whose keys are not a request's, are not the tool's to remove."""
+        sources = self.work / "Northwind" / "Sources"
+        kept = self.put(payload(), sources, ".wrap-kept5m8w.json")
+        git(self.work, "add", "-f", "--", str(kept.relative_to(self.work)))
+        git(self.work, "commit", "-qm", "kept")
+        head = self.head()
+        for path in (kept, self.put({"theme": "dark"}, sources, ".wrap-settings.json"), self.put("[1]", sources, ".wrap-t3v5g9lz.json"),
+                     self.put('{"zone": "Work", "pro', sources, ".wrap-w2f6h8zp.json")):
+            for tool in ("wrap.py --today 2026-11-22", "scaffold.py checkpoint"):
+                with self.subTest(path.name, tool=tool):
+                    done = self.shell(path, tool)
+                    self.assertEqual((1, True, head), (done.returncode, path.exists(), self.head()), done.stdout)
+                    self.assertIn("not in the folder of a thread's or a project's note", done.stdout)
 
     def test_a_name_that_two_sessions_could_choose_is_refused(self):
         """The one that the skill's first draft printed, a short one, few different characters, a series."""
@@ -439,6 +454,172 @@ class Checkpoint(Files):
         self.assertEqual(set(wrap.ALLOWED) | set(operations.DECLARED["checkpoint"].fields) | {"verb"}, set(wl.REQUEST_KEYS))
 
 
+CONTEXT = """# Context
+
+## Zones
+
+| Zone | Holds | Walled |
+|---|---|---|
+| Work | the job | %s |
+| Home | the house | yes |
+| Ventures | own ventures | no |
+
+## Parties
+
+| Party | What it is | Zone | Tag | Domains |
+|---|---|---|---|---|
+| **Acme Corp** | a client | Work | `acme` | |
+| **Jo** | family | Home | `jo` | |
+| **Cedar** | a venture | Ventures | `cedar` | |
+"""
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class FromAnotherZone(Files):
+    """A session in a walled zone writes in that zone alone, by whatever form its words come (the release review's M1)."""
+
+    def setUp(self):
+        super().setUp()
+        self.zones = self.root / "Zones"
+        self.flag("yes")
+
+    def flag(self, work):
+        (self.root / "System" / "context.md").write_text(CONTEXT % work, encoding="utf-8")
+
+    def state(self, zone):
+        z = self.zones / zone
+        return self.head(zone), git(z, "status", "--porcelain", "--untracked-files=all"), self.generated(".lock"), self.generated(".done")
+
+    def go(self, cwd, zone="Home", form="pipe", extra=(), root=None, tool="wrap.py", data=None):
+        """One call from `cwd`, with the words in the form named."""
+        root = root or self.root
+        words = json.dumps(data or payload(zone, entry="Words from %s, by %s." % (Path(cwd).name, form)))
+        command = [sys.executable, "-B", str(root / "System" / "tools" / tool), *extra]
+        plain = Path(cwd) / "req.json"
+        kw = dict(cwd=str(cwd), capture_output=True, text=True, env=dict(os.environ))
+        if form == "pipe":
+            return subprocess.run(command, input=words, **kw)
+        if form == "here":
+            line = " ".join(shlex.quote(c) for c in command) + " <<'EOF'\n" + words + "\nEOF"
+            return subprocess.run(["/bin/bash", "-c", line], **kw)
+        project, thread, _ = test_wrap_tool.CASES[zone]
+        path = self.put(words, self.zones / zone / project / "Threads" / thread) if form == "request" else plain
+        path.write_text(words, encoding="utf-8")
+        self.addCleanup(lambda: path.exists() and path.unlink())
+        try:
+            if form == "input":
+                return subprocess.run(command + ["--input", str(path)], stdin=subprocess.DEVNULL, **kw)
+            with open(path) as given:
+                return subprocess.run(command, stdin=given, **kw)
+        finally:
+            plain.exists() and plain.unlink()
+
+    def refused(self, done, before, zone="Home", names=("Work", "Home")):
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(before, self.state(zone))
+        for name in names:
+            self.assertIn(name, done.stdout)
+        for word in ("Garden", "Beds", "Northwind", "Ventures", "Words from"):
+            self.assertNotIn(word, done.stdout)
+        self.assertEqual("", done.stderr)
+
+    def test_each_form_of_input_is_refused_at_each_depth(self):
+        before = self.state("Home")
+        for cwd in (self.work, self.work / "Northwind", self.folder):
+            for form in ("pipe", "here", "input", "file", "request"):
+                with self.subTest(cwd.name, form=form):
+                    done = self.go(cwd, form=form)
+                    self.refused(done, before)
+                    self.assertIn("from a session at the workspace root or in Home", done.stdout)
+
+    def test_a_checkpoint_is_refused_too_and_a_read_is_not(self):
+        before = self.state("Home")
+        ask = {"verb": "checkpoint", "zone": "Home", "project": "Garden", "thread": "Beds"}
+        got = json.loads(self.go(self.folder, tool="scaffold.py", extra=("checkpoint",), data=dict(ask, read=True)).stdout)
+        self.assertTrue(got["ok"], got)
+        done = self.go(self.folder, tool="scaffold.py", extra=("checkpoint",),
+                       data=dict(ask, base=got["base"], items=[{"kind": "next", "text": "carry this over", "by": "user"}]))
+        self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("a walled zone", json.loads(done.stdout)["say"])
+        self.assertEqual(before, self.state("Home"))
+
+    def test_from_the_root_from_system_and_from_an_open_zone_nothing_changes(self):
+        for cwd in (self.root, self.root / "System", self.root / "System" / "tools", self.zones, self.zones / "Ventures" / "Orchard"):
+            with self.subTest(str(cwd)):
+                done = self.go(cwd)
+                self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.flag("no")
+        self.assertEqual(0, self.go(self.work).returncode)
+
+    def test_its_own_zone_goes_in_any_spelling(self):
+        done = self.go(self.folder, zone="Work")
+        self.assertEqual((0, 2), (done.returncode, self.count()), done.stdout)
+        for name in ("Work", "work", "WORK"):
+            self.assertEqual("", self.in_folder(self.folder, self.root, name))
+
+    def test_a_flag_that_cannot_be_read_is_walled(self):
+        context = self.root / "System" / "context.md"
+        for what in ("gone", "no row", "odd word"):
+            with self.subTest(what):
+                self.flag("maybe")
+                if what == "gone":
+                    context.unlink()
+                elif what == "no row":
+                    context.write_text((CONTEXT % "no").replace("| Work | the job | no |\n", ""), encoding="utf-8")
+                before = self.state("Home")
+                self.refused(self.go(self.work), before)
+
+    def test_a_link_dots_and_another_case_do_not_hide_the_folder(self):
+        before = self.state("Home")
+        link = self.root / "System" / "shortcut"
+        link.symlink_to(self.folder)
+        rows = [link, self.zones / "Home" / ".." / "Work", self.root / "System" / ".." / "Zones" / "Work" / "Northwind"]
+        if (self.root / "zones" / "WORK").is_dir():
+            rows.append(self.root / "zones" / "WORK")
+        for cwd in rows:
+            with self.subTest(str(cwd)):
+                self.refused(self.go(cwd), before)
+
+    def test_another_root_is_no_way_round(self):
+        """The same workspace by a link, and a second one that a session in the first names with --root."""
+        before = self.state("Home")
+        alias = self.base / "Alias"
+        alias.symlink_to(self.root)
+        self.refused(self.go(self.work, extra=("--root", str(alias))), before)
+        other = self.base / "Second"
+        shutil.copytree(str(self.root), str(other), symlinks=True)
+        head = git(other / "Zones" / "Home", "rev-parse", "HEAD")
+        for tool in (self.root, other):
+            done = self.go(self.work, extra=("--root", str(other)), root=tool)
+            self.assertEqual((1, head), (done.returncode, git(other / "Zones" / "Home", "rev-parse", "HEAD")), done.stdout)
+            self.assertIn("started in Work, a walled zone", done.stdout)
+        work = git(other / "Zones" / "Work", "rev-parse", "HEAD")
+        done = self.go(self.work, zone="Work", extra=("--root", str(other)))
+        self.assertEqual((1, work), (done.returncode, git(other / "Zones" / "Work", "rev-parse", "HEAD")), done.stdout)
+        self.assertIn("Work of another workspace", done.stdout)
+
+    def test_a_workspace_inside_a_walled_zone_works_on_its_own(self):
+        inner = self.work / "Northwind" / "Practice"
+        inner.mkdir()
+        shutil.copytree(str(self.root / "System"), str(inner / "System"))
+        shutil.copytree(str(self.zones / "Home"), str(inner / "Zones" / "Home"))
+        self.assertEqual("", self.in_folder(inner, inner, "Home"))
+        self.assertIn("a walled zone", self.in_folder(inner, self.root, "Home"))
+
+    def in_folder(self, cwd, root, zone):
+        was = os.getcwd()
+        os.chdir(cwd)
+        try:
+            return wl.crossing(root, zone)
+        finally:
+            os.chdir(was)
+
+    def test_a_lock_on_the_other_zones_note_is_not_released(self):
+        self.assertTrue(wl.start(self.root, "Zones/Home/Garden/Threads/Beds/Beds.md"))
+        before = self.state("Home")
+        self.refused(self.go(self.work, data=dict(payload("Home"), lock="held")), before)
+
+
 class Recovery(test_recover.Case):
     """A session that wrote its words to the request file is offered after a crash, and says nothing once it is wrapped."""
 
@@ -493,9 +674,9 @@ class Words(unittest.TestCase):
     def test_the_skill_gives_the_form_and_the_place(self):
         texts = [p.read_text(encoding="utf-8") for p in sorted((REPO / "template/System/skills/threads").rglob("*.md"))]
         text = " ".join(" ".join(texts).split())
-        for needle in ("python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
-                       "python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
-                       "`<random>` is eight letters and digits of your own, new for each call", "If a file has that name, make up another",
+        for needle in ("python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json",
+                       "python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json",
+                       "eight, not fewer, made up by you, new for each call", "If a file has that name, make up another",
                        "in the folder of the note it is about", "Put nothing before `python3`: no `cd`, no variable",
                        "a second call needs a new file with a new name", "never read, use, commit or remove it"):
             self.assertIn(needle, text)

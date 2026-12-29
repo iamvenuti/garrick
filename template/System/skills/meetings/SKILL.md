@@ -31,6 +31,8 @@ All paths are relative to the workspace root.
 **One command at a time, as written, from the workspace root**: no `cd`, `;`,
 `&&`, pipe or here-document, except where a reference gives one, which waits
 for a yes. Read files with your file tool, whole, never `cat` or `grep`.
+Write and change pages with it too, one page at a time: no script, and nothing
+in `/tmp`.
 
 | What | Path |
 |---|---|

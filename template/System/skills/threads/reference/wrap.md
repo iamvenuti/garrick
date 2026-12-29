@@ -23,8 +23,8 @@ command, and one that carries the text may wait for a yes or be refused.
 1. **Write it with your own file tool**, not with a shell command, in the
    folder of the note it is about: the thread's folder, or the project's when
    the hub keeps the resume point. Nowhere else: there it has its zone's walls.
-   Its name is `.wrap-<random>.json`, and `<random>` is eight letters and
-   digits of your own, new for each call. If a file has that name, make up
+   Its name is `.wrap-<eight random letters and digits>.json`: eight, not fewer,
+   made up by you, new for each call. If a file has that name, make up
    another: two sessions with one name would save each other's words.
 2. **Run the tool with it at once**, as the example shows, from the workspace
    root. Quote the path only when it holds a space. In a session opened
@@ -323,7 +323,7 @@ focus, as under *No name given*). Then:
     ```
     then run the tool with it:
     ```sh
-    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json
+    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json
     ```
     `thread` is left out for a project that keeps its resume point in its hub;
     `todo`, `checkpoint`, `memory` and `lock` are left out when there is

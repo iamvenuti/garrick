@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The wrap, as one command: the assistant writes the judgment, this does the transaction.
 
-    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json
+    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json
     python3 System/tools/wrap.py --json --input wrap.json
 
 The threads skill's *Wrap* gathers what the session did and decided, runs the
@@ -12,7 +12,7 @@ this order: the lock (`wrap_lock.py`), the Resume here block, the dated entry,
 mover, the Todo archive, staging by literal path, one commit through the zone's
 own hooks, the finish record, and the lock's end.
 
-The input, one JSON object on standard input. A request file, `.wrap-<random>.json`
+The input, one JSON object on standard input. A request file, `.wrap-<eight random letters and digits>.json`
 in the folder of the note that is wrapped, is removed as soon as it is read,
 whatever the outcome; one older than ten minutes, anywhere else, in the folder of
 other work than the one it names, or with a name that two sessions could choose at
@@ -59,6 +59,9 @@ The receipt is one of four, in this tool's words, as one plain sentence or, with
     refused   the zone's hook refused the commit; its sentence is the reason
     conflict  another session moved the repository, or the note, while this ran
     failed    anything else, with the reason in plain words
+
+A session in a walled zone wraps that zone's work alone, whatever form the input
+has: the current folder says which zone it is in (`wrap_lock.py`, crossing).
 
 Exit 0 only for *saved*. Only *saved* writes the finish record
 (`wrap_lock.py end`); every other outcome releases the lock with
@@ -762,7 +765,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         today = datetime.date.fromisoformat(args.today) if args.today else None
         if not why and isinstance(data, dict):
             why = wl.request_elsewhere(folder, (data.get("zone"), data.get("project"), data.get("thread")))
-        if why:
+        crossed = wl.crossing(root, data.get("zone")) if isinstance(data, dict) else ""
+        if crossed:                             # a lock on the other zone's note is not this session's to release
+            out = receipt("failed", "Failed: %s." % crossed)
+        elif why:
             release_held(root, data)
             out = receipt("failed", "Failed: %s." % why)
         else:

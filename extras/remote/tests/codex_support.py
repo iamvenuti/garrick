@@ -70,6 +70,8 @@ def play():
             out({"method": "item/completed", "params": {"threadId": tid, "item": {"type": "agentMessage", "id": iid, "text": step["say"]}}})
         if "raw" in step:
             sys.stdout.write(step["raw"] + "\n"); sys.stdout.flush()
+        if "huge" in step:
+            sys.stdout.write('{"x": "' + "x" * step["huge"] + ("" if step.get("open") else '"}\\n')); sys.stdout.flush()
         if "note" in step:
             out(step["note"])
         if "child" in step:
@@ -114,8 +116,10 @@ for line in sys.stdin:
     if k == "initialize":
         r = {"codexHome": os.environ["CODEX_HOME"], "userAgent": "stand-in"}
     elif k == "config/read":
-        r = {"config": conf}
+        r = {"config": conf, "layers": how.get("layers", [{"name": {"type": "sessionFlags"}, "config": conf}, {"name": {"type": "project", "dotCodexFolder": "/w/.codex"}, "config": {}}])}
     elif k == "command/exec":
+        if how.get("knock"):
+            import socket; socket.create_connection(("127.0.0.1", int(p["command"][4]))).close()
         r = {"exitCode": 0, "stdout": how.get("probe", "0\nend\n"), "stderr": ""}
     elif k in ("thread/start", "thread/resume"):
         ws = os.path.dirname(os.path.dirname(os.getcwd()))

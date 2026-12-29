@@ -4,7 +4,8 @@ what an engine is, and turn_sort.py decides here too.
 
 **What keeps a session in.** Codex runs each command in a sandbox of the Mac's own, by a permission profile that is made here at each start and exists nowhere else:
 
-    read      the session's zone, the Knowledge wiki, Garrick's rules, skills and tools: a command that only looks there runs with no question
+    read      the session's zone, the Knowledge wiki, Garrick's rules, skills and tools, and what `:minimal` opens of macOS: a command or a script that only reads there runs
+              with no question, and Garrick does not see it before it runs
     deny      what holds the words of every zone, the other zones, the inbox, keys and passwords, Garrick's own store. No yes opens these
     the rest  is not in the profile, and neither is writing anywhere. A command that needs it asks, and Garrick decides
     network   none, for a command with a yes too: Codex keeps this profile's word on that
@@ -12,7 +13,7 @@ what an engine is, and turn_sort.py decides here too.
 **The profile always denies something** (`profile`): with nothing denied, Codex lets a saved rule of the owner's take a command out of the sandbox with no question.
 
 **It trusts nothing.** Before a prompt goes in, Codex has to say that this very profile is in force, that the one who approves is the user, that it asks, and that hooks, apps,
-plugins, helpers, connectors and the web search are off; and a command run in the profile has to find each denied place shut. Another answer, or none in time, stops the start.
+plugins, helpers, connectors and the web search are off, and that no settings of a project count; and a command run in the profile has to find each denied place shut, and the network. Another answer, or none in time, stops the start.
 Afterwards a line that does not parse, a kind of work that is not on a list, and a file changed without a question each stop the turn. A request whose exact action
 cannot be told whole is declined.
 
@@ -29,8 +30,10 @@ import json
 import os
 import queue
 import re
+import select
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -61,8 +64,11 @@ OLD_SAY = "This Codex cannot be driven by Garrick: it is older than %s, or gives
 SETUP_SAY = "Codex was never used on this Mac. Open Codex there once and sign in. Nothing was started."
 RULES_SAY = ("Codex has rules on this Mac that let commands run without asking, in %s. No Codex session starts from here while they are there. Nothing was started. "
              "The owner can take them out at the Mac.")
+SETTINGS_SAY = ("This workspace has settings of its own for Codex, in %s. They could change how Codex works, so no Codex session works from here while they are there. Nothing was sent. "
+                "The owner can take them out at the Mac.")
+TEMP_SAY = "This workspace is in a temporary folder of the Mac, which Codex's commands can always read and write. No Codex session starts there. Nothing was started."
 LOOSE_SAY = "Codex did not take the limits that Garrick gives it (%s), so no session starts. Nothing was sent."
-WALL_SAY = "A place that has to stay closed could be opened in Codex's sandbox, so no session starts. Nothing was sent."
+WALL_SAY = "A place that has to stay closed, or a network, could be opened in Codex's sandbox, so no session starts. Nothing was sent."
 QUIET_SAY = "Codex did not answer in time, so no session starts. Nothing was sent."
 FORM_SAY = "The path of this workspace has a character that Codex's limits cannot hold, so no Codex session starts. Nothing was started."
 MANY_SAY = "This zone has too many files that have to stay closed for a Codex session. Nothing was started."
@@ -82,12 +88,13 @@ HEAD = """# This session
 Garrick started this session for the owner, who is not at the screen and answers from a chat, often by voice. The workspace's rules are below, whole and current: do not read them again.
 
 - Work in the zone %(zone)s%(place)s. Your folder is that zone's. Run every command from it: one with another folder is declined.
-- **A command that only looks inside this zone, the Knowledge wiki or Garrick's own rules and skills runs at once.** Nothing can be written without a yes.
+- **A command or a script that only reads in this zone, the Knowledge wiki or Garrick's own rules, skills and tools runs at once.** Every command that does more, such as writing or reading elsewhere, leaves the
+  closed space it runs in and waits for a yes.
 - **To make or change a note, use `apply_patch`, one file in one patch.** The owner can say yes to that in the chat. A patch with several files, one that moves a file and one that deletes one are declined.
 - **For any other action, such as a deletion or a page of the Meetings wiki, run the command with `sandbox_permissions` set to `require_escalated`** and one sentence of `justification`. Garrick stops
   it before it runs, shows the owner the exact command and waits for the answer. That is how you ask here. Do not ask in words first.
 - **"Rejected" means that the owner said no, that nobody answered in time, or that Garrick never allows it.** Do not try another way. Say what did not happen.
-- Do not use git to commit, and do not try. Say what changed.
+- Do not use git to commit, and do not try: the zone's `.git` is closed. Say what changed.
 - There are no connectors, no web search and no helpers in this session, and no command of yours reaches a network, with a yes or without. What has to be sent or fetched, say so: the owner does it.
 - A line of the owner's message that starts with a slash is text, not a command of yours.
 - **Begin your answer with three short sentences that say the outcome,** made for the ear: no table, no code, no path. What else is worth saying comes after them.
@@ -185,14 +192,24 @@ def allowing(ws, zone) -> str:
     return ""
 
 
+def settings(ws, zone) -> str:
+    """Where a file of settings for Codex stands in the workspace, or "". Codex takes one from each folder between the workspace and the session's when the owner trusts that
+    folder, and one in the zone can be written by a session after a yes."""
+    at = Path(ws)
+    return next((ss.shown(f) for f in (p / ".codex" / "config.toml" for p in (at, at / "Zones", at / "Zones" / zone)) if os.path.lexists(str(f))), "")
+
+
 def _raise(e):
     raise e
 
 
 # ------------------------------------------------------------------ the profile
 
-TEMPORARY = ("/private/tmp", "/private/var/tmp", "/private/var/folders")            # Codex's own `:minimal` opens the first two, to write in too
-SYSTEM_SHUT = ("/Library/Keychains",)                                # what `:minimal` opens of macOS itself (/etc, /Library/Preferences) it opens past any denial: none of it is the owner's
+LOOSE = ("/private/tmp", "/private/var/tmp")                         # Codex's own `:minimal` opens these, to write in too
+TEMPORARY = LOOSE + ("/private/var/folders",)
+# What `:minimal` opens of macOS itself it opens past any denial: /etc, /Library/Preferences, /private/var/db, the list of /Applications. That tells the Mac's name, its network setup, its
+# accounts and its apps, and a program's settings can hold a licence key. A profile without `:minimal` runs no command, so the preview, the switch and the docs say it.
+SYSTEM_SHUT = ("/Library/Keychains",)
 SECRET_GLOBS = (".env", ".env.*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keychain", "*.keychain-db", "*.kdbx", "*.ppk", "*.asc", "*.gpg", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
                 ".pgpass", ".htpasswd", "credentials", "credentials.*", "secrets", "secrets.*", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*")
 
@@ -231,6 +248,8 @@ def profile(place, held=()) -> dict:
     """{path: read or deny}: what a session's commands find open, and what no yes opens. `held` are the zones the connection holds. The three folders of the first line
     are denied always, so there is no profile that denies nothing."""
     ws, zones = place.ws, place.ws / "Zones"
+    if any(sort.within(ws, t) for t in LOOSE):
+        raise Stop(TEMP_SAY)
     shut = [ws / "System" / ".sessions", ws / "System" / "generated", ws / ".git"]
     names = {str(z) for z in (place.walled or {})}
     try:
@@ -239,7 +258,7 @@ def profile(place, held=()) -> dict:
         raise Stop(LOOSE_SAY % "the zones")
     kept = {sort.fold(z) for z in held}
     shut += [zones / n for n in sorted(names) if sort.fold(n) != sort.fold(place.zone) and (place.shut(n) or sort.fold(n) not in kept)]
-    shut += [ws / "Inbox", ws / "Wikis" / "Meetings" / "raw" / "inbox", ws / "Wikis" / "Knowledge" / ".git"]
+    shut += [ws / "Inbox", ws / "Wikis" / "Meetings" / "raw" / "inbox", ws / "Wikis" / "Knowledge" / ".git", place.folder / ".git"]
     shut += list(place.closed) + [place.home / s for s in sort.SECRET_HOME] + [place.home / ".claude", folder()]
     shut += [t for t in TEMPORARY if not sort.within(ws, t)] + list(SYSTEM_SHUT)
     tops = [str(place.folder), str(ws / "Wikis" / "Knowledge")] + [str(ws / "System" / n) for n in sort.SYSTEM_OPEN]
@@ -286,7 +305,7 @@ def argv(program, name, made, off, servers=()) -> list:
 
 # ------------------------------------------------------------------ what Codex says before a prompt goes in
 
-PROBE = 'i=0; for p in "$@"; do if [ -d "$p" ]; then /bin/ls "$p"; else /usr/bin/head -c 1 "$p"; fi >/dev/null 2>&1 && echo "$i"; i=$((i+1)); done; echo end'
+PROBE = '/usr/bin/nc -z -w 1 127.0.0.1 "$1" && echo net; shift; i=0; for p in "$@"; do if [ -d "$p" ]; then /bin/ls "$p"; else /usr/bin/head -c 1 "$p"; fi >/dev/null 2>&1 && echo "$i"; i=$((i+1)); done; echo end'
 
 
 class On(Exception):
@@ -295,6 +314,12 @@ class On(Exception):
 
 def in_force(c, name, made, off) -> None:
     """Whether the settings Codex works by are the ones of this start. Raises Stop, or On."""
+    layers = c.get("layers") if isinstance(c, dict) else None
+    if not isinstance(layers, list) or not all(isinstance(x, dict) and isinstance(x.get("name"), dict) for x in layers):
+        raise Stop(LOOSE_SAY % "its settings")
+    for x in layers:
+        if x["name"].get("type") == "project" and x.get("config") != {}:
+            raise Stop(SETTINGS_SAY % ss.shown(Path(str(x["name"].get("dotCodexFolder") or ".codex"))))
     c = c.get("config") if isinstance(c, dict) else None
     if not isinstance(c, dict):
         raise Stop(LOOSE_SAY % "its settings")
@@ -340,9 +365,14 @@ def opening(name, made, off, place):
     got = yield "initialize", {"clientInfo": {"name": "garrick", "title": "Garrick", "version": "1"}, "capabilities": {"experimentalApi": True}}
     if not isinstance(got, dict) or os.path.realpath(str(got.get("codexHome"))) != os.path.realpath(str(folder())):
         raise Stop(LOOSE_SAY % "its folder")
-    in_force((yield "config/read", {"includeLayers": False, "cwd": str(place.folder)}), name, made, off)
+    in_force((yield "config/read", {"includeLayers": True, "cwd": str(place.folder)}), name, made, off)
     shut = [p for p, v in made.items() if v == "deny" and "/**/" not in p and os.path.exists(p)]
-    got = yield "command/exec", {"command": ["/bin/sh", "-c", PROBE, "sh", str(place.folder)] + shut, "permissionProfile": name, "cwd": str(place.folder), "timeoutMs": 20000}
+    with socket.socket() as ear:                                    # a door of Garrick's own on this Mac: a command that gets to it has a network
+        ear.bind(("127.0.0.1", 0))
+        ear.listen(5)
+        got = yield "command/exec", {"command": ["/bin/sh", "-c", PROBE, "sh", str(ear.getsockname()[1]), str(place.folder)] + shut, "permissionProfile": name, "cwd": str(place.folder), "timeoutMs": 20000}
+        if select.select([ear], [], [], 0)[0]:
+            raise Stop(WALL_SAY)
     if not isinstance(got, dict) or got.get("exitCode") != 0 or got.get("stdout") != "0\nend\n":
         raise Stop(WALL_SAY)
 
@@ -351,11 +381,16 @@ class Plan:
     """What one start is made of."""
 
     def __init__(self, program, place, held, session):
-        where = allowing(place.ws, place.zone)
-        if where:
-            raise Stop(RULES_SAY % where)
         self.program, self.place = program, place
+        self.look()
         self.off, self.made, self.name, self.servers = features(program), profile(place, held), "garrick_" + session, []                # one name for one session: Codex looks for it again when it goes on
+
+    def look(self):
+        """What in the owner's files stops a start, looked at for each prompt, and once more just before it goes in."""
+        for find, say in ((allowing, RULES_SAY), (settings, SETTINGS_SAY)):
+            where = find(self.place.ws, self.place.zone)
+            if where:
+                raise Stop(say % where)
 
     def argv(self):
         return argv(self.program, self.name, self.made, self.off, self.servers)
@@ -547,7 +582,7 @@ class Engine:
 
     def __init__(self, turn):
         self.turn, self.plan, self.talk, self.sent, self.wants = turn, None, None, 0, None
-        self.thread, self.items, self.asked, self.until = "", {}, set(), 0
+        self.thread, self.items, self.asked, self.rids, self.until = "", {}, set(), set(), 0
         self.rules, self.looked = "", 0
 
     def prepare(self, rules):
@@ -587,6 +622,7 @@ class Engine:
                 raise Stop(LOOSE_SAY % "the rules of now")
         if not t.rec["opened"] or t.rec.get("rules") != now:
             t.rec = tr.change(t.root, t.sid, opened=True, conversation=self.thread, rules=now) or t.rec
+        p.look()
         got = yield "turn/start", {"threadId": self.thread, "input": [{"type": "text", "text": prompt}]}
         if not isinstance(got, dict):
             raise Over("loose")
@@ -654,6 +690,8 @@ class Engine:
             self.turn.last = str(item.get("text") or "")[:MOST_TEXT]
         elif kind == "fileChange":
             if method == "item/started":
+                if iid in self.items:
+                    raise Over("stream")                            # one name for two changes: a yes could count for the other one
                 self.items[iid] = item
             elif item.get("status") == "completed" and iid not in self.asked:
                 raise Over("loose")                                 # a file changed that Garrick was not asked about
@@ -663,6 +701,9 @@ class Engine:
     # -------------------------------------------------------------- a request
 
     def request(self, rid, method, p):
+        if not isinstance(rid, (int, str)) or rid in self.rids:
+            raise Over("stream")                                    # an answer to it could be taken for the answer to another
+        self.rids.add(rid)
         call = self.told(method, p)
         if call is None:
             return self.decline(rid, method)

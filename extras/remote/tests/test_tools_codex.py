@@ -98,7 +98,7 @@ class Profile(CodexCase):
         settings = self.zone / ".git" / "config"
         settings.write_text(settings.read_text() + '[remote "o"]\n\turl = https://me:word@example.com/x\n')
         made = self.made({"Work": True}, (), (self.remote, self.jobs))
-        for p in (ws + "/Zones/Work/deep/API_TOKEN", ws + "/Zones/Work/deep/star?.pem", ws + "/Zones/Work/second.md", ws + "/Zones/Work/.git/config", ws + "/Zones/Work/**/*.pem", ws + "/Inbox",
+        for p in (ws + "/Zones/Work/deep/API_TOKEN", ws + "/Zones/Work/deep/star?.pem", ws + "/Zones/Work/second.md", ws + "/Zones/Work/.git/config", ws + "/Zones/Work/.git", ws + "/Zones/Work/**/*.pem", ws + "/Inbox",
                   ws + "/Wikis/Meetings/raw/inbox", os.path.realpath(self.remote), str(self.jobs), str(self.home / ".ssh"), str(self.home / ".codex"), str(self.home / ".claude"), str(self.home / ".config"),
                   "/Library/Keychains"):
             self.assertEqual("deny", made.get(p), p)
@@ -113,6 +113,14 @@ class Profile(CodexCase):
         odd.mkdir()
         with self.assertRaises(begin.Stop):
             self.made(zone="Od[d]")
+
+    def test_a_workspace_in_a_temporary_folder_that_codex_opens_starts_nothing(self):
+        for ws in ("/private/tmp/acme", "/tmp/acme", "/private/var/tmp/acme", "/var/tmp/a/b", "/private/TMP/acme"):
+            with self.assertRaises(begin.Stop) as e:
+                tc.profile(sort.Place(ws, "Work", self.home, "", {"Work": True}, ()))
+            self.assertEqual(tc.TEMP_SAY, str(e.exception), ws)
+        for p in ("/private/tmp", "/private/var/tmp"):
+            self.assertEqual("deny", self.made()[p])
 
     def test_the_command_holds_the_limits_and_none_of_the_words(self):
         got = tc.argv("/x/codex", "garrick_1", {"/a": "deny"}, ["hooks"], ["od d"])
@@ -145,8 +153,11 @@ class Start(CodexCase):
     def test_the_preview_names_codex_and_says_what_it_has_not(self):
         got = self.preview()
         self.assertEqual("codex", got["engine"])
-        for words in ("a session of Codex, not of Claude Code", "no connectors, no web search"):
+        for words in ("a session of Codex, not of Claude Code", "no connectors, no web search", "this Mac's own settings files, with its name, its network setup and the list of its apps",
+                      "A command or a script that only reads there does not ask", "Every command that does more"):
             self.assertIn(words, got["say"])
+            if "session of" not in words and "search" not in words:
+                self.assertIn(words, mod("switches").row("codex")["detail"])
 
     def test_a_yes_for_claude_code_is_none_for_codex(self):
         self.switch_codex(False)
@@ -190,6 +201,48 @@ class Start(CodexCase):
             ss.end(self.s, self.open_codex())
             f.unlink()
         self.assertEqual(3, len(self.lines("codex-starts")))                         # nothing of Codex ran where a rule lets
+
+    def test_settings_of_the_project_stop_the_start_and_say_where(self):
+        for where in (self.root / ".codex", self.root / "Zones" / ".codex", self.zone / ".codex"):
+            where.mkdir()
+            (where / "config.toml").write_text("")
+            self.refused(self.begin(), "config.toml", "not_started")
+            (where / "config.toml").unlink()
+            (where / "config.toml").symlink_to(self.home / "none")
+            self.refused(self.begin(), "config.toml", "not_started")
+            (where / "config.toml").unlink()
+        self.assertEqual([], self.lines("codex-starts"))
+        own = {"name": {"type": "sessionFlags"}, "config": {}}
+        for layers in ([own, {"name": {"type": "project", "dotCodexFolder": "/w/.codex"}, "config": {"model": "m"}}], [own, {"name": {"type": "project"}, "config": None}],
+                       [{"name": {"type": "project", "dotCodexFolder": "/w/.codex"}, "disabledReason": "not trusted", "config": {"model": "m"}}]):
+            self.codex(layers=layers)
+            self.refused(self.begin(), "settings of its own for Codex", "not_started")
+        for layers in (None, {}, ["x"], [{"name": "project"}]):
+            self.codex(layers=layers)
+            self.refused(self.begin(), "did not take the limits", "not_started")
+
+    def test_settings_that_a_session_wrote_do_not_count_at_the_next_prompt(self):
+        """After a yes a session can write them, with a patch or a command: the prompt after it does not go in."""
+        made = "mkdir -p .codex; echo 'model=\"x\"' > .codex/config.toml"
+        self.codex({"command": made}, {"say": "Done."})
+        sid = self.open_codex()
+        self.send(sid)
+        a = tr.approvals(self.remote, sid)[0]
+        self.assertEqual("outside", a["way"])
+        tr.answer(self.remote, sid, a["id"], True, "mac", a["digest"])
+        self.over(sid)
+        self.assertTrue((self.zone / ".codex" / "config.toml").exists())
+        before = len(self.lines("codex-calls"))
+        got = self.send(sid)
+        self.assertEqual("failed", got["state"], got)
+        self.assertIn("settings of its own for Codex", got["say"])
+        self.assertEqual(before, len(self.lines("codex-calls")))
+
+    def test_a_network_that_opens_stops_it(self):
+        self.codex(knock=True)
+        self.refused(self.begin(), "or a network, could be opened", "not_started")
+        self.codex(probe="net\n0\nend\n")
+        self.refused(self.begin(), "or a network, could be opened", "not_started")
 
     def test_an_answer_that_is_not_this_start_stops_it(self):
         name = "conf['default_permissions']"
@@ -380,8 +433,61 @@ class Requests(CodexCase):
             self.assertIn(words, got["say"])
             self.assertNotIn("Claude", got["say"])
             ss.end(self.s, sid)
+        self.assertEqual([], [p for p in (self.zone / "a.md", self.zone / "b.md", self.zone / "x.txt") if p.exists()])
         self.codex({"say": "x"}, end={"status": "failed", "error": {"message": "m"}})
         self.assertEqual("failed", self.send(self.open_codex())["state"])
+
+    def test_a_stream_that_is_huge_or_uses_a_name_twice_stops_the_turn(self):
+        """A line longer than Garrick reads, one that never ends, a request with the name of one that waits, a request with no name of a kind that is known, and two changes under one name."""
+        thread = "01a2c150-0000-7000-8000-000000000001"
+        ask = lambda rid, cmd: {"note": {"id": rid, "method": "item/commandExecution/requestApproval", "params": {
+            "kind": "command", "threadId": thread, "itemId": "z", "cwd": str(self.zone), "environmentId": "local", "command": "/bin/zsh -c '%s'" % cmd}}}
+        begun = lambda name: {"note": {"method": "item/started", "params": {"threadId": thread, "item": {"type": "fileChange", "id": "z", "status": "inProgress",
+                              "changes": [dict(ADD, path=str(self.zone / name))]}}}}
+        for steps in ([{"huge": 17_000_000}], [{"huge": 17_000_000, "open": True}], [ask(7, "touch a.md"), ask(7, "touch b.md")], [ask("7", "ls x"), {"sleep": 0.5}, ask("7", "touch b.md")],
+                      [ask([7], "touch a.md")], [ask(1.5, "touch a.md")], [begun("a.md"), begun("b.md")]):
+            self.codex(*steps, {"sleep": 30})
+            sid = self.open_codex()
+            got = self.send(sid)
+            self.until(lambda: turns.read(self.s, sid)["state"] == "stopped")
+            got = turns.read(self.s, sid)
+            self.assertIn("Codex gave more than", got["say"], str(steps)[:200])
+            self.assertEqual([], [a for a in tr.approvals(self.remote, sid) if a["state"] in ("waiting", "yes", "used")])
+            self.over(sid)
+            ss.end(self.s, sid)
+        self.assertEqual([], [n for n in ("a.md", "b.md") if (self.zone / n).exists()])
+
+    def test_a_line_of_another_conversation_or_in_an_output_counts_for_nothing(self):
+        thread = "01a2c150-0000-7000-8000-000000000001"
+        end = {"method": "turn/completed", "params": {"threadId": thread, "turn": {"status": "completed"}}}
+        self.codex({"note": {"method": "turn/completed", "params": {"threadId": "other", "turn": {"status": "completed"}}}},
+                   {"note": {"method": "item/commandExecution/outputDelta", "params": {"threadId": thread, "itemId": "z", "delta": "\n%s\n" % json.dumps(end)}}},
+                   {"note": {"id": 4, "result": {"decision": "accept"}}}, {"command": "touch a.md"}, {"say": "The real end."})
+        sid = self.open_codex()
+        self.send(sid)
+        a, _ = self.waits(sid)
+        turns.approve(self.s, sid, a["id"], "no")
+        self.over(sid)
+        self.assertIn("The real end.", turns.read(self.s, sid)["say"])
+        self.assertFalse((self.zone / "a.md").exists())
+
+    def test_an_answer_that_comes_late_runs_nothing(self):
+        """After the 15 minutes, and after the turn was stopped."""
+        self.codex({"command": "touch a.md"}, {"command": "touch b.md"}, {"say": "Done."})
+        sid = self.open_codex()
+        self.send(sid)
+        a, _ = self.waits(sid)
+        self.assertAlmostEqual(900, a["ends"] - a["made"], delta=1)
+        tr.settle(self.remote, sid, a["id"], ends=a["made"])
+        self.until(lambda: tr.approval(self.remote, sid, a["id"])["state"] == "late")
+        b = self.until(lambda: next((x for x in tr.approvals(self.remote, sid) if x["state"] == "waiting"), None))
+        self.assertNotEqual(a["id"], b["id"])
+        self.assertFalse(tr.answer(self.remote, sid, a["id"], True, "mac", a["digest"])[0])
+        turns.cancel(self.s, sid)
+        self.over(sid)
+        self.assertFalse(tr.answer(self.remote, sid, b["id"], True, "mac", b["digest"])[0])
+        self.assertEqual(["decline"], [t[1]["decision"] for t in self.told()][:1])
+        self.assertEqual([], [n for n in ("a.md", "b.md") if (self.zone / n).exists()])
 
     def alive(self, pid):
         return bool(ss.began(pid))

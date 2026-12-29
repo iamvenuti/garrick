@@ -57,7 +57,8 @@ PREVIEW_SAY = ("This would open a session of Claude Code named %s, in %s, on %s,
 
 CODEX_PREVIEW_SAY = ("This would open a session of Codex, not of Claude Code, named %s, in %s, on %s, that this chat gives work to. The prompts and the answers pass through the assistant's "
                      "provider and through Codex's. It holds the workspace's rules and its context file, with the names of the parties of every zone. It reads its zone, the Knowledge wiki "
-                     "and Garrick's own rules, skills and tools with no question. It has no connectors, no web search and no helpers, and its commands reach no network, with a yes or without. Each other action waits for a yes from the owner, a page "
+                     "and Garrick's own rules, skills and tools with no question, and this Mac's own settings files, with its name, its network setup and the list of its apps. A command or a "
+                     "script that only reads there does not ask. It has no connectors, no web search and no helpers, and its commands reach no network, with a yes or without. Every command that does more, and each other action, waits for a yes from the owner, a page "
                      "of the Meetings wiki too. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
 
 

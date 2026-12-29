@@ -79,6 +79,9 @@ class Fixture:
         for k in ("GARRICK_WORKSPACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
             self.env.pop(k, None)
         (self.home / ".gitconfig").write_text("[user]\n\tname = Fixture\n\temail = fixture@acme.example\n", encoding="utf-8")
+        # Ask opens only where there is an assistant (#1042): a stand-in that answers nothing, so no case looks for this Mac's or calls it.
+        stand_in_claude(self.home / "stand-in-claude")
+        self.env["GARRICK_CLAUDE"] = str(self.home / "stand-in-claude")
 
     def install(self):
         """The workspace installed, with no status.html: Garrick.app reads no page (0.97.0, P7b), so no case starts with one (P7e). A case

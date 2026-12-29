@@ -720,7 +720,7 @@ class TestNever(unittest.TestCase):
         self.assertNotIn("import status", code)
 
     def test_it_needs_nothing_but_the_standard_library(self):
-        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "inspect", "json", "os", "queue", "re", "secrets", "sys", "threading", "time", "unicodedata",
+        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "inspect", "json", "os", "queue", "re", "secrets", "stat", "sys", "threading", "time", "unicodedata",
                    "traceback", "pathlib", "typing",
                    "hashlib", "types",      # the status extra's readers, loaded once by folder and handed on as one namespace (0.98.0, P7i)
                    "job"}      # the jobs extra's own lock rule (`job.holder`), loaded where the extra is installed, as the page loads it

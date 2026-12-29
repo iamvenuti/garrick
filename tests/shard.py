@@ -373,6 +373,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
     "test_make_app_sdk", "test_new_session", "test_nurture_mac", "test_page_action", "test_read_guard", "test_remote_app_agent",
@@ -561,6 +562,9 @@ for _key in ("extras/status/live.py", "install.py", "update.py"):
 for _key in ("extras/status/live.py", "extras/status/status_reads.py", "extras/status/status_rows.py", "template/System/tools/view.py",
              "template/System/tools/garrick_lib.py", "tests/live_case.py", "tests/test_live_waiting.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_less"]
+# live-01130 (D9, D10, #1047): what starts a build, and the pause after an expensive one.
+for _key in ("extras/status/live.py", "tests/live_case.py", "tests/test_live_quiet.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_quiet"]
 
 # client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
 for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",

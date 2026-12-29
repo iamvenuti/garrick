@@ -69,7 +69,7 @@ WHY = {"told": "The turn was stopped.", "off": "The owner's settings at the Mac 
        "long": "The turn took more than two hours, so it was stopped.", "stream": "Claude Code gave more than Garrick reads, or something it could not read, so the turn was stopped.",
        "loose": "Claude Code did not work with the rules that Garrick gave it, so the turn was stopped.", "died": "Claude Code ended without an answer.",
        "error": "Claude Code ended the turn with an error.", "holder": "Something failed in Garrick, so the turn was stopped.",
-       "differs": "The file %s is not what the owner agreed to, so the turn was stopped. Something else may have changed it at the same moment. Look at it before you go on. "
+       "differs": "The file %s is not what the yes was for, so the turn was stopped. Something else may have changed it at the same moment. Look at it before you go on. "
                   "If it was there before this prompt, its old text can be put back at the Mac for 7 days."}
 
 

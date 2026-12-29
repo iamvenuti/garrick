@@ -475,7 +475,7 @@ class Requests(CodexCase):
             self.over(sid)
             got = turns.read(self.s, sid)
             self.assertEqual("stopped", got["state"], (step, got))
-            self.assertIn("The file %s is not what the owner agreed to" % name, got["say"])
+            self.assertIn("The file %s is not what the yes was for" % name, got["say"])
             if name == "plan.md" and note.read_text() != "one\ntwo\n":
                 self.assertIn("one\ntwo\n", [p.read_text() for p in (self.remote).rglob("plan.md")], "the copy went")
             ss.end(self.s, sid)

@@ -733,7 +733,7 @@ class Engine:
         return text_of(path) == was
 
     def held(self, iid, done) -> None:
-        """After a change that had its yes: the file is exactly what the owner agreed to, or, where Codex does not say that it is done, what it was before. Else the turn stops."""
+        """After a change that had its yes: the file is exactly what the yes was for, or, where Codex does not say that it is done, what it was before. Else the turn stops."""
         if iid in self.due:
             path, was, then = self.due.pop(iid)
             now = text_of(path)

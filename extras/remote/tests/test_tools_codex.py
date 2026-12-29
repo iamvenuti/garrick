@@ -15,6 +15,7 @@ from codex_support import CodexCase
 from remote_fixture import mod
 from tools import session_start as ss, session_state, turn_codex as tc, turn_record as tr, turn_sort as sort, turn_start as begin, turns
 
+ODD = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\r"          # each can look like the end of a line, or hide that there is none
 ADD = {"kind": {"type": "add"}, "diff": "harbour\n"}
 
 
@@ -52,6 +53,14 @@ class Words(unittest.TestCase):
         self.assertEqual("zero\n" + was, tc.patched(was, "@@ -0,0 +1 @@\n+zero\n"))
         for diff in ("@@ -1,2 +1,2 @@\n one\n-TWO\n+2\n", "-two\n+2\n", "@@ -1,3 +1,3 @@\n one\n-two\n+2\n", "@@ -9 +9 @@\n-x\n+y\n", "@@ -1 +1 @@\n?one\n", "junk"):
             self.assertIsNone(tc.patched(was, diff), diff)
+
+    def test_a_line_ends_where_codex_ends_it(self):
+        """With one of these above the place, the change goes to the line that Codex counts, and the edit names that one."""
+        for c in ODD:
+            was = "x%sy\n# Alice\npaid: no\n# Bob\npaid: no\n" % (c * 2)
+            then = tc.patched(was, "@@ -4,2 +4,2 @@\n # Bob\n-paid: no\n+paid: yes\n")
+            self.assertEqual("x%sy\n# Alice\npaid: no\n# Bob\npaid: yes\n" % (c * 2), then, repr(c))
+            self.assertEqual("# Bob\npaid: no", tc.edit("/n.md", was, then)["old_string"], repr(c))
 
     def test_the_edit_gives_exactly_the_new_text(self):
         for was, then in (("a\nb\nc\n", "a\nB\nc\n"), ("x\nx\nx\n", "x\ny\nx\n"), ("a\nb\n", "a\n"), ("a\nb\n", "a\nn\nb\n"), ("a\n\n\nb\n", "a\n\nb\n"), ("a", "a\nb\n"), ("a\nb\na\nb\n", "a\nb\na\nc\n")):
@@ -153,10 +162,10 @@ class Start(CodexCase):
     def test_the_preview_names_codex_and_says_what_it_has_not(self):
         got = self.preview()
         self.assertEqual("codex", got["engine"])
-        for words in ("a session of Codex, not of Claude Code", "no connectors, no web search", "this Mac's own settings files, with its name, its network setup and the list of its apps",
-                      "A command or a script that only reads there does not ask", "Every command that does more"):
+        for words in ("a session of Codex, not of Claude Code", "no connectors, no web search", "what this Mac says of itself: its settings files, name, serial number, network setup, accounts and apps",
+                      "Every command that does more", "A command or a script that only reads there does not ask"):
             self.assertIn(words, got["say"])
-            if "session of" not in words and "search" not in words:
+            if words[:4] in ("what", "Ever"):
                 self.assertIn(words, mod("switches").row("codex")["detail"])
 
     def test_a_yes_for_claude_code_is_none_for_codex(self):
@@ -420,6 +429,74 @@ class Requests(CodexCase):
         self.over(sid)
         self.assertEqual("changed", tr.approval(self.remote, sid, a["id"])["state"])
         self.assertEqual("one\ntwo\nthree\nfour\n", (self.zone / "plan.md").read_text())
+
+    def test_a_text_with_a_hidden_line_end_is_never_asked_in_the_chat(self):
+        """In the note, in the change and in a new note, one row for each character: declined, and the note stays. A Windows line end is none of them."""
+        steps, path = [], lambda n: str(self.zone / ("n%d.md" % n))
+        for n, c in enumerate(ODD):
+            (self.zone / ("n%d.md" % n)).write_text("a%sb\none\n" % c, encoding="utf-8")
+            (self.zone / ("n%d.md" % (n + 20))).write_text("one\n")
+            change = {"type": "update", "move_path": None}
+            steps += [{"change": [{"path": path(n), "kind": change, "diff": "@@ -2 +2 @@\n-one\n+two\n"}]}, {"change": [{"path": path(n + 20), "kind": change, "diff": "@@ -1 +1 @@\n-one\n+t%swo\n" % c}]},
+                      {"change": [{"path": path(n + 40), "kind": {"type": "add"}, "diff": "a%sb\n" % c}]}]
+        self.codex(*steps, {"say": "Done."})
+        sid = self.open_codex()
+        self.assertEqual("done", self.send(sid)["state"])
+        self.assertEqual([], tr.approvals(self.remote, sid))
+        self.assertEqual(["decline"] * 27, [t[1]["decision"] for t in self.told()])
+        self.assertEqual(18, len(list(self.zone.glob("n*.md"))))
+        self.assertIsNone(tc.BREAKS.search("a\r\nb\r\n"))
+
+    def test_a_file_that_is_not_what_was_agreed_stops_the_turn(self):
+        """Somebody else writes in it after the yes, or Codex writes another text, or says that it did what it did not: the owner is told, and the copy stays."""
+        note = self.zone / "plan.md"
+        edit = {"change": [{"path": str(note), "kind": {"type": "update", "move_path": None}, "diff": "@@ -1,2 +1,2 @@\n one\n-two\n+2\n"}], "then": "one\n2\n"}
+        for step, name in ((dict(edit, meddle="one\n2\nthree\n"), "plan.md"), (dict(edit, then="1\ntwo\n"), "plan.md"), (dict(edit, unwritten=1), "plan.md"), (dict(edit, meddle="x", status="failed"), "plan.md"),
+                           (dict(edit, meddle="x", unsaid=1), "plan.md"), (self.note(meddle="other\n"), "tulip.md"), (self.note(unwritten=1), "tulip.md")):
+            note.write_text("one\ntwo\n")
+            if (self.zone / "tulip.md").exists():
+                (self.zone / "tulip.md").unlink()
+            self.codex(step, {"say": "Done."})
+            sid = self.open_codex()
+            self.send(sid)
+            a, _ = self.waits(sid)
+            turns.approve(self.s, sid, a["id"], "yes")
+            self.over(sid)
+            got = turns.read(self.s, sid)
+            self.assertEqual("stopped", got["state"], (step, got))
+            self.assertIn("The file %s is not what the owner agreed to" % name, got["say"])
+            if name == "plan.md" and note.read_text() != "one\ntwo\n":
+                self.assertIn("one\ntwo\n", [p.read_text() for p in (self.remote).rglob("plan.md")], "the copy went")
+            ss.end(self.s, sid)
+        for step in (dict(edit, unwritten=1, status="failed"), dict(edit, unsaid=1), edit):       # not done and as it was, done and not told of, and done
+            note.write_text("one\ntwo\n")
+            self.codex(step, {"say": "Done."})
+            sid = self.open_codex()
+            self.send(sid)
+            turns.approve(self.s, sid, self.waits(sid)[0]["id"], "yes")
+            self.over(sid)
+            self.assertEqual("done", turns.read(self.s, sid)["state"], step)
+            ss.end(self.s, sid)
+
+    def test_the_change_is_held_to_the_text_it_was_worked_out_from(self):
+        """Between the reading for the question and the fingerprint of the question a file can change too: the yes goes to the text that was read."""
+        e = tc.Engine(mock.Mock(place=mock.Mock(folder=self.zone)))
+        note = self.zone / "plan.md"
+        note.write_text("one\ntwo\n")
+        e.talk, e.thread = None, "T"
+        e.items["i"] = {"changes": [{"path": str(note), "kind": {"type": "update"}, "diff": "@@ -2 +2 @@\n-two\n+2\n"}]}
+        ask = {"threadId": "T", "itemId": "i"}
+        tool, given = e.told("item/fileChange/requestApproval", ask)
+        r = {"tool_name": tool, "input": given, "item": "i"}
+        self.assertTrue(e.still(r))
+        note.write_text("three\ntwo\n")
+        self.assertFalse(e.still(r))
+        self.assertIsNone(e.told("item/fileChange/requestApproval", ask))             # one question for one change
+        e.items["n"] = {"changes": [dict(ADD, path=str(self.zone / "new.md"))]}
+        tool, given = e.told("item/fileChange/requestApproval", dict(ask, itemId="n"))
+        self.assertTrue(e.still({"tool_name": tool, "input": given, "item": "n"}))
+        (self.zone / "new.md").write_text("")
+        self.assertFalse(e.still({"tool_name": tool, "input": given, "item": "n"}))
 
     def test_what_stops_the_turn(self):
         thread = "01a2c150-0000-7000-8000-000000000001"

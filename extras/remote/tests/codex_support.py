@@ -99,8 +99,15 @@ def play():
         got = json.loads(sys.stdin.readline())
         assert got["id"] == 900 + n, got
         note("codex-told", [ask[0], got.get("result", {"error": got.get("error")})])
-        if (got.get("result") or {}).get("decision") == "accept":
+        yes = (got.get("result") or {}).get("decision") == "accept"
+        if yes and "unwritten" not in step:
             does(step)
+        if yes and "meddle" in step:
+            open(step["change"][0]["path"], "w").write(step["meddle"])
+        if yes and "unsaid" in step:
+            continue
+        if yes and "status" in step:
+            out({"method": "item/completed", "params": {"threadId": tid, "item": dict(item, status=step["status"])}}); continue
         if "change" in step:
             out({"method": "item/completed", "params": {"threadId": tid, "item": dict(item, status="completed" if got["result"]["decision"] == "accept" else "declined")}})
     out({"method": "turn/completed", "params": {"threadId": tid, "turn": how.get("end", {"id": "t", "status": "completed", "error": None})}})

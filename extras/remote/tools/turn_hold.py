@@ -68,7 +68,9 @@ ENDED = "This session is being stopped."
 WHY = {"told": "The turn was stopped.", "off": "The owner's settings at the Mac no longer let this session work, so the turn was stopped.",
        "long": "The turn took more than two hours, so it was stopped.", "stream": "Claude Code gave more than Garrick reads, or something it could not read, so the turn was stopped.",
        "loose": "Claude Code did not work with the rules that Garrick gave it, so the turn was stopped.", "died": "Claude Code ended without an answer.",
-       "error": "Claude Code ended the turn with an error.", "holder": "Something failed in Garrick, so the turn was stopped."}
+       "error": "Claude Code ended the turn with an error.", "holder": "Something failed in Garrick, so the turn was stopped.",
+       "differs": "The file %s is not what the owner agreed to, so the turn was stopped. Something else may have changed it at the same moment. Look at it before you go on. "
+                  "What it held before this prompt can be put back at the Mac for 7 days."}
 
 
 class Turn:
@@ -243,6 +245,8 @@ class Turn:
                     same = self.is_now(tool, given) == a["now"]
                 if same and tool == "Edit" and a["way"] == "chat":
                     same = turn_copy.one(self.copy, self.cwd, given["file_path"]) == ""
+                if same and getattr(self.engine, "EXACT", False):
+                    same = self.engine.still(r)                     # the change was worked out from a text that has to be the file's still
                 if not same:
                     tr.settle(self.root, self.sid, aid, state="changed")
                     self.no(rid, CHANGED)
@@ -337,7 +341,8 @@ class Turn:
         except begin.Stop as e:
             self.finish("failed", "start", str(e))
         except Over as e:
-            self.finish("cancelled" if str(e) == "told" else "stopped", str(e))
+            why = e.args[0]
+            self.finish("cancelled" if why == "told" else "stopped", why, self.why(why) % e.args[1] if len(e.args) > 1 else "")
         except Exception:
             self.finish("failed", "holder")
 

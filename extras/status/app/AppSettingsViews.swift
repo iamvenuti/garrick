@@ -1579,7 +1579,7 @@ struct RemoteSettingsView: View {
 						if shut { switchDetail(cannot, id, key) }
 					}
 				}
-			}
+			}.padding(.top, 12)      // clear of the box before it, so what a switch gives away does not read as that box's
 		}
 	}
 	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {

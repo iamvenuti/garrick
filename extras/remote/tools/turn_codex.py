@@ -487,9 +487,17 @@ def script(command):
     return got[2] if len(got) == 3 and got[0] in SHELLS and got[1] == "-c" and got[2].strip() else None
 
 
+BREAKS = re.compile("[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")   # a reader may see a line's end here, or not see that there is none: Codex ends a line at the newline only
+
+
+def rows_of(text) -> list:
+    """The lines as Codex counts them, each with its newline."""
+    return [x for x in re.split(r"(?<=\n)", text) if x]
+
+
 def patched(was, diff):
     """A text after the change that Codex shows, or None when the change does not fit it line by line."""
-    lines, out, at = was.splitlines(True), [], 0
+    lines, out, at = rows_of(was), [], 0
     rows = diff.split("\n")
     if rows and rows[-1] == "":
         rows.pop()
@@ -527,7 +535,7 @@ def patched(was, diff):
 
 def edit(path, was, then):
     """The change of a file as an `Edit` whose one replacement gives exactly the new text, with as little around it as names one place."""
-    a, b = was.splitlines(True), then.splitlines(True)
+    a, b = rows_of(was), rows_of(then)
     head = 0
     while head < min(len(a), len(b)) and a[head] == b[head]:
         head += 1
@@ -545,28 +553,40 @@ def edit(path, was, then):
         head, tail = max(0, head - 1), max(0, tail - 1)
 
 
+def text_of(path):
+    """What a file holds, character by character; None when nothing has that name, and False when it does not read as a text of a note's size."""
+    if not os.path.lexists(path):
+        return None
+    try:
+        if os.path.getsize(path) > sort.MOST_EDITED:
+            return False
+        with open(path, encoding="utf-8", newline="") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def change(item):
-    """(tool, input) of a change of files, or None: one file, made new or changed where it is."""
+    """(tool, input, the text before or None, the text after) of a change of files, or None: one file, made new or changed where it is. A text with one of BREAKS in it is none:
+    what the owner is shown would not say where its lines end."""
     rows = item.get("changes") if isinstance(item, dict) else None
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
         return None
     path, kind, diff = rows[0].get("path"), rows[0].get("kind"), rows[0].get("diff")
     if not isinstance(path, str) or not os.path.isabs(path) or not isinstance(kind, dict) or not isinstance(diff, str) or set(rows[0]) - {"path", "kind", "diff"}:
         return None
+    if BREAKS.search(diff):
+        return None
     if kind == {"type": "add"}:
-        return None if os.path.lexists(path) else ("Write", {"file_path": path, "content": diff})
+        return None if os.path.lexists(path) else ("Write", {"file_path": path, "content": diff}, None, diff)
     if kind.get("type") != "update" or any(v for k, v in kind.items() if k != "type"):
         return None
-    try:
-        if os.path.getsize(path) > sort.MOST_EDITED:
-            return None
-        with open(path, encoding="utf-8", newline="") as f:
-            was = f.read()
-    except (OSError, UnicodeDecodeError):
+    was = text_of(path)
+    if not was or BREAKS.search(was):
         return None
     then = patched(was, diff)
     got = edit(path, was, then) if then is not None and then != was else None
-    return ("Edit", got) if got else None
+    return ("Edit", got, was, then) if got else None
 
 
 # ------------------------------------------------------------------ a turn
@@ -584,6 +604,7 @@ class Engine:
         self.turn, self.plan, self.talk, self.sent, self.wants = turn, None, None, 0, None
         self.thread, self.items, self.asked, self.rids, self.until = "", {}, set(), set(), 0
         self.rules, self.looked = "", 0
+        self.shown, self.due = {}, {}                               # of each change: the file, its text before and after. `due` are those with a yes that Codex has not told the end of
 
     def prepare(self, rules):
         t = self.turn
@@ -680,6 +701,8 @@ class Engine:
         if method in ("item/started", "item/completed"):
             self.item(method, params.get("item"))
         elif method == "turn/completed":
+            for iid in list(self.due):
+                self.held(iid, False)
             self.turn.result = params.get("turn") if isinstance(params.get("turn"), dict) else {}
 
     def item(self, method, item):
@@ -695,8 +718,27 @@ class Engine:
                 self.items[iid] = item
             elif item.get("status") == "completed" and iid not in self.asked:
                 raise Over("loose")                                 # a file changed that Garrick was not asked about
+            else:
+                self.held(iid, item.get("status") == "completed")
         elif kind == "commandExecution" and method == "item/started":
             self.turn.put(tool="Bash")
+
+    # -------------------------------------------------------------- the file is what was shown
+
+    def still(self, r) -> bool:
+        """Whether the file of a change is, at this moment, the very text that the owner was shown the change of."""
+        if r["tool_name"] == "Bash":
+            return True
+        path, was, _then = self.shown[r["item"]]
+        return text_of(path) == was
+
+    def held(self, iid, done) -> None:
+        """After a change that had its yes: the file is exactly what the owner agreed to, or, where Codex does not say that it is done, what it was before. Else the turn stops."""
+        if iid in self.due:
+            path, was, then = self.due.pop(iid)
+            now = text_of(path)
+            if now != then and (done or now != was):
+                raise Over("differs", os.path.relpath(path, str(self.turn.place.folder)))
 
     # -------------------------------------------------------------- a request
 
@@ -722,7 +764,11 @@ class Engine:
             text = script(p.get("command"))
             return ("Bash", {"command": text}) if text else None
         if method == "item/fileChange/requestApproval" and not p.get("grantRoot"):
-            return change(self.items.get(str(p.get("itemId"))))
+            iid = str(p.get("itemId"))
+            got = change(self.items.get(iid))
+            if got and iid not in self.shown:                       # one question for one change
+                self.shown[iid] = (got[1]["file_path"],) + got[2:]
+                return got[:2]
         return None
 
     def decline(self, rid, method):
@@ -736,6 +782,8 @@ class Engine:
 
     def yes(self, rid, r, changed=None):
         self.asked.add(r["item"])
+        if r["tool_name"] != "Bash":
+            self.due[r["item"]] = self.shown[r["item"]]
         self.turn.send({"id": rid, "result": {"decision": "accept"}})
 
     def no(self, rid, say):

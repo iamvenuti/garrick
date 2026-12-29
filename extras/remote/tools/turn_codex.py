@@ -546,7 +546,7 @@ def edit(path, was, then):
         old, new = "".join(a[head:len(a) - tail]), "".join(b[head:len(b) - tail])
         pairs = [(old[:-1], new[:-1])] if old.endswith("\n") and new.endswith("\n") else []       # without the last line's end, which a message shows as an empty line
         for x, y in pairs + [(old, new)]:
-            if x and was.count(x) == 1 and was.replace(x, y, 1) == then:
+            if x and x in was and was.find(x, was.find(x) + 1) == -1 and was.replace(x, y, 1) == then:
                 return {"file_path": path, "old_string": x, "new_string": y}
         if not head and not tail:
             return None

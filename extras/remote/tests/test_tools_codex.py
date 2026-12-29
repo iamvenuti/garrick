@@ -68,6 +68,13 @@ class Words(unittest.TestCase):
             self.assertEqual(1, was.count(got["old_string"]), (was, got))
             self.assertEqual(then, was.replace(got["old_string"], got["new_string"], 1), (was, got))
 
+    def test_the_edit_names_a_place_that_no_other_overlaps(self):
+        """`k, k` stands twice in `k, k, k`: a reader could not tell which of the two is meant."""
+        for was, then in (("a\nk\nk\nk\nb\n", "a\nk\nk\nb\n"), ("k\nk\nk\n", "k\nn\nk\n"), ("k\nk\nk\n", "k\nk\n"), ("k\nk\nk\n", "n\nk\nk\n")):
+            old = tc.edit("/n.md", was, then)["old_string"]
+            self.assertEqual(-1, was.find(old, was.find(old) + 1), (was, old))
+            self.assertEqual(then, was.replace(old, tc.edit("/n.md", was, then)["new_string"], 1))
+
     def test_toml(self):
         self.assertEqual('{"a b"="r", "q\\"\\\\"=true, "l"=["x", 1]}', tc.toml({"a b": "r", 'q"\\': True, "l": ["x", 1]}))
 

@@ -70,7 +70,7 @@ WHY = {"told": "The turn was stopped.", "off": "The owner's settings at the Mac 
        "loose": "Claude Code did not work with the rules that Garrick gave it, so the turn was stopped.", "died": "Claude Code ended without an answer.",
        "error": "Claude Code ended the turn with an error.", "holder": "Something failed in Garrick, so the turn was stopped.",
        "differs": "The file %s is not what the owner agreed to, so the turn was stopped. Something else may have changed it at the same moment. Look at it before you go on. "
-                  "What it held before this prompt can be put back at the Mac for 7 days."}
+                  "If it was there before this prompt, its old text can be put back at the Mac for 7 days."}
 
 
 class Turn:

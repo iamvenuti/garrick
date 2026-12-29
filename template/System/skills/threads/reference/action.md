@@ -1,6 +1,6 @@
 # Run an action
 
-Read after `SKILL.md`: the dispatcher's *Resolving a name* and *Listening mode* apply. Finish, park, wake, new, rename, move and delete have their steps in `lifecycle.md`, which repeats this text; a wrap is in `wrap.md`. Each action commits, so the wall check at the end says what to do when the commit is refused.
+Read after `SKILL.md`: the dispatcher's *Resolving a name* and *Listening mode* apply. For finish, park, wake, new, rename, move and delete, read `lifecycle.md` first: its steps ask, and it repeats this text. A wrap is in `wrap.md`. Never add a line to `Todo.md` for work that is already done. Each action commits, so the wall check at the end says what to do when the commit is refused.
 
 ## Running an action: one executor, where the status page is installed
 

@@ -25,8 +25,8 @@ to that, and never against it.
 ## Where things are
 
 **One command at a time, as written, from the workspace root**: no `cd`, `;`,
-`&&`, pipe or here-document, which wait for a yes. Read files with your file
-tool, whole, never `cat` or `grep`.
+`&&`, pipe or here-document, except where a reference gives one, which waits
+for a yes. Read files with your file tool, whole, never `cat` or `grep`.
 
 | What | Where |
 |---|---|

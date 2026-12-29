@@ -42,7 +42,7 @@ into an app's window, and never use computer use to reach a session.
      session stays open", then wait for the record.
    - A session that is mid-turn or waiting on a question is skipped and
      named. Do not ask it twice.
-   - This session last, as Wrap does it, for the thread it worked on.
+   - This session last, as Wrap does it (read `wrap.md` first), for the thread it worked on.
    - Skip threads marked done or parked: neither is live, and a wrap would
      rewrite what finishing or parking left in place.
 4. **Report one line per session**: wrapped, with its thread and its next

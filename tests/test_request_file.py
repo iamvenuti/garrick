@@ -32,7 +32,7 @@ sys.path.insert(0, str(TOOLS))
 import wrap_lock as wl  # noqa: E402
 
 payload = test_wrap_tool.payload
-NAME = ".wrap-7f3a.json"
+NAME = ".wrap-k7q2m9xd.json"
 
 
 class Files(test_wrap_tool.Base):
@@ -67,7 +67,7 @@ class Wrap(Files):
     def test_it_saves_from_each_folder_a_session_opens_in_and_leaves_no_file(self):
         for n, cwd in enumerate((self.root, self.work, self.work / "Northwind", self.folder)):
             with self.subTest(str(cwd)):
-                path = self.put(payload(entry="Call number %d." % n), name=".wrap-a%03d.json" % n)
+                path = self.put(payload(entry="Call number %d." % n), name=".wrap-qm7x2k%02d.json" % n)
                 done = self.shell(path, cwd=cwd)
                 self.assertEqual((0, "Saved: Northwind, Pricing is wrapped."), (done.returncode, done.stdout.splitlines()[0]), done.stderr)
                 self.assertFalse(path.exists())
@@ -144,9 +144,9 @@ class Wrap(Files):
     def test_two_sessions_at_once_each_save_their_own_words(self):
         write(self.work / "Northwind" / "Threads" / "Freight" / "Freight.md", test_wrap_tool.note_text("Northwind", "Freight", "acme"))
         commit_all(self.work, "freight")
-        one = self.put(payload(entry="Words of the first."), name=".wrap-one1.json")
-        two = self.put(payload(thread="Freight", entry="Words of the second."), self.folder.parent / "Freight", ".wrap-two2.json")
-        same = self.put(payload(entry="Words of a third, on the same thread."), name=".wrap-thr3.json")
+        one = self.put(payload(entry="Words of the first."), name=".wrap-one1k7q2.json")
+        two = self.put(payload(thread="Freight", entry="Words of the second."), self.folder.parent / "Freight", ".wrap-two2m9xd.json")
+        same = self.put(payload(entry="Words of a third, on the same thread."), name=".wrap-thr3v5bn.json")
         self.assertEqual(0, self.shell(one).returncode)
         self.assertTrue(two.exists() and same.exists())                 # a newer file of a live session stays
         self.assertEqual(0, self.shell(two).returncode)
@@ -161,38 +161,182 @@ class Wrap(Files):
         self.assertEqual(1, self.shell(path).returncode)
         again = self.shell(path)
         self.assertEqual((1, ""), (again.returncode, again.stdout))     # the shell finds no file: the tool never starts
-        self.assertEqual(0, self.shell(self.put(payload(), name=".wrap-9k2d.json")).returncode)
+        self.assertEqual(0, self.shell(self.put(payload(), name=".wrap-9k2dw4ht.json")).returncode)
 
     def test_a_wrap_takes_away_an_old_leftover_and_nothing_else(self):
-        old = self.put(payload(), name=".wrap-old1.json", age=wl.MAX_AGE + 5)
-        keep = [self.put("{}", name=n, age=wl.MAX_AGE + 5) for n in (".wrap-.json", ".wrap-a b.json", "wrap-old1.json", ".wrap-old1.txt")]
+        old = self.put(payload(), name=".wrap-old1k7q2.json", age=wl.MAX_AGE + 5)
+        keep = [self.put("{}", name=n, age=wl.MAX_AGE + 5) for n in (".wrap-.json", ".wrap-a b.json", "wrap-old1k7q2.json", ".wrap-old1k7q2.txt")]
         self.assertEqual(0, self.shell(self.put(payload())).returncode)
         self.assertFalse(old.exists())
         self.assertTrue(all(p.exists() for p in keep))
 
     def test_any_other_file_is_read_as_before_and_never_removed(self):
-        outside = self.base / "elsewhere"
-        rows = [self.put(payload(), self.root / "System" / "generated", "wrap-next.json"), self.put(payload(), self.root / "System" / "generated"),
-                self.put(payload(), self.folder, "wrap.json"), self.put(payload(), self.folder / "Deliverables"), self.put(payload(), self.work),
-                self.put(payload(), outside / "Zones" / "Work" / "Northwind" / "Threads" / "Pricing")]
-        write(rows[-1].parent / "Pricing.md", "# another workspace\n")
-        linked = self.put(payload(), self.folder, ".wrap-hard.json")
-        os.link(linked, self.folder / "second name.json")
         target = self.put(payload(), self.folder, "words.json")
-        link = self.folder / ".wrap-soft.json"
+        link = self.folder / NAME                                       # the open file is the one it leads to
         link.symlink_to(target)
-        for n, path in enumerate(rows + [linked, link]):
+        for path in (self.put(payload(), self.root / "System" / "generated", "wrap-next.json"), self.put(payload(), self.folder, "wrap.json"), link):
             with self.subTest(str(path)):
                 done = self.shell(path)
                 self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-                self.assertTrue(path.exists())
-        self.assertTrue(target.exists())
+                self.assertTrue(path.exists() and target.exists())
 
-    def test_the_input_option_is_as_before(self):
+    def test_a_request_file_anywhere_else_is_refused_and_removed_in_the_workspace(self):
+        """Beside the note it has its zone's walls; in System/generated/ every zone's sessions could read it."""
+        outside = self.base / "elsewhere" / "Zones" / "Work" / "Northwind" / "Threads" / "Pricing"
+        write(outside / "Pricing.md", "# another workspace\n")
+        rows = ((self.root / "System" / "generated", False), (self.root, False), (self.work, False), (self.folder / "Deliverables", False),
+                (self.folder.parent, False), (outside, True))
+        for folder, stays in rows:
+            for tool in ("wrap.py --today 2026-11-22", "scaffold.py checkpoint"):
+                with self.subTest(str(folder), tool=tool):
+                    path = self.put(payload(), folder)
+                    done = self.shell(path, tool)
+                    self.assertEqual(1, done.returncode, done.stdout)
+                    self.assertIn("not in the folder of a thread's or a project's note", done.stdout)
+                    self.assertEqual((stays, 1), (path.exists(), self.count()))
+                    if stays:
+                        path.unlink()
+
+    def test_a_name_that_two_sessions_could_choose_is_refused(self):
+        """The one that the skill's first draft printed, a short one, few different characters, a series."""
+        for word in ("7f3a", "k7q2m9x", "random", "aaaaaaaa", "ab12ab12", "12345678", "87654321", "abcdefgh", "a1b2c3d4", "A1B2C3D4E5", "xxxxxxxx"):
+            with self.subTest(word):
+                path = self.put(payload(), name=".wrap-%s.json" % word)
+                done = self.shell(path)
+                self.assertEqual((1, 1), (done.returncode, self.count()))
+                self.assertIn("another session could choose", done.stdout)
+                self.assertFalse(path.exists())
+        for word in ("k7q2m9xd", "Zr84nqLw", "9k2dw4ht0c"):
+            self.assertFalse(wl.weak_name(".wrap-%s.json" % word), word)
+
+    def test_a_file_with_a_second_name_is_never_removed(self):
+        """The system says which of its names is open, not always the one given: it is refused, or read as any other file."""
+        path, other = self.put(payload()), self.folder / "second name.json"
+        os.link(path, other)
+        self.shell(path)
+        self.assertTrue(path.exists() and other.exists())
+
+    def test_two_calls_at_once_with_one_file_save_it_once(self):
+        """Both have it open before either reads: the shell opened it for each."""
+        for tool in ("wrap.py --today 2026-11-22",):
+            path = self.put(payload(entry="Saved a single time."))
+            command = [sys.executable, "-B"] + str(self.root / "System" / "tools" / tool).split(" ")
+            with open(path) as one, open(path) as two:
+                runs = [subprocess.Popen(command, stdin=f, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=str(self.root), env=dict(os.environ))
+                        for f in (one, two)]
+                said = [r.communicate(timeout=60)[0] for r in runs]
+            self.assertEqual([0, 1], sorted(r.returncode for r in runs), said)
+            self.assertEqual((2, 1), (self.count(), self.thread.read_text(encoding="utf-8").count("Saved a single time.")))
+            self.assertEqual([], [p.name for p in self.folder.glob(".wrap-*.json")])
+
+    def test_a_call_that_opened_the_file_before_another_took_it_saves_nothing(self):
         path = self.put(payload())
-        done = subprocess.run([sys.executable, "-B", str(self.root / "System" / "tools" / "wrap.py"), "--input", str(path)], capture_output=True, text=True, env=dict(os.environ))
-        self.assertEqual(0, done.returncode, done.stdout)
-        self.assertTrue(path.exists())
+        with open(path) as late:
+            self.assertEqual(0, self.shell(path).returncode)
+            text, folder, why = wl.take_request(self.root, late)
+        self.assertTrue(why or not text, (text, why))
+
+    def test_a_newer_file_under_the_name_stays_for_its_own_call(self):
+        path = self.put(payload(entry="The first."))
+        with open(path) as opened:
+            path.unlink()
+            self.put(payload(entry="The newer one."))
+            text, folder, why = wl.take_request(self.root, opened)
+        self.assertTrue(why or not text, (text, why))
+        self.assertIn("The newer one.", path.read_text(encoding="utf-8"))
+        self.assertEqual([path.name], [p.name for p in self.folder.glob(".wrap-*.json")])
+
+    def test_the_input_option_takes_a_request_file_by_the_same_rules(self):
+        def give(path):
+            return subprocess.run([sys.executable, "-B", str(self.root / "System" / "tools" / "wrap.py"), "--input", str(path)], capture_output=True, text=True, env=dict(os.environ))
+        old = self.put(payload(), age=wl.MAX_AGE + 5)
+        done = give(old)
+        self.assertIn("more than ten minutes old", done.stdout)
+        path = self.put(payload())
+        self.assertEqual(0, give(path).returncode)
+        self.assertFalse(old.exists() or path.exists())
+        plain = self.put(payload(entry="Another."), name="wrap.json")
+        self.assertEqual(0, give(plain).returncode)
+        self.assertTrue(plain.exists())
+
+    def test_a_call_with_a_wrong_option_leaves_no_file(self):
+        for tool in ("wrap.py --nothing", "scaffold.py checkpoint --nothing", "scaffold.py checkpoint --zone Work",
+                     "scaffold.py checkpoint --read --zone Work --project Northwind --thread Pricing"):
+            with self.subTest(tool):
+                path = self.put(payload())
+                self.shell(path, tool)
+                self.assertFalse(path.exists())
+                self.assertEqual((1, ""), (self.count(), self.changed()))
+
+    def test_a_zone_that_is_a_link_is_no_zone_and_keeps_no_words(self):
+        """A wrap never saved there. The request file goes, as in any refused call."""
+        away = self.base / "away"
+        shutil.move(str(self.work), str(away))
+        self.work.symlink_to(away)
+        path = self.put(payload())
+        done = self.shell(path)
+        self.assertEqual((1, False), (done.returncode, path.exists()), done.stdout)
+        self.assertIn("not in this workspace", done.stdout)
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class Rename(Files):
+    """A request file that no call read does not stand in the way of the thread's next move (the review's M1)."""
+
+    def run_it(self, *argv):
+        return subprocess.run([sys.executable, "-B", "System/tools/scaffold.py", *argv], cwd=str(self.root), capture_output=True, text=True, env=dict(os.environ))
+
+    def test_an_old_one_goes_and_a_young_one_has_its_own_sentence(self):
+        names = ("--zone", "Work", "--project", "Northwind", "--thread", "Pricing")
+        verbs = (("rename", *names, "--to", "Tariff"), ("delete", *names, "--confirm", "Pricing"))
+        start = self.head()
+        for verb in verbs:
+            with self.subTest(verb[0]):
+                young = self.put("{}")
+                done = self.run_it(*verb)
+                said = done.stdout + done.stderr
+                self.assertEqual((1, True), (done.returncode, young.exists()), said)
+                self.assertIn("A wrap or a checkpoint is being written in Pricing.", said)
+                self.assertNotIn("Commit it", said)
+                young.unlink()
+                old = self.put("{}", age=wl.MAX_AGE + 5)
+                done = self.run_it(*verb)
+                self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+                self.assertFalse(old.exists() or (self.folder.parent / "Tariff" / NAME).exists())
+                self.assertNotIn(".wrap-", git(self.work, "log", "--name-only", "--format="))
+                git(self.work, "reset", "-q", "--hard", start)
+                git(self.work, "clean", "-qfd")
+
+    def test_one_with_a_refused_name_goes_too_and_one_in_the_history_moves_along(self):
+        kept = self.put("kept", name=".wrap-kept5m8w.json", age=wl.MAX_AGE + 5)
+        git(self.work, "add", "-f", "--", str(kept.relative_to(self.work)))
+        git(self.work, "commit", "-qm", "kept")
+        self.put("{}", name=".wrap-7f3a.json", age=wl.MAX_AGE + 5)
+        done = self.run_it("rename", "--zone", "Work", "--project", "Northwind", "--thread", "Pricing", "--to", "Tariff")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual([kept.name], [p.name for p in (self.folder.parent / "Tariff").glob(".wrap-*")])
+
+    def test_what_the_app_and_the_band_show_of_one(self):
+        """The app's list of files not committed names it like any other new file; the band reads the lock and the last wrap alone."""
+        import view
+        self.put("{}")
+        work = next(r for r in view.repo_records(self.root) if r["name"] == "Work")
+        self.assertEqual([["Northwind/Threads/Pricing/" + NAME, ["untracked"]]], work["changes"])
+        self.assertEqual(([], []), (self.generated(".lock"), self.generated(".done")))
+
+    def test_a_file_of_the_users_own_still_refuses(self):
+        self.put("mine", name="notes.txt")
+        done = self.run_it("rename", "--zone", "Work", "--project", "Northwind", "--thread", "Pricing", "--to", "Tariff")
+        self.assertIn("Commit it or move it out", done.stdout + done.stderr)
+
+    def test_no_add_of_a_folder_takes_one(self):
+        text = (TOOLS / "scaffold.py").read_text(encoding="utf-8")
+        adds = [l for l in text.split("\n") if '["add", "-A"' in l]
+        self.assertEqual((3, 3), (len(adds), len([l for l in adds if "+ NO_REQUESTS," in l])))
+        self.put("{}")
+        import scaffold
+        git(self.work, "add", "-A", "--", "Northwind", *scaffold.NO_REQUESTS)
+        self.assertEqual("", git(self.work, "diff", "--cached", "--name-only").strip())
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
@@ -224,7 +368,7 @@ class Checkpoint(Files):
         self.assertEqual(before, self.thread.read_bytes())
 
     def test_opening_a_thread_takes_away_an_old_leftover(self):
-        old, new = self.put("{}", age=wl.MAX_AGE + 5), self.put("{}", name=".wrap-live.json")
+        old, new = self.put("{}", age=wl.MAX_AGE + 5), self.put("{}", name=".wrap-live8k3p.json")
         done = subprocess.run([sys.executable, "-B", "System/tools/scaffold.py", "checkpoint"], input=json.dumps(self.ask(read=True)), cwd=str(self.root),
                               capture_output=True, text=True, env=dict(os.environ))
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
@@ -271,11 +415,23 @@ class Words(unittest.TestCase):
             found = re.findall(r"python3 [^\n]*System/(?:tools|skills)/[^\n]*<<", page.read_text(encoding="utf-8"))
             self.assertEqual([], found, str(page.relative_to(REPO)))
 
+    def test_no_shipped_file_prints_a_name_that_the_tool_takes(self):
+        """An example's name is the one that two sessions would both use."""
+        found = 0
+        for top in ("template", "extras", "docs"):
+            for page in (REPO / top).rglob("*"):
+                if page.is_file() and page.suffix in (".md", ".py", ".json", ".swift", ".html", ".sh", ".tsx", ".ts"):
+                    for name in re.findall(r"\.wrap-[^\s`'\"/]{1,64}?\.json", page.read_text(encoding="utf-8", errors="replace")):
+                        found += 1
+                        self.assertTrue(wl.weak_name(name), "%s: %s" % (page.relative_to(REPO), name))
+        self.assertGreater(found, 5)
+
     def test_the_skill_gives_the_form_and_the_place(self):
         texts = [p.read_text(encoding="utf-8") for p in sorted((REPO / "template/System/skills/threads").rglob("*.md"))]
         text = " ".join(" ".join(texts).split())
-        for needle in ("python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json",
-                       "python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json",
+        for needle in ("python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
+                       "python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
+                       "`<random>` is eight letters and digits of your own, new for each call", "If a file has that name, make up another",
                        "in the folder of the note it is about", "Put nothing before `python3`: no `cd`, no variable",
                        "a second call needs a new file with a new name", "never read, use, commit or remove it"):
             self.assertIn(needle, text)

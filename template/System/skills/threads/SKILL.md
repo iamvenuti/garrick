@@ -38,8 +38,8 @@ command below gives both.
 
 All paths are relative to the workspace root.
 **One command at a time, as written, from the workspace root**: no `cd`, `;`,
-`&&`, pipe or here-document, which wait for a yes. Read files with your file
-tool, whole, never `cat` or `grep`.
+`&&`, pipe or here-document, except where a reference gives one, which waits
+for a yes. Read files with your file tool, whole, never `cat` or `grep`.
 
 | What | Path |
 |---|---|
@@ -90,8 +90,8 @@ a new note or work nobody wrapped.
 | List, Next, Catch up, Find, Back | `reference/catch-up.md` |
 | The wall check | `reference/wall-check.md` |
 
-Wrap, Checkpoint, an action, Finish and New run the wall check as part of
-their own reference, which repeats it.
+Wrap, Checkpoint, an action, Finish and New have the wall check in their own
+reference.
 
 "Hold X" is a wrap. A background wrap reads `wrap.md` twice: this session, to
 brief it, and the subagent, before it writes. Close for the day reads `wrap.md`

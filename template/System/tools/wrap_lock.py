@@ -33,7 +33,9 @@ The request file is here too, for the two tools that take their words on
 standard input, `wrap.py` and `scaffold.py checkpoint`: the assistant writes
 `.wrap-<random>.json` in the folder of the note it is about, and the tool
 removes it as soon as it has read it (`take_request`). In that folder it has
-its zone's walls; in System/generated/ every zone's sessions could read it.
+its zone's walls; in System/generated/ every zone's sessions could read it, so
+one that lies anywhere else is refused, and removed. So is a name that two
+sessions could choose at once.
 """
 
 from __future__ import annotations
@@ -183,66 +185,149 @@ def end(root: Path, note: str, now: Optional[float] = None, abandon: bool = Fals
 # ---------------------------------------------------------------------------
 # The request file
 
-REQUEST = re.compile(r"\.wrap-[A-Za-z0-9]{4,32}\.json")
-OLD_REQUEST = ("the request file is more than ten minutes old, so it may be an earlier one, and nothing was saved: "
-               "write a new one and run the command again")
+REQUEST = re.compile(r"\.wrap-[A-Za-z0-9]{8,32}\.json")             # the name a call may use
+TAKEN = re.compile(r"\.wrap-[A-Za-z0-9]{8,32}-taken-\d+\.json")    # the name it has while the tool reads it
+FORM = re.compile(r"\.wrap-[A-Za-z0-9-]{1,64}\.json")               # any name of the kind, a short or a printed one too
+SERIES = ("01234567890123456789", "abcdefghijklmnopqrstuvwxyz", "a1b2c3d4e5f6g7h8i9", "1a2b3c4d5e6f7g8h9i")
+NOT_SAVED = ", so nothing was saved: write a new one and run the command again with it"
+OLD_REQUEST = "the request file is more than ten minutes old, so it may be an earlier one" + NOT_SAVED
+WEAK_REQUEST = ("the request file has a name that another session could choose too; use eight letters and digits of your own, new for each call"
+                + NOT_SAVED)
+PLACE_REQUEST = "the request file is not in the folder of a thread's or a project's note of this workspace" + NOT_SAVED
+GONE_REQUEST = "another call has already taken the request file" + NOT_SAVED
 
 
-def request_path(root: Path, stream) -> Optional[Path]:
-    """The request file behind `stream`, or None for a pipe, a here-document and every other file. It is a regular file
-    with one name, `.wrap-<random>.json`, directly in the folder of a thread's or a project's note in this workspace."""
+def request_name(name: str) -> bool:
+    """Whether a file with this name beside a note is a wrap's: one that a call may use, has just taken, or refuses for its name."""
+    return bool(FORM.fullmatch(name))
+
+
+def weak_name(name: str) -> bool:
+    """Whether two sessions could choose this name at once: shorter than eight characters, few different ones, or a series."""
+    if not REQUEST.fullmatch(name):
+        return True
+    word = name[len(".wrap-"):-len(".json")].lower()
+    return len(set(word)) < 5 or any(word[:8] in s or word[:8] in s[::-1] for s in SERIES)
+
+
+def request_file(stream) -> Optional[Tuple[Path, os.stat_result]]:
+    """(the path, what is open) where a file with a request file's kind of name is behind `stream`; None for a pipe, a here-document
+    and every other file. The path is the one the system has for the open file, so a link does not hide the name."""
     try:
         fd = stream.fileno()
         opened = os.fstat(fd)
-        if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
+        if not stat.S_ISREG(opened.st_mode):
             return None
         if sys.platform == "darwin":
             named = fcntl.fcntl(fd, getattr(fcntl, "F_GETPATH", 50), bytes(1024)).split(b"\0", 1)[0]
             path = Path(os.fsdecode(named))
         else:
-            path = Path(os.readlink("/proc/self/fd/%d" % fd))
-        if not REQUEST.fullmatch(path.name) or not os.path.samestat(os.lstat(path), opened):
-            return None
-        folder = path.parent
-        up = 4 if folder.parent.name == "Threads" else 2        # <Zone>/<Project>/Threads/<Thread>, or <Zone>/<Project>
-        zones = folder.parents[up - 1]
-        if zones.name != "Zones" or not os.path.samefile(zones.parent, root) or not (folder / (folder.name + ".md")).is_file():
-            return None
-        return path
-    except (AttributeError, IndexError, OSError, ValueError):
+            name = os.readlink("/proc/self/fd/%d" % fd)
+            path = Path(name[:-len(" (deleted)")] if name.endswith(" (deleted)") else name)
+        return (path, opened) if FORM.fullmatch(path.name) else None
+    except (AttributeError, OSError, ValueError):
         return None
 
 
+def request_place(root: Path, path: Path) -> Tuple[Optional[Path], bool]:
+    """(the folder of the note `path` lies beside, as Zones/<Zone>/..., or None; whether it lies in the workspace at all).
+    A zone's folder may be a link: what it leads to is that zone."""
+    try:
+        here, zones = path.parent.resolve(), sorted(p for p in (root / "Zones").iterdir() if p.is_dir())
+        for zone in zones:
+            real = zone.resolve()
+            if real not in here.parents:
+                continue
+            parts = here.relative_to(real).parts
+            if (len(parts) == 1 or (len(parts) == 3 and parts[1] == "Threads")) and (here / (here.name + ".md")).is_file():
+                return zone.joinpath(*parts), True
+            return None, True
+        return None, root.resolve() in (here, *here.parents)
+    except OSError:
+        return None, False
+
+
+def claim(path: Path, opened: os.stat_result) -> Optional[Path]:
+    """Take the file out of every other call's reach, by a rename that one call alone can make: its new path, or None where another
+    call has it, or a newer file stands under its name by now, which is put back."""
+    taken = path.with_name("%s-taken-%d.json" % (path.name[:-len(".json")], os.getpid()))
+    try:
+        if TAKEN.fullmatch(path.name) or not os.path.samestat(os.lstat(path), opened):
+            return None
+        os.rename(path, taken)
+        if os.path.samestat(os.lstat(taken), opened):
+            return taken
+        os.link(taken, path)                    # refuses where a file stands there again
+        taken.unlink()
+    except OSError:
+        pass
+    return None
+
+
 def take_request(root: Path, stream) -> Tuple[str, Optional[Path], str]:
-    """(the text on `stream`, the folder of the request file it came from, why it may not be used). The file is removed
-    here, whatever comes after, so no later call can read it again. A stream with no request file behind it is only read."""
-    path = request_path(root, stream)
-    if path is None:
+    """(the text on `stream`, the folder of the request file it came from, why it may not be used, which comes before the text). A request file is taken by one
+    call and removed here, whatever comes after, so no other can save its words. Any other input is only read."""
+    found = request_file(stream)
+    if found is None:
         return stream.read(), None, ""
-    why = ""
+    path, opened = found
+    folder, inside = request_place(root, path)
+    if not inside:                              # not this workspace's to remove
+        return "", None, PLACE_REQUEST
+    if opened.st_nlink > 1:                     # a second name: the words would stay in reach
+        return "", None, "the request file has a second name" + NOT_SAVED
+    taken = claim(path, opened)
+    if taken is None:
+        return "", None, GONE_REQUEST
+    text, why = "", ""
     try:
         text = stream.read()
     finally:                                    # text that does not read is removed too
         try:
-            old = abs(time.time() - path.stat().st_mtime) >= MAX_AGE
-            path.unlink()
-            why = OLD_REQUEST if old else ""
+            os.truncate(taken, 0)               # a call that opened it before the rename reads nothing
+            taken.unlink()
         except OSError:
             why = "the request file could not be removed, so nothing was saved: remove it, then run the command again with a new one"
-        sweep_requests(path.parent)
-    return text, path.parent, why
+        if folder is not None:
+            sweep_requests(folder)
+    if not why and folder is None:
+        why = PLACE_REQUEST
+    elif not why and weak_name(path.name):
+        why = WEAK_REQUEST
+    elif not why and abs(time.time() - opened.st_mtime) >= MAX_AGE:
+        why = OLD_REQUEST
+    return text, folder, why
+
+
+def drop_request(root: Path, stream) -> None:
+    """Remove the request file behind `stream` when the call is refused before it reads: its words are not left there."""
+    if request_file(stream) is not None:
+        with contextlib.suppress(OSError, ValueError):
+            take_request(root, stream)
+
+
+def requests_under(folder: Path) -> Tuple[list, list]:
+    """(the request files under `folder` that no call may use any more, those a session may be about to use)."""
+    old, young = [], []
+    for top, _, names in os.walk(str(folder)):
+        for name in names:
+            if request_name(name):
+                try:
+                    st = os.lstat(os.path.join(top, name))
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                    (old if abs(time.time() - st.st_mtime) >= MAX_AGE else young).append(Path(top) / name)
+    return old, young
 
 
 def sweep_requests(folder: Path) -> None:
-    """Remove the request files in `folder` that no call may use any more: one older than ten minutes is refused, so
+    """Remove the request files beside a note that no call may use any more: one older than ten minutes is refused, so
     a session still at work with its own, newer file loses nothing."""
-    try:
-        for p in folder.glob(".wrap-*.json"):
-            st = os.lstat(p)
-            if REQUEST.fullmatch(p.name) and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and abs(time.time() - st.st_mtime) >= MAX_AGE:
-                p.unlink()
-    except OSError:
-        pass
+    for path in requests_under(folder)[0]:
+        if path.parent == Path(folder):
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def request_elsewhere(folder: Optional[Path], names) -> str:

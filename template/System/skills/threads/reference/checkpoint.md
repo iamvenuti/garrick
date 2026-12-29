@@ -6,6 +6,7 @@ Read after `SKILL.md`: the dispatcher's *Resolving a name* and *Listening mode* 
 
 These are the rules in `System/rules.md` that this request carries out, word for word.
 
+- **Open actions live in the zone's `Todo.md`.** A thread note says where the work stands; it is not a to-do list, and actions are not copied into it. An action that opens with its thread's link keeps pointing at a live thread: when a thread is renamed, its lines follow. Dates go last on the line, where Obsidian Tasks reads them.
 - **A checkpoint is the one exception.** As the work happens, a `### Checkpoint` block under Resume here records what this session made, decided and left half done, unconfirmed and never touching the block above it; its To file lines are held there, unfiled, until the next wrap files them and removes the block. Only a wrap or a finish confirms anything.
 
 ## Checkpoint: as the work happens
@@ -52,7 +53,7 @@ python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme --
            {"kind": "incomplete", "text": "the tier-three tab is half filled"}]}
 ```
 ```sh
-python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json
+python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json
 ```
 
 One item a thing, each with the source its kind needs: a `made` item its path,
@@ -98,8 +99,9 @@ command, and one that carries the text may wait for a yes or be refused.
 1. **Write it with your own file tool**, not with a shell command, in the
    folder of the note it is about: the thread's folder, or the project's when
    the hub keeps the resume point. Nowhere else: there it has its zone's walls.
-   Its name is `.wrap-`, then four or more letters and digits you make up for
-   this one call, then `.json`: `.wrap-7f3a.json`.
+   Its name is `.wrap-<random>.json`, and `<random>` is eight letters and
+   digits of your own, new for each call. If a file has that name, make up
+   another: two sessions with one name would save each other's words.
 2. **Run the tool with it at once**, as the example shows, from the workspace
    root. Quote the path only when it holds a space. In a session opened
    further down, put the same `../` before both paths (two for a zone, three
@@ -108,7 +110,8 @@ command, and one that carries the text may wait for a yes or be refused.
 
 The tool removes the file as it reads it, whatever comes of it, so a second
 call needs a new file with a new name. It refuses a file more than ten minutes
-old, and one in the folder of other work than the one it names. A `.wrap-` file
+old, one anywhere else or in the folder of other work than the one it names,
+and a name that is short or easy to guess. A `.wrap-` file
 you did not write is another session's: never read, use, commit or remove it.
 
 ## The wall check

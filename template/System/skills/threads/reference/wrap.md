@@ -23,8 +23,9 @@ command, and one that carries the text may wait for a yes or be refused.
 1. **Write it with your own file tool**, not with a shell command, in the
    folder of the note it is about: the thread's folder, or the project's when
    the hub keeps the resume point. Nowhere else: there it has its zone's walls.
-   Its name is `.wrap-`, then four or more letters and digits you make up for
-   this one call, then `.json`: `.wrap-7f3a.json`.
+   Its name is `.wrap-<random>.json`, and `<random>` is eight letters and
+   digits of your own, new for each call. If a file has that name, make up
+   another: two sessions with one name would save each other's words.
 2. **Run the tool with it at once**, as the example shows, from the workspace
    root. Quote the path only when it holds a space. In a session opened
    further down, put the same `../` before both paths (two for a zone, three
@@ -33,7 +34,8 @@ command, and one that carries the text may wait for a yes or be refused.
 
 The tool removes the file as it reads it, whatever comes of it, so a second
 call needs a new file with a new name. It refuses a file more than ten minutes
-old, and one in the folder of other work than the one it names. A `.wrap-` file
+old, one anywhere else or in the folder of other work than the one it names,
+and a name that is short or easy to guess. A `.wrap-` file
 you did not write is another session's: never read, use, commit or remove it.
 
 ## Wrap: "close X", "wrap X", "I'm being interrupted", "hold this", "hold X"
@@ -178,8 +180,8 @@ focus, as under *No name given*). Then:
    place: an artifact nobody can regenerate is a dead end the moment it needs
    a change. Every path and link in the block must lead to something that
    exists now; `check.py` warns about one that does not.
-   **Keep the block short.** The limit is `resume-max-words` in
-   `System/garrick-settings.json`, 400 where the file does not set it. If your
+   **Keep the block short.** Read `System/garrick-settings.json`: the limit
+   is `resume-max-words`, 400 where the file does not set it. If your
    block would be over the limit, what happens depends on `resume-trim` in the
    same file: with `"auto"`, write it at the target, 75% of the
    limit, and say so in the reply; with `"ask"`, the default and what any other
@@ -321,7 +323,7 @@ focus, as under *No name given*). Then:
     ```
     then run the tool with it:
     ```sh
-    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json
+    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json
     ```
     `thread` is left out for a project that keeps its resume point in its hub;
     `todo`, `checkpoint`, `memory` and `lock` are left out when there is

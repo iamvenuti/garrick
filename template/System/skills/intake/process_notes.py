@@ -447,7 +447,7 @@ def commit(zone: Path, files: List[Path], message: str) -> Optional[str]:
     if problem:
         return problem
     rels = [f.relative_to(zone).as_posix() for f in files]
-    r = git(zone, "add", "-A", "--", *rels)
+    r = git(zone, "add", "-A", "--", *rels, ":(exclude,glob)**/.wrap-*.json")         # never a wrap's request file
     if r.returncode == 0:
         r = git(zone, "commit", "-q", "-m", message, "--", *rels)
     if r.returncode != 0:

@@ -144,7 +144,9 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 | The Mac woke | `wake` from the app | everything, always sent |
 
 A burst of events (a wrap, a `git gc`) gives one build at a time and at most one a second, and the last change is never
-lost. The helper uses file events through CoreServices where it can, and polls the watched folders once a second where it
+lost. Since 0.113.0 the pause after a build that file events started grows with what it cost (ten times its time, one second
+at least, fifteen at most), so that many edited notes cannot hold a core. A message from the app (`inputs`, `reread`, `wake`)
+and midnight wait for the one second alone, and a change after a quiet time is read at once. The helper uses file events through CoreServices where it can, and polls the watched folders once a second where it
 cannot.
 
 For tests only: the environment variable `GARRICK_LIVE_NOW` (`2026-11-22T23:59:58`) sets the helper's clock. The clock then
@@ -208,6 +210,8 @@ ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
 MIN_GAP = 1.0                       # at most one build pass a second
+MAX_GAP = 15.0                      # the longest pause after an expensive pass that file events started (0.113.0, D10)
+PAUSE_FACTOR = 10.0                 # the pause is this many times what that pass took: rebuilding holds at most about a tenth of a core
 # What in a zone is read beside notes, by name: the worked example's marker, and what git reads to say which files are not committed.
 READ_NAMES = (".example.json", ".gitignore", ".gitattributes", ".git")
 FILE_KINDS = ("waiting", "tabs")    # the documents that count or list every file of a zone, notes or not (0.113.0, D9)
@@ -1279,6 +1283,11 @@ def make_watcher(roots: List[str], callback, skip, mode: Optional[str] = None, f
 
 # --------------------------------------------------------------------------- the helper
 
+def pause(cost: float) -> float:
+    """The least time from the start of a pass that took `cost` seconds to the start of the next one that file events ask for."""
+    return min(MAX_GAP, max(MIN_GAP, PAUSE_FACTOR * cost))
+
+
 class Helper:
     def __init__(self, emitter: Emitter, clock: Clock, watch_mode: Optional[str] = None):
         self.out, self.clock, self.watch_mode = emitter, clock, watch_mode
@@ -1534,12 +1543,14 @@ class Helper:
         if code >= 0:
             return code
         last_pass, first_dirty = float("-inf"), None
+        cost, urgent = 0.0, True          # what the last pass that file events started took, and whether the app or the clock asked
         today = self.clock.today()
         next_tick = time.monotonic() + TICK
         while True:
             if self.dirty and first_dirty is None:
                 first_dirty = time.monotonic()
-            due = max(first_dirty + DEBOUNCE, last_pass + MIN_GAP) if first_dirty is not None else None
+            gap = MIN_GAP if urgent else pause(cost)
+            due = max(first_dirty + DEBOUNCE, last_pass + gap) if first_dirty is not None else None
             wake = next_tick if due is None else min(due, next_tick)
             try:
                 event = self.events.get(timeout=max(0.0, wake - time.monotonic()))
@@ -1561,18 +1572,25 @@ class Helper:
                     self.error("too-long", "That line was too long.")
                 elif item and item[0] == "line":
                     self.handle(item[1])
+                    urgent = urgent or bool(self.dirty)
             if time.monotonic() >= next_tick:
                 next_tick = time.monotonic() + TICK
                 if self.clock.today() != today:          # midnight: what is late changes with no file
                     today = self.clock.today()
                     self.mark(ALL)
+                    urgent = True
                 if self.roots()[1] != self.exists:       # a folder the watch needs came or went
                     self.watch()
                     self.mark(ALL)
-            if self.dirty and first_dirty is not None and time.monotonic() >= max(first_dirty + DEBOUNCE, last_pass + MIN_GAP):
+                    urgent = True
+            gap = MIN_GAP if urgent else pause(cost)
+            if self.dirty and first_dirty is not None and time.monotonic() >= max(first_dirty + DEBOUNCE, last_pass + gap):
                 last_pass, first_dirty = time.monotonic(), None
                 self.pass_starts.append(last_pass)
                 self.build_pass()
+                if not urgent:
+                    cost = time.monotonic() - last_pass
+                urgent = False
 
     def finish(self) -> int:
         """The app has gone (its input closed). A run of the duties in flight is finished, so that a replay is never cut part-way

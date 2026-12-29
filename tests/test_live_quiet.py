@@ -1,4 +1,5 @@
-"""The read helper stays quiet (`extras/status/live.py`, 0.113.0, D9): what in a zone starts a build.
+"""The read helper stays quiet (`extras/status/live.py`, 0.113.0, D9 and D10): what in a zone starts a build, and the pause after an
+expensive one.
 
     cd tests && python3 -m unittest test_live_quiet
 
@@ -8,6 +9,8 @@ What is held here:
                 goes or is renamed and at its first write after git changes; writing it again starts none
     a note      is seen however it is written: a temporary file renamed over it, a write through a link, a folder renamed or
                 removed, a moved project, after a burst of 5,000 files
+    the pause   grows with what the last pass cost, has an upper bound, leaves a change after a quiet time at once and loses
+                none made during the pause or during a build
 """
 from __future__ import annotations
 
@@ -139,6 +142,7 @@ class Running(unittest.TestCase):
     """A helper in this process, its documents and its passes."""
 
     watch = None
+    slow = 0.0
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -173,6 +177,17 @@ class Running(unittest.TestCase):
             os.close(write_end)
         self.addCleanup(stop)
         self.wait(lambda: helper.builder is not None and len(helper.pass_starts) >= 1, "the first pass")
+        real = helper.builder.build
+        self.hook = None
+
+        def build(name):
+            if name == "menu":
+                time.sleep(self.slow)
+                if self.hook:
+                    hook, self.hook = self.hook, None
+                    hook()
+            return real(name)
+        helper.builder.build = build
         self.rest()
 
     def send(self, message):
@@ -253,6 +268,50 @@ class Quiet(Running):
 
 class QuietPolled(Quiet):
     watch = "poll"
+
+
+class Pause(Running):
+    slow = 0.4                  # a pass of about half a second: a pause of about five
+
+    def expensive(self):
+        """One change, built: from here the pause is the one the slow pass set."""
+        self.project("One")
+        self.wait(lambda: "One" in self.projects(), "One")
+        return self.helper.pass_starts[-1]
+
+    def test_the_pause_grows_and_a_change_during_it_is_not_lost(self):
+        first = self.expensive()
+        self.project("During")
+        self.wait(lambda: "During" in self.projects(), "the change made during the pause")
+        self.assertGreaterEqual(self.helper.pass_starts[-1] - first, 3.5)
+        self.assertLessEqual(self.helper.pass_starts[-1] - first, live.MAX_GAP + 1)
+
+    def test_a_change_made_while_a_pass_is_building_is_not_lost(self):
+        self.hook = lambda: self.project("Inside")
+        self.project("One")
+        self.wait(lambda: "Inside" in self.projects(), "the change made during the build")
+
+    def test_the_apps_own_request_does_not_wait_for_the_pause(self):
+        self.expensive()
+        asked = time.monotonic()
+        self.send({"type": "reread", "documents": ["menu"]})
+        self.wait(lambda: len(self.helper.pass_starts) and self.helper.pass_starts[-1] > asked, "the reread")
+        self.assertLess(self.helper.pass_starts[-1] - asked, 2.0)
+
+    def test_a_change_after_a_quiet_time_is_read_at_once(self):
+        self.expensive()
+        time.sleep(7)
+        changed = time.monotonic()
+        self.project("Later")
+        self.wait(lambda: self.helper.pass_starts[-1] > changed, "the pass")
+        self.assertLess(self.helper.pass_starts[-1] - changed, 1.5)
+
+
+class TheBound(unittest.TestCase):
+    def test_the_pause_is_ten_times_the_cost_between_one_second_and_fifteen(self):
+        self.assertEqual(live.MIN_GAP, live.pause(0.0))
+        self.assertEqual(5.0, live.pause(0.5))
+        self.assertEqual(15.0, live.pause(60.0))
 
 
 if __name__ == "__main__":

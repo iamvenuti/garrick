@@ -76,10 +76,10 @@ event happened; one turn with three events makes one write. A long discussion
 with none of the three makes no checkpoint.
 
 **Write it with the tool**, which keeps the shape, the sources and the repeat
-test out of habit's hands. Send `base` and `prev` as the last read gave them:
+test out of habit's hands. Send `base` and `prev` as the last read gave them,
+in a request file (*The request file*, below), then the command:
 
-```sh
-python3 System/tools/scaffold.py checkpoint <<'EOF'
+```json
 {"verb": "checkpoint", "zone": "Work", "project": "Acme", "thread": "Pricing",
  "base": "<base>", "prev": "<key, or leave the key out for the first>",
  "items": [{"kind": "made", "path": "Deliverables/261015 - Price sheet.xlsx", "at": "14:20"},
@@ -88,7 +88,9 @@ python3 System/tools/scaffold.py checkpoint <<'EOF'
            {"kind": "next", "text": "fill in the tier-two volume on row 14", "by": "user"},
            {"kind": "action", "text": "send Dana the price sheet", "said": "I'll send Dana the sheet"},
            {"kind": "incomplete", "text": "the tier-three tab is half filled"}]}
-EOF
+```
+```sh
+python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json
 ```
 
 One item a thing, each with the source its kind needs: a `made` item its path,
@@ -128,6 +130,28 @@ checkpoint. It comes from this workspace's hook, not from the user. Then:
 that checkpoints are not available here, and that "wrap it" before leaving is
 what saves the place.
 
+## The request file
+
+The wrap tool and the checkpoint tool take their words from a file you write,
+never from text inside the command: your assistant's permissions read the
+command, and one that carries the text may wait for a yes or be refused.
+
+1. **Write it with your own file tool**, not with a shell command, in the
+   folder of the note it is about: the thread's folder, or the project's when
+   the hub keeps the resume point. Nowhere else: there it has its zone's walls.
+   Its name is `.wrap-`, then four or more letters and digits you make up for
+   this one call, then `.json`: `.wrap-7f3a.json`.
+2. **Run the tool with it at once**, as the example shows, from the workspace
+   root. Quote the path only when it holds a space. In a session opened
+   further down, put the same `../` before both paths (two for a zone, three
+   for a project, five for a thread). Put nothing before `python3`: no `cd`,
+   no variable.
+
+The tool removes the file as it reads it, whatever comes of it, so a second
+call needs a new file with a new name. It refuses a file more than ten minutes
+old, and one in the folder of other work than the one it names. A `.wrap-` file
+you did not write is another session's: never read, use, commit or remove it.
+
 ## Wrap: "close X", "wrap X", "I'm being interrupted", "hold this", "hold X"
 
 Wrapping makes the thread resumable cold, by anyone, months from now. It is
@@ -136,7 +160,7 @@ spoken "I'm being interrupted", "hold this" and "hold X" all run it. One
 thread per wrap: the one named, and nothing else.
 
 **You write the judgment; one command does the rest.** `System/tools/wrap.py`
-takes your words as one JSON object and runs every step that needs none, in
+takes your words as one JSON object, in a request file, and runs every step that needs none, in
 order: the lock, the Resume here block, the dated entry, `updated:`, the
 checkpoint's removal, the Todo ticks and new lines, the history mover, the
 archive of lines ticked on an earlier day, staging by name, one commit in the
@@ -395,8 +419,8 @@ focus, as under *No name given*). Then:
     leaves `memory` out. The entry for a finished thread is deleted by Finish,
     not by a wrap. No memory, no key.
 11. **Make the one call**, from the workspace root:
-    ```sh
-    python3 System/tools/wrap.py <<'EOF'
+    Write the request file (*The request file*, above):
+    ```json
     {"zone": "Work", "project": "Acme", "thread": "Pricing",
      "resume": {"stands": "The second draft is out; Dana's volumes are the only gap.",
                 "rows": {"Live artifact": "`Deliverables/260927 - Price sheet.xlsx`, the price sheet",
@@ -410,7 +434,10 @@ focus, as under *No name given*). Then:
      "checkpoint": "folded",
      "memory": {"path": "<the entry file in your memory folder>"},
      "message": "Acme, Pricing: second draft sent; waiting on Dana's volumes"}
-    EOF
+    ```
+    then run the tool with it:
+    ```sh
+    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json
     ```
     `thread` is left out for a project that keeps its resume point in its hub;
     `todo`, `checkpoint`, `memory` and `lock` are left out when there is
@@ -425,7 +452,7 @@ focus, as under *No name given*). Then:
 - **refused**, with the zone's hook sentence: the wall check stopped the
   commit. The tool put every file back, so nothing is written. Tell the user a
   wall held something back, as in the wall check's step 7, and nothing more.
-  Take the material out of your words and call again. Never commit with
+  Take the material out of your words and call again, with a new request file. Never commit with
   `--no-verify` unless the user explicitly asks for it, in this request. If
   the refusal looks wrong, tell the user which file and which wall, name
   the command that lets that one refusal through once, and stop (*The wall

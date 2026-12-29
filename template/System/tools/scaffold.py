@@ -2686,8 +2686,29 @@ def cmd_checkpoint(root, args, today):
         return reply
 
 
+def checkpoint_words(root, args):
+    """(the request's text, the folder of the request file it came in or None, the lock tool or None). The file is removed as it is read (`wrap_lock.py`,
+    take_request); any other input is only read."""
+    if getattr(args, "stdin", None) is not None:
+        return args.stdin, None, None
+    try:
+        import wrap_lock
+        take = wrap_lock.take_request
+    except (ImportError, AttributeError):       # a tools folder an update left half copied
+        return sys.stdin.read(), None, None
+    text, folder, why = take(root, sys.stdin)
+    if why:
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=why))
+    return text, folder, wrap_lock
+
+
 def checkpoint_run(root, args, state):
-    req = checkpoint_request(args.stdin if getattr(args, "stdin", None) is not None else sys.stdin.read())
+    words, folder, requests = checkpoint_words(root, args)
+    req = checkpoint_request(words)
+    if folder is not None:
+        why = requests.request_elsewhere(folder, (req.get("zone"), req.get("project"), req.get("thread")))
+        if why:
+            raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=why))
     ops = operations()
     if ops is not None and "checkpoint" in getattr(ops, "DECLARED", {}):
         why = ops.validate("checkpoint", req)
@@ -2699,6 +2720,8 @@ def checkpoint_run(root, args, state):
         raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why="it names no zone or project"))
     zone_dir, project_dir, thread_dir, note = target_of(root, names)
     name = "%s, %s" % (project_dir.name, thread_dir.name) if thread_dir else project_dir.name
+    if requests is not None:
+        requests.sweep_requests(note.parent)    # one that a session which ended never handed over
     raw = note.read_bytes()
     try:
         text = raw.decode("utf-8")

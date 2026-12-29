@@ -737,6 +737,10 @@ for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/so
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
 TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
 TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
+# skills-01130 (#1041): the wrap's and the checkpoint's request file, which the tool reads and removes.
+for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
+             "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_request_file"]
 
 
 def touched(files, names=None):

@@ -28,6 +28,12 @@ after its commit.
 already running and exits 1. `end` removes the lock, writes the record, and
 exits 0 when there is no lock. `status` prints `running` or `idle`. Standard
 library only.
+
+The request file is here too, for the two tools that take their words on
+standard input, `wrap.py` and `scaffold.py checkpoint`: the assistant writes
+`.wrap-<random>.json` in the folder of the note it is about, and the tool
+removes it as soon as it has read it (`take_request`). In that folder it has
+its zone's walls; in System/generated/ every zone's sessions could read it.
 """
 
 from __future__ import annotations
@@ -37,10 +43,13 @@ import contextlib
 import datetime
 import json
 import os
+import re
+import stat
 import sys
 import time
+import unicodedata
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 try:
     import fcntl
@@ -169,6 +178,85 @@ def end(root: Path, note: str, now: Optional[float] = None, abandon: bool = Fals
         lock.unlink()
     except FileNotFoundError:
         pass
+
+
+# ---------------------------------------------------------------------------
+# The request file
+
+REQUEST = re.compile(r"\.wrap-[A-Za-z0-9]{4,32}\.json")
+OLD_REQUEST = ("the request file is more than ten minutes old, so it may be an earlier one, and nothing was saved: "
+               "write a new one and run the command again")
+
+
+def request_path(root: Path, stream) -> Optional[Path]:
+    """The request file behind `stream`, or None for a pipe, a here-document and every other file. It is a regular file
+    with one name, `.wrap-<random>.json`, directly in the folder of a thread's or a project's note in this workspace."""
+    try:
+        fd = stream.fileno()
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
+            return None
+        if sys.platform == "darwin":
+            named = fcntl.fcntl(fd, getattr(fcntl, "F_GETPATH", 50), bytes(1024)).split(b"\0", 1)[0]
+            path = Path(os.fsdecode(named))
+        else:
+            path = Path(os.readlink("/proc/self/fd/%d" % fd))
+        if not REQUEST.fullmatch(path.name) or not os.path.samestat(os.lstat(path), opened):
+            return None
+        folder = path.parent
+        up = 4 if folder.parent.name == "Threads" else 2        # <Zone>/<Project>/Threads/<Thread>, or <Zone>/<Project>
+        zones = folder.parents[up - 1]
+        if zones.name != "Zones" or not os.path.samefile(zones.parent, root) or not (folder / (folder.name + ".md")).is_file():
+            return None
+        return path
+    except (AttributeError, IndexError, OSError, ValueError):
+        return None
+
+
+def take_request(root: Path, stream) -> Tuple[str, Optional[Path], str]:
+    """(the text on `stream`, the folder of the request file it came from, why it may not be used). The file is removed
+    here, whatever comes after, so no later call can read it again. A stream with no request file behind it is only read."""
+    path = request_path(root, stream)
+    if path is None:
+        return stream.read(), None, ""
+    why = ""
+    try:
+        text = stream.read()
+    finally:                                    # text that does not read is removed too
+        try:
+            old = abs(time.time() - path.stat().st_mtime) >= MAX_AGE
+            path.unlink()
+            why = OLD_REQUEST if old else ""
+        except OSError:
+            why = "the request file could not be removed, so nothing was saved: remove it, then run the command again with a new one"
+        sweep_requests(path.parent)
+    return text, path.parent, why
+
+
+def sweep_requests(folder: Path) -> None:
+    """Remove the request files in `folder` that no call may use any more: one older than ten minutes is refused, so
+    a session still at work with its own, newer file loses nothing."""
+    try:
+        for p in folder.glob(".wrap-*.json"):
+            st = os.lstat(p)
+            if REQUEST.fullmatch(p.name) and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and abs(time.time() - st.st_mtime) >= MAX_AGE:
+                p.unlink()
+    except OSError:
+        pass
+
+
+def request_elsewhere(folder: Optional[Path], names) -> str:
+    """Why a request file may not speak for the piece of work it names, or "": it lies in the named thread's folder, or in
+    the named project's. `names` is the request's own (zone, project, thread or None)."""
+    if folder is None:
+        return ""
+    zone, project, thread = names
+    parts = folder.parts[-4:] if folder.parent.name == "Threads" else folder.parts[-2:]
+    allowed = [(zone, project)] + ([(zone, project, "Threads", thread)] if thread else [])
+    fold = lambda t: tuple(unicodedata.normalize("NFC", str(p)).casefold() for p in t)
+    if fold(parts) in [fold(a) for a in allowed]:
+        return ""
+    return "the request file is in the folder of other work than the one it names, so nothing was saved"
 
 
 def main(argv: Optional[list] = None) -> int:

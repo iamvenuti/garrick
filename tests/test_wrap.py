@@ -184,7 +184,7 @@ class SkillTest(unittest.TestCase):
     def test_the_wrap_asks_nothing_before_it_makes_its_call(self):
         wrap = self.wrap
         self.assertIn("**Ask nothing.**", wrap)
-        self.assertLess(wrap.index("**Ask nothing.**"), wrap.index("python3 System/tools/wrap.py <<'EOF'"))
+        self.assertLess(wrap.index("**Ask nothing.**"), wrap.index("python3 System/tools/wrap.py < "))
         self.assertNotIn("Anything only in your head", wrap)
         self.assertNotIn("Ask the one question", wrap)
         self.assertNotIn("the answer to the question", wrap)

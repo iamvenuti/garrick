@@ -587,7 +587,7 @@ class ThreadsDispatcherTest(unittest.TestCase):
     def test_a_wrap_reads_the_dispatcher_and_one_reference(self):
         """The wrap carries what it runs on: the executor, the wall check and the call to the wrap tool."""
         wrap = flat((THREADS / "reference" / "wrap.md").read_text(encoding="utf-8"))
-        for needle in ("## Running an action", "## The wall check", "python3 System/tools/wrap.py <<'EOF'",
+        for needle in ("## Running an action", "## The wall check", "python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-7f3a.json",
                        "python3 System/tools/wrap_lock.py end --abandon", "python3 System/tools/history.py resume"):
             self.assertIn(needle, wrap, needle)
 

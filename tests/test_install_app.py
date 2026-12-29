@@ -117,7 +117,7 @@ class TestTheLastStep(unittest.TestCase):
         self.assertEqual(str(self.dest / "Garrick.app"), (self.dest / "opened").read_text().strip())
 
     def test_no_terminal_no_build(self):
-        self.assertEqual("", self.build(self.GOOD, terminal=False))
+        self.assertIn("only from a terminal", self.build(self.GOOD, terminal=False))
         self.assertEqual("", self.args())
 
     def test_off_and_no_page_build_nothing(self):
@@ -129,7 +129,7 @@ class TestTheLastStep(unittest.TestCase):
     def test_a_home_that_is_not_the_accounts_gets_no_real_build(self):
         with mock.patch.dict(os.environ, {"GARRICK_INSTALL_APP": "", "HOME": str(self.base)}):
             self.assertIsNone(self.install.app_place())
-            self.assertEqual("", self.build(self.GOOD))
+            self.assertIn("offers it", self.build(self.GOOD))
         self.assertEqual("", self.args())
 
     def test_another_workspaces_app_is_left_as_it_is(self):

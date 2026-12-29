@@ -83,8 +83,12 @@ question where the user allowed Garrick's own commands.
 6. **Offer the Mac app**, as the last question before you hand over, and
    only where `System/status/app/make-app.sh` is there, this is a Mac, and
    `~/Applications/Garrick.app` is not there yet. The installer put the
-   Garrick App's files in `System/status/` and ran its first check; the app
-   itself, a window of its own that reads the workspace, is built here, on a yes.
+   Garrick App's files in `System/status/`, ran its first check and, run by a
+   person in a terminal, made the app; where it did not, the app, a window of
+   its own that reads the workspace, is built here, on a yes. An app that is
+   there for another workspace (its `Contents/Info.plist` names the folder
+   under `GarrickWorkspace`) is offered too: say which folder it shows now,
+   and that a yes makes it show this one instead.
    Ask in one plain sentence: "Shall I make your Garrick home an app on this
    Mac, so it opens from the Dock like any other?" On a yes, say "Making the
    Garrick app now; it takes a minute", then run, from the workspace,

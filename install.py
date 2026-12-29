@@ -1442,7 +1442,11 @@ def make_app(root, say=print):
     fails the install: each way out is one sentence."""
     place = app_place()
     script = root / "System" / "status" / "app" / "make-app.sh"
-    if place is None or not script.is_file():
+    if not script.is_file():
+        return
+    if place is None:
+        if sys.platform == "darwin" and os.environ.get(NO_PAGE) != "1" and os.environ.get(APP_TO) != "off":
+            say("The Garrick app is made only from a terminal: \"set up Garrick\" offers it.")
         return
     dest, test = place
     app = dest / "Garrick.app"

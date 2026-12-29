@@ -33,8 +33,9 @@ event happened; one turn with three events makes one write. A long discussion
 with none of the three makes no checkpoint.
 
 **Write it with the tool**, which keeps the shape, the sources and the repeat
-test out of habit's hands. Read it first, then send `base` and `prev` as the last read gave them,
-in a request file (*The request file*, below), then the second command:
+test out of habit's hands. Read the checkpoint that is there with the first
+command. Then write the request file (*The request file*, below), with `base`
+and `prev` as the last read gave them, and run the second:
 
 ```sh
 python3 System/tools/scaffold.py checkpoint --read --zone Work --project Acme --thread Pricing

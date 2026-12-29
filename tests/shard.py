@@ -300,6 +300,9 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.sw
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # look-0940 (T1, #851): the Todo cases are counted by the two pins of the case list.
 TOUCH_MAP["tools/app_check_todo.py"] = TOUCH_MAP.get("tools/app_check_todo.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.113.0 (#1048): the scripted first day. It pays for a model; the module holds that nothing runs it by itself.
+for _key in ("tests/acceptance/first_day.py", "tests/acceptance/first_day.sb", "tests/test_first_day.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_first_day"]
 # callers-0980 (P7l): the page gates that retired, each named with its replacement.
 for _key in ("tests/retired_gates.json", "tests/test_retired_gates.py", "tests/shard.py", "tests/shard-times.json", "tools/settings_controls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_retired_gates"]

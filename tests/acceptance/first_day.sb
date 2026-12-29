@@ -1,0 +1,24 @@
+(version 1)
+(allow default)
+; What the scripted first day may never touch. HOME is the account's real home; REAL is the workspace of whoever runs this.
+(deny file-read* file-write*
+  (subpath (param "REAL"))
+  (literal (string-append (param "HOME") "/.claude/CLAUDE.md"))
+  (subpath (string-append (param "HOME") "/Applications/Garrick.app")))
+(deny file-write*
+  (subpath (string-append (param "HOME") "/Applications"))
+  (subpath "/Applications")
+  (subpath (string-append (param "HOME") "/Library/LaunchAgents"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/Garrick"))
+  (literal (string-append (param "HOME") "/.claude/settings.json"))
+  (subpath (string-append (param "HOME") "/.config"))
+  (subpath (string-append (param "HOME") "/.codex"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/com.apple.backgroundtaskmanagementagent"))
+  (literal (string-append (param "HOME") "/Library/Preferences/com.apple.loginitems.plist")))
+; The programs that add a login item, a background job or a Finder menu, or open an app.
+(deny process-exec
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/open")
+  (literal "/usr/bin/osascript")
+  (literal "/usr/bin/pluginkit")
+  (literal "/usr/bin/sfltool"))

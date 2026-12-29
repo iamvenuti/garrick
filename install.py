@@ -119,6 +119,11 @@ ALLOWED_TOOLS = (
 RECALL_TOOL = "System/tools/recall.py"
 RECALL_WORDS = ("search", "stats", "read")
 RECALL_DEPTHS = (0, 2, 3, 4, 5)
+# The three commands a first day runs beside the tools above, one word of the
+# tool where it has other words, which still ask (#1041): saving a thread's
+# place, offering what nobody wrapped, and naming related notes. Spelled from
+# the folder a session was opened in, as Recall is.
+DAY_COMMANDS = (("System/tools/wrap.py", ""), ("System/tools/recover.py", "offer"), (RECALL_TOOL, "related"))
 # git's words that only look at history, or save it on this Mac.
 ALLOWED_GIT = ("status", "diff", "log", "add", "commit")
 # The words no rule may carry: the first five reach the internet, the rest can
@@ -588,6 +593,8 @@ def claude_allow_rules(zones):
     rules = ["Bash(python3 %s:*)" % tool for tool in ALLOWED_TOOLS]
     rules += ["Bash(python3 %s%s %s:*)" % ("../" * depth, RECALL_TOOL, word)
               for depth in RECALL_DEPTHS for word in RECALL_WORDS]
+    rules += ["Bash(python3 %s%s%s:*)" % ("../" * depth, tool, " " + word if word else "")
+              for tool, word in DAY_COMMANDS for depth in RECALL_DEPTHS]
     for repo in [".", "Wikis"] + ["Zones/%s" % z for z in zones]:
         spellings = ['"%s"' % repo] if repo.startswith("Zones/") else []
         if PLAIN_PATH.match(repo):

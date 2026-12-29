@@ -218,8 +218,13 @@ class InstallTest(unittest.TestCase):
             for word in ("search", "stats", "read"):
                 self.assertIn("Bash(python3 %sSystem/tools/recall.py %s:*)" % ("../" * depth, word), allow)
         self.assertNotIn("Bash(python3 System/tools/recall.py:*)", allow)
-        self.assertEqual([], [r for r in allow if "recall.py" in r and not re.search(r"recall\.py (search|stats|read):\*\)$", r)])
+        self.assertEqual([], [r for r in allow if "recall.py" in r and not re.search(r"recall\.py (search|stats|read|related):\*\)$", r)])
         self.assertTrue((self.root / "System/tools/recall.py").is_file())
+        # The three commands of a first day (#1041), one word of a tool that has others, at each depth of folder.
+        for depth in (0, 2, 3, 4, 5):
+            for command in ("wrap.py", "recover.py offer", "recall.py related"):
+                self.assertIn("Bash(python3 %sSystem/tools/%s:*)" % ("../" * depth, command), allow)
+        self.assertEqual([], [r for r in allow if "recover.py" in r and not r.endswith("recover.py offer:*)")])
         # Each repository the installer makes, in the spelling the skills write and the plain one.
         for repo in (".", "Wikis", '"Zones/Work"', "Zones/Work", '"Zones/Personal"', "Zones/Personal"):
             for word in ("status", "diff", "log", "add", "commit"):
@@ -245,7 +250,8 @@ class InstallTest(unittest.TestCase):
             self.assertRegex(rule, r'^Bash\(git -C (?:"[^"]+"|\S+) (?:status|diff|log|add|commit):\*\)$')
         # Nothing outside the workspace, and not the one tool that reaches the network.
         self.assertEqual([], [r for r in allow if "release.py" in r or "~" in r or "/Users/" in r
-                                           or (".." in r and not re.match(r"^Bash\(python3 (?:\.\./){2,5}System/tools/recall\.py (?:search|stats|read):\*\)$", r))])
+                                           or (".." in r and not re.match(r"^Bash\(python3 (?:\.\./){2,5}System/tools/"
+                                                                          r"(?:recall\.py (?:search|stats|read|related)|recover\.py offer|wrap\.py):\*\)$", r))])
         self.assertEqual(len(set(allow)), len(allow))
         # Each is the shape the repository already knows for a shell command: the start
         # of the command, as extras/jobs/headless-settings.json writes its own.

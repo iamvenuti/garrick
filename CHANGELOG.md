@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.113.0] - 2026-12-29
+
 A new user now gets from the download to a finished day without a stop on the way. The installer asks three questions and opens the app, the first task ends in a brief, "wrap it" asks for no approval of a command, and the next morning "open" picks the work up again. A chat on your phone can also give work to a Codex session, and Garrick can tell a fact that changed from one that was wrong.
 
 **What to do once, after the update.** If you use Claude Code, the update allows three more of Garrick's own commands, so that wrapping and opening a thread run them without a question. It does this only where your earlier yes to Garrick's commands still stands unchanged, and its report names them. Codex sessions from a phone are off until you turn them on: open Settings, *Remote access*, and turn on *May give work to a Codex session on this Mac* on the card of each connection that may do it.

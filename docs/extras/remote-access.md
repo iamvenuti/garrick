@@ -412,7 +412,7 @@ For a session that Garrick drives, the next part, the answer comes from Garrick'
 
 ## Give a session work from the chat
 
-A chat can also send the work itself. You say "in Acme Review, tidy the notes on pricing", the assistant opens a Claude Code session on this Mac, sends it your words, and reads you the answer. This session is not in the Claude app: the chat is the only place where you see what it does. Today it needs Claude Code; no other assistant can be driven this way.
+A chat can also send the work itself. You say "in Acme Review, tidy the notes on pricing", the assistant opens a Claude Code session on this Mac, sends it your words, and reads you the answer. This session is not in the Claude app: the chat is the only place where you see what it does. It works with Claude Code, or with [Codex](#a-codex-session) when you ask for it by name.
 
 It has a switch of its own on the connection's card in Settings, Remote access: *May give work to a Claude Code session on this Mac*. It is off until you turn it on, and it is not for a connection that only reads.
 
@@ -450,6 +450,28 @@ At the Mac, one sentence under the action says what Garrick can tell about it, s
 You also get a notice, "A session needs your yes" and "A session has finished", in the ways you have turned on. It names the zone and nothing else. With no way turned on the start says so.
 
 **Garrick cannot check who said yes in a chat.** The assistant passes it on. So a yes there releases only what Garrick can put back.
+
+### A Codex session
+
+Say "in Acme Review, let Codex tidy the notes on pricing", and the assistant opens a Codex session in place of one of Claude Code. When you name neither, you get Claude Code.
+
+- **It has a switch of its own**: *May give work to a Codex session on this Mac*, on the same card. It is off until you turn it on. The yes for Claude Code does not count for Codex, and the other way round.
+- **Codex must be on this Mac**, used and signed in at least once, and at version 0.180.0-alpha.5.1 or newer. If it is missing or too old, the assistant says so and starts nothing. The folder need not be one that Codex trusts.
+- **The same rules decide.** A new note or an edit of one waits for a yes, and a yes in the chat is enough. A patch that changes several files, moves one or deletes one is declined; Codex can ask to run a command for that, which waits in Telegram or at the Mac. The question shows the session's name with *(Codex)* after it.
+- **A note with a hidden line end is changed only with a yes outside the chat.** Pasted text can hold a character that some programs show as a new line and others do not. Garrick could not show you for certain which line changes, so it declines the patch, and Codex can ask with a command. A change to a note with Windows line ends is asked about at the Mac only.
+- **The file has to be what you agreed to.** Garrick looks at the note just before your yes counts: if it changed since the question, the change does not run and the turn goes on. It looks again when Codex says that the change is done: if the note holds anything else than you were shown, the turn stops, the answer names the file, and the copy from before the prompt stays for seven days.
+- **Your `~/.codex/AGENTS.md` is loaded into the session, and your own Codex skills belong to it**, those in `~/.agents/skills` too, as in any Codex session of yours.
+- **Commands run in a closed space.** At each prompt Garrick gives Codex a list of what it may read: the zone, the Knowledge wiki, and in `System/` the same files as for Claude Code. A command or a script that only reads there runs with no question, and Garrick does not see it first. Every command that leaves that space waits for your yes: one that writes, or that reads anything else.
+- **What this Mac says of itself is open to it too**: its settings files, such as `/etc` and `/Library/Preferences`, its name, serial number, network setup, account names and the list of its apps. A profile that left these out ran no command when it was tried. A program's settings there can hold a licence key. What a session reads of them goes to the company behind Codex.
+- **Some places stay closed after a yes too**: other walled zones, open zones that the connection does not hold, `System/.sessions/`, `System/generated/`, the inboxes, keys and passwords, Garrick's own folders, and the folders of Codex, Claude Code and SSH. The zone's own `.git` is closed as well. Garrick tries each of them, and the network, before it sends a prompt, and starts nothing when one opens.
+- **It has no connectors, no web search and no helpers, and its commands reach no network**, with your yes or without. So it cannot send a mail or push to git. Your words, its answers and what it reads go to the company behind Codex.
+- **A page of the Meetings wiki waits for your yes** each time, and the read guard still refuses one of another walled zone.
+- **Your own Codex rules can stop it.** If a file in `~/.codex/rules/`, or in a `.codex/rules/` folder of the workspace, lets a command run without asking, no Codex session starts, and the answer says which file. Rules that ask or forbid are fine.
+- **Settings for Codex in the workspace stop it.** With a `config.toml` in a `.codex` folder of the workspace, of `Zones/` or of the zone, no prompt goes in, because Codex would take settings from it when you trust the folder. A workspace in a temporary folder, `/private/tmp` or `/private/var/tmp`, gets no Codex session either.
+- **What it does not hold.** A command can find out whether a file with a name it guesses is there in a closed zone, though not what is in it. A yes to a command is also a yes to a program that it leaves running, which can go on after the turn. While a turn runs, a zone that you add to the workspace is not yet closed to a command that you say yes to: that starts with the next prompt.
+- **Garrick makes no commit** after a prompt, for Codex or for Claude Code, and tells Codex not to try one. The copy below is what puts a file back.
+
+The limits on the number of sessions, the time, the 15 minutes for a yes and the copy of the zone are the same as for Claude Code, and the three sessions count both.
 
 ### Putting a file back
 

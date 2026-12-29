@@ -270,6 +270,11 @@ ALWAYS_ALLOWED = ("System/tools/check.py", "System/tools/probe.py", "System/tool
                   "System/skills/meetings/ingest.py", "System/skills/todo/todo.py")
 
 
+# The rules an update did not add and has said so about, in System/garrick-settings.json: a later update
+# says nothing about them again, and speaks again when a release brings rules that are not among them.
+TOLD = "allow-rules-told"
+
+
 def no_yes(held, allow):
     """Why this workspace does not show its owner's yes, or "" when it does: the record, as the
     last install or update wrote it, is whole, and every rule in it is still in the assistant's
@@ -326,19 +331,27 @@ def allowlist(root, zones):
     writes = install.claude_allow_rules(zones)
     gone = [rule for rule in recorded if rule not in writes and rule in allow]
     added = [rule for rule in writes if rule not in recorded and rule not in allow]
-    held, keep = "", writes
+    held, keep, tell = "", writes, False
+    before = ours.get(TOLD)
+    told = [r for r in before if isinstance(r, str)] if isinstance(before, list) else []
     if added:
         held = no_yes(ours, allow)
         if held:                                    # nothing added, and the record stays what Garrick wrote
+            tell = any(rule not in told for rule in added)     # said once for each release's new rules
+            told += [rule for rule in added if rule not in told]
             added, keep = [], [rule for rule in recorded if rule not in gone]
     settings["permissions"]["allow"] = [rule for rule in allow if rule not in gone] + added
     if not (held and not isinstance(ours[lib.ALLOWED_COMMANDS], list)):
         ours[lib.ALLOWED_COMMANDS] = keep           # the order a zone was named in is not a change
+    if held and told:
+        ours[TOLD] = told
+    elif not held:
+        ours.pop(TOLD, None)
     files = {install.CLAUDE_SETTINGS: ((json.dumps(settings, indent=2) + "\n").encode("utf-8"), 0o644),
              "/".join(lib.SETTINGS): ((json.dumps(ours, indent=2) + "\n").encode("utf-8"), 0o644)}
     out = {"files": files, "add": added, "remove": gone,
-           "record": sorted(recorded) != sorted(keep), "problem": ""}
-    if held:
+           "record": sorted(recorded) != sorted(keep) or ours.get(TOLD) != before, "problem": ""}
+    if tell:
         out["held"] = held
     return out
 
@@ -1838,7 +1851,7 @@ def short_report(p, result, only=None):
     if (result.get("allowlist") or {}).get("problem"):
         need("Your assistant's settings file cannot be read, so Garrick left it as it is. Ask your assistant to mend it.")
     elif (result.get("allowlist") or {}).get("held"):
-        need("Your assistant may still ask before it saves your work: no rule was added for Garrick's commands. "
+        need("Your assistant may still ask before it runs some of Garrick's commands: no rule for them was added. "
              "Ask your assistant how to allow them.")
     needs += asked(result.get("then") or [])
     n = len(p.get("renames") or [])

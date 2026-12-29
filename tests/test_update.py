@@ -1247,7 +1247,13 @@ class TestAllowRules(Case):
         result = self.apply()
         self.assertEqual(before, self.allow())
         self.assertIn("No allow rule was added", update.say_applied(p, result))
-        self.assertIn("no rule was added", " ".join(n["say"] for n in update.short_report(p, result)["needs"]))
+        self.assertIn("no rule for them was added", " ".join(n["say"] for n in update.short_report(p, result)["needs"]))
+        # Said once: the next update adds nothing and says nothing about it.
+        again = self.plan()
+        self.assertEqual([], again["allowlist"]["add"])
+        self.assertNotIn("held", again["allowlist"])
+        self.assertNotIn("No allow rule", update.report(again))
+        self.assertEqual(before, self.allow())
 
     def test_a_rule_the_owner_took_out_means_nothing_is_added(self):
         old = self.before_0113()

@@ -21,7 +21,7 @@ A new user now gets from the download to a finished day without a stop on the wa
 - "Set up Garrick" asks one thing, whether you will mostly type, dictate or talk, and then offers to start your first piece of work. The rest is there when you say "what else can Garrick do" (#1044).
 - *Start here* in the app has a fifth step, the brief, which is made from the conversation you just filed (#1045).
 - The instructions your assistant reads for a wrap, a checkpoint, filing and the inbox are shorter (#1046). A plain wrap reads about 9,300 tokens of them, down from 11,300, and a checkpoint about 4,750. No rule was dropped.
-- The app's helper does less (#1047). While a program keeps writing a file that is not a note, such as a log in a zone, the helper uses about 0.2% of one processor core; it was 10.8%. For a note saved every second it is 5.2%, down from 10.7%.
+- The app's helper does less (#1047). While a program keeps writing a file that is not a note, such as a log in a zone, the helper uses about 0.2% of one processor core; it was 10.8%. For a note saved every second it is about 6%, down from about 11%.
 
 ### Fixed
 

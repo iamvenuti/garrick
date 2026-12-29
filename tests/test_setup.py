@@ -13,6 +13,7 @@ import json
 import os
 os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,47 @@ class TestTheHandOver(unittest.TestCase):
         self.assertIn("No projects yet, whether or not", first)
         self.assertIn("short way first", first)
         self.assertNotIn("No parties", step)
+
+
+class TestTheShortSetup(unittest.TestCase):
+    """Setup asks one thing (#1044), and what it runs on the first day is allowed by the installer's rules."""
+
+    def setUp(self):
+        self.text = (REPO / "template" / "System" / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        self.day = self.text.split('## "Set up Garrick"', 1)[1].split("\n## ", 1)[0]
+
+    def part(self, start, end):
+        return self.day[self.day.index(start):self.day.index(end)]
+
+    def test_one_question_and_the_rest_under_what_else(self):
+        asked = self.part("3. **Ask one thing**", "4. **Write")
+        self.assertEqual(1, asked.count("?"), asked)
+        self.assertIn("type, dictate, or talk and listen", " ".join(asked.split()))
+        first = self.part("Run each command", "5. **Fix what is missing")
+        for moved in ("Obsidian?", "cleanupPeriodDays", "zone guard", "notifications.py", "desk.py",
+                      "Tell me when a new", "install.py --allowlist"):
+            self.assertNotIn(moved, first, moved)
+        rest = self.text.split('## "What else can Garrick do"', 1)[1].split("\n## ", 1)[0]
+        for moved in ("Obsidian?", "cleanupPeriodDays", "zone guard", "notifications.py hooks --install", "desk.py",
+                      "Tell me when a new", "install.py --allowlist", "one per turn", "*The extras offer*"):
+            self.assertIn(moved, rest, moved)
+        self.assertIn('"what else can Garrick do"', self.text.split("---", 2)[1].replace("\n  ", " "))
+
+    def test_what_is_still_said_on_the_first_day(self):
+        fixes = self.part("5. **Fix what is missing", "6. **Offer the Mac app**")
+        for said in ("git has no name or address", "git skips the wall check"):
+            self.assertIn(said, fixes)
+
+    def test_every_command_of_the_first_day_has_the_form_of_a_rule(self):
+        # Steps 5 and 6 change a setting or build the app, each on a yes of its own, so those may ask.
+        first = self.part("Run each command", "5. **Fix what is missing") + self.day[self.day.index("7. **Hand over.**"):]
+        commands = [c for c in re.findall(r"`([^`\n]+)`", first) if c.startswith(("python3 ", "git "))]
+        self.assertEqual(3, len(commands), commands)
+        rules = [r[len("Bash("):-len(":*)")] for r in load(INSTALL, "garrick_install_rules").claude_allow_rules(["Work", "Personal"])]
+        for command in commands:
+            self.assertTrue(any(command == r or command.startswith(r + " ") for r in rules), command)
+            for chained in (";", "&&", "|", "<<"):
+                self.assertNotIn(chained, command)
 
 
 class TestFindApps(unittest.TestCase):

@@ -5,8 +5,8 @@ description: >
   user works, write it down so every later session knows, fix what is
   missing on a yes, then hand over to the interview or fill in the resume
   points of the projects already here. Use when the user says "set up
-  Garrick", "first run", "get me started", "check my setup", "what do you
-  know about my setup", "I've installed Obsidian" (or cmux, or another
+  Garrick", "first run", "get me started", "what else can Garrick do",
+  "check my setup", "what do you know about my setup", "I've installed Obsidian" (or cmux, or another
   assistant), "fill in my resume points", "add a rule", "make that a
   rule", "set up notifications", "tell me when a session needs me", "turn
   the band off", "turn the Finder menu off" or "turn the sidebar off", and
@@ -37,79 +37,21 @@ mode* in the `threads` skill describes.
 
 ## "Set up Garrick"
 
+Run each command below as it is written, one at a time, from the workspace
+folder: no `cd`, no `;`, `&&`, pipe or heredoc, and look at files with your
+file tools, not `cat` or `ls`. A command written this way runs without a
+question where the user allowed Garrick's own commands.
+
 1. **Look.** Run `python3 System/tools/probe.py` and read what it found. You
    already know which assistant you are, and whether you run in a desktop app
    or a terminal: don't ask that.
 2. **Say it back in one or two sentences**, and only what matters for
    working here. Spoken: "You're in the Claude app, with Obsidian and cmux
    installed, and git saves your history under your own name. Right?"
-3. **Ask what the probe cannot know**, one per turn, and skip any the user
-   has already answered:
-   - "Will you mostly type, dictate, or talk and listen?" Listening means
-     every reply comes in its spoken form.
-   - Only if Obsidian is installed: "Do you want to browse your notes in
-     Obsidian?" A yes means the workspace folder is opened as a vault: say
-     how (Obsidian, *Open folder as vault*, the workspace folder), never do
-     it for them.
-   - Only if there is more than one assistant or app: "Which one will you
-     use day to day?"
-   - Ask nothing about the Garrick band, the Finder menu or the cmux
-     sidebar: they come on with every install and every update. Say it once,
-     as a statement, for the ones this Mac has: the band above the prompt
-     where Claude Code is installed, Garrick in Finder's right-click menu once
-     the app is made, and Garrick's sidebar where cmux is installed. Add that
-     the user can ask you to turn any of them off.
-   - Only if the assistant is Claude Code or Codex: "Do you want me to stop
-     and check with you before I change a file outside the project you
-     opened me in?" A yes means the zone guard in `extras/hooks/` of the
-     Garrick download: say how, from its README, never change the settings
-     for them.
-   - Only if the assistant is Claude Code and the probe found no commands
-     allowed here: "Shall I run Garrick's own tools, and git's status, diff,
-     log, add and commit inside the workspace, without asking you each time?
-     None of them sends anything off your Mac." A yes means
-     `python3 install.py --allowlist <this workspace>`, run from the Garrick
-     download, which writes the rules the installer would have written: say
-     how, never change the settings for them. Once they have run it, commit
-     the two files it wrote, `.claude/settings.json` and
-     `System/garrick-settings.json`, in the workspace's own repository.
-   - Only if the assistant is Claude Code or Codex, and
-     `python3 System/tools/notifications.py hooks` does not already say
-     "on" for it: "Do you want a notice when a session needs you, or has
-     finished a long turn?" A yes means running
-     `python3 System/tools/notifications.py hooks --install`, which adds
-     Garrick's hooks to the assistant's own settings in your home folder and
-     keeps every hook already there; `--uninstall` takes them out. For
-     Codex, then say to run `/hooks` in Codex and trust them. Claude Code's
-     hooks include one that asks a session for a checkpoint after its
-     conversation is compacted. Where its line says "on" and does not name
-     `SessionStart`, ask: "Do you want a checkpoint asked for after a long
-     conversation is compacted?" A yes runs the same command. Notices go to
-     this Mac, or to a session's own tab in cmux; with a Telegram chat
-     paired, one message can also go to the user's phone when nobody is at
-     the Mac, off until turned on. Which ones, and quiet hours, are the
-     status page's Settings › Notifications: say so, and change nothing
-     there.
-   - Only if the assistant is Claude Code: "Claude Code deletes its session
-     transcripts after 30 days unless told otherwise. Recall copies each
-     session to plain text every night, but only one that is still there.
-     Do you want the transcripts kept for a year?" A yes means setting
-     `cleanupPeriodDays` to `365` in `~/.claude/settings.json`: say how,
-     never change the settings for them. Codex keeps its sessions; say
-     nothing about it.
-   - Only if the cmux extra is here (`System/cmux/desk.py`) and
-     `System/desk.json` does not already set `agent`: which assistant a cmux
-     tab starts. The probe found the `codex` command and
-     not `claude`: run `python3 System/cmux/desk.py agent codex`, and say
-     so. `claude` and not `codex`: `python3 System/cmux/desk.py agent claude`.
-     Both: "Should a cmux tab start Claude Code or Codex?", then run it with
-     the answer. Neither: leave it. It writes `agent` in `System/desk.json`,
-     the same choice as Settings › Opening work in the Garrick App.
-   - Unless `System/garrick-settings.json` already says: "Tell me when a new
-     Garrick is out? It asks GitHub once a day and sends nothing about your
-     workspace." Ask it once. A yes or a no is written as the `update`
-     skill's *Tell me when a new Garrick is out* says, `true` or `false`,
-     so the question is not asked again.
+3. **Ask one thing**, unless the user has already said it: "Will you mostly
+   type, dictate, or talk and listen?" Listening means every reply comes in its
+   spoken form. Ask nothing else here: what else Garrick can do is offered when
+   the user asks, under *What else can Garrick do* below.
 4. **Write `System/setup.md`**, or rewrite it if it exists, re-reading it
    first. Facts only, in this shape, and nothing about the user's work or
    parties: that belongs in `System/context.md`.
@@ -122,11 +64,12 @@ mode* in the `threads` skill describes.
    - **Replies**: <typed | spoken first, for listening>.
    - **Installed**: <what the probe found that Garrick can use: cmux, Obsidian, gh, the other assistant>.
    - **Not installed**: <what Garrick would use but is absent>. Never suggest a step that needs one of these; name the extra that adds it if it would help.
-   - **Notes in Obsidian**: <yes, the workspace is a vault | no>.
-   - **Told of a new Garrick**: <yes, once a day | no>.
+   - **Notes in Obsidian**: <yes, the workspace is a vault | no | not asked>.
+   - **Told of a new Garrick**: <yes, once a day | no | not asked>.
    ```
-   Commit it alone in the workspace's own repository:
-   `git add -- System/setup.md && git commit -m "Setup: how I work here"`.
+   Commit it alone in the workspace's own repository, as two commands:
+   `git -C . add -- System/setup.md`, then
+   `git -C . commit -m "Setup: how I work here"`.
 5. **Fix what is missing, on a yes, one at a time:**
    - *git has no name or address*: saving history fails. Ask for the name
      and address to use, and set them in each repository with the command in
@@ -173,15 +116,16 @@ mode* in the `threads` skill describes.
    "Turn it on again" sets the key to `true`, and the next update puts it
    back.
 
-   **Then the extras**, as *The extras offer* below says.
+   Before you hand over, say once that "what else can Garrick do" lists the
+   rest, one thing at a time.
 
 7. **Hand over.** Read `System/context.md` and list the projects:
    - No projects yet, whether or not `System/context.md` names a party: offer
      the short way first, and the interview as the fuller one. "Tell me one
      thing you need to prepare, and I'll set up just enough to do it. Or say
      'interview me' and I'll ask about your work first, one question at a
-     time." Where a party is already named, use it: "Tell me one thing you
-     need to prepare for <party>, ...". The short way is the `meetings`
+     time." Where a party other than the user's own affairs is already
+     named, use it: "Tell me one thing you need to prepare for <party>, ...". The short way is the `meetings`
      skill's *Nothing there yet*, which asks one question and leaves a brief
      in a thread note; the `interview` skill is the twenty minutes that sets
      up the whole workspace first, and is unchanged.
@@ -190,10 +134,81 @@ mode* in the `threads` skill describes.
      fill them in? It takes a minute each."
    - Otherwise: "You're set up. Say 'what's open' to see your work."
 
+## "What else can Garrick do"
+
+What "Set up Garrick" does not ask. Run `python3 System/tools/probe.py` first,
+then offer these one at a time, in this order, each only where it applies and
+only if it is not already set, one per turn. Stop when the user says so. After
+the last, go to *The extras offer* below.
+
+- Ask nothing about the Garrick band, the Finder menu or the cmux
+  sidebar: they come on with every install and every update. Say it once,
+  first, as a statement, for the ones this Mac has: the band above the prompt
+  where Claude Code is installed, Garrick in Finder's right-click menu once
+  the app is made, and Garrick's sidebar where cmux is installed. Add that
+  the user can ask you to turn any of them off.
+- Only if Obsidian is installed: "Do you want to browse your notes in
+  Obsidian?" A yes means the workspace folder is opened as a vault: say
+  how (Obsidian, *Open folder as vault*, the workspace folder), never do
+  it for them.
+- Only if there is more than one assistant or app: "Which one will you
+  use day to day?"
+- Only if the assistant is Claude Code or Codex: "Do you want me to stop
+  and check with you before I change a file outside the project you
+  opened me in?" A yes means the zone guard in `extras/hooks/` of the
+  Garrick download: say how, from its README, never change the settings
+  for them.
+- Only if the assistant is Claude Code and the probe found no commands
+  allowed here: "Shall I run Garrick's own tools, and git's status, diff,
+  log, add and commit inside the workspace, without asking you each time?
+  None of them sends anything off your Mac." A yes means
+  `python3 install.py --allowlist <this workspace>`, run from the Garrick
+  download, which writes the rules the installer would have written: say
+  how, never change the settings for them. Once they have run it, commit
+  the two files it wrote, `.claude/settings.json` and
+  `System/garrick-settings.json`, in the workspace's own repository.
+- Only if the assistant is Claude Code or Codex, and
+  `python3 System/tools/notifications.py hooks` does not already say
+  "on" for it: "Do you want a notice when a session needs you, or has
+  finished a long turn?" A yes means running
+  `python3 System/tools/notifications.py hooks --install`, which adds
+  Garrick's hooks to the assistant's own settings in your home folder and
+  keeps every hook already there; `--uninstall` takes them out. For
+  Codex, then say to run `/hooks` in Codex and trust them. Claude Code's
+  hooks include one that asks a session for a checkpoint after its
+  conversation is compacted. Where its line says "on" and does not name
+  `SessionStart`, ask: "Do you want a checkpoint asked for after a long
+  conversation is compacted?" A yes runs the same command. Notices go to
+  this Mac, or to a session's own tab in cmux; with a Telegram chat
+  paired, one message can also go to the user's phone when nobody is at
+  the Mac, off until turned on. Which ones, and quiet hours, are the
+  status page's Settings › Notifications: say so, and change nothing
+  there.
+- Only if the assistant is Claude Code: "Claude Code deletes its session
+  transcripts after 30 days unless told otherwise. Recall copies each
+  session to plain text every night, but only one that is still there.
+  Do you want the transcripts kept for a year?" A yes means setting
+  `cleanupPeriodDays` to `365` in `~/.claude/settings.json`: say how,
+  never change the settings for them. Codex keeps its sessions; say
+  nothing about it.
+- Only if the cmux extra is here (`System/cmux/desk.py`) and
+  `System/desk.json` does not already set `agent`: which assistant a cmux
+  tab starts. The probe found the `codex` command and
+  not `claude`: run `python3 System/cmux/desk.py agent codex`, and say
+  so. `claude` and not `codex`: `python3 System/cmux/desk.py agent claude`.
+  Both: "Should a cmux tab start Claude Code or Codex?", then run it with
+  the answer. Neither: leave it. It writes `agent` in `System/desk.json`,
+  the same choice as Settings › Opening work in the Garrick App.
+- Unless `System/garrick-settings.json` already says: "Tell me when a new
+  Garrick is out? It asks GitHub once a day and sends nothing about your
+  workspace." Ask it once. A yes or a no is written as the `update`
+  skill's *Tell me when a new Garrick is out* says, `true` or `false`,
+  so the question is not asked again.
+
 ## The extras offer
 
-At the end of "Set up Garrick", once, and on "what extras are there", "add
-an extra" or "set up <an extra>". Each extra says in its own manifest what
+At the end of *What else can Garrick do*, once, and on "what extras are
+there", "add an extra" or "set up <an extra>". Each extra says in its own manifest what
 it needs, how long it takes, what it costs and what it sends.
 
 1. **Read them.** Run `python3 System/tools/extra_manifest.py list
@@ -221,7 +236,7 @@ it needs, how long it takes, what it costs and what it sends.
 
 ## "Set up notifications"
 
-Ask the notification question from step 3 of *Set up Garrick*, alone, and
+Ask the notification question of *What else can Garrick do*, alone, and
 act on the answer as it says. Then say where the rest is chosen: the status
 page's Settings › Notifications, in the Mac app or Obsidian. Without the
 status page, notices go to this Mac, and never to a phone, until

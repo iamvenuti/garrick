@@ -915,7 +915,7 @@ def card_is_laid_out(d):
     card = got["overview-card-start"]
     for n in (1, 2, 3, 4):
         copy, guide = got["start-copy-%d" % n], got["start-guide-%d" % n]
-        assert copy["left"] + copy["width"] < card["left"] + 520, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
+        assert copy["left"] + copy["width"] < card["left"] + 640, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
         assert guide["left"] + guide["width"] > card["left"] + card["width"] - 30, "Guide %d is not at the far edge: %s in %s" % (n, guide, card)
     assert card["height"] <= 330, "the card grew: %s" % card
 

@@ -15,6 +15,9 @@ import tempfile
 import sys
 import unittest
 from pathlib import Path
+import os
+
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 sys.dont_write_bytecode = True
 

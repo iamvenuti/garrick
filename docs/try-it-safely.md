@@ -37,7 +37,7 @@ GARRICK_NO_OUTSIDE=1 python3 install.py
 
 An update turns the parts on again unless you set `GARRICK_NO_OUTSIDE=1` for the update too, or set the line from the table to `false`.
 
-The install does not build the Garrick App. Setup offers to build it, or you can ask your assistant later. Building it puts `Garrick.app` in your Applications folder and switches on its entry in Finder's right-click menu (`"finder": false` keeps that off). Add-ons you turn on later, such as scheduled jobs or the read guard, each say what they change on their own page.
+The install does not build the Garrick app. Setup offers to build it, or you can ask your assistant later. Building it puts `Garrick.app` in your Applications folder and switches on its entry in Finder's right-click menu (`"finder": false` keeps that off). Add-ons you turn on later, such as scheduled jobs or the read guard, each say what they change on their own page.
 
 <a id="your-existing-setup-is-untouched"></a>
 

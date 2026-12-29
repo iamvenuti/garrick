@@ -53,8 +53,11 @@ writes the allow rules for Garrick's own commands, and
 `System/garrick-settings.json`, which records which of those rules are
 Garrick's. The update adds the rules it now writes and takes out those it no
 longer writes, and leaves every other entry alone, the ones you added and the
-ones of Garrick's you deleted among them. A workspace that declined the
-question at install has nothing recorded, so neither file is touched.
+ones of Garrick's you deleted among them. It adds a rule only where the
+record is whole and every rule in it is still allowed: with one missing, or a
+record that was changed, it adds none and says how to (#1041). A workspace
+that declined the question at install has nothing recorded, so neither file is
+touched.
 
 The extras a workspace has installed are updated with the rest: the status
 page in `System/status`, the scheduled jobs in `System/jobs`, and desk in
@@ -241,6 +244,10 @@ def extras_shipped(names):
         for src, dest, skip in places:
             if (REPO / src).is_dir():
                 _tree(REPO / src, dest, out, skip=skip)
+        for src, dest in install.BESIDE.get(name, ()):
+            source = REPO / src
+            if source.is_file():
+                out[dest] = (source.read_bytes(), source.stat().st_mode & 0o777)
     return out
 
 
@@ -254,6 +261,39 @@ def extra_place(path):
                 if rest.split("/", 1)[0] not in skip:
                     return dest + "/" + rest
     return None
+
+
+# The tools every release that wrote allow rules has allowed (v0.25.0 on). A record without one of
+# them was changed by hand.
+ALWAYS_ALLOWED = ("System/tools/check.py", "System/tools/probe.py", "System/tools/scaffold.py",
+                  "System/tools/wiki_lint.py", "System/tools/drift.py", "System/skills/intake/intake.py",
+                  "System/skills/meetings/ingest.py", "System/skills/todo/todo.py")
+
+
+# The rules an update did not add and has said so about, in System/garrick-settings.json: a later update
+# says nothing about them again, and speaks again when a release brings rules that are not among them.
+TOLD = "allow-rules-told"
+
+
+def no_yes(held, allow):
+    """Why this workspace does not show its owner's yes, or "" when it does: the record, as the
+    last install or update wrote it, is whole, and every rule in it is still in the assistant's
+    settings. Anything else is doubt, and in doubt no rule is added (#1041)."""
+    record = held.get(install.lib().ALLOWED_COMMANDS)
+    if not isinstance(record, list) or not all(isinstance(r, str) for r in record):
+        return "the record of Garrick's rules was changed"
+    if any("Bash(python3 %s:*)" % tool not in record for tool in ALWAYS_ALLOWED):
+        return "the record of Garrick's rules was changed"
+    git_words = {}
+    for rule in record:
+        m = re.match(r"^Bash\(git -C (.+) (\w+):\*\)$", rule)
+        if m:
+            git_words.setdefault(m.group(1), set()).add(m.group(2))
+    if any(words != set(install.ALLOWED_GIT) for words in git_words.values()):
+        return "the record of Garrick's rules was changed"
+    if any(r not in allow for r in record):
+        return "a rule Garrick wrote before is not there, which may be you taking it back"
+    return ""
 
 
 def allowlist(root, zones):
@@ -274,24 +314,46 @@ def allowlist(root, zones):
     lib = install.lib()
     recorded = lib.allowed_commands(root)
     settings_file = root.joinpath(*lib.CLAUDE_SETTINGS)
-    if not recorded or not settings_file.is_file():
+    record_file = root.joinpath(*lib.SETTINGS)
+    if not settings_file.is_file() or not record_file.is_file():
         return None
     try:
+        ours = install.read_json_file(record_file, "/".join(lib.SETTINGS))
+        if lib.ALLOWED_COMMANDS not in ours:
+            return None                             # declined at install, or older than the question
         settings = install.read_json_file(settings_file, install.CLAUDE_SETTINGS)
-        ours = install.read_json_file(root.joinpath(*lib.SETTINGS), "/".join(lib.SETTINGS))
     except install.InstallError as exc:
         return {"files": {}, "add": [], "remove": [], "record": False, "problem": str(exc)}
-    allow = settings.get("permissions", {}).get("allow")
+    perms = settings.get("permissions")
+    allow = perms.get("allow") if isinstance(perms, dict) else None
     if not isinstance(allow, list):
         return None
     writes = install.claude_allow_rules(zones)
     gone = [rule for rule in recorded if rule not in writes and rule in allow]
     added = [rule for rule in writes if rule not in recorded and rule not in allow]
+    held, keep, tell = "", writes, False
+    before = ours.get(TOLD)
+    told = [r for r in before if isinstance(r, str)] if isinstance(before, list) else []
+    if added:
+        held = no_yes(ours, allow)
+        if held:                                    # nothing added, and the record stays what Garrick wrote
+            tell = any(rule not in told for rule in added)     # said once for each release's new rules
+            told += [rule for rule in added if rule not in told]
+            added, keep = [], [rule for rule in recorded if rule not in gone]
     settings["permissions"]["allow"] = [rule for rule in allow if rule not in gone] + added
-    ours[lib.ALLOWED_COMMANDS] = writes      # the order a zone was named in is not a change
+    if not (held and not isinstance(ours[lib.ALLOWED_COMMANDS], list)):
+        ours[lib.ALLOWED_COMMANDS] = keep           # the order a zone was named in is not a change
+    if held and told:
+        ours[TOLD] = told
+    elif not held:
+        ours.pop(TOLD, None)
     files = {install.CLAUDE_SETTINGS: ((json.dumps(settings, indent=2) + "\n").encode("utf-8"), 0o644),
              "/".join(lib.SETTINGS): ((json.dumps(ours, indent=2) + "\n").encode("utf-8"), 0o644)}
-    return {"files": files, "add": added, "remove": gone, "record": sorted(recorded) != sorted(writes), "problem": ""}
+    out = {"files": files, "add": added, "remove": gone,
+           "record": sorted(recorded) != sorted(keep) or ours.get(TOLD) != before, "problem": ""}
+    if tell:
+        out["held"] = held
+    return out
 
 
 def zones_of(root, stamp):
@@ -585,12 +647,19 @@ def say_commit(v):
     return "%s of %s" % (commit, v["date"]) if v.get("date") else commit
 
 
+ALLOW_HOW = "python3 install.py --allowlist <your workspace>, from the newer Garrick."
+
+
 def say_allowlist(allow, applied=None):
     """What the allow rules the installer wrote need, or what was done to them."""
     if not allow:
         return []
     if allow.get("problem"):
         return ["%s is left as it is: %s" % (install.CLAUDE_SETTINGS, allow["problem"])]
+    if allow.get("held"):
+        rest = say_allowlist({k: v for k, v in allow.items() if k != "held"}, applied)
+        return rest + ["No allow rule was added to %s: %s. To allow Garrick's commands, run: %s" % (
+            install.CLAUDE_SETTINGS, allow["held"], ALLOW_HOW)]
     counts = [n for n in ("%d added" % len(allow["add"]) if allow["add"] else "",
                           "%d taken out" % len(allow["remove"]) if allow["remove"] else "") if n]
     when = "" if applied else ", with --apply"
@@ -908,7 +977,7 @@ def git_bytes(repo, *args):
 # Never merged by the update: what the wall check and the guards run or read, and remote access, which says what leaves this computer. The guards
 # load recall.py and intake.py, garrick_lib.py loads work.py and view.py, and those load most of the rest, so the rule is every Python file, and
 # not a list that a new file could be missing from. tests/test_update.py follows the guards' and check.py's own imports and holds it to them.
-NEVER_MERGED = ("System/remote/", "System/jobs/headless-settings.json")
+NEVER_MERGED = ("System/remote/", "System/jobs/headless-settings.json", "System/status/headless-settings.json")
 
 
 def never_merged(path):
@@ -1288,6 +1357,8 @@ def apply(root, p, only=None, today=None):
     # date, in the user's own settings file, which it never replaces as a whole.
     allow = p.get("allowlist") or {}
     allowed = {"add": [], "remove": [], "record": False}
+    if picked is None and allow.get("held"):
+        allowed["held"] = allow["held"]
     if picked is None and allow.get("problem"):
         allowed["problem"] = allow["problem"]
     if picked is None and (allow.get("add") or allow.get("remove") or allow.get("record")):
@@ -1779,6 +1850,9 @@ def short_report(p, result, only=None):
         need("%s of Garrick's instruction files %s text of yours: say \u201csplit my rules\u201d to your assistant." % (n, "has" if n == 1 else "have"))
     if (result.get("allowlist") or {}).get("problem"):
         need("Your assistant's settings file cannot be read, so Garrick left it as it is. Ask your assistant to mend it.")
+    elif (result.get("allowlist") or {}).get("held"):
+        need("Your assistant may still ask before it runs some of Garrick's commands: no rule for them was added. "
+             "Ask your assistant how to allow them.")
     needs += asked(result.get("then") or [])
     n = len(p.get("renames") or [])
     if n:

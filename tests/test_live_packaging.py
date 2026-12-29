@@ -18,6 +18,9 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import update  # noqa: E402
+import os
+
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 spec = importlib.util.spec_from_file_location("garrick_install_for_live", str(REPO / "install.py"))
 install = importlib.util.module_from_spec(spec)

@@ -58,13 +58,13 @@ PREFIX = "guide-"
 # docs/extras/index.md, in the order it links them.
 USE, ADVANCED = "Use Garrick", "Advanced"
 MAP, ADDONS, HOW = "map.md", "Set up and add-ons", "The map"
-PARTS = ((USE, (("Start here", ("using-the-app", "use/arranged", "first-session")),
+PARTS = ((USE, (("Start here", ("why-garrick", "using-the-app", "use/arranged", "first-session")),
                 ("Everyday work", ("everyday/open-and-wrap", "everyday/actions", "everyday/calls-and-mail", "everyday/find", "everyday/correct")),
                 ("The app, screen by screen", ("use/overview", "use/todo", "use/context", "use/status", "use/ask", "use/explore", "use/settings", "use/menu-bar")),
                 ("Your workspace", ("use/words", "use/walls", "use/update", "use/when-wrong")))),
          # The groups of *Advanced* are the parts of the picture on the map page (*Where you work* is its app, terminal and harness boxes): each is a heading there.
          (ADVANCED, ((HOW, ("map", "architecture")),
-                     ("The Garrick App", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar",
+                     ("The Garrick app", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar",
                                           "when-something-fails", "app/setup")),
                      ("Where you work", ("harnesses", "extras/cmux", "extras/obsidian", "extras/toolkit")),
                      ("Agent framework", ("commands", "enforced", "read-guard")),
@@ -73,11 +73,11 @@ PARTS = ((USE, (("Start here", ("using-the-app", "use/arranged", "first-session"
                      ("Inbox", ("extras/ways-in", "extras/meeting-recorder")),
                      ("Scheduled jobs", ("extras/scheduled-jobs",)),
                      ("Remote access", ("extras/remote-access", "extras/telegram", "extras/channels", "extras/phone-access", "machines")),
-                     (ADDONS, ("first-steps", "terminal-setup", "guided-session", "first-session-in-detail", "example", "try-it-safely", "updating", "extras/index")))))
+                     (ADDONS, ("other-ways", "first-steps", "terminal-setup", "guided-session", "first-session-in-detail", "example", "try-it-safely", "updating", "extras/index")))))
 # Where each part stands in docs/architecture/solution.png, as (left, top, width, height) on a picture of MAP_SIZE. The links over the picture
 # and the small map at the top of each page of *Advanced* are both drawn from this.
 MAP_SIZE = (2296, 1606)
-MAP_BOXES = {"The Garrick App": ((676, 160, 438, 144),),
+MAP_BOXES = {"The Garrick app": ((676, 160, 438, 144),),
              "Where you work": ((109, 160, 445, 144), (1237, 160, 410, 144), (109, 1267, 1763, 130)),
              "Agent framework": ((143, 413, 342, 732),),
              "Garrick runtime": ((533, 413, 642, 253),),

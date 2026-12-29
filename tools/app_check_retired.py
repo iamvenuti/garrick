@@ -125,7 +125,10 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = ["sessions: an action that waits is drawn whole in Ask",      # work-01120 (#1018)
+ADDED = ["ask with no assistant holds no key until one is installed",      # 0.113.0 (#1042)
+         "ask with its files or its deny list gone says why",      # 0.113.0 (#1042)
+         "ask switched off stays off",      # 0.113.0 (#1042)
+         "sessions: an action that waits is drawn whole in Ask",      # work-01120 (#1018)
          "sessions: a no at the Mac reaches the hold through page_action.py",      # work-01120 (#1018)
          "sessions: the card has the switch for work",      # work-01120 (#1018)
          "D1: an old sign of the home server is one row until a new one comes",      # daily-01110 (#931)

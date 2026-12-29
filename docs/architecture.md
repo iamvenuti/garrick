@@ -2,7 +2,7 @@
 
 Garrick is a shell around Claude Code or Codex: you work through it, and the agent does the work underneath, in its desktop app or a terminal. It has four layers, and [the diagram page](architecture/overview.html) draws them ([as an image](architecture/overview.png)):
 
-1. **Navigate and control: the Garrick App.** The control panel over your zones, projects and threads. It is not where the work happens.
+1. **Navigate and control: the Garrick app.** The control panel over your zones, projects and threads. It is not where the work happens.
 2. **Where you work: the Claude or Codex desktop app, or cmux.** Alternatives: you use one or the other, on the same files.
 3. **The record: Knowledge, Meetings and the threads.** Plain files you own. Mail, files and recordings are filed into it.
 4. **Underneath: Claude or Codex as the model**, reading **the rules** first, with **the commit check** beside it.
@@ -15,9 +15,9 @@ The words on this page are defined in [Concepts](concepts.md). [How Garrick keep
 
 ## Navigate and control
 
-**The Garrick App** is the control panel over your zones, projects and threads: where each stands, what is due, and what is waiting on you. It is not where the work happens. It opens a piece of work in the app you work in, and the work is done there.
+**The Garrick app** is the control panel over your zones, projects and threads: where each stands, what is due, and what is waiting on you. It is not where the work happens. It opens a piece of work in the app you work in, and the work is done there.
 
-The Garrick App opens on your work, most recent first, each piece with its next action. *Claude* and *Codex* each open a new session in the desktop app, in the folder of that piece of work, with the request to open it typed in and not sent: you press Enter.
+The Garrick app opens on your work, most recent first, each piece with its next action. *Claude* and *Codex* each open a new session in the desktop app, in the folder of that piece of work, with the request to open it typed in and not sent: you press Enter.
 
 Below that is **the full page**, in tabs, fewer when a tab has nothing to show:
 
@@ -27,13 +27,13 @@ Below that is **the full page**, in tabs, fewer when a tab has nothing to show:
 - **Context**: one card of what needs you, a line for each zone or wiki that holds something. Each line opens a queue where the questions your wikis and Nurture raise are answered one at a time.
 - **Guide**: these pages, as the release the workspace runs shipped them, in `System/garrick-docs/`.
 
-The Garrick App is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick App](app/overview.md).
+The Garrick app is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick app](app/overview.md).
 
-The layers below do not depend on it. Without the Garrick App, the same work is done by asking the assistant: "what's open", "park X", "process the inbox".
+The layers below do not depend on it. Without the Garrick app, the same work is done by asking the assistant: "what's open", "park X", "process the inbox".
 
 #### The Garrick App's actions
 
-For people who change Garrick's code, this text is in [The Garrick App's actions](decisions/internals/architecture.md#the-garrick-apps-actions).
+For people who change Garrick's code, this text is in [The Garrick app's actions](decisions/internals/architecture.md#the-garrick-apps-actions).
 
 #### The view model
 
@@ -55,8 +55,8 @@ For people who change Garrick's code, this text is in [What the App counts](deci
 
 The work happens in your assistant's own app, on the same files whichever you choose:
 
-- **The Claude or Codex desktop app.** Claude's desktop app, in its Code tab, is where the Garrick App's *Claude* opens a new session, through the app's own link, and where *Ask something* opens, through the Claude Code command-line tool. Codex works in its own desktop app: the full page's *Codex* opens a new session there with "open Pricing" typed in, through its link. See [Desktop first steps](first-steps.md).
-- **cmux**, a Mac terminal with one tab per thread. Its extra adds the `desk` skill: "open X" opens or brings forward that thread's tab, "close X" wraps it and closes the tab. The Garrick App's *Open in cmux* goes through the same desk. See [cmux](extras/cmux.md).
+- **The Claude or Codex desktop app.** Claude's desktop app, in its Code tab, is where the Garrick app's *Claude* opens a new session, through the app's own link, and where *Ask something* opens, through the Claude Code command-line tool. Codex works in its own desktop app: the full page's *Codex* opens a new session there with "open Pricing" typed in, through its link. See [Desktop first steps](first-steps.md).
+- **cmux**, a Mac terminal with one tab per thread. Its extra adds the `desk` skill: "open X" opens or brings forward that thread's tab, "close X" wraps it and closes the tab. The Garrick app's *Open in cmux* goes through the same desk. See [cmux](extras/cmux.md).
 
 A terminal on its own works too, with Claude Code or Codex CLI: see [Terminal setup](terminal-setup.md). Wherever you work, you name a thread and the assistant reads its resume point, as [A working day](#a-working-day) follows below. Two extras sit here: **the Garrick band**, a Claude Code mod that shows the current thread, its status and how full the context is above the prompt, with buttons to wrap and clear ([the Garrick band](../extras/mods/README.md)), and **phone access**, through the assistants' own remote features ([Phone access](extras/phone-access.md)).
 
@@ -68,7 +68,7 @@ Behind the home, Garrick holds three things in one place: what you're working on
 
 - **The threads**, in **zones**: `Zones/<Zone>/`, one repository each. A zone holds its **projects**, each project its **work threads**, and each thread one note with its **Resume here** block: what is done, the next action and what was only in your head. The zone's `Todo.md` is its list of open actions, and its `Inbox/` is where mail and files wait to be sorted.
 - **Meetings** and **Knowledge**, the two wikis, in `Wikis/`, one repository between them. **Meetings** holds every conversation from every zone, each page with its zone and parties. **Knowledge** holds published material you read, with no parties. Each keeps the record as it arrived in `raw/` and its pages in `wiki/`; old pages fade into `dormant/` and `archive/` folders beside them, still findable.
-- **`System/`**, in the workspace root's own repository: the rules, `context.md`, the skills, the tools, the templates and Garrick's docs. `System/generated/` holds pages a tool rebuilds, the Garrick App's among them, and is never committed.
+- **`System/`**, in the workspace root's own repository: the rules, `context.md`, the skills, the tools, the templates and Garrick's docs. `System/generated/` holds pages a tool rebuilds, the Garrick app's among them, and is never committed.
 
 The root's `.gitignore` leaves `Zones/` and `Wikis/` out, so each repository has one history and a commit never spans two of them.
 
@@ -124,12 +124,12 @@ The cmux extra adds a tenth, `desk`, under [Where you work](#where-you-work).
 - `check.py` tests the workspace against every rule a machine can check. Run by hand it reports; run by the pre-commit hook as `--staged --walls-only` it refuses. See [The check](commands.md#the-check).
 - `scaffold.py` makes zones, parties, projects and threads, and parks, wakes, renames and deletes them. It checks a name and a party before it writes anything. See [Your first project](commands.md#your-first-project).
 - `garrick_lib.py` is what the other tools share: reading frontmatter and `context.md`, the naming and tag rules, and writing the wall hook into a repository.
-- `view.py` builds the view model, the one document the Garrick App draws: your pieces of work, what each may do, and the queues that wait. It reads and never writes. `view_settings.py`, loaded through it, does the same for Settings, `view_jobs.py` for the scheduled jobs, `view_app.py` for the App's own files under `System/` and the check's kept result, and `view_menu.py` for the menu's rows and its Status warning, as `view_todo.py` does for the Todo tab.
-- `usage.py` prints what the Garrick App is used for: card opens, wraps started from the App and Ask actions, from records that already exist. It names each source and what it cannot see. It reads and never writes.
-- `operations.py` declares every action the Garrick App can ask for, in one table, `DECLARED`, and keeps a durable record of six of them.
+- `view.py` builds the view model, the one document the Garrick app draws: your pieces of work, what each may do, and the queues that wait. It reads and never writes. `view_settings.py`, loaded through it, does the same for Settings, `view_jobs.py` for the scheduled jobs, `view_app.py` for the App's own files under `System/` and the check's kept result, and `view_menu.py` for the menu's rows and its Status warning, as `view_todo.py` does for the Todo tab.
+- `usage.py` prints what the Garrick app is used for: card opens, wraps started from the App and Ask actions, from records that already exist. It names each source and what it cannot see. It reads and never writes.
+- `operations.py` declares every action the Garrick app can ask for, in one table, `DECLARED`, and keeps a durable record of six of them.
 - `install.py`, in the repository and not in the workspace, makes a workspace. `install.py --update` runs `update.py` beside it, which brings a workspace up to that Garrick.
 - `release.py` asks GitHub whether a newer Garrick is out and runs the update from it, only when asked or switched on.
-- `notifications.py` is the one way Garrick tells you something: every notice goes through it, to this Mac, or to a session's own tab in cmux, as the Garrick App's Settings › Notifications says. It installs the hooks that let a Claude Code or Codex session say it needs you or has finished. It never reaches the network.
+- `notifications.py` is the one way Garrick tells you something: every notice goes through it, to this Mac, or to a session's own tab in cmux, as the Garrick app's Settings › Notifications says. It installs the hooks that let a Claude Code or Codex session say it needs you or has finished. It never reaches the network.
 - `correct.py` stops a wrong value everywhere: it lists every live copy, in memory, `System/context.md`, hubs, thread notes, `Todo.md` and the wikis, and on a yes fixes them all, one commit per repository, marking a page whose raw record holds the old value as corrected, or as superseded where its own text could not be fixed. See [Correcting a value](commands.md#correcting-a-value).
 - `briefing.py` gathers what changed in a zone's threads over a period, and decides nothing; `next_up.py` ranks one thing worth doing next, by six fixed rules, for the threads skill.
 - `discover.py` proposes the pieces of work in a folder you keep, from names and dates alone, and `extract.py` takes the text out of their Word, PowerPoint and Excel files; neither writes in that folder. `example.py` puts the worked example away and brings it back.
@@ -146,11 +146,11 @@ The cmux extra adds a tenth, `desk`, under [Where you work](#where-you-work).
 
 ## The extras
 
-**The extras** are optional, in the repository's `extras/`, and core Garrick never depends on any of them. The installer puts in one, the Garrick App's, because a new workspace opens on it; the rest you add when they solve a problem you have. See [Extras](extras/index.md).
+**The extras** are optional, in the repository's `extras/`, and core Garrick never depends on any of them. The installer puts in one, the Garrick app's, because a new workspace opens on it; the rest you add when they solve a problem you have. See [Extras](extras/index.md).
 
 | Extra | Layer |
 |---|---|
-| [The Garrick App](app/overview.md), with its Mac app | Navigate and control |
+| [The Garrick app](app/overview.md), with its Mac app | Navigate and control |
 | [cmux](extras/cmux.md) and its `desk` skill, [the Garrick band](../extras/mods/README.md), [phone access](extras/phone-access.md) | Where you work |
 | [Obsidian](extras/obsidian.md), to browse the record as a linked vault; [ways in](extras/ways-in.md) and [a meeting recorder](extras/meeting-recorder.md), to feed it | The record |
 | [Scheduled jobs](extras/scheduled-jobs.md), which run the check, a script or an assistant on a schedule under a deny profile and spend caps; [the zone guard](../extras/hooks/README.md) | Underneath |
@@ -163,7 +163,7 @@ The cmux extra adds a tenth, `desk`, under [Where you work](#where-you-work).
 
 ### A working day
 
-You press Continue on the Garrick App's home, or open a session in your app or terminal and say "open Acme pricing". The assistant reads the thread's Resume here block and answers in two sentences: where it stands, and the next action. You work, and what the session writes is committed in the zone's repository, where the wall check runs on every commit. If something cuts in, or at the end, "wrap it" (or "I'm being interrupted") asks nothing and rewrites the Resume here block so it describes now, adds a dated entry below it, puts open actions in the zone's `Todo.md` and commits. "Close for the day" does that for every thread touched today. The next session, in either assistant, starts from that block.
+You press Continue on the Garrick app's home, or open a session in your app or terminal and say "open Acme pricing". The assistant reads the thread's Resume here block and answers in two sentences: where it stands, and the next action. You work, and what the session writes is committed in the zone's repository, where the wall check runs on every commit. If something cuts in, or at the end, "wrap it" (or "I'm being interrupted") asks nothing and rewrites the Resume here block so it describes now, adds a dated entry below it, puts open actions in the zone's `Todo.md` and commits. "Close for the day" does that for every thread touched today. The next session, in either assistant, starts from that block.
 
 ### The walls
 

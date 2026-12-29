@@ -8,7 +8,7 @@ It keeps three things for you:
 - **What you owe.** Your open actions are in a list, with their dates.
 - **What was said.** Your calls and mail are filed, so you can ask about them later.
 
-You do the work itself with your assistant, Claude or Codex. The Garrick App shows you what to pick up, and opens it there.
+You do the work itself with your assistant, Claude or Codex. The Garrick app shows you what to pick up, and opens it there.
 
 ![The Overview: what waits for you at the top, and your work below it, each with its next step and a Resume button.](assets/status-overview.png)
 

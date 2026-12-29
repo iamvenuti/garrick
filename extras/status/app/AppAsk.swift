@@ -13,15 +13,24 @@ import WebKit
 extension StatusApp {
 	// Ask's background session (#261): kept while Ask is on, started again by ask.py if it
 	// died, and stopped once Ask is switched off in Settings. Read at each tick, so the switch needs no restart.
+	// What a tick calls: "keep" while Ask answers, "stop" once after it no longer does, else nothing at all.
+	func askTick() -> String? { askReady() ? "keep" : (askKept ? "stop" : nil) }
+
 	func askKeep() {
 		if checking { return }
-		if askOn() {
-			askKept = true
-			askCall(["keep"]) { _ in }
-		} else if askKept {
-			askKept = false
-			askCall(["stop"]) { _ in }
-		}
+		syncAskKey()                      // an assistant installed, or gone, since the last tick
+		guard let op = askTick() else { return }
+		askKept = op == "keep"
+		askCall([op]) { _ in }
+	}
+
+	// --drive's "askstate": what a tick would call, the key the app would hold, and why Ask is off.
+	func driveAsk(_ op: String, _ id: Any) -> Bool {
+		guard op == "askstate" else { return false }
+		let menu = NSMenuItem(title: "", action: #selector(showAsk(_:)), keyEquivalent: "")
+		driveSay(["id": id, "why": askCannot() ?? "", "on": askOn(), "tick": askTick() ?? "", "key": askReady() && askSpec() != nil,
+		          "menu": validateMenuItem(menu)])
+		return true
 	}
 
 	// The request goes to ask.py, which keeps a warm assistant session, checks

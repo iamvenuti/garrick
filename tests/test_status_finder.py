@@ -30,6 +30,8 @@ from urllib.parse import quote
 
 import app_source
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 sys.dont_write_bytecode = True
 
 REPO = Path(__file__).resolve().parent.parent

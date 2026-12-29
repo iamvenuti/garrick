@@ -95,10 +95,12 @@ TOUCH_MAP = {
     "extras/jobs/launchers/": ["test_job_launchers", "test_update_logins"],
     "extras/jobs/launchd/": ["test_job_launchers", "test_update", "test_update_logins"],
     "extras/jobs/notes_job.py": ["test_notes_process", "test_jobs"],
-    "extras/status/ask.py": ["test_ask", "test_failures_plain"],
+    "extras/status/ask.py": ["test_ask", "test_ask_default", "test_failures_plain"],
+    "extras/status/app/AppAskSupport.swift": ["test_ask_default", "test_failures_plain", "test_failure_words"],
     "extras/status/app/Garrick.swift": ["test_failures_plain", "test_failure_words"],
     "extras/status/channels.py": ["test_channels", "test_status", "test_page_action", "test_operations"],
-    "extras/status/engine.py": ["test_channels", "test_ask", "test_ask_agent"],
+    "extras/status/engine.py": ["test_channels", "test_ask", "test_ask_agent", "test_ask_default"],
+    "extras/jobs/headless-settings.json": ["test_ask_default", "test_jobs"],
     "extras/status/engine_guard.py": ["test_channels"],
     "extras/status/inbox_run.py": ["test_inbox_run", "test_page_action", "test_decisions"],
     "extras/status/inbox_guard.py": ["test_inbox_run"],
@@ -375,6 +377,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
     "test_make_app_sdk", "test_new_session", "test_nurture_mac", "test_page_action", "test_read_guard", "test_remote_app_agent",
@@ -385,6 +388,7 @@ MACOS_ONLY = {
 # A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
 # test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
 RUNS_ON_LINUX = {
+    "test_install_app",
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
     "test_first_steps", "test_jobs", "test_machine_checks", "test_needs_card_buttons", "test_notifications", "test_server_sign", "test_outside_home", "test_outside_parts",
@@ -562,6 +566,9 @@ for _key in ("extras/status/live.py", "install.py", "update.py"):
 for _key in ("extras/status/live.py", "extras/status/status_reads.py", "extras/status/status_rows.py", "template/System/tools/view.py",
              "template/System/tools/garrick_lib.py", "tests/live_case.py", "tests/test_live_waiting.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_less"]
+# live-01130 (D9, D10, #1047): what starts a build, and the pause after an expensive one.
+for _key in ("extras/status/live.py", "tests/live_case.py", "tests/test_live_quiet.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_quiet"]
 
 # client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
 for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",
@@ -688,6 +695,10 @@ TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/ap
 
 # 0.103.0 (core-01030, S1): where the public names are (#873). It adds a module to a run and maps no file by itself, so a file with
 # nothing else in TOUCH_MAP still runs the full suite.
+for _key in ("install.py", "update.py", "extras/jobs/agent.py"):     # #1042: Ask's own copy of the two files
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_ask_default"]
+for _key in ("install.py", "tests/test_install_app.py", "tools/app_check.py", "tools/app_seed_overview.py", "examples/"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_app"]      # #1044: the guard on every caller
 PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
                   "tests/public_surface.json")
 # app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.

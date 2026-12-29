@@ -81,11 +81,16 @@ NOT_STARTED_SAY = "The background assistant could not be started, so this goes t
 NO_LIBRARY_SAY = "The background assistant is not installed here (the jobs extra is missing), so this goes to a visible one."
 
 
+ASK_COPY = False    # set by ask.py, whose own copy of agent.py the engine may then load (#1042)
+
+
 def agent_lib():
     """agent.py of the jobs extra: beside this file's folder in a workspace (System/jobs/), or in a Garrick clone."""
     src = HERE.parent / "jobs" / "agent.py"
     if not src.is_file():
         src = HERE.parent.parent / "extras" / "jobs" / "agent.py"
+    if not src.is_file() and ASK_COPY:      # ask.py alone: the Telegram channel and the inbox run still need the jobs extra
+        src = HERE / "agent.py"
     if not src.is_file():       # no jobs extra and no clone (#880): the caller says so in a sentence, nothing half-loaded is kept
         raise FileNotFoundError("no assistant library: %s" % src)
     key = "garrick_engine_agent_%x" % abs(hash(str(src)))

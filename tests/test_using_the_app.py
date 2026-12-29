@@ -30,7 +30,10 @@ def load_guide():
 
 
 GUIDE = load_guide()
+# Why Garrick is the approved positioning text, word for word, so the limits on length are not its to meet (#1045).
+APPROVED = "why-garrick.md"
 USE = [name + ".md" for part, groups in GUIDE.PARTS if part == GUIDE.USE for _, names in groups for name in names]
+USE.remove(APPROVED)
 
 
 def text_of(page):
@@ -46,6 +49,20 @@ def seen(page):
 
 def words(text):
     return len(re.findall(r"[A-Za-z0-9'’]+", text))
+
+
+class TheWhyPage(unittest.TestCase):
+    def test_it_is_first_in_the_guide_and_says_what_the_readme_says(self):
+        first = next(names for part, groups in GUIDE.PARTS if part == GUIDE.USE for _, names in groups)[0]
+        self.assertEqual(APPROVED, first + ".md")
+        page, readme = text_of(APPROVED), (REPO / "README.md").read_text(encoding="utf-8")
+        why = readme.split("\n## Why Garrick\n", 1)[1].split("\n![", 1)[0].strip()
+        self.assertIn(why, page)
+        headline = "**Leave any piece of work. Come back to the next action.**"
+        for text in (page, readme):
+            self.assertIn(headline, text)
+        self.assertIn("\n## What Garrick keeps for you\n", page)
+        self.assertIn("\n## What Garrick keeps for you\n", readme)
 
 
 class ThePagesForAPerson(unittest.TestCase):
@@ -99,9 +116,9 @@ class ThePagesForAPerson(unittest.TestCase):
             self.assertTrue((docs / "architecture" / "solution.png").is_file())        # the map's picture
             html = "".join(GUIDE.guide(docs))
             first = re.search(r'<article class="gd-page" id="([^"]+)"', html).group(1)
-            self.assertEqual(GUIDE.page_id("using-the-app.md"), first)
+            self.assertEqual(GUIDE.page_id(APPROVED), first)
             toc = re.findall(r'<li class="gd-it" data-p="([^"]+)"', html)
-            self.assertEqual([GUIDE.page_id(p) for p in USE], toc[:len(USE)])
+            self.assertEqual([GUIDE.page_id(p) for p in [APPROVED] + USE], toc[:len(USE) + 1])
         finally:
             box.close()
 

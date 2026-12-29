@@ -94,11 +94,11 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertEqual([], sorted({h for h in re.findall(r'href="#([^"]+)"', page) if h not in ids}))
 
     def test_the_contents_hold_every_page_once_and_no_pointer(self):
-        """The App's pages, one for each screen, are under *The Garrick App*; a page that only points to another has no line."""
+        """The App's pages, one for each screen, are under *The Garrick app*; a page that only points to another has no line."""
         docs = self.ws.joinpath(*self.gd.DOCS)
         pages = self.gd.doc_pages(docs)
         order = self.gd.contents(docs, pages)
-        self.assertEqual(["app/%s.md" % n for n in SCREENS], dict(order)["The Garrick App"][:len(SCREENS)])
+        self.assertEqual(["app/%s.md" % n for n in SCREENS], dict(order)["The Garrick app"][:len(SCREENS)])
         self.assertEqual(["use/%s.md" % n for n in SCREENS], dict(order)["The app, screen by screen"])
         listed = [p for _, names in order for p in names]
         self.assertEqual(len(listed), len(set(listed)))
@@ -133,7 +133,7 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertIn('<div class="gd-part"><h2>Use Garrick</h2>', use)
         self.assertNotIn("<details", use)
         use_pages, adv_pages = self.listed_in(use), self.listed_in(advanced)
-        self.assertEqual(["using-the-app", "use-arranged", "first-session"], use_pages[:3])
+        self.assertEqual(["why-garrick", "using-the-app", "use-arranged", "first-session"], use_pages[:4])
         for page in ["everyday-%s" % n for n in EVERYDAY] + ["use-%s" % n for n in SCREENS] + ["use-words", "use-walls", "use-update", "use-when-wrong"]:
             self.assertIn(page, use_pages)
         for page in ["app-%s" % n for n in SCREENS]:

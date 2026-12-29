@@ -48,7 +48,7 @@ The hook must be active in each zone. Git runs a repository's own hooks only whi
 
 ### One decision for every point
 
-Every point that enforces a wall asks the same three functions in `System/tools/garrick_lib.py`: `zone_of()` says which zone a file belongs to, `walled()` whether that zone is walled, and `may_flow()` whether material of one zone may go into another. The pre-commit check, Ask, Recall, the status page's actions, intake, Nurture and the scaffold tool all use them.
+Every point that enforces a wall asks the same three functions in `System/tools/garrick_lib.py`: `zone_of()` says which zone a file belongs to, `walled()` whether that zone is walled, and `may_flow()` whether material of one zone may go into another. The pre-commit check, Ask, Recall, the Garrick app's actions, intake, Nurture and the scaffold tool all use them.
 
 **The one rule.** Material of a walled zone goes only into that zone. Material of an open zone may go anywhere. A file's zone is its path: `Zones/<Zone>/...`. Nothing is derived from a hub, a thread or a sibling. A Meetings page carries one `zone:`; a page with none, or with two, belongs to no zone and flows nowhere.
 

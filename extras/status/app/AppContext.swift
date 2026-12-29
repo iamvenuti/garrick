@@ -1392,7 +1392,7 @@ final class NativeContext {
 			if driving && !CommandLine.arguments.contains("--worklive") { self.model.sent.append(["reread": "context"]); return }
 			self.app?.liveSend(["type": "reread", "documents": ["context"]])
 		}
-		model.boundedOK = { askOn() }
+		model.boundedOK = { askReady() }
 		model.checkNow = { [weak self] in
 			guard let self else { return false }
 			if driving && !self.driveRealCheck && !CommandLine.arguments.contains("--worklive") { self.model.sent.append(["duties": "check"]); return true }

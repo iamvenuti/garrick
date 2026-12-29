@@ -6,63 +6,41 @@
 
 **Leave any piece of work. Come back to the next action.**
 
-Garrick gives each piece of work a written state: where it stands, what comes next and who it's waiting on. You see them all on one list, correct what's wrong, and carry on in Claude or Codex.
+Garrick gives each piece of work a written state: where it stands, what comes next and who it's waiting on. It sits with the work's files, in folders on your Mac that are laid out the same way for every project. Carry on in Claude or Codex.
 
-Garrick is free and open source, for macOS. It runs on Claude Code or Codex, in their desktop apps or a terminal.
+Free and open source, for macOS, with Claude Code or Codex. **Your first step:** [install it on your Mac](docs/first-steps.md).
 
 ## Why Garrick
 
-Claude and Codex make it easy to have many pieces of work open at once. Each one moves a little, then waits, on someone else or on you. After a few days it's hard to say which one needs you, or what you were about to do in it.
+Work with an assistant scatters. A decision is in one chat, the file it led to is somewhere else, and two projects have nearly the same name. Each piece moves a little, then waits, on someone else or on you. After a few days it's hard to say which one needs you, or where its latest file is.
 
-If you work on one thing at a time, your assistant's own project memory is probably enough. Garrick is for people who keep several going:
+Garrick starts from the folders. Your projects are folders on your Mac, and whichever assistant opens one finds the same work in it. Claude Code and Codex can already open a folder. Garrick adds the layout, the written state and one list of everything you have open.
 
-- **Each piece of work has a written state.** Say “wrap it” when you stop. Your assistant writes down where the work stands, what comes next, who it's waiting on and what to keep in mind. It's a briefing, not a replay of the chat.
-- **You see them all before you open a chat.** The [Garrick app](docs/app/overview.md) lists every piece of work with its next action. Press *Resume* and a new session opens in Claude's or Codex's desktop app with the request typed in. You press Enter.
-- **You can correct it, and it's yours.** The state is a plain Markdown file on your Mac, and Claude and Codex can both read it. What the assistant reads still goes to its provider. Your own folders stay as they are, and updates keep your edits.
+- **Back to where you stopped.** Say "wrap it" when you stop. Your assistant writes down where the work stands, what comes next and who it's waiting on, in a note you can read and correct. The Garrick app lists every piece of work with its next action. Press *Resume* and a new session opens with the request typed in. You press Enter.
+- **Everything has a place.** A zone is a side of your life, such as Work. It holds projects, and a project holds its pieces of work, called threads. Sources and finished files go in the same places every time, and your assistant has rules for where to file things, so staying organised depends less on your own discipline.
+- **Files and chat, close together.** Right-click a project or a thread in Finder and open it in Claude or Codex. Going the other way, the app shows any piece of work in Finder, and so does a button above the prompt in Claude Code. File paths in Claude Code's replies are links, too.
+- **Claude or Codex.** Both read the same files and follow the same rules. You can stop in one and carry on in the other.
+- **From your phone.** Turn on remote access for the zones you choose, and you can go through their projects and threads, ask what comes next and save a note. Downloading files is a separate switch. Your Mac has to be awake and online.
 
-If you hold other people's confidences, you can also keep each client in a [walled zone](#what-garrick-keeps-for-you).
+If you work on one thing at a time, your assistant's own project is probably enough. If you hold other people's confidences, you can also keep each client in a [walled zone](#what-garrick-keeps-for-you).
 
-It asks something in return. You install it from Terminal, you wrap when you stop, and your assistant reads more at the start of each session. It's early, and built from one person's working week.
+It asks something in return. You install it from Terminal, you wrap when you stop, and your assistant reads more at the start of each session. What it reads goes to its provider. Garrick makes its own folder and leaves your existing ones as they are, so you bring in the files you want it to use. It's early, and built from one person's working week.
 
 ![The Overview in the Mac app, light, on the demo workspace. First, Waiting on you now, headed "Two things need you.": 3 late actions in Work, each on a line with the date it was due, and Open the list; then 5 items waiting in the inboxes, with Process the Inbox, Open the Work inbox and Open the Meetings inbox. Below it, Your work: six pieces of work, most recently touched first, each with its next step, when it was touched, its state, Waiting or Late, who it waits on, if anyone, its todo chip, Resume, Open and a wrench that opens its menu.](docs/assets/status-overview.png)
 
-## Who it's for
+## Try one piece of work
 
-People who already use Claude or Codex every day and run several lines of work at once: a few projects, partners and internal asks, put down and picked up all day.
+[Desktop first steps](docs/first-steps.md) takes you from an empty Mac to the Garrick app. Then say this to your assistant, with an invented supplier:
 
-At work, use the assistant and account your employer approves. Files stay on your disk, but content the assistant reads goes to its provider. Garrick does not control the provider's retention or training settings.
+> Help me prepare my next supplier call with Northwind Paper, for Acme.
 
-## Start small
-
-![Start small. Climb when you want to. Level 1, Organise: Claude or Codex in its desktop app, and the Garrick workspace and app, for one list of your work, a resume point for every piece of it, and walls around the zones you mark walled. Level 2, Feed it: mail, files and recorder transcripts in an inbox, so conversations and mail are filed when you ask. Level 3, Own the interface: Obsidian to browse and cmux for parallel sessions, so you work in the tools you choose, on the same files. Level 4, Work from anywhere: your assistant's remote features, or Garrick's remote access, so you can ask about your work from your phone. Add what you need.](docs/assets/adoption-ladder.png)
-
-1. **Organise:** [first steps](docs/first-steps.md), then [your first day](docs/first-session.md).
-2. **Feed it:** [ways in](docs/extras/ways-in.md) for mail and files, and [a meeting recorder](docs/extras/meeting-recorder.md).
-3. **Own the interface:** [terminal setup](docs/terminal-setup.md), [Obsidian](docs/extras/obsidian.md) and [cmux](docs/extras/cmux.md).
-4. **Work from anywhere:** [phone access](docs/extras/phone-access.md) through your assistant's own app, or Garrick's [remote access](docs/extras/remote-access.md).
-
-## Choose how you work
-
-Both routes use the same files, rules and skills. You can change routes later.
-
-| If you prefer… | Start here | What you need |
-|---|---|---|
-| A normal app window, with help setting up if wanted | [Desktop first steps](docs/first-steps.md), or a [guided session](docs/guided-session.md) | Claude's desktop app in its Code tab, or Codex in the ChatGPT desktop app. Terminal is used for installation; daily work happens in the app. |
-| A terminal and tools you choose yourself | [Terminal setup](docs/terminal-setup.md) | Claude Code or Codex CLI. A provider's desktop app is optional. Add Obsidian for browsing or cmux for several sessions when useful. |
-
-Already set up? [Your first day](docs/first-session.md) takes one conversation through filing, a brief and a saved next action. Start with one project; add the rest as you need it.
-
-[Phone access](docs/extras/phone-access.md) is optional for either route. For example, Codex remote voice on iPhone can answer from your Garrick workspace while your laptop is at home, awake and connected. That route needs the ChatGPT desktop host app even if you normally work in a terminal.
+[Your first day](docs/first-session.md) carries on from there: notes of the call, a brief, and a next action you find again tomorrow. [Other ways in](docs/other-ways.md) has the video, the terminal route, a demo workspace and how the files fit together.
 
 ## What Garrick keeps for you
 
 ### Your project knows your world, not just your files
 
-Add your meetings and what you read, and any piece of work can draw on them. Both start empty, so you can begin with your files alone.
-
-![Context is all you need. Articles and reports are ingested into Knowledge, a graph of what you read, linked by topic. Recordings and mail are ingested into Meetings, a graph of what was said, linked by who and what. Your files sit in a folder tree, what you're working on by subject: Work and Personal, projects inside, sources and deliverables inside a project. Your assistant draws on all three. Two graphs and a tree: what you read, what was said and what you're working on.](docs/assets/two-graphs-and-a-tree.png)
-
-Meetings keeps conversations and correspondence with their sources. Knowledge keeps published material you read. Claude Code and Codex can read the same record; their private chat history and app settings are separate.
+Add your meetings and what you read, and any piece of work can draw on them. Both start empty, so you can begin with your files alone. Meetings keeps conversations and correspondence with their sources. Knowledge keeps published material you read.
 
 ### The record stays usable
 
@@ -80,48 +58,15 @@ This is for advisors, account managers, people working with partners under NDA, 
 
 ### Ask from your phone
 
-You don't need to be at your desk to know where your work stands. Set up [phone access](docs/extras/phone-access.md) and ask from your phone, by voice where your assistant's app supports it. Your Mac has to be awake and online. Garrick's own [remote access](docs/extras/remote-access.md) limits what the phone may see, and is off until you turn it on.
+You don't need to be at your desk to know where your work stands. Ask from your phone, by voice where your assistant's app supports it. With Garrick's [remote access](docs/extras/remote-access.md) you can also go through your zones, projects and threads, and download files once you allow it. Your Mac has to be awake and online. [Phone access](docs/extras/phone-access.md) says what each route needs.
 
-At your desk, use your app's voice features or dictation. Garrick supplies the naming and reply conventions; the app supplies the microphone and voice connection.
+## Before you use it at work
 
-## Try the fictional workspace
-
-https://github.com/user-attachments/assets/e7733181-8aaf-4c77-b01e-c0c24707cf94
-
-*The walkthrough, 50 seconds, with [captions](docs/assets/garrick-launch-video.srt). The app is Garrick 0.102.0 on the demo workspace, whose people and companies are made up. The note and the assistant's session are drawn for the video.*
-
-On a Mac with git, Python 3.9+ and Claude Code or Codex ready:
-
-```sh
-git clone https://github.com/iamvenuti/garrick.git ~/garrick-source
-cd ~/garrick-source
-python3 examples/demo/build.py --target ~/Garrick-demo
-```
-
-That clone gives you `main`, the branch under development; [Desktop first steps](docs/first-steps.md) installs the newest release instead.
-
-Open `~/Garrick-demo` in your chosen app or terminal assistant and say “what's open”. The [first-session guide](docs/first-session-in-detail.md#try-the-wall-with-fictional-data) gives you a short wall demonstration. The demo builder writes only inside that target folder; your assistant keeps its own session data separately. [Try it safely](docs/try-it-safely.md) explains removal.
-
-When you want your own, run `python3 install.py` in `~/garrick-source`. It asks one question at a time and writes into a new folder, `~/Garrick` by default. The [command reference](docs/commands.md) documents each command.
-
-## How the files fit together
-
-A **zone** is a side of your life, such as Work or Personal, with its own folder and git history. A **project** holds one undertaking. A **thread** is a line of work inside it, with one resume note. Meetings and Knowledge hold the source material those projects can draw on under the rules.
-
-<details>
-<summary>See the workspace diagram and optional tools</summary>
-
-![Garrick as a shell around Claude Code or Codex, in four layers, coloured by who owns each box: Garrick, third-party tools, your content, or what comes in. On top, the Garrick App navigates your zones, projects and pieces of work, and opens a piece of work where you work: the Claude or Codex desktop app, or cmux with a terminal tab per piece of work. You work on the record, plain files you own: your pieces of work, each with its resume point, Meetings and Knowledge. Three sources feed it: what you're working on goes into your pieces of work, what was said into Meetings, and what you read into Knowledge, with documents, mail, transcripts and articles filed there for you. Underneath, Claude or Codex is the model doing the work across the whole record, and it reads the rules first. The rules and the walls apply to all of the record, and the commit check runs on every zone's commits.](docs/architecture/overview.png)
-
-Download the [diagram page](docs/architecture/overview.html) and open it in a browser for the same drawing, in dark mode too, with a note on each layer. cmux is optional. Meetings and Knowledge start empty, so you can bring only your files and add the other two later.
-
-</details>
+At work, use the assistant and account your employer approves. Files stay on your disk, but content the assistant reads goes to its provider. Garrick does not control the provider's retention or training settings.
 
 ## Core and extras
 
-Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The Garrick App is packaged as an extra, but every new workspace gets its files, and setup offers to build it.
-
-[Extras](docs/extras/index.md) include Obsidian, cmux, a meeting recorder, mail fetching, phone access, scheduled jobs and the Garrick App, which shows where every thread stands, in a Mac app. Add one when it solves a problem you have; none is required for the first session.
+Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The installer also makes the [Garrick app](docs/app/overview.md). [Extras](docs/extras/index.md) include Obsidian, cmux, a meeting recorder, mail fetching, phone access and scheduled jobs; none is required for the first session.
 
 ## Status and documentation
 

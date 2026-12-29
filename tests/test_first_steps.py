@@ -25,7 +25,7 @@ import guide  # noqa: E402
 import live  # noqa: E402
 
 SHARED = SharedInstall(install_example)
-NOTHING = {"project": False, "meeting": False, "wrapped": False, "resumed": False, "closed": False, "example": ""}
+NOTHING = {"project": False, "meeting": False, "briefed": False, "wrapped": False, "resumed": False, "closed": False, "example": ""}
 
 
 def setUpModule():
@@ -83,6 +83,31 @@ class EachStep(WorkspaceCase):
         self.scaffold()
         self.assertEqual(dict(NOTHING, project=True), self.steps(), "a note the template wrote is no resume point")
 
+    LINK = "[[Meetings/wiki/sources/261005 - Call with Acme|Call with Acme]]"
+
+    def test_a_brief_that_rests_on_a_filed_page_ticks_the_third(self):
+        note = self.scaffold()
+        project = note.parents[2]
+        saved = project / "Deliverables" / "261005 - Brief for the call.md"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text("A brief from nothing filed.\n", encoding="utf-8")
+        self.assertFalse(self.steps()["briefed"])
+        saved.write_text(self.LINK + "\n\nAsk for the quote.\n", encoding="utf-8")
+        self.assertTrue(self.steps()["briefed"])
+        saved.unlink()
+        note.write_text(note.read_text(encoding="utf-8") + "\nSee " + self.LINK + "\n", encoding="utf-8")
+        self.assertFalse(self.steps()["briefed"], "a note that cites a call is not yet a brief")
+        text = note.read_text(encoding="utf-8")
+        note.write_text(re.sub(r"(?m)^<Who asked.*>$", "Dana asked for the next call.", text), encoding="utf-8")
+        self.assertTrue(self.steps()["briefed"])
+
+    def test_the_worked_examples_brief_ticks_nothing(self):
+        self.example()
+        saved = self.ws / "Zones" / "Personal" / "Trade Show" / "Deliverables" / "261005 - Brief.md"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(self.LINK + "\n", encoding="utf-8")
+        self.assertFalse(self.steps()["briefed"])
+
     def test_a_meeting_page_ticks_the_second(self):
         self.meeting("Work")
         self.assertEqual(dict(NOTHING, meeting=True), self.steps())
@@ -128,7 +153,7 @@ class EachStep(WorkspaceCase):
     def test_the_worked_example_still_counts_for_nothing_beside_a_zone_that_cannot_be_read(self):
         self.example()
         self.closed_to_listing(self.ws / "Zones" / "Work")
-        self.assertEqual(dict(NOTHING, project=None, wrapped=None, example="Personal"), self.steps())
+        self.assertEqual(dict(NOTHING, project=None, briefed=None, wrapped=None, example="Personal"), self.steps())
 
     def test_a_meetings_folder_that_cannot_be_listed_is_unknown(self):
         self.meeting("Work")
@@ -237,15 +262,16 @@ class TheWords(unittest.TestCase):
     def setUp(self):
         swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
         self.steps = re.findall(r'FirstStep\(title: "([^"]+)", say: (nil|"[^"]*"), line: "([^"]*)",\s*guide: "([^"]+)"\)', swift)
-        self.assertEqual(4, len(self.steps), "the card lists four steps")
+        self.assertEqual(5, len(self.steps), "the card lists five steps")
+        self.notes = "".join(re.findall(r'"([^"]*)"', swift.split("let firstNotes = ", 1)[1].split("\n\n", 1)[0].split("\nfinal class", 1)[0]))
         self.page = (ROOT / "docs" / "first-session.md").read_text(encoding="utf-8")
         self.detail = (ROOT / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
 
-    def test_the_guide_gives_the_same_four_steps_in_the_same_words(self):
-        self.assertIn("\n## The four steps\n", self.detail)
-        section = self.detail.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0]
+    def test_the_guide_gives_the_same_five_steps_in_the_same_words(self):
+        self.assertIn("\n## The five steps\n", self.detail)
+        section = self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0]
         items = re.findall(r"^\d\. (.+)$", section, re.M)
-        self.assertEqual(4, len(items))
+        self.assertEqual(5, len(items))
         for (title, say, line, _), item in zip(self.steps, items):
             self.assertIn("**%s.**" % title, item)
             if say == "nil":
@@ -257,9 +283,19 @@ class TheWords(unittest.TestCase):
         swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
         said = "Say these to your assistant."
         self.assertIn('Text("%s")' % said, swift)
-        self.assertIn(said, self.detail.split("\n## The four steps\n", 1)[1].split("\n## ", 1)[0])
-        self.assertEqual(["Ask for something you need", "Give Garrick one conversation", "Save where you stand", "Come back to it"], [s[0] for s in self.steps])
-        self.assertEqual(("with your notes", "Press Resume on the row of the work you saved."), (self.steps[1][2], self.steps[3][2]))
+        self.assertIn(said, self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0])
+        self.assertEqual(["Say what you need to prepare", "Give it one conversation", "Get a brief from it", "Save where you stand", "Come back to it"],
+                         [s[0] for s in self.steps])
+        self.assertEqual(("with your notes, or the sample ones: Copy takes them too", "Press Resume on the row of the work you saved."),
+                         (self.steps[1][2], self.steps[4][2]))
+
+    def test_the_first_day_page_says_the_cards_words_and_holds_its_sample_notes(self):
+        for _, say, _, _ in self.steps:
+            if say != "nil":
+                said = say.strip('"')
+                self.assertIn(said[0].upper() + said[1:], self.page)
+        self.assertIn("Northwind Paper", self.notes)
+        self.assertIn("\n> %s\n" % self.notes, self.page)
 
     def test_each_step_links_to_a_heading_the_guide_has(self):
         heads = {guide.page_id("first-session.md", guide.slug(h)) for h in re.findall(r"^## (.+)$", self.page, re.M)}

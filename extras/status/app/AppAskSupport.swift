@@ -16,6 +16,53 @@ func askOn() -> Bool {
 	return saved["ask"] as? Bool != false
 }
 
+// The entries agent.py's deny list must hold (its CORE_DENY; a test holds the two alike): Ask calls nothing without them.
+let askCoreDeny = [
+	"mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__reply", "mcp__claude_ai_Gmail__forward",
+	"mcp__claude_ai_Gmail__trash_message", "mcp__claude_ai_Gmail__trash_thread",
+	"mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Google_Calendar__delete_event",
+	"mcp__claude_ai_Google_Drive__share_file", "mcp__claude_ai_Google_Drive__trash_file",
+	"mcp__claude_ai_Notion__notion-update-page", "mcp__claude_ai_Notion__notion-create-comment",
+	"Bash(curl:*)", "Bash(git push:*)", "Bash(rm:*)",
+]
+
+// Why Ask cannot run here, in one sentence, or nil (#1042). Read from disk each time, so an assistant installed later
+// brings Ask on at the next tick, with no new start. ask.py's cannot() answers the same, with the same words.
+func askCannot() -> String? {
+	let env = ProcessInfo.processInfo.environment
+	let status = asker.deletingLastPathComponent()
+	var folder = status.deletingLastPathComponent().appendingPathComponent("jobs")          // the jobs extra's copy first: one ledger
+	if !FileManager.default.fileExists(atPath: folder.appendingPathComponent("agent.py").path) { folder = status }
+	if !FileManager.default.fileExists(atPath: folder.appendingPathComponent("agent.py").path) {
+		return "Ask is off: some of its files are missing from this workspace. Ask your assistant to update Garrick."
+	}
+	let list = (try? Data(contentsOf: folder.appendingPathComponent("headless-settings.json")))
+		.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+	let deny = (list?["permissions"] as? [String: Any])?["deny"] as? [Any]
+	let held = Set((deny ?? []).compactMap { $0 as? String })
+	if deny == nil || !askCoreDeny.allSatisfy({ held.contains($0) }) {
+		return "Ask is off: the list of what it must never do (headless-settings.json) is missing or was changed. Ask your assistant to put it back."
+	}
+	var harness = (env["GARRICK_HARNESS"] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+	if harness.isEmpty { harness = "claude" }
+	let onPath = (env["PATH"] ?? "").split(separator: ":").map { String($0) + "/" + harness }
+	func runs(_ path: String) -> Bool {
+		var dir: ObjCBool = false
+		let real = NSString(string: path).expandingTildeInPath
+		return FileManager.default.fileExists(atPath: real, isDirectory: &dir) && !dir.boolValue && FileManager.default.isExecutableFile(atPath: real)
+	}
+	var places = onPath
+	if harness == "claude" {
+		if let given = env["GARRICK_CLAUDE"], !given.isEmpty { places = [given] }        // named: that one, or none
+		else { places += ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"] }
+	}
+	if places.contains(where: runs) { return nil }
+	return "Ask is off: \(harness == "codex" ? "Codex" : "Claude Code") was not found on this Mac. Install it, and Ask comes on within two minutes."
+}
+
+// Whether Ask answers: switched on, and able to run.
+func askReady() -> Bool { askOn() && askCannot() == nil }
+
 func askText() -> CGFloat {
 	let saved = CGFloat(defaults.double(forKey: kAskTextSize))
 	return askTextSizes.contains(saved) ? saved : askTextDefault

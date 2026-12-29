@@ -69,6 +69,8 @@ import time
 import zipfile
 from pathlib import Path
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent

@@ -17,6 +17,9 @@ import tempfile
 import unittest
 import urllib.parse
 from pathlib import Path
+import os
+
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 sys.dont_write_bytecode = True
 
@@ -296,8 +299,10 @@ def anchors(path: Path) -> set:
         seen[s] = k + 1
         return s if not k else "%s-%d" % (s, k)
     r = GUIDE.Renderer(anchor=anchor)
-    r.render(path.read_text(encoding="utf-8"))
-    return {hid for _, hid, _ in r.headings}
+    text = path.read_text(encoding="utf-8")
+    r.render(text)
+    # A heading's old name, kept on a line of its own: GitHub and the Guide follow a link to it.
+    return {hid for _, hid, _ in r.headings} | set(re.findall(r'(?m)^<a id="([a-z0-9-]+)"></a>$', text))
 
 
 def links(text: str):

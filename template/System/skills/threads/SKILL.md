@@ -16,8 +16,8 @@ description: >
   X for good", "park X", "put X aside", "wake X", "unpark X", "what's
   parked", "is there a thread on X", "find X", "new project X for Acme", "new
   thread X in Acme", "start a thread on X", "rename X to Y", "move X to Y",
-  "delete X", "add a zone called X", "new zone X", "that's wrong, it's Y", or "correct X to
-  Y".
+  "delete X", "add a zone called X", "new zone X", "that's wrong, it's Y", "correct X to
+  Y", "X changed to Y", or "since 1 March it's Y".
   Also use at the end of any
   session that produced a decision or a deliverable, so the thread can be
   resumed cold.
@@ -27,12 +27,11 @@ description: >
 
 A thread is one line of work with one resume point: the `### Resume here` block
 at the top of `## State of play` in its thread note. This skill reads that block,
-rewrites it, and retires it. It is how the user moves around the workspace
-without looking at a folder.
+rewrites it, and retires it. It is how the user moves around the
+workspace.
 
 Everything here works spoken or typed. Every reply has a **spoken form** and a
-**written form**; which one to use is set out under *Listening mode*, and each
-command below gives both.
+**written form**; which one to use is set out under *Listening mode*.
 
 ## Where things are
 
@@ -93,7 +92,7 @@ a new note or work nobody wrapped.
 | Open | `reference/open.md` |
 | Wrap, Checkpoint, Close for the day | `reference/wrap.md` |
 | Finish, Park, New, Rename, Move, Delete, New zone | `reference/lifecycle.md` |
-| Correct | `reference/correct.md` |
+| Correct, Changed | `reference/correct.md` |
 | List, Next, Catch up, Find, Back | `reference/catch-up.md` |
 | The wall check | `reference/wall-check.md` |
 

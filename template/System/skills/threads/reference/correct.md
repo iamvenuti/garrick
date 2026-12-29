@@ -61,7 +61,8 @@ tomorrow. When the user says "that's wrong, it's Y", "no, it's Y" or
    sentence for a wall.
 
 Never leave a trail of the old value: no "was X", no "not X". Live files
-say what is true now, and git holds what was.
+say what is true now, and git holds what was. A value that was right and
+changed is the other case, below.
 
 The `nurture` skill shares this tool: a correction given during a nurture
 pass goes through `nurture.py correct`, which calls `correct.py` and records
@@ -71,3 +72,57 @@ Spoken: "Fixed in five places, three commits. The meeting page now says its
 record has been corrected."
 
 Written: the files changed, the commits, and anything left over.
+
+## Changed: "X changed to Y", "since 1 March it's Y"
+
+A corrected value was never right. A changed one was right until a day, and
+the pages from before that day are right to say it. "Acme moved to Birch
+Street", "the rate changed to 40", "since 1 March it's Dana", "from Monday
+it's the new address" are changes. "That's wrong", "no, it's Y" and a
+misheard name are corrections. When the words fit both, ask one question:
+"Was X right until now, or was it never right?" Never choose: a correction
+marks records as wrong, and a change leaves them.
+
+1. **Settle the two values and the day.** "Since 1 March" is that day, in the
+   year that makes it the last one. With no day said, it is today; say so. A
+   day still to come is refused, because X is right until then: offer a
+   `Todo.md` line for that day.
+2. **List the notes that could be the fact's home**, which changes nothing:
+   ```sh
+   python3 System/tools/correct.py --changed --old "<X>" --new "<Y>" --date <YYYY-MM-DD>
+   ```
+   The home is the one note where the fact belongs: a hub, a thread note,
+   `System/context.md` or `System/names.md`. It alone keeps the earlier value.
+3. **Ask which one is the home**, naming the candidates: "The Acme hub and the
+   Pricing thread both have the old rate. Which one is its home?" Ask also
+   when there is only one: "Only the Acme hub has it. Is that its home?" When
+   there is none, ask where the fact should be written first.
+4. **Preview with the home, and ask once.**
+   ```sh
+   python3 System/tools/correct.py --changed --old "<X>" --new "<Y>" --date <YYYY-MM-DD> --home "<path>"
+   ```
+   Show each line that would change in a hub or a thread note, as it is
+   written: only the user can see that one of them tells of an earlier day.
+   Then say how many other files change, how many records stay, and each place
+   it lists for the user to decide: a page or an entry from that day itself, a
+   line with a date in it or under a heading with one, a quotation. A file to
+   leave out is named with `--leave <path>`.
+5. **On the yes**, run the same command with `--apply`, and `--why "<why>"`
+   when the user gave a reason. The home gets Y, and under `## Changed facts`
+   one line, `- Y since 2026-03-01; X until then`. The next change of the same
+   fact replaces that line, so it holds one earlier value and never a list.
+   Every other live file gets Y and no line. Raw records, history files, and
+   the entries and pages from before that day stay as they are, unmarked.
+6. **Settle what it listed for the user**, one at a time, and change by hand
+   only what they say.
+7. **Report** as for a correction, refusals included.
+
+Never write that line by hand in another note, and never add a dated line to a
+memory entry.
+
+Spoken: "Changed in three places, and the Acme hub remembers the old rate
+until 1 March. Two older meeting pages stay as they are. One page is from that
+same day. Shall I read it to you?"
+
+Written: the home and its line, the files changed, the commits, and what is
+left for the user to decide.

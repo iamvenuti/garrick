@@ -271,6 +271,10 @@ for _key in ("template/System/tools/server_sign.py", "template/System/tools/mach
              "template/System/tools/finding_kinds.py", "extras/jobs/job.py", "extras/status/duties.py", "extras/status/status_rows.py",
              "extras/status/live.py", "tests/test_server_sign.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_server_sign"]
+# daily-01110 (D2, #760): a value that changed keeps the earlier one with its date.
+for _key in ("template/System/tools/correct.py", "template/System/tools/check.py", "template/System/tools/finding_kinds.py",
+             "template/System/skills/threads/reference/correct.md", "tests/test_changed_fact.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_changed_fact"]
 TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.

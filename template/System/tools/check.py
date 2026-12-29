@@ -189,6 +189,7 @@ CHECKS = [
     ("names", "Names"),
     ("projects", "Projects"),
     ("threads", "Threads"),
+    ("changed", "Changed facts"),
     ("resume", "Resume points"),
     ("deliverables", "Deliverables"),
     ("anonymous", "Anonymous projects"),
@@ -230,6 +231,7 @@ EAR_GROUP = {
     "names": "{n} names are hard to say or sound alike",
     "projects": "{n} things need fixing in project hub notes",
     "threads": "{n} things need fixing in thread notes",
+    "changed": "{n} changed facts do not read",
     "resume": "{n} resume points are out of date or name files that are not there",
     "deliverables": "{n} deliverables lack their date",
     "anonymous": "{n} files in anonymous projects name a party",
@@ -2377,6 +2379,35 @@ def check_history(ws: Workspace) -> List[Finding]:
                 out.append(Finding(WARNING, "resume", rel(ws, note), history.resume_over(block, cap["resume-max-words"], mode),
                                    "The resume point of %s is %d words long, over its limit of %d"
                                    % (spoken, block, cap["resume-max-words"])))
+    return out
+
+
+def check_changed_facts(ws: Workspace) -> List[Finding]:
+    """A line under `## Changed facts` that gives two values with no date that reads between them, or one value twice (#760): `correct.py
+    --changed` writes the line with its date and two values, so a hand or a later correction changed it. Only that heading is read, in hubs, thread notes, context.md and
+    names.md, so a sentence with "since" and "until then" anywhere else is never one."""
+    try:
+        import correct
+        broken = correct.broken_facts
+    except (ImportError, AttributeError):
+        return []
+    notes = [(ws.root / "System" / name, name) for name in ("context.md", "names.md")]
+    for project, _ in ws.projects:
+        notes.append((project / (project.name + ".md"), project.name))
+        notes += [(t / (t.name + ".md"), "%s, %s" % (project.name, t.name)) for t in visible_dirs(project / "Threads")]
+    out: List[Finding] = []
+    for note, spoken in notes:
+        text = read_text(note) if note.is_file() else None
+        for line, what in sorted(broken(text).items()) if text else ():
+            if what == "same":
+                out.append(Finding(WARNING, "changed", rel(ws, note),
+                                   "line %d, under Changed facts, gives the same value twice, so it says nothing. Put the earlier value back, "
+                                   "or take the line out" % line, "A changed fact in %s has the same value twice" % spoken))
+                continue
+            out.append(Finding(WARNING, "changed", rel(ws, note),
+                               "line %d, under Changed facts, gives two values and no date that reads between them. Write it as "
+                               "`- <new> since YYYY-MM-DD; <old> until then`" % line,
+                               "A changed fact in %s has two values and no date that reads" % spoken))
     return out
 
 
@@ -7468,7 +7499,7 @@ PATH_CHECKS = [check_instructions, check_settings, check_context, check_skills]
 ALL_CHECKS = [
     check_claude_md, check_instructions, check_settings, check_placeholders, check_context, check_memory, check_zones,
     check_hooks, check_cmux, check_outside_parts,
-    check_skills, check_names, check_projects, check_mixed_papers, check_threads, check_history, check_concise_pages, check_resume, check_deliverables, check_anonymous,
+    check_skills, check_names, check_projects, check_mixed_papers, check_threads, check_history, check_changed_facts, check_concise_pages, check_resume, check_deliverables, check_anonymous,
     check_todo, check_questions, check_decisions, check_links, check_obsidian_links, check_meetings, check_people, check_walls, check_inbox, check_knowledge,
     check_raw, check_generated, check_recall, check_preferences, check_review, check_updates, check_connector_tools,
     check_guard_hooks,

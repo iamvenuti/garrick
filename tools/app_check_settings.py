@@ -2507,7 +2507,7 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
     try:
         shut_folds(d)
         for name, kind, was, cannot in (("switch off", "", False, ""), ("switch on", "", True, ""), ("reader", "reader", False, "This is not for a connection that only reads.")):
-            feed(d, seed(fx, remote=zones_view({"Home": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])))
+            feed(d, seed(fx, remote=zones_view({"Studio": (True, not kind), "Work": (True, False)}, kind, [row(was, cannot), dict(FILES[kind], key="files", on=False, cannot="")])))
             view(d, "remote", 1280, 1400, False)
             open_reach(d)
             for width in CARD_SIZES:
@@ -2518,7 +2518,7 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
                     held_inside(items, width)
                     assert on(items, "set-remote-switch-g1-seeded") == was, name
                     in_columns(items, [z for z, _ in CARD_ZONES])
-                    boxes = ["set-remote-g1-Studio-read", "set-remote-g1-Studio-write"]                 # both off: only what can be pressed looks like it
+                    boxes = ["set-remote-g1-Home-read", "set-remote-g1-Home-write"]                     # both off: only what can be pressed looks like it
                     assert [items[b]["enabled"] for b in boxes] == [True, not kind], (name, [items[b]["enabled"] for b in boxes])
                     grounds = [middle(d, items, b) for b in boxes]
                     assert (grounds[0] == grounds[1]) == (not kind), "%s: the Write box looks as the Read box does: %s" % (name, grounds)

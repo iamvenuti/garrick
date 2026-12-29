@@ -179,7 +179,7 @@ def case_the_card_has_the_switches_for_work(d, fx, base):
                         assert S.val(items, "set-remote-switch-detail-g1-" + line["key"]) == (line["cannot"] or line["detail"]), (name, line["key"])
                     if not kind:                                     # what a switch gives away stands nearer to its own box than to the one before
                         own = S.gap(items, "set-remote-switch-detail-g1-codex", "set-remote-switch-g1-codex")
-                        assert S.gap(items, "set-remote-switch-g1-work", "set-remote-switch-detail-g1-codex") >= own + 8, (name, width, own)
+                        assert S.gap(items, "set-remote-switch-g1-work", "set-remote-switch-detail-g1-codex") >= own + 16, (name, width, own)
                     if folder:
                         os.makedirs(folder, exist_ok=True)
                         d.ask("settingsshot", path=os.path.join(folder, "card, %s-%d-%s.png" % (name, width, "dark" if dark else "light")))

@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install started here reaches this Mac's home
 import re
 import shutil
 import stat

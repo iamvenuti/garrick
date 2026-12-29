@@ -544,8 +544,9 @@ STEPS_FILE = ("System", "generated", "first-steps.json")     # what page_action.
 
 
 def first_steps(root) -> dict:
-    """The four first steps as the workspace shows them: `project` (a project exists), `meeting` (Meetings holds a
-    page), `wrapped` (a piece of work has a resume point of its own, not the template's), `resumed` (*Resume* was pressed
+    """The five first steps as the workspace shows them: `project` (a project exists), `meeting` (Meetings holds a
+    page), `briefed` (a brief rests on a filed page: a saved one in a project's Deliverables, or a note with *The ask*,
+    linking a Meetings source), `wrapped` (a piece of work has a resume point of its own, not the template's), `resumed` (*Resume* was pressed
     once) and `closed` (the card was closed), each True, False, or None where it cannot be read; and `example`, the
     worked example's zone or "". The worked example counts for no step. Reads; never writes."""
     root = Path(root)
@@ -608,6 +609,31 @@ def first_steps(root) -> dict:
                 return True
         return None if unread else False
 
+    def briefed():
+        unread = bool(bad)
+        source = "Meetings/wiki/sources/"
+        found = [(p.note, True) for p in pieces()]
+        try:
+            for zone in listed(root / "Zones"):
+                if zone.name == example or zone.name in bad:
+                    continue
+                for project in listed(zone):
+                    threads = project / "Threads"
+                    folders = [project] + (listed(threads) if threads.is_dir() else [])
+                    found += [(page, False) for folder in folders for page in folder.glob("Deliverables/*.md")]
+        except OSError:
+            unread = True
+        for path, is_note in found:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                unread = True
+                continue
+            # A note counts once its own ask is written in it: the template's holds only the prompt.
+            if source in text and (not is_note or ("\n## The ask" in text and "\n<Who asked" not in text)):
+                return True
+        return None if unread else False
+
     def meeting():
         folder = root / "Wikis" / "Meetings" / "wiki" / "sources"
         try:
@@ -625,7 +651,7 @@ def first_steps(root) -> dict:
                 return True
         return None if unsure else False
 
-    out = {"project": seen(project), "meeting": seen(meeting), "wrapped": seen(wrapped),
+    out = {"project": seen(project), "meeting": seen(meeting), "briefed": seen(briefed), "wrapped": seen(wrapped),
            "resumed": False, "closed": False, "example": example or ""}
     try:
         kept = json.loads(root.joinpath(*STEPS_FILE).read_text(encoding="utf-8"))

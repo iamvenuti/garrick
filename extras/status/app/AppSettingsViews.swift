@@ -1757,7 +1757,7 @@ struct StartBackRow: View {
 	@ObservedObject var o: OverviewModel
 	var body: some View {
 		if o.canReturn {
-			SRow("start-back", "The Start here card", hint: "You closed it.", help: "The four first steps, at the top of the Overview.") {
+			SRow("start-back", "The Start here card", hint: "You closed it.", help: "The five first steps, at the top of the Overview.") {
 				Act(id: "start-back", title: "Show it again") { o.bringBack() }
 			}
 		}

@@ -28,7 +28,7 @@ One line of work inside a project, in `Threads/<Thread>/`, with a note of the sa
 
 ### Piece of work
 
-The word the Garrick App's *Your work* list uses for a thread, and the only unit it shows. Underneath, a piece of work is a project with one thread; a project with several live threads shows one row for each, with the zone and project in grey above the thread's name in bold. "Thread" is the word in the rules and in these pages, for someone who splits a piece of work.
+The word the Garrick app's *Your work* list uses for a thread, and the only unit it shows. Underneath, a piece of work is a project with one thread; a project with several live threads shows one row for each, with the zone and project in grey above the thread's name in bold. "Thread" is the word in the rules and in these pages, for someone who splits a piece of work.
 
 ### Spoken form
 
@@ -136,7 +136,7 @@ What "that's wrong, it's Y" does: `System/tools/correct.py` lists every live cop
 
 When an ingest or a lint finds something only you can answer, such as who decides, or which of two figures holds, it writes the question as a file in the wiki's `questions/` folder, `<YYMMDD> - <slug>.md`, and adds no line to the page. A question has the form of a short ask with one answer per option, plus `origin:`, the raw record that raised it, and `pages:`, the pages the answer would change. A Meetings question also carries the zone and parties of the pages it comes from, and the walls read it as they read a page. A Knowledge question carries neither, as nothing in Knowledge does. The schemas are in each wiki's `AGENTS.md`.
 
-You answer in your own words, in one line, and pick one of four outcomes. The **Context tab** in the Garrick App does it (see [the status page](app/context.md#the-context-tab)), and so does the command line, with `page_action.py` in `System/status/`. Either way each write is one transaction: after it, `check.py` and the wiki lint are counted again, and if any count is worse every file goes back as it was, byte for byte, and a file the write made is removed:
+You answer in your own words, in one line, and pick one of four outcomes. The **Context tab** in the Garrick app does it (see [the Context tab](app/context.md#the-context-tab)), and so does the command line, with `page_action.py` in `System/status/`. Either way each write is one transaction: after it, `check.py` and the wiki lint are counted again, and if any count is worse every file goes back as it was, byte for byte, and a file the write made is removed:
 
 - **Answer** (`question-answer`) files your sentence first, word for word, with the question and the date, as `raw/answers/<YYMMDD> - <slug>.md` in the same wiki. Only then does the question say `status: answered` and `answer:` point at that record. A raw answer is never edited, and a name already taken is never written over: the next free one is used, or the action refuses. If the question cannot be updated after the record is filed, the record stays and the error is said.
 - **Later** (`question-later`) puts it off to a day you give, `status: later` and `later:`.
@@ -169,7 +169,7 @@ The judgment about what to keep that the months in the settings can't hold, in p
 
 ### Context debt
 
-What a Nurture run leaves, weighed by kind: a wall finding 10, an attribution question or a correction 5, a judgment finding or a mechanical fix not yet made 1. A run of the whole workspace measures it, and a scoped run updates only its own scope's part. Each day's figure is kept in `System/generated/nurture/`, and the Garrick App's Context card shows the figure of the last run. Before the first run there is no figure at all. See [Context debt](commands.md#context-debt).
+What a Nurture run leaves, weighed by kind: a wall finding 10, an attribution question or a correction 5, a judgment finding or a mechanical fix not yet made 1. A run of the whole workspace measures it, and a scoped run updates only its own scope's part. Each day's figure is kept in `System/generated/nurture/`, and the Garrick app's Context card shows the figure of the last run. Before the first run there is no figure at all. See [Context debt](commands.md#context-debt).
 
 ### The template hint
 
@@ -187,7 +187,7 @@ Where everything lands first: a recording's transcript in `Wikis/Meetings/raw/in
 
 ### Intake
 
-The skill that empties the inboxes, started by "process the inbox", or by the Garrick App's *Process the Inbox* button, which runs it in the background and turns each question into a row of *Waiting on you now*. It files a conversation into Meetings, something to read into Knowledge and material for a project into that project's `Sources/`, and asks when the zone, a party or the project is unclear. See [The two memories](commands.md#the-two-memories).
+The skill that empties the inboxes, started by "process the inbox", or by the Garrick app's *Process the Inbox* button, which runs it in the background and turns each question into a row of *Waiting on you now*. It files a conversation into Meetings, something to read into Knowledge and material for a project into that project's `Sources/`, and asks when the zone, a party or the project is unclear. See [The two memories](commands.md#the-two-memories).
 
 ### Brief
 
@@ -283,7 +283,7 @@ The part of the check about walls. Each zone's pre-commit hook runs it as `check
 
 ### `System/generated/`
 
-The folder the tools write their pages into, such as the Garrick App's page, Nurture's daily reports and what Continue keeps of each session. It belongs to the tools: never edit a file there or file anything there, and never commit it. The next build replaces what is there, and the check reports a generated page that is committed.
+The folder the tools write their pages into, such as the Garrick app's page, Nurture's daily reports and what Continue keeps of each session. It belongs to the tools: never edit a file there or file anything there, and never commit it. The next build replaces what is there, and the check reports a generated page that is committed.
 
 ### The zone guard
 
@@ -301,15 +301,15 @@ An optional hook for Claude Code that adds one line to a session when your reque
 
 ### Extras
 
-Optional tools the repository ships in `extras/` for a workspace to take on, such as the Garrick App, scheduled jobs, desk and the zone guard. Core Garrick never depends on any of them. The installer puts in one, the Garrick App's; the rest you add yourself. See [Extras](extras/index.md).
+Optional tools the repository ships in `extras/` for a workspace to take on, such as the Garrick app, scheduled jobs, desk and the zone guard. Core Garrick never depends on any of them. The installer puts in one, the Garrick app's; the rest you add yourself. See [Extras](extras/index.md).
 
-### The Garrick App
+### The Garrick app
 
-The one frontend of a workspace: the control panel over your zones, projects and threads, shown in the Mac app, and not where the work happens, since it opens a piece of work in the app you work in. It is the Mac app, which draws every tab itself from the workspace's own files through its read helper; no page is built since 0.98.0. It opens on your work, with tabs for Overview, Todo, Status and the [Guide](#the-guide). Its buttons can also act, such as the state chip on a card that parks or wakes a thread, or the box that ticks a Todo line, each through one declared operation and committed in the zone; a button that only copies a phrase hands it to your assistant. Its code keeps the old name, the status page, in `extras/status/`. See [the Garrick App](app/overview.md).
+The one frontend of a workspace: the control panel over your zones, projects and threads, shown in the Mac app, and not where the work happens, since it opens a piece of work in the app you work in. It is the Mac app, which draws every tab itself from the workspace's own files through its read helper; no page is built since 0.98.0. It opens on your work, with tabs for Overview, Todo, Status and the [Guide](#the-guide). Its buttons can also act, such as the state chip on a card that parks or wakes a thread, or the box that ticks a Todo line, each through one declared operation and committed in the zone; a button that only copies a phrase hands it to your assistant. Its code keeps the old name, the status page, in `extras/status/`. See [the Garrick app](app/overview.md).
 
 ### View model
 
-The one JSON document the core builds of your workspace, and the only thing the Garrick App draws from: your pieces of work with their state, what each may do, and the queues of files and questions that wait. It reads and never writes, it keeps each zone's records apart, and it lives in `System/tools/view.py`, so that what a card means can be tested without drawing a page. Decided in [#650](https://github.com/iamvenuti/garrick/issues/650). See [The view model](architecture.md#the-view-model).
+The one JSON document the core builds of your workspace, and the only thing the Garrick app draws from: your pieces of work with their state, what each may do, and the queues of files and questions that wait. It reads and never writes, it keeps each zone's records apart, and it lives in `System/tools/view.py`, so that what a card means can be tested without drawing a page. Decided in [#650](https://github.com/iamvenuti/garrick/issues/650). See [The view model](architecture.md#the-view-model).
 
 ### Live view
 
@@ -321,11 +321,11 @@ The Mac app's count of which cards you open: a card's name, a day and a number, 
 
 ### The Mac app
 
-*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](app/overview.md#a-mac-app).
+*Garrick.app*, which shows the Garrick app in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](app/overview.md#a-mac-app).
 
 ### Your work
 
-The list the Garrick App's Overview opens on: every live piece of work, most recent first, each with its next action, who it waits on, its open actions, and the way to open it that you chose in Settings. See [Your work](app/overview.md#what-it-shows).
+The list the Garrick app's Overview opens on: every live piece of work, most recent first, each with its next action, who it waits on, its open actions, and the way to open it that you chose in Settings. See [Your work](app/overview.md#what-it-shows).
 
 ### Continue
 
@@ -333,7 +333,7 @@ The request that asks Claude where a piece of work stands and opens Claude's des
 
 ### The Guide
 
-The Garrick App's fourth tab: these pages, as the release your workspace runs shipped them, in `System/garrick-docs/`, which each update replaces. A link between two pages stays in the tab, and a link into Garrick's own files opens on GitHub at that release. Your assistant answers "what is a wall" from the same copy. See [the Garrick App](app/overview.md#the-guide).
+The Garrick app's fourth tab: these pages, as the release your workspace runs shipped them, in `System/garrick-docs/`, which each update replaces. A link between two pages stays in the tab, and a link into Garrick's own files opens on GitHub at that release. Your assistant answers "what is a wall" from the same copy. See [the Garrick app](app/overview.md#the-guide).
 
 ### The worked example
 
@@ -341,7 +341,7 @@ Robin Hale's made-up work at Quillfield Furniture, in a zone of its own called `
 
 ### Desk
 
-The skill that comes with the cmux extra: one cmux tab per thread, opened, wrapped and closed by voice or from the Garrick App, and brought back the next day. See [cmux](extras/cmux.md).
+The skill that comes with the cmux extra: one cmux tab per thread, opened, wrapped and closed by voice or from the Garrick app, and brought back the next day. See [cmux](extras/cmux.md).
 
 ### The Garrick band
 

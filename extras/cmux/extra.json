@@ -2,7 +2,7 @@
  "schema": 1,
  "name": "cmux",
  "title": "desk, for cmux",
- "summary": "One cmux terminal tab per thread: open, wrap and close a thread's tab by voice or from the Garrick App, with a sidebar that lists the tabs by thread.",
+ "summary": "One cmux terminal tab per thread: open, wrap and close a thread's tab by voice or from the Garrick app, with a sidebar that lists the tabs by thread.",
  "page": "docs/extras/cmux.md",
  "requires": {
   "extras": [],
@@ -19,7 +19,7 @@
  },
  "secrets": [
   {
-   "name": "The cmux socket password, for the Garrick App's tab buttons",
+   "name": "The cmux socket password, for the Garrick app's tab buttons",
    "kept": "cmux's Settings, and a file only you can read: ~/Library/Logs/garrick-jobs/cmux-socket.password"
   }
  ],

@@ -219,7 +219,7 @@ class TestDocs(Case):
         docs = self.root / "System" / "garrick-docs"
         listed = dict(guide.contents(docs, guide.doc_pages(docs)))
         self.assertEqual(["app/%s.md" % n for n in ("overview", "todo", "context", "status", "ask", "explore", "settings", "menu-bar")],
-                         listed["The Garrick App"][:8])
+                         listed["The Garrick app"][:8])
         self.assertNotIn("extras/status-page.md", [p for names in listed.values() for p in names])
 
     def test_install_update_and_the_release_hashes_ship_the_same_docs(self):
@@ -2177,10 +2177,11 @@ class TestACleanMerge(Case):
         places = (("System/status", "extras/status"), ("System/jobs", "extras/jobs"), ("System/skills/desk", "extras/cmux/desk"),
                   ("System/cmux", "extras/cmux"), ("System/remote", "extras/remote"))
         out = {"hooks/" + p.name: p for p in (REPO / "extras/hooks").glob("*.py")}
+        placed = {dst: REPO / src for pairs in update.install.BESIDE.values() for src, dst in pairs}      # put beside another extra's files
         for path in list(update.shipped([])) + list(update.extras_shipped(["status", "jobs", "cmux", "remote"])):
             if path.endswith(".py"):
                 here = next((REPO / (src + path[len(dst):]) for dst, src in places if path.startswith(dst + "/")), REPO / "template" / path)
-                out[path] = here
+                out[path] = placed.get(path, here)
         return out
 
     @staticmethod

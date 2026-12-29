@@ -774,7 +774,7 @@ struct AskSettingsView: View {
 		}
 	}
 
-	static let dim = 0.45
+	static let dim = 0.65
 	// Whether Ask answers: switched on, with nothing in the way.
 	var inForce: Bool { !m.has("ask") || (m.appv["ask"] as? Bool != false && m.appStr("askwhy").isEmpty) }
 

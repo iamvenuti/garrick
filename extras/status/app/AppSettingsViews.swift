@@ -1562,7 +1562,7 @@ struct RemoteSettingsView: View {
 
 	// What else the owner lets this connection do: a row for each switch the extra lists (switches.py), with what it gives away above the box. No list, no part.
 	@ViewBuilder func switches(_ g: SetJSON, _ id: String) -> some View {
-		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, w in
+		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { i, w in
 			let key: String = w["key"] as? String ?? ""
 			let title: String = w["title"] as? String ?? ""
 			let on: Bool = w["on"] as? Bool == true
@@ -1579,7 +1579,7 @@ struct RemoteSettingsView: View {
 						if shut { switchDetail(cannot, id, key) }
 					}
 				}
-			}
+			}.padding(.top, i > 0 || g["sessions"] != nil ? 20 : 0)      // clear of the box before it, so what a switch gives away does not read as that box's
 		}
 	}
 	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {

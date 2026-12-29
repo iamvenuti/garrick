@@ -70,11 +70,11 @@ class Stop(Exception):
     """Why no session starts, in words for the chat."""
 
 
-def rules(ws, zone, project="", thread="") -> str:
+def rules(ws, zone, project="", thread="", head=None) -> str:
     """The text a session is given, made now from the workspace's own files. Raises Stop."""
     ws = Path(ws)
     place = "".join([", project %s" % ss.quoted(project) if project else "", ", thread %s" % ss.quoted(thread) if thread else ""])
-    out, size = [HEAD % {"zone": ss.quoted(zone), "place": place}], 0
+    out, size = [(head or HEAD) % {"zone": ss.quoted(zone), "place": place}], 0
     for name, needed in (("System/rules.md", True), ("System/rules.local.md", False), ("System/context.md", True), ("Zones/%s/AGENTS.local.md" % zone, False)):
         path = ws / name
         if not needed and not os.path.lexists(str(path)):

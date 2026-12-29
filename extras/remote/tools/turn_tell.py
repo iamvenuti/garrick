@@ -128,7 +128,7 @@ def asked(root, rec, a) -> None:
     if there and a["way"] == "outside":
         delivery, pair = there
         try:
-            name = " ".join(words.seen(rec["name"])[0].split())
+            name = " ".join(words.seen(tr.named(rec))[0].split())
             text = AT_MAC % name if a["mac_only"] else ASK % (name, a["what"], a["exact"])
             if words.units(text) > 4096:
                 text = AT_MAC % name

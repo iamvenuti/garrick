@@ -44,6 +44,15 @@ ROWS: List[Dict[str, Any]] = [
                "exact action, so its words leave this computer. Garrick cannot check who said yes in a chat.",
      "cannot": "This connection only reads, so it cannot give work to a session.",
      "kinds": ("write",)},
+    {"key": "codex", "title": "May give work to a Codex session on this Mac",
+     "detail": "The yes for Claude Code does not count here. A chat may open a Codex session in a zone it may write in, send it prompts and read its answers. Without asking, "
+               "the session reads its zone, the Knowledge wiki, Garrick's rules, skills and tools, and what this Mac says of itself: its settings files, name, serial number, network setup, "
+               "accounts and apps. A command or a script that only reads there does not ask. Every command that does more, and anything else, waits for your yes: in Telegram or at the Mac, "
+               "in the chat only for a note that can be put back. It has no connectors and no web search, and its commands reach no network.\n\n"
+               "Prompts and answers pass through the assistant's provider and Codex's, and the session holds the names in your context file, for every zone. The Telegram message holds "
+               "the exact action, so its words leave this computer. Garrick cannot check who said yes in a chat.",
+     "cannot": "This connection only reads, so it cannot give work to a session.",
+     "kinds": ("write",)},
 ]
 
 FILE, LOCK, GRANTS = "switches.json", "switches.lock", "auth.json"

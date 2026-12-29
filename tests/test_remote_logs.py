@@ -44,7 +44,7 @@ class TheReason(RemoteCase):
         self.assertEqual(list(logs.REASONS), [l["reason"] for l in got])
         for l in got:
             self.assertEqual({"grant", "ms", "outcome", "reason", "t", "tool"}, set(l))
-        self.assertEqual(19, len(logs.REASONS))                       # a new reason is a new test line, on purpose
+        self.assertEqual(20, len(logs.REASONS))                       # a new reason is a new test line, on purpose
 
     def test_a_reason_that_is_not_on_the_list_is_written_as_internal(self):
         logs = mod("logs")

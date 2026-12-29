@@ -689,7 +689,8 @@ def allowed_lines(rules):
     return [
         f"Your assistant may run Garrick's own tools, and git's {joined(ALLOWED_GIT)} inside the workspace, "
         f"without asking each time: {len(rules)} rules in {CLAUDE_SETTINGS}, for Claude Code.",
-        f"Nothing else: no {joined(REFUSED_GIT, 'or')}, and nothing outside the workspace.",
+        f"No rule is for {joined(REFUSED_GIT, 'or')}, or for any other command. Garrick's own tools may also "
+        "note where you stopped in Claude's memory folder for this workspace.",
         "Codex has one approval setting for your whole account rather than one per workspace, so there is "
         "nothing to write for it: choose the setting that lets Codex work inside the workspace on its own "
         "and ask before it runs commands outside the workspace or reaches the internet.",
@@ -1427,6 +1428,51 @@ def app_place():
     return Path.home() / "Applications", False
 
 
+OLD_APP = "Garrick's Status.app"     # make-app.sh's name before 0.10.0, which a build still replaces
+APP_ID = "local.garrick.status"     # make-app.sh's bundle identifier
+STOP_WAIT = 10                      # seconds a stopped build gets to remove its work folder
+
+
+def others_app(dest, root):
+    """Whether `dest` holds a Garrick app that is not this workspace's, under either name. make-app.sh
+    removes an app of the old name only when it carries Garrick's identifier, so another program of
+    that name is none of this one's business."""
+    app = dest / "Garrick.app"
+    if os.path.lexists(str(app)) and workspace_of(app) != root.resolve():
+        return True
+    old = dest / OLD_APP
+    if not os.path.lexists(str(old)):
+        return False
+    try:
+        with open(old / "Contents" / "Info.plist", "rb") as f:
+            ours = plistlib.load(f).get("CFBundleIdentifier") == APP_ID
+    except Exception:
+        return False
+    return ours and workspace_of(old) != root.resolve()
+
+
+def finder_off(root):
+    """Whether System/garrick-settings.json says no Finder menu. A file that does not read counts as
+    off, as make-app.sh counts it."""
+    markers = part_markers(root)
+    return markers is None or markers.get("finder", True) is False
+
+
+def stop_build(build):
+    """End a build and everything it started: asked first, so that make-app.sh removes its work folder
+    and the compiler ends what it began in groups of its own, then killed."""
+    try:
+        os.killpg(build.pid, signal.SIGTERM)
+        build.communicate(timeout=STOP_WAIT)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        os.killpg(build.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    build.communicate()
+
+
 def workspace_of(app):
     """The workspace an app bundle was built for, or None where it cannot be read."""
     try:
@@ -1446,11 +1492,15 @@ def make_app(root, say=print):
         return
     if place is None:
         if sys.platform == "darwin" and os.environ.get(NO_PAGE) != "1" and os.environ.get(APP_TO) != "off":
-            say("The Garrick app is made only from a terminal: \"set up Garrick\" offers it.")
+            if sys.stdin.isatty() and sys.stdout.isatty():
+                say("The Garrick app was not made: this run is set to change nothing outside the workspace, or its "
+                    "home folder is not your account's. \"set up Garrick\" offers it.")
+            else:
+                say("The Garrick app is made only from a terminal: \"set up Garrick\" offers it.")
         return
     dest, test = place
     app = dest / "Garrick.app"
-    if os.path.lexists(str(app)) and workspace_of(app) != root.resolve():
+    if others_app(dest, root):
         say("The Garrick app in %s is for another workspace, so it was left as it is: say \"set up Garrick\" "
             "to change that." % dest)
         return
@@ -1468,11 +1518,7 @@ def make_app(root, say=print):
         try:
             _, err = build.communicate(timeout=limit)
         except BaseException:
-            try:
-                os.killpg(build.pid, signal.SIGKILL)
-            except OSError:
-                pass
-            build.communicate()
+            stop_build(build)
             raise
         if build.returncode != 0:
             why = (err.strip().splitlines() or ["make-app.sh stopped with exit code %d" % build.returncode])[-1]
@@ -1490,6 +1536,8 @@ def make_app(root, say=print):
         say("The Garrick app is in %s, and did not open by itself." % dest)
         return
     say("The Garrick app is in %s, open on Start here." % dest)
+    if not test and not finder_off(root) and (app / "Contents" / "PlugIns" / "GarrickFinder.appex").is_dir():
+        say("Garrick is in Finder's right-click menu. To turn it off, %s." % TURN_OFF["finder"])
 
 
 def put_extra(w, root, name):
@@ -1590,17 +1638,17 @@ def ask_folder(force, default):
             print(exc, "\n")
 
 
-def app_words(wanted):
+def app_words(wanted, root):
     """What the go-ahead line says of the Garrick app, or "" where this install builds none."""
     place = app_place()
     if place is None:
         return ""
     if not wanted:
         return ", and the Garrick app is not built"
-    app = place[0] / "Garrick.app"
-    if os.path.lexists(str(app)):
+    if any(os.path.lexists(str(place[0] / name)) for name in ("Garrick.app", OLD_APP)):
         return ", and the Garrick app already in %s is left as it is if it is another workspace's" % shown(place[0])
-    return ", and the Garrick app is built and opened"
+    menu = "" if finder_off(root) else ", with its entry in Finder's right-click menu"
+    return ", and the Garrick app is built and opened" + menu
 
 
 def interview(pl, target=None, force=False):
@@ -1628,7 +1676,7 @@ def interview(pl, target=None, force=False):
     while True:
         zones = ("one zone, %s" % names[0] if len(names) == 1
                  else "%d zones, %s" % (len(names), joined(names)))
-        print("Ready: Garrick goes in %s, with %s%s." % (shown(root), zones, app_words(build)))
+        print("Ready: Garrick goes in %s, with %s%s." % (shown(root), zones, app_words(build, root)))
         answer = ask("Go ahead? (y to go ahead, n to stop, anything else to change these)", "y").strip().lower()
         if answer in ("y", "yes"):
             break

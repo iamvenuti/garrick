@@ -153,6 +153,69 @@ class TestTheLastStep(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GARRICK_INSTALL_APP_SECONDS": "1"}):
             self.assertIn("took too long", self.build("sleep 60\n"))
 
+    FINDER = GOOD + 'mkdir -p "$d/Garrick.app/Contents/PlugIns/GarrickFinder.appex"\n'
+
+    def real_build(self, finder=None):
+        """A build that is not a test's, with the stand-in and no `open`."""
+        if finder is not None:
+            (self.ws / "System" / "garrick-settings.json").write_text('{"finder": %s}' % finder)
+        opened = mock.patch.object(self.install.subprocess, "run", return_value=mock.Mock(returncode=0))
+        with mock.patch.object(self.install, "app_place", return_value=(self.dest, False)), opened:
+            return self.build(self.FINDER)
+
+    def test_a_real_build_says_the_finder_menu_is_there_and_how_to_turn_it_off(self):
+        said = self.real_build()
+        self.assertEqual(1, said.count("Finder's right-click menu"))
+        self.assertIn(self.install.TURN_OFF["finder"], said)
+        with mock.patch.object(self.install, "app_place", return_value=(self.base / "none", False)):
+            self.assertIn("Finder's right-click menu", self.install.app_words(True, self.ws))
+
+    def test_with_the_finder_menu_off_it_is_not_named(self):
+        self.assertNotIn("right-click", self.real_build(finder="false"))
+        with mock.patch.object(self.install, "app_place", return_value=(self.base / "none", False)):
+            self.assertEqual(", and the Garrick app is built and opened", self.install.app_words(True, self.ws))
+
+    def old_app(self, identifier, workspace):
+        contents = self.dest / "Garrick's Status.app" / "Contents"
+        contents.mkdir(parents=True)
+        with open(contents / "Info.plist", "wb") as f:
+            plistlib.dump({"CFBundleIdentifier": identifier, "GarrickWorkspace": str(workspace)}, f)
+
+    def test_an_app_of_the_old_name_and_another_workspace_is_left_too(self):
+        self.old_app("local.garrick.status", self.base / "theirs")
+        self.assertIn("another workspace", self.build(self.GOOD))
+        self.assertEqual("", self.args())
+
+    def test_another_program_of_the_old_name_stops_nothing(self):
+        self.old_app("example.other", self.base / "theirs")
+        self.assertIn("open on Start here", self.build(self.GOOD))
+
+    def test_a_stopped_build_can_remove_its_work_folder(self):
+        work = self.base / "work"
+        script = 'mkdir "%s"\ntrap \'rm -rf "%s"\' EXIT\nsleep 60\n' % (work, work)
+        with mock.patch.dict(os.environ, {"GARRICK_INSTALL_APP_SECONDS": "1"}):
+            self.assertIn("took too long", self.build(script))
+        self.assertFalse(work.exists())
+
+    def test_a_terminal_that_is_not_to_build_is_not_told_it_has_no_terminal(self):
+        with mock.patch.dict(os.environ, {"GARRICK_INSTALL_APP": "", "HOME": str(self.base)}):
+            self.assertNotIn("only from a terminal", self.build(self.GOOD))
+
+
+class TestTheWordsOfTheRepairs(unittest.TestCase):
+    def test_the_rules_sentence_claims_no_more_than_the_rules(self):
+        said = " ".join(installer().allowed_lines(["a"]))
+        self.assertNotIn("nothing outside the workspace", said)
+        self.assertIn("memory folder", said)
+
+    def test_the_apps_setup_page_does_not_send_ask_to_the_jobs_extra(self):
+        page = (REPO / "docs" / "app" / "setup.md").read_text(encoding="utf-8")
+        self.assertNotIn("so it needs `agent.py` from that extra", page)
+
+    def test_the_update_skill_knows_how_a_held_back_rule_is_allowed(self):
+        skill = (REPO / "template" / "System" / "skills" / "update" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("install.py --allowlist", skill)
+
 
 if __name__ == "__main__":
     unittest.main()

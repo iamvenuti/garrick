@@ -396,6 +396,19 @@ class TestHardenedGuard(EngineCase):
         settings = self.engine.session_settings(self.root, "act")
         self.assertEqual(self.guard.hook_command(), settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
 
+    def test_a_deny_list_that_cannot_be_read_stops_the_turn(self):
+        agent = self.engine.agent_lib()
+        short = self.root.parent / "short.json"
+        for text in (None, "{ not json", '{"permissions": {"deny": []}}'):
+            if text is not None:
+                short.write_text(text)
+            with mock.patch.object(agent, "PROFILE", short):
+                with self.assertRaises(Exception):
+                    self.engine.session_settings(self.root, "act")
+                got = self.engine.run(self.root, "ask", "tick the line", "Work", cap=self.cap_ok,
+                                      runner=lambda *a: self.fail("the assistant was started"))
+                self.assertEqual((False, self.engine.NO_DENY_SAY), (got["ok"], got["say"]))
+
     def test_the_capability_check_runs_the_hook_line_and_fails_when_it_blocks_nothing(self):
         self.assertTrue(self.channels.guard_works(self.root))
         with mock.patch.object(self.guard, "hook_command", return_value="false"):

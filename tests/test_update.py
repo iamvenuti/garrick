@@ -1229,6 +1229,17 @@ class TestAllowRules(Case):
         self.assertEqual(sorted(old + self.DAY), sorted(self.recorded()))
         self.assertEqual("", self.git(self.root, "status", "--porcelain"))
 
+    def test_the_preview_and_the_short_report_name_the_three_commands(self):
+        self.before_0113()
+        p = self.plan()
+        words = "save where a thread stands, offer work nobody wrapped and name related notes"
+        self.assertIn(words, update.report(p).replace("commands that ", "commands that "))
+        short = update.short_report(p, self.apply())
+        self.assertIn(words, short["line"])
+        self.assertTrue(short["good"], short)
+        again = self.plan()
+        self.assertNotIn(words, update.short_report(again, self.apply())["line"])
+
     def test_a_workspace_that_skipped_releases_gets_every_new_rule(self):
         old = self.before_0113(drop=["Bash(python3 System/tools/%s:*)" % t for t in ("next_up.py", "briefing.py", "fade.py")]
                                + ["Bash(python3 %sSystem/tools/recall.py %s:*)" % ("../" * d, w)

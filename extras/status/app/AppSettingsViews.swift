@@ -1600,10 +1600,16 @@ struct RemoteSettingsView: View {
 	}
 	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {
 		// Its paragraphs stand closer to each other than two switches do: the empty line between them is a low one.
-		let parts: [String] = text.components(separatedBy: "\n\n")
-		let low = Text(verbatim: "\n").font(.system(size: 6))
-		let words: Text = parts.dropFirst().reduce(Text(verbatim: parts[0])) { Text("\($0)\(Text(verbatim: "\n"))\(low)\(Text(verbatim: $1))") }
-		return words.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+		var words = AttributedString()          // plain: a String put in it is not read as Markdown
+		for (i, part) in text.components(separatedBy: "\n\n").enumerated() {
+			if i > 0 {
+				var low = AttributedString("\n")
+				low.font = .system(size: 6)
+				words += AttributedString("\n") + low
+			}
+			words += AttributedString(part)
+		}
+		return Text(words).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
 			.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
 	}
 

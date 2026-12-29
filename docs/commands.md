@@ -436,6 +436,19 @@ It searches your assistant's memory entries (the folder `memory` names in the ch
 
 The old value is matched as written, never inside a longer word, and a hit that is right where it is, such as a misheard form in Aliases, is kept with `--leave <path>`. Live files show only the new value, with no "was" trail: git has the old one. A raw record is never edited. One that holds the old value is listed, and each wiki page resting on it gets `corrected:` in its frontmatter, with the date and the right value, when its own text held the old one and was fixed, or `superseded:` when the correction could not fix it; either way a line at its end says its record holds a value corrected since, and the right one. A corrected page fades and wakes by the ordinary rules. Then the Meetings index is rebuilt, and the Garrick App's page if you have it.
 
+### A value that changed
+
+A corrected value was never right. A value that changed was right until a day: "Acme moved to Birch Street", "since 1 March it's Dana". Say it that way, and the pages from before that day stay as they are.
+
+```sh
+python3 System/tools/correct.py --changed --old "14 Mill Lane" --new "3 Birch Street" --date 2026-03-01                    # lists the notes that could be the home
+python3 System/tools/correct.py --changed --old "14 Mill Lane" --new "3 Birch Street" --date 2026-03-01 --home "Zones/Work/Acme/Acme.md"   # preview
+```
+
+Add `--apply` to the second command to write. With no `--date` it is today, and a day still to come is refused. The *home* is the one note where the fact belongs: a hub, a thread note, `System/context.md` or `System/names.md`. You name it; Garrick never picks it, also when only one note could be it. The home gets the new value and, under `## Changed facts`, one line: `- 3 Birch Street since 2026-03-01; 14 Mill Lane until then`. The next change of the same fact replaces that line.
+
+Every other live file gets the new value and no line. Raw records, history files, the wiki pages from before that day and the entries that open with an earlier date are not changed and not marked. Some lines are listed for you to decide and not changed: an entry or a page from that day itself or with no date that can be read, and any line that has a date somewhere in it, stands under a heading with one, or is a quotation. An open action with a due date is one of these. The preview shows every line; read the ones in your hubs and thread notes before you say yes. It does not look at working notes, or at what is in Sources, Deliverables and the inboxes. Each repository has its own commit and wall check, as for a correction. `check.py` warns when a line under `## Changed facts` has two values and no date that reads, or the same value twice.
+
 ## Recall
 
 Plain text search returns every line that matches, in no order, and a common word in your work matches thousands. Say "what did we decide about the retry flag", "when did we fix the export error" or "find where we talked about renewals", and the `recall` skill runs `System/tools/recall.py`, which searches an index and gives back the ten best files with a date, a source, a snippet and a path. The routing in `AGENTS.md` still comes first: "where did we land with X" goes to Meetings. A result is a pointer, and the assistant opens the file before it states a fact from it.

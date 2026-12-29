@@ -172,13 +172,14 @@ class TestNoWrite(Case):
         time.sleep(1.2)
         put(self.ws / "Zones" / "Work" / "Birch" / "Birch.md", project_hub("Work", "Birch", "birch"))
         h.doc("menu", timeout=5, pred=lambda b: "Birch" in [p["name"] for z in b["zones"] for p in z["projects"]])
+        # the pause after the first change's build grows with what it cost, so a slow machine sends the next ones later
         put(self.jobs / "gr-brief.heartbeat.json", json.dumps({"job": "gr-brief", "exit": 0, "finished": "2026-11-22 05:00:00"}))
-        h.doc("jobs", timeout=5, pred=lambda b: bool(b["beats"]))
+        h.doc("jobs", timeout=lc.LATER, pred=lambda b: bool(b["beats"]))
         h.send({"type": "inputs", "sessions": {str((self.ws / "Zones" / "Work" / "Cedar").resolve()): "idle"}, "drive": True})
-        h.doc("menu", timeout=5, pred=lambda b: b["launchers"]["drive"])
+        h.doc("menu", timeout=lc.LATER, pred=lambda b: b["launchers"]["drive"])
         put(self.ws / "System" / "generated" / "status.check.json",
             json.dumps({"workspace": str(self.ws), "at": 1763000000.0, "result": {"errors": 1, "failed": False}}))
-        h.doc("check", timeout=5, pred=lambda b: bool(b["kept"]))
+        h.doc("check", timeout=lc.LATER, pred=lambda b: bool(b["kept"]))
         h.send({"type": "reread"})
         h.send({"type": "wake"})
         time.sleep(1.5)

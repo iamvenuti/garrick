@@ -33,6 +33,9 @@ def env_for(home: Path, jobs: Path, **more) -> dict:
     return env
 
 
+LATER = 20.0        # more than live.MAX_GAP, the longest the helper waits before it builds for a second change
+
+
 class Helper:
     """The helper as a child, driven at its pipes."""
 
@@ -92,7 +95,7 @@ class Helper:
             if pred(msg):
                 return msg
 
-    def doc(self, name, timeout=10.0, pred=lambda body: True) -> dict:
+    def doc(self, name, timeout=LATER, pred=lambda body: True) -> dict:
         return self.get(timeout, lambda m: m.get("type") == "doc" and m.get("name") == name and pred(m["body"]))
 
     def first_docs(self) -> dict:

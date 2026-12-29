@@ -12,7 +12,11 @@ Claude Code is signed in, once for a release head:
 --garrick <tree>      the Garrick to install (the tree this file is in, by default)
 --claude <program>    Claude Code itself, not a wrapper (the newest under ~/.local/share/claude/versions by default)
 --deny <folder>       your own workspace, which the sandbox closes (~/Garrick by default)
---opened-in-thread    one more wrap, from a new session opened in the thread's own folder
+--opened-in-thread    one more wrap, from a new session opened in the thread's own folder. Claude Code asks before it reads
+                      outside the folder a session was opened in, and Garrick promises nothing else, so for this step only
+                      reading the workspace was allowed by hand (--add-dir), as by a person who said yes. It tests that the
+                      wrap's command then runs with no question from that depth; a refused command still fails it. The
+                      number of reads that would have asked is written under the table.
 --stand-in <script>   a script in Claude Code's place, to try this file with no model and no cost
 --probe-only          try the sandbox's denials and stop
 
@@ -64,6 +68,7 @@ STEPS = [
 # Last, in Claude Code's default mode, where an edit asks: what is asked or refused is written down and decides nothing.
 DEFAULT_WRAP = ("default-mode-wrap", "Acme also wants the recycled content certificate with the offer. Add that to the thread and wrap it.", True)
 THREAD_WRAP = ("thread-wrap", "Dana also asked me to send our delivery addresses by 6 January. Add that and wrap it.", False)
+BY_HAND = "reading the workspace was allowed by hand"
 
 INSTRUCTION_FILES = ["garrick-docs/", "AGENTS.md", "AGENTS.local.md"] + [".claude/skills/"] + ["System/" + n for n in ("skills/", "context.md", "rules.md", "rules.local.md")]
 INSTRUCTIONS = re.compile("|".join(map(re.escape, INSTRUCTION_FILES)))
@@ -195,7 +200,7 @@ def block_text(content):
 
 def read_stream(out):
     """The calls, the cost, the refusals, the commands and the characters of Garrick's instructions that one turn read."""
-    got = dict(calls=0, cost=None, denied=[], commands=[], answer="", session=None, read=0, sandboxed=[])
+    got = dict(calls=0, cost=None, denied=[], commands=[], answer="", session=None, read=0, sandboxed=[], reads=[])
     seen, wanted, skill = set(), {}, False
     for line in out.splitlines():
         try:
@@ -210,6 +215,9 @@ def read_stream(out):
                 if c.get("type") == "tool_use":
                     given = json.dumps(c.get("input"))
                     got["commands"].append("%s: %s" % (c.get("name"), given[:300]))
+                    if c.get("name") in ("Read", "Grep", "Glob"):
+                        inp = c.get("input") or {}
+                        got["reads"].append(inp.get("file_path") or inp.get("path") or ".")
                     if c.get("name") == "Skill":
                         skill = True
                     elif c.get("name") in ("Read", "Bash", "Grep") and INSTRUCTIONS.search(given):
@@ -321,7 +329,8 @@ def table(rows):
     for r in rows:
         first = " ".join(r["answer"].split())[:160].replace("|", "/")
         refused = "<br>".join("[%s] %s" % (x.get("origin", "?"), shown(x).replace("|", "/")) for x in r["denied"]) or "none"
-        out.append("| %s | %d | %d | %s | %s | %d | %s |" % (r["step"], r["seconds"], r["calls"], "%.3f" % r["cost"] if r["cost"] is not None else "?", refused, r["read"], first))
+        step = r["step"] + (" (%s)" % BY_HAND if r["step"] == THREAD_WRAP[0] else "")
+        out.append("| %s | %d | %d | %s | %s | %d | %s |" % (step, r["seconds"], r["calls"], "%.3f" % r["cost"] if r["cost"] is not None else "?", refused, r["read"], first))
     return "\n".join(out)
 
 
@@ -342,13 +351,22 @@ def newest_claude(home):
     return str(max(found, key=lambda p: tuple(map(int, p.name.split("."))))) if found else None
 
 
-def turn(args, run, env, ws, cwd, name, message, sid, left, fails, mode="acceptEdits"):
+def outside(folder, paths):
+    """How many of the paths read lie outside the folder the session was opened in."""
+    top = os.path.realpath(str(folder))
+    real = [os.path.realpath(os.path.join(top, p)) for p in paths]
+    return sum(1 for p in real if p != top and not p.startswith(top + os.sep))
+
+
+def turn(args, run, env, ws, cwd, name, message, sid, left, fails, mode="acceptEdits", add_dir=None):
     """One thing the person types, and what came back. `sid` is the session it goes on in, or None for a new one."""
     cmd = [args.program, "-p", message, "--model", MODEL, "--setting-sources", "project", "--strict-mcp-config",
            "--permission-mode", mode, "--output-format", "stream-json", "--verbose", "--max-budget-usd", "%.2f" % max(left, LEAST)]
     settings = ws / ".claude/settings.json"
     if settings.exists():
         cmd += ["--settings", str(settings)]
+    if add_dir:
+        cmd += ["--add-dir", str(add_dir)]
     if sid:
         cmd += ["--resume", sid]
     began = time.time()
@@ -466,7 +484,9 @@ def main(argv=None):
             before = heads(env, ws)
             asked_only = name == DEFAULT_WRAP[0]
             got = turn(args, run, env, ws, cwd, name, message, sid if goes_on else None, left, [] if asked_only else fails,
-                       "default" if asked_only else "acceptEdits")
+                       "default" if asked_only else "acceptEdits", ws if name == THREAD_WRAP[0] else None)
+            if name == THREAD_WRAP[0]:
+                got["reads_allowed_by_hand"] = outside(cwd, got["reads"])
             report["steps"].append(got)
             spent = count(totals, got, spent)
             sid = got["session"] or sid
@@ -495,6 +515,8 @@ def main(argv=None):
     (run / "run.json").write_text(json.dumps(report, indent=1))
     notes = ["Every step but %s ran with --permission-mode acceptEdits: file edits are accepted, a command that would ask is refused. "
              "%s ran in the default mode, where an edit asks; what it was refused is in the table and decides nothing." % (DEFAULT_WRAP[0], DEFAULT_WRAP[0])]
+    notes += ["%s: %s (--add-dir, this step only). Reads by Claude Code's own tools that would have asked: %d." % (x["step"], BY_HAND, x["reads_allowed_by_hand"])
+              for x in report["steps"] if "reads_allowed_by_hand" in x]
     notes += report.get("not_run", [])
     notes += ["%s, the wrap's command as typed: %s" % (x["step"], " ".join(c.split())[:220])
               for x in report["steps"] for c in x["commands"] if "wrap.py" in c]

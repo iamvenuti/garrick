@@ -55,8 +55,9 @@ One meeting at a time, even when several files are waiting.
    and the moved path (`<YYMMDD-slug>\t<path>`) on success. Use that slug for
    everything below; never rename or re-derive it by hand, so the page and
    its raw record always agree.
-6. **Write the meeting page**, `Wikis/Meetings/wiki/sources/<slug>.md`, per
-   the schema in `Wikis/Meetings/AGENTS.md`:
+6. **Write the meeting page**, `Wikis/Meetings/wiki/sources/<slug>.md`, with
+   your own file tool, never a script (the same goes for every page and list
+   below), per the schema in `Wikis/Meetings/AGENTS.md`:
    ```yaml
    ---
    title: <what the meeting was about>

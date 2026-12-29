@@ -2,7 +2,7 @@
 
     cd tests && python3 -m unittest test_request_file
 
-The assistant writes `.wrap-<random>.json` beside the note and runs one command with `<`. Each command here runs in a shell of
+The assistant writes `.wrap-<eight random letters and digits>.json` beside the note and runs one command with `<`. Each command here runs in a shell of
 its own, as an assistant runs it. The workspaces are the ones of the wrap's, the recovery's and the read guard's own tests.
 """
 
@@ -493,9 +493,9 @@ class Words(unittest.TestCase):
     def test_the_skill_gives_the_form_and_the_place(self):
         texts = [p.read_text(encoding="utf-8") for p in sorted((REPO / "template/System/skills/threads").rglob("*.md"))]
         text = " ".join(" ".join(texts).split())
-        for needle in ("python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
-                       "python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
-                       "`<random>` is eight letters and digits of your own, new for each call", "If a file has that name, make up another",
+        for needle in ("python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json",
+                       "python3 System/tools/scaffold.py checkpoint < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json",
+                       "eight, not fewer, made up by you, new for each call", "If a file has that name, make up another",
                        "in the folder of the note it is about", "Put nothing before `python3`: no `cd`, no variable",
                        "a second call needs a new file with a new name", "never read, use, commit or remove it"):
             self.assertIn(needle, text)

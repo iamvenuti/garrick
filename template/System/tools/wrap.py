@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The wrap, as one command: the assistant writes the judgment, this does the transaction.
 
-    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json
+    python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json
     python3 System/tools/wrap.py --json --input wrap.json
 
 The threads skill's *Wrap* gathers what the session did and decided, runs the
@@ -12,7 +12,7 @@ this order: the lock (`wrap_lock.py`), the Resume here block, the dated entry,
 mover, the Todo archive, staging by literal path, one commit through the zone's
 own hooks, the finish record, and the lock's end.
 
-The input, one JSON object on standard input. A request file, `.wrap-<random>.json`
+The input, one JSON object on standard input. A request file, `.wrap-<eight random letters and digits>.json`
 in the folder of the note that is wrapped, is removed as soon as it is read,
 whatever the outcome; one older than ten minutes, anywhere else, in the folder of
 other work than the one it names, or with a name that two sessions could choose at

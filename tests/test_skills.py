@@ -590,7 +590,7 @@ class ThreadsDispatcherTest(unittest.TestCase):
         """The wrap carries what it runs on: the wall check and the call to the wrap tool. What a plain wrap does not need, the
         checkpoint, close for the day and the executor, has files of its own (#1046), and the wrap says where."""
         wrap = flat((THREADS / "reference" / "wrap.md").read_text(encoding="utf-8"))
-        for needle in ("## The request file", "## The wall check", "`checkpoint.md`", "`close-day.md`", "`action.md`", "python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<random>.json",
+        for needle in ("## The request file", "## The wall check", "`checkpoint.md`", "`close-day.md`", "`action.md`", "python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json",
                        "python3 System/tools/wrap_lock.py end --abandon", "Read `System/garrick-settings.json`: the limit is `resume-max-words`, 400 where the file does not set it"):
             self.assertIn(needle, wrap, needle)
         for gone in ("## Running an action", "## Checkpoint", "## Close for the day"):

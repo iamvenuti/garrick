@@ -31,7 +31,7 @@ library only.
 
 The request file is here too, for the two tools that take their words on
 standard input, `wrap.py` and `scaffold.py checkpoint`: the assistant writes
-`.wrap-<random>.json` in the folder of the note it is about, and the tool
+`.wrap-<eight random letters and digits>.json` in the folder of the note it is about, and the tool
 removes it as soon as it has read it (`take_request`). In that folder it has
 its zone's walls; in System/generated/ every zone's sessions could read it, so
 one that lies anywhere else is refused, and removed. So is a name that two
@@ -195,7 +195,7 @@ REQUEST_KEYS = frozenset(("zone", "project", "thread", "resume", "entry", "messa
                           "verb", "base", "prev", "items", "drop", "read"))
 NOT_SAVED = ", so nothing was saved: write a new one and run the command again with it"
 OLD_REQUEST = "the request file is more than ten minutes old, so it may be an earlier one" + NOT_SAVED
-WEAK_REQUEST = ("the request file has a name that another session could choose too; use eight letters and digits of your own, new for each call"
+WEAK_REQUEST = ("the request file has a name that another session could choose too; use eight letters and digits of your own, new for each call; this file is removed, so there is nothing to rename"
                 + NOT_SAVED)
 PLACE_REQUEST = "the request file is not in the folder of a thread's or a project's note of this workspace" + NOT_SAVED
 GONE_REQUEST = "another call has already taken the request file" + NOT_SAVED

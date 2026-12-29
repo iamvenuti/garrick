@@ -30,11 +30,12 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 import fixtures  # noqa: E402
-from fixtures import build_workspace, write  # noqa: E402
+from fixtures import away_from_any_workspace, build_workspace, write  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLS = REPO / "template" / "System" / "tools"
 SCAFFOLD = TOOLS / "scaffold.py"
+setUpModule = away_from_any_workspace
 
 
 def load(path, name):

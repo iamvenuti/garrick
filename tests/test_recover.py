@@ -23,11 +23,12 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
-from fixtures import build_workspace, meeting_page, project_hub, thread_note, write  # noqa: E402
+from fixtures import away_from_any_workspace, build_workspace, meeting_page, project_hub, thread_note, write  # noqa: E402
 from recover_fixture import HOSTS, Claude, Codex, iso  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLS = REPO / "template" / "System" / "tools"
+setUpModule = away_from_any_workspace
 
 
 def load(path, name):

@@ -25,12 +25,13 @@ sys.dont_write_bytecode = True
 import read_guard_case  # noqa: E402
 import test_recover  # noqa: E402
 import test_wrap_tool  # noqa: E402
-from fixtures import HAVE_GIT, commit_all, git, write  # noqa: E402
+from fixtures import away_from_any_workspace, HAVE_GIT, commit_all, git, write  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLS = REPO / "template" / "System" / "tools"
 sys.path.insert(0, str(TOOLS))
 import wrap_lock as wl  # noqa: E402
+setUpModule = away_from_any_workspace
 
 payload = test_wrap_tool.payload
 NAME = ".wrap-k7q2m9xd.json"
@@ -530,7 +531,7 @@ class FromAnotherZone(Files):
                 with self.subTest(cwd.name, form=form):
                     done = self.go(cwd, form=form)
                     self.refused(done, before)
-                    self.assertIn("from a session at the workspace root or in Home", done.stdout)
+                    self.assertIn("from the workspace's own folder or from a session in Home", done.stdout)
 
     def test_a_checkpoint_is_refused_too_and_a_read_is_not(self):
         before = self.state("Home")
@@ -592,7 +593,7 @@ class FromAnotherZone(Files):
         for tool in (self.root, other):
             done = self.go(self.work, extra=("--root", str(other)), root=tool)
             self.assertEqual((1, head), (done.returncode, git(other / "Zones" / "Home", "rev-parse", "HEAD")), done.stdout)
-            self.assertIn("started in Work, a walled zone", done.stdout)
+            self.assertIn("in the folder of Work, a walled zone", done.stdout)
         work = git(other / "Zones" / "Work", "rev-parse", "HEAD")
         done = self.go(self.work, zone="Work", extra=("--root", str(other)))
         self.assertEqual((1, work), (done.returncode, git(other / "Zones" / "Work", "rev-parse", "HEAD")), done.stdout)

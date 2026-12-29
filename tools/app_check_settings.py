@@ -2768,7 +2768,7 @@ CASES.append(("Settings, Remote access lets a connection start a session only wh
 ASK_ROWS = ("set-menu-askkey", "set-menu-askclose-click", "set-menu-dictation", "set-ch-ask-faster", "set-ch-ask-autonomy")
 
 
-def ask_state(d, fx, claude, shot, check):
+def ask_state(d, fx, claude, shot, check, after=None):
     need_screen()
     two = None
     try:
@@ -2782,6 +2782,8 @@ def ask_state(d, fx, claude, shot, check):
                 view(two, "ask", 840, 800, dark)
                 ax_wait(two, "set-menu-ask")
                 shoot(two, shot, dark, 840)
+        if after:
+            after(two)
     finally:
         if two:
             two.close()
@@ -2795,9 +2797,17 @@ def dimmed(items):
 def case_settings_ask_with_no_assistant_dims_its_rows_and_says_why(d, fx, base):
     def check(items):
         assert "Claude Code was not found" in txt(items["set-hint-menu-ask"]), txt(items["set-hint-menu-ask"])
-        assert on(items, "set-menu-ask") and not items["set-menu-ask"]["enabled"], "the box does not show the choice, held: %s" % items["set-menu-ask"]
+        assert on(items, "set-menu-ask") and items["set-menu-ask"]["enabled"], "the box does not show the choice, open to a no: %s" % items["set-menu-ask"]
         dimmed(items)
-    ask_state(d, fx, fx.base / "no-claude-here", "Ask with no assistant", check)
+
+    def no(two):                              # a no before an assistant is there: taken, sent, and nothing says any more that Ask comes on
+        sent(two)
+        press(two, "set-menu-ask")
+        assert sent(two) == [{"verb": "settings", "ask": False}], "the no was not sent"
+        items = ax_wait(two, "set-menu-ask")
+        assert not on(items, "set-menu-ask"), "the box did not take the no"
+        assert "comes on" not in txt(items["set-hint-menu-ask"]), "it still says that Ask comes on"
+    ask_state(d, fx, fx.base / "no-claude-here", "Ask with no assistant", check, no)
 
 
 def case_settings_ask_with_no_deny_list_dims_its_rows_and_says_why(d, fx, base):
@@ -2808,7 +2818,7 @@ def case_settings_ask_with_no_deny_list_dims_its_rows_and_says_why(d, fx, base):
 
     def check(items):
         assert "headless-settings.json" in txt(items["set-hint-menu-ask"]), txt(items["set-hint-menu-ask"])
-        assert on(items, "set-menu-ask") and not items["set-menu-ask"]["enabled"], items["set-menu-ask"]
+        assert on(items, "set-menu-ask") and items["set-menu-ask"]["enabled"], items["set-menu-ask"]
         dimmed(items)
     try:
         for p, _ in kept:

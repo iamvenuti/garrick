@@ -2404,6 +2404,7 @@ _LIST_RE = re.compile(r"^(?:[-*+]\s*(?:\[[ xX]\]\s*)?|#{1,6}\s+|>\s*)+")
 # has: nothing here composes a second version of them.
 CHECKPOINT_WHY = {
     "request": "A checkpoint is one JSON object on standard input, and {why}.",
+    "crossing": "Not written: {why}.",
     "nothing": "There is nothing to checkpoint: no items, and nothing to drop.",
     "id": "{id} {why}, and an item keeps the id and the kind it was written with: "
           "drop it, or send the new one on its own.",
@@ -2747,7 +2748,7 @@ def checkpoint_run(root, args, state):
     gate = None if req.get("read") else request_tool()
     crossed = gate.crossing(root, req.get("zone")) if gate is not None else ""
     if crossed:                                 # as for a wrap: a walled zone's session writes in that zone alone
-        raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=crossed))
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["crossing"].format(why=crossed))
     ops = operations()
     if ops is not None and "checkpoint" in getattr(ops, "DECLARED", {}):
         why = ops.validate("checkpoint", req)

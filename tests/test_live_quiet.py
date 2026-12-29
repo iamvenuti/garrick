@@ -300,7 +300,7 @@ class Pause(Running):
 
     def test_a_change_after_a_quiet_time_is_read_at_once(self):
         self.expensive()
-        time.sleep(7)
+        time.sleep(live.MAX_GAP)               # the longest pause there is: on a busy machine the pass costs more, and the pause grows with it
         changed = time.monotonic()
         self.project("Later")
         self.wait(lambda: self.helper.pass_starts[-1] > changed, "the pass")

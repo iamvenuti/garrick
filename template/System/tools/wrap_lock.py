@@ -411,11 +411,11 @@ def crossing(root: Path, zone) -> str:
                     walled = True
                 if walled:
                     other = target.name if target else "another zone"
-                    return ("this was started in %s, a walled zone, and it names %s, so nothing was saved: do it from a session at the workspace root or in %s"
+                    return ("this ran in the folder of %s, a walled zone, and it names %s, so nothing was saved: run it from the workspace's own folder or from a session in %s"
                             % (own.name, other if target is None or other != own.name else "%s of another workspace" % other,
                                "that zone" if target is None or other == own.name else other))
     except (OSError, RuntimeError, ValueError):
-        return "the folder this was started in cannot be read, so its zone is not known and nothing was saved: do it from a session at the workspace root"
+        return "the folder this ran in cannot be read, so its zone is not known and nothing was saved: run it from the workspace's own folder"
     return ""
 
 

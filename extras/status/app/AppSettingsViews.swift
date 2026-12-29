@@ -760,12 +760,13 @@ struct AskSettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Ask", lede: "Ask Garrick a question from any app, or from a Telegram chat.")
 			if m.has("ask") {
-				// Where Ask cannot run, the box still shows the owner's choice, dimmed: it is not at work, and nothing is stored differently.
-				let why = m.appStr("askwhy")
+				// Where Ask cannot run, the box shows the owner's choice, dimmed: it is not at work. It still takes a no, before an assistant is there.
+				let ticked = m.appv["ask"] as? Bool != false
+				let why = ticked ? m.appStr("askwhy") : ""
 				SRow("menu-ask", "Ask box", hint: why.isEmpty ? "Answers from your workspace, from any app." : why,
 				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.",
 				     loud: !why.isEmpty) {
-					Check(id: "menu-ask", label: "Ask box", on: m.appv["ask"] as? Bool != false, disabled: !why.isEmpty) { m.setAsk($0) }
+					Check(id: "menu-ask", label: "Ask box", on: ticked) { m.setAsk($0) }
 						.opacity(why.isEmpty ? 1 : AskSettingsView.dim)
 				}
 			}

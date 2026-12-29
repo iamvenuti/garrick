@@ -4,13 +4,13 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
-A new user now gets from the download to a finished day without a stop on the way. The installer asks three questions and opens the app, the first task ends in a brief, "wrap it" asks for no approval, and the next morning "open" picks the work up again. A chat on your phone can also give work to a Codex session, and Garrick can tell a fact that changed from one that was wrong.
+A new user now gets from the download to a finished day without a stop on the way. The installer asks three questions and opens the app, the first task ends in a brief, "wrap it" asks for no approval of a command, and the next morning "open" picks the work up again. A chat on your phone can also give work to a Codex session, and Garrick can tell a fact that changed from one that was wrong.
 
-**What to do once, after the update.** If you use Claude Code, the update allows three more of Garrick's own commands, so that wrapping and opening a thread ask for nothing. It does this only where your earlier yes to Garrick's commands still stands unchanged, and it says so. Codex sessions from a phone are off until you turn them on: open Settings, *Remote access*, and turn on *May give work to a Codex session on this Mac* on the card of each connection that may do it.
+**What to do once, after the update.** If you use Claude Code, the update allows three more of Garrick's own commands, so that wrapping and opening a thread run them without a question. It does this only where your earlier yes to Garrick's commands still stands unchanged, and its report names them. Codex sessions from a phone are off until you turn them on: open Settings, *Remote access*, and turn on *May give work to a Codex session on this Mac* on the card of each connection that may do it.
 
 ### Added
 
-- The installer builds the Garrick app and opens it when you run it yourself in a terminal (#1044). It leaves an app that belongs to another workspace alone, and "set up Garrick" offers to change it.
+- The installer builds the Garrick app and opens it when you run it yourself in a terminal (#1044). The app adds Garrick to Finder's right-click menu, and the installer says how to turn that off. It leaves an app that belongs to another workspace alone, and "set up Garrick" offers to change it.
 - A chat can give work to a Codex session on your Mac, as it can to Claude Code since 0.112.0 (#1018). It has a switch of its own. The session works inside Codex's sandbox. A command that only reads what the session may read runs without a question; anything that needs to leave the sandbox waits for your yes in Telegram or at the Mac. A Codex session has no connectors and no web search, and its commands reach no network, even after a yes. It can read this Mac's own settings files, such as its name, its network setup and the list of its apps. [Give a session work from the chat](docs/extras/remote-access.md#give-a-session-work-from-the-chat) has the rest.
 - "X changed to Y", or "since 1 March it's Y", for a value that was right until then (#760). Every live file gets the new value, and one note keeps the earlier one with its day. Pages from before that day stay as they are. "That's wrong, it's Y" still works as before. See [A value that changed](docs/commands.md#a-value-that-changed).
 - A page called *Why Garrick* comes first in the Guide, and *Other ways in* holds the install routes that used to crowd the README (#1045).
@@ -25,8 +25,9 @@ A new user now gets from the download to a finished day without a stop on the wa
 
 ### Fixed
 
-- "Wrap it" no longer asks for approval on a default install (#1041).
-- Ask works after a default install. Where it cannot, because there is no assistant or a file of its own is missing, it is off and says why (#1042).
+- "Wrap it" no longer asks to run a command on a default install (#1041). The assistant writes the words of a wrap to a small file first, and Claude Code asks about that when the session does not accept edits. [Your first steps](docs/first-steps.md) says where to choose *Accept edits*.
+- A wrap that starts in the folder of a walled zone is refused when it names another zone. Start it from the workspace's own folder, or in that zone.
+- Ask works after a default install, without the scheduled jobs extra (#1042). While it is on, the app keeps one session of your assistant ready in the background, and what you ask for can change your notes. Settings, *Ask*, has the switch and says how much it may do. Where Ask cannot run, because there is no assistant or a file of its own is missing, it is off and says why.
 - Setup always ends with a piece of work to open, also when you named a client (#1043).
 
 ## [0.112.0] - 2026-12-29

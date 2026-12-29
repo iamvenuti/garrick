@@ -2711,7 +2711,7 @@ def request_tool():
     """wrap_lock.py, which knows a request file; None in a tools folder that an update left half copied."""
     try:
         import wrap_lock
-        return wrap_lock if hasattr(wrap_lock, "drop_request") else None
+        return wrap_lock if hasattr(wrap_lock, "crossing") else None
     except ImportError:
         return None
 
@@ -2744,6 +2744,10 @@ def checkpoint_run(root, args, state):
         why = requests.request_elsewhere(folder, (req.get("zone"), req.get("project"), req.get("thread")))
         if why:
             raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=why))
+    gate = None if req.get("read") else request_tool()
+    crossed = gate.crossing(root, req.get("zone")) if gate is not None else ""
+    if crossed:                                 # as for a wrap: a walled zone's session writes in that zone alone
+        raise CheckpointRefusal("request", CHECKPOINT_WHY["request"].format(why=crossed))
     ops = operations()
     if ops is not None and "checkpoint" in getattr(ops, "DECLARED", {}):
         why = ops.validate("checkpoint", req)

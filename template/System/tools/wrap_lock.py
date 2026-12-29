@@ -275,9 +275,9 @@ def take_request(root: Path, stream) -> Tuple[str, Optional[Path], str]:
         return "", None, PLACE_REQUEST
     if opened.st_nlink > 1:                     # a second name: the words would stay in reach
         return "", None, "the request file has a second name" + NOT_SAVED
-    if folder is None:                          # not read, so not claimed: no claimed file can be left where nothing sweeps
-        with contextlib.suppress(OSError):
-            if os.path.samestat(os.lstat(path), opened):
+    if folder is None:                          # not claimed: no claimed file can be left where nothing sweeps
+        with contextlib.suppress(OSError, ValueError):      # words that do not read are not known to be a request: the file stays
+            if is_request(json.loads(stream.read())) and not tracked(path) and os.path.samestat(os.lstat(path), opened):
                 path.unlink()
         return "", None, PLACE_REQUEST
     taken = claim(path, opened)
@@ -309,7 +309,10 @@ def drop_request(root: Path, stream) -> None:
 
 
 def tracked(path: Path) -> bool:
-    """Whether git keeps this file. True where git does not answer: a file it may keep is not removed."""
+    """Whether git keeps this file. True where git does not answer: a file it may keep is not removed.
+    In no repository at all there is nothing that keeps it."""
+    if not any(os.path.lexists(p / ".git") for p in path.absolute().parents):
+        return False
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
         done = subprocess.run(["git", "-C", str(path.parent), "ls-files", "-z", "--", ":(literal)" + path.name], capture_output=True, env=env,
@@ -317,6 +320,11 @@ def tracked(path: Path) -> bool:
     except (OSError, subprocess.SubprocessError):
         return True
     return done.returncode != 0 or bool(done.stdout)
+
+
+def is_request(data) -> bool:
+    """Whether what a file holds is a wrap's or a checkpoint's request, by its keys."""
+    return isinstance(data, dict) and {"zone", "project"} <= set(data) <= REQUEST_KEYS
 
 
 def leftover(path: Path) -> str:
@@ -336,7 +344,7 @@ def leftover(path: Path) -> str:
             data = None
     except OSError:
         return ""
-    if data is not None and not (isinstance(data, dict) and {"zone", "project"} <= set(data) <= REQUEST_KEYS):
+    if data is not None and not is_request(data):
         return ""
     if abs(time.time() - st.st_mtime) < MAX_AGE:
         return "young"
@@ -367,6 +375,48 @@ def sweep_requests(folder: Path) -> list:
         elif kind == "broken":
             broken.append(name)
     return broken
+
+
+def folder_ids(path: Path) -> set:
+    """`path` and every folder above it, as the disk knows them: a link, `..` or another case of a letter makes no other folder."""
+    real = path.resolve(strict=True)
+    return {(st.st_dev, st.st_ino) for st in (os.stat(p) for p in (real, *real.parents))}
+
+
+def crossing(root: Path, zone) -> str:
+    """Why words from the current folder may not go into `zone` of the workspace `root`, or "". A session in a walled zone writes
+    in that zone alone; a zone whose flag cannot be read is walled. The current folder is looked for in `root`'s zones and in those
+    of each workspace it lies in, so another `root` is no way round. From a workspace's root, System/ and an open zone all go."""
+    if not isinstance(zone, str) or not zone:
+        return ""                               # the call fails on it by itself
+    import garrick_lib as gl                    # here, not above: the lock itself needs none of it
+    try:
+        here = Path.cwd().resolve(strict=True)
+        inside = folder_ids(here)
+        names = [p for p in (Path(root) / "Zones").iterdir() if p.is_dir()] if (Path(root) / "Zones").is_dir() else []
+        named = Path(root) / "Zones" / zone     # as the wrap finds it, then as scaffold.py does
+        target = next((p for p in names if named.is_dir() and os.path.samefile(p, named)), None) \
+            or next((p for p in names if p.name.casefold() == zone.strip().casefold()), None)
+        around = folder_ids(target) if target else set()
+        for space in dict.fromkeys([Path(root).resolve(), *(p for p in (here, *here.parents) if (p / "System").is_dir())]):
+            for own in sorted((space / "Zones").iterdir()) if (space / "Zones").is_dir() else ():
+                if not own.is_dir():
+                    continue
+                st = os.stat(own)
+                if (st.st_dev, st.st_ino) not in inside or (st.st_dev, st.st_ino) in around:
+                    continue                    # not in this zone, or the words stay in it
+                try:
+                    walled = gl.walled(gl.load_context(space), own.name)
+                except (OSError, ValueError):
+                    walled = True
+                if walled:
+                    other = target.name if target else "another zone"
+                    return ("this was started in %s, a walled zone, and it names %s, so nothing was saved: do it from a session at the workspace root or in %s"
+                            % (own.name, other if target is None or other != own.name else "%s of another workspace" % other,
+                               "that zone" if target is None or other == own.name else other))
+    except (OSError, RuntimeError, ValueError):
+        return "the folder this was started in cannot be read, so its zone is not known and nothing was saved: do it from a session at the workspace root"
+    return ""
 
 
 def request_elsewhere(folder: Optional[Path], names) -> str:

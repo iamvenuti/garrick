@@ -131,6 +131,7 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 
 | Fact | Source | Reads |
 |---|---|---|
+| A file that is no note, in a zone (0.113.0) | Some documents count or list every file: the delete warnings' file counts (`tabs`) and the files not committed (`waiting`, `tabs`). So such a file starts a build of those two alone, when it appears, goes or is renamed, and at its first write after a git change. A later write starts none. A note (`.md`), anything in an `Inbox/`, a folder, `.gitignore`, `.gitattributes`, `.example.json`, `.obsidian/app.json` and what a note or inbox link points at count as a note | `waiting`, `tabs` |
 | Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/`. Of a `.git` folder only `HEAD`, `index`, `packed-refs`, `config` and `refs/` (0.107.0): not its locks, its logs or its file monitor's cookies | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
@@ -186,6 +187,7 @@ import os
 import queue
 import re
 import secrets
+import stat
 import sys
 import threading
 import time
@@ -206,6 +208,10 @@ ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
 MIN_GAP = 1.0                       # at most one build pass a second
+# What in a zone is read beside notes, by name: the worked example's marker, and what git reads to say which files are not committed.
+READ_NAMES = (".example.json", ".gitignore", ".gitattributes", ".git")
+FILE_KINDS = ("waiting", "tabs")    # the documents that count or list every file of a zone, notes or not (0.113.0, D9)
+MOST_REMEMBERED = 200000            # the files and folders the watch remembers, before it starts again
 DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
 CHECK_NAME = ("System", "generated", "status.check.json")
@@ -970,10 +976,94 @@ def git_change(inside: Tuple[str, ...]) -> bool:
 
 
 class Classifier:
-    """Which documents a changed path concerns."""
+    """Which documents a changed path concerns.
+
+    In a zone, a file that is no note matters only to what counts or lists files (0.113.0, D9): the classifier remembers, per
+    folder, which names it has seen, and which files were written since git last changed, so that a program writing one file again
+    and again starts one build and not one a second."""
 
     def __init__(self, ws: Path, jobs: Path):
         self.ws, self.jobs = Path(os.path.realpath(ws)), Path(os.path.realpath(jobs))
+        self.seen: Dict[str, Dict[str, int]] = {}       # a folder -> {name: its inode for a folder, 0 for a file}
+        self.written: Set[str] = set()
+        self.links: Set[str] = set()                    # what a note's or an inbox's link in a zone points at: read, whatever its name
+
+    def forget(self) -> None:
+        """What was remembered is no longer sure (events were dropped, or the watch starts again)."""
+        self.seen, self.written = {}, set()
+
+    def scan_links(self, folder: Optional[str] = None) -> None:
+        """Note the real paths that links named as notes, or lying in an Inbox, point at, under `folder` (the zones by default)."""
+        for here, dirs, files in os.walk(folder or str(self.ws / "Zones")):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+            inbox = "inbox" in [x.casefold() for x in Path(here).parts[len(self.ws.parts):]]
+            for f in files + dirs:
+                if (inbox or f.lower().endswith(".md")) and os.path.islink(os.path.join(here, f)):
+                    self.links.add(os.path.realpath(os.path.join(here, f)))
+
+    def read_by_name(self, p: str, rel: Tuple[str, ...]) -> bool:
+        """Whether a path in a zone is one a document reads the content of, or an Inbox's."""
+        name = rel[-1]
+        return (name.lower().endswith(".md") or name in READ_NAMES or rel[-2:] == (".obsidian", "app.json")
+                or "inbox" in [x.casefold() for x in rel[2:-1]] or p in self.links)
+
+    def zone_change(self, p: str, rel: Tuple[str, ...]) -> Optional[Set[str]]:
+        """What a path in a zone concerns: None for what concerns every document a note does; else the set of documents, which is
+        empty when nothing a document shows can have changed."""
+        if ".git" in rel[:-1]:            # `ignored` has left only what is a change: what was clean may be written again
+            self.written = set()
+            return None
+        if os.path.islink(p) and (rel[-1].lower().endswith(".md") or "inbox" in [x.casefold() for x in rel[2:-1]]):
+            self.links.add(os.path.realpath(p))
+        if self.read_by_name(p, rel):
+            return None
+        if len(self.written) + len(self.seen) > MOST_REMEMBERED:
+            self.forget()
+        folder, name = os.path.dirname(p), os.path.basename(p)
+        try:
+            st = os.lstat(p)
+        except OSError:
+            st = None
+        ino = st.st_ino if st is not None and stat.S_ISDIR(st.st_mode) else 0
+        known = self.seen.get(folder)
+        first = known is None
+        if first:                       # the first change in this folder: what it held before is unknown, so it counts
+            known = {}
+            try:
+                with os.scandir(folder) as found:
+                    for e in found:
+                        known[e.name] = e.inode() if e.is_dir(follow_symlinks=False) else 0
+            except OSError:
+                pass
+            self.seen[folder] = known
+        was = known.get(name)
+        if st is None:
+            known.pop(name, None)
+            self.written.discard(p)
+            if was is None and not first:
+                return set()            # made and gone again, as an editor's temporary file is
+            if was == 0:
+                return set(FILE_KINDS)
+            self.under(p)
+            return None
+        known[name] = ino
+        if ino:
+            if was == ino and not first and p in self.written:
+                return set()
+            self.written.add(p)
+            self.under(p)
+            self.scan_links(p)
+            return None
+        if not first and was == 0 and p in self.written:
+            return set()
+        self.written.add(p)
+        return set(FILE_KINDS)
+
+    def under(self, path: str) -> None:
+        """A folder came, went or was replaced: what was remembered inside it is forgotten."""
+        head = path + os.sep
+        self.seen = {k: v for k, v in self.seen.items() if k != path and not k.startswith(head)}
+        self.written = {k for k in self.written if not k.startswith(head)}
 
     def kinds(self, path: str) -> Set[str]:
         p = Path(os.path.realpath(path)) if not os.path.isabs(path) else Path(path)
@@ -1002,6 +1092,10 @@ class Classifier:
             return {"work"}
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:
             return {"context"}
+        if rel[0] == "Zones" and len(rel) > 2:
+            narrow = self.zone_change(str(p), rel)
+            if narrow is not None:
+                return narrow
         kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context", "tabs"}
         if rel[0] == "Zones" and rel[2:4] == OUTBOX_FOLDER:
             kinds = kinds | {"outbox"}          # a zone's outbox folder: the app asks for the outbox duty when it changes (0.97.0, P7a)
@@ -1076,6 +1170,7 @@ class FSEventsWatcher:
     name = "fsevents"
     SINCE_NOW = 0xFFFFFFFFFFFFFFFF
     FLAGS = 0x00000002 | 0x00000010          # NoDefer | FileEvents
+    MUST_SCAN = 0x00000007                   # MustScanSubDirs | UserDropped | KernelDropped
     UTF8 = 0x08000100
 
     @staticmethod
@@ -1086,6 +1181,7 @@ class FSEventsWatcher:
         if not self.available():
             raise OSError("no FSEvents here")
         self.roots, self.callback, self.skip = roots, callback, skip
+        self.lost: Optional[Callable[[str], None]] = None       # told of a folder whose events were dropped or coalesced
         self.cf = ctypes.CDLL(ctypes.util.find_library("CoreFoundation"))
         self.cs = ctypes.CDLL(ctypes.util.find_library("CoreServices"))
         cf, cs = self.cf, self.cs
@@ -1122,7 +1218,9 @@ class FSEventsWatcher:
                 if raw is None:
                     continue
                 p = os.fsdecode(raw)
-                if not self.skip(p):
+                if flags[i] & self.MUST_SCAN and self.lost:
+                    self.lost(p)
+                elif not self.skip(p):
                     self.callback(p)
         except Exception:
             say("fsevents callback failed")
@@ -1302,7 +1400,16 @@ class Helper:
             if kinds:
                 self.events.put(("fs", kinds))
 
+        self.classifier.forget()
+        self.classifier.scan_links()
         self.watcher = make_watcher(roots, changed, skip, self.watch_mode, [str(self.classifier.ws.joinpath(*n)) for n in KEPT_NAMES + QUEUE_NAMES + (NURTURE_DIR,)])
+
+        def lost(path: str) -> None:            # the events under a folder were dropped or merged: read everything again
+            self.classifier.forget()
+            self.events.put(("fs", set(ALL)))
+
+        if hasattr(self.watcher, "lost"):
+            self.watcher.lost = lost
 
     # ---- the loop
     def mark(self, names: Iterable[str], force: bool = False) -> None:

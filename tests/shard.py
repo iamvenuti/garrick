@@ -558,6 +558,9 @@ for _key in ("extras/status/live.py", "install.py", "update.py"):
 for _key in ("extras/status/live.py", "extras/status/status_reads.py", "extras/status/status_rows.py", "template/System/tools/view.py",
              "template/System/tools/garrick_lib.py", "tests/live_case.py", "tests/test_live_waiting.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_less"]
+# live-01130 (D9, D10, #1047): what starts a build, and the pause after an expensive one.
+for _key in ("extras/status/live.py", "tests/live_case.py", "tests/test_live_quiet.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_quiet"]
 
 # client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
 for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",

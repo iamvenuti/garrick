@@ -152,6 +152,7 @@ class Real(RealCodex):
     def test_the_next_prompt_goes_on_and_has_the_rules_of_now(self):
         (self.root / "AGENTS.md").write_text("Root word: larkspur.\n")
         (self.zone / "AGENTS.md").write_text("Zone word: foxglove.\n")
+        (self.home / ".codex" / "AGENTS.md").write_text("Own word: bellflower.\n")
         sid = self.open_codex()
         self.assertEqual("done", self.send(sid, "The first prompt.")["state"])
         (self.root / "System" / "rules.md").write_text("# Rules\n\nRule marker two.\n")
@@ -162,7 +163,7 @@ class Real(RealCodex):
         self.assertEqual("done", got["state"], got)
         text = json.dumps(self.seen[-1])
         self.assertNotIn("quillfeather", text)
-        for word in ("Operation not permitted", "The first prompt.", "The second prompt.", "Rule marker two", "larkspur", "foxglove"):
+        for word in ("Operation not permitted", "The first prompt.", "The second prompt.", "Rule marker two", "larkspur", "foxglove", "bellflower"):
             self.assertIn(word, text)
 
     def test_a_cancel_leaves_no_command(self):

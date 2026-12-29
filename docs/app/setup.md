@@ -38,7 +38,7 @@ The app is signed ad hoc, for this Mac only, with a requirement that names its b
 
 #### Dictating into the Ask box
 
-It runs as the [scheduled jobs](../extras/scheduled-jobs.md) do, so it needs `agent.py` from that extra in `System/jobs/`:
+It needs no extra: the runner and the deny profile it works with are in `System/status/`. With the [scheduled jobs](../extras/scheduled-jobs.md) extra installed, the copies in `System/jobs/` are used:
 
 - **The assistant** is `GARRICK_HARNESS`: Claude, by default, or Codex. Claude keeps one `claude -p` session open with no tools, no MCP servers and no transcript on disk, sealed as the answer session is (see [Answers from your records](ask.md#answers-from-your-records)). Codex has no warm session, so each request is one read-only `codex exec`, given the last six exchanges again, and takes longer. It runs in an empty folder of its own outside the workspace, removed when it returns, so it finds none of the workspace's `AGENTS.md` files.
 - **The tiers** are `GARRICK_ASK_TIER` for commands, `haiku` by default, and `GARRICK_ASK_ANSWER_TIER` for answers, `sonnet` by default: each `haiku`, `sonnet` or `opus`. Each names a tier, never a model.

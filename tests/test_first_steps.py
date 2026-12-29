@@ -284,9 +284,9 @@ class TheWords(unittest.TestCase):
         said = "Say these to your assistant."
         self.assertIn('Text("%s")' % said, swift)
         self.assertIn(said, self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0])
-        self.assertEqual(["Say what you need to prepare", "Give it one conversation", "Get a brief from it", "Save where you stand", "Come back to it"],
+        self.assertEqual(["Say what you need to prepare", "Give Garrick one conversation", "Get a brief from Garrick", "Save where you stand", "Come back to it"],
                          [s[0] for s in self.steps])
-        self.assertEqual(("with your notes, or the sample ones: Copy takes them too", "Press Resume on the row of the work you saved."),
+        self.assertEqual(("with your own notes; Copy takes this sentence with sample notes after it", "Press Resume on the row of the work you saved."),
                          (self.steps[1][2], self.steps[4][2]))
 
     def test_the_first_day_page_says_the_cards_words_and_holds_its_sample_notes(self):

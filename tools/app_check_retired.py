@@ -126,6 +126,9 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 ADDED = ["ask with no assistant holds no key until one is installed",      # 0.113.0 (#1042)
+         "Settings, Ask with no assistant dims its rows and says why",      # 0.113.0, the design verdict
+         "Settings, Ask with no deny list dims its rows and says why",      # 0.113.0, the design verdict
+         "Settings, Ask switched off dims its rows",      # 0.113.0, the design verdict
          "ask with its files or its deny list gone says why",      # 0.113.0 (#1042)
          "ask switched off stays off",      # 0.113.0 (#1042)
          "sessions: an action that waits is drawn whole in Ask",      # work-01120 (#1018)

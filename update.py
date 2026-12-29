@@ -650,6 +650,16 @@ def say_commit(v):
 ALLOW_HOW = "python3 install.py --allowlist <your workspace>, from the newer Garrick."
 
 
+def day_rules(rules):
+    """Whether these rules are among those that save a thread's place, offer unwrapped work or name
+    related notes (install.DAY_COMMANDS)."""
+    ends = tuple("%s%s:*)" % (tool, " " + word if word else "") for tool, word in install.DAY_COMMANDS)
+    return any(r.endswith(ends) for r in rules)
+
+
+DAY_WORDS = "save where a thread stands, offer work nobody wrapped and name related notes"
+
+
 def say_allowlist(allow, applied=None):
     """What the allow rules the installer wrote need, or what was done to them."""
     if not allow:
@@ -664,8 +674,10 @@ def say_allowlist(allow, applied=None):
                           "%d taken out" % len(allow["remove"]) if allow["remove"] else "") if n]
     when = "" if applied else ", with --apply"
     if counts:
+        more = ([] if applied or not day_rules(allow["add"]) else
+                ["With the new rules your assistant no longer asks before it runs the commands that %s." % DAY_WORDS])
         return ["Allow rules Garrick wrote in %s: %s%s. Any you added are left alone." % (
-            install.CLAUDE_SETTINGS, " and ".join(counts), when)]
+            install.CLAUDE_SETTINGS, " and ".join(counts), when)] + more
     if allow.get("record"):
         return ["Which allow rules are Garrick's own: the record in %s is brought up to date%s, and %s is "
                 "unchanged." % ("/".join(install.lib().SETTINGS), when, install.CLAUDE_SETTINGS)]
@@ -1869,6 +1881,8 @@ def short_report(p, result, only=None):
     number = release_of(REPO)
     line = ("The update did not finish." if not finished else "The files you named are updated." if only is not None else
             "Garrick is now %s." % number if number else "Garrick is updated.")
+    if finished and day_rules((result.get("allowlist") or {}).get("add") or ()):
+        line += " Your assistant may now %s without asking you." % DAY_WORDS
     return {"line": line, "needs": needs, "good": finished and not needs, "finished": finished}
 
 

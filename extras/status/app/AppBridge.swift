@@ -197,7 +197,7 @@ extension StatusApp {
 		        "hotkey": defaults.dictionary(forKey: kHotkey)?["label"] as? String ?? "",
 		        "askhotkey": askSpec()?["label"] as? String ?? "",
 		        "askclose": savedAskClose().escape ? (savedAskClose().click ? "both" : "escape") : "click",
-		        "askdefault": defaults.object(forKey: kAskHotkey) == nil && askSpec() != nil, "said": keySaid, "ask": askOn(),
+		        "askdefault": defaults.object(forKey: kAskHotkey) == nil && askSpec() != nil, "said": keySaid, "ask": askOn(), "askwhy": askCannot() ?? "",
 		        "finder": finderStatus, "dictation": savedDictation().rawValue, "dictationkey": defaults.dictionary(forKey: kDictationKey)?["label"] as? String ?? ""]
 	}
 

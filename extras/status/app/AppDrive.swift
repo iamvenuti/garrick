@@ -55,6 +55,7 @@ extension StatusApp {
 		if driveDialogs(op, command, id) { return }         // AppDialogs.swift's op
 		if driveTodo(op, command, id) { return }            // AppDriveTodo.swift's op: the Threaded view's folds
 		if driveApprovals(op, command, id) { return }       // AppApprovals.swift's op
+		if driveAsk(op, id) { return }                      // AppAsk.swift's op
 		switch op {
 		case "js":
 			driveSay(["id": id, "result": NSNull(), "error": "no page: the main window holds no web view (0.97.0)"])

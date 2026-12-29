@@ -81,7 +81,9 @@ everything in CORE_DENY, and nothing was called), 124 (the call passed its
 --timeout), 127 (the assistant is not installed), 130 (run()'s caller stopped
 the call, the Ask box's Stop, as an interrupt reads; never from the command line).
 
-Standard library only, Python 3.9 or later. Not installed by install.py.
+Standard library only, Python 3.9 or later. install.py does not install the jobs
+extra; it puts a copy of this file and of headless-settings.json beside the
+Garrick app's files, for Ask alone (#1042).
 """
 
 from __future__ import annotations

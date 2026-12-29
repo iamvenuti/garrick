@@ -244,6 +244,10 @@ def extras_shipped(names):
         for src, dest, skip in places:
             if (REPO / src).is_dir():
                 _tree(REPO / src, dest, out, skip=skip)
+        for src, dest in install.BESIDE.get(name, ()):
+            source = REPO / src
+            if source.is_file():
+                out[dest] = (source.read_bytes(), source.stat().st_mode & 0o777)
     return out
 
 
@@ -960,7 +964,7 @@ def git_bytes(repo, *args):
 # Never merged by the update: what the wall check and the guards run or read, and remote access, which says what leaves this computer. The guards
 # load recall.py and intake.py, garrick_lib.py loads work.py and view.py, and those load most of the rest, so the rule is every Python file, and
 # not a list that a new file could be missing from. tests/test_update.py follows the guards' and check.py's own imports and holds it to them.
-NEVER_MERGED = ("System/remote/", "System/jobs/headless-settings.json")
+NEVER_MERGED = ("System/remote/", "System/jobs/headless-settings.json", "System/status/headless-settings.json")
 
 
 def never_merged(path):

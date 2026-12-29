@@ -758,7 +758,7 @@ struct AskSettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Ask", lede: "Ask Garrick a question from any app, or from a Telegram chat.")
 			if m.has("ask") {
-				SRow("menu-ask", "Ask box", hint: "Answers from your workspace, from any app.",
+				SRow("menu-ask", "Ask box", hint: m.appStr("askwhy").isEmpty ? "Answers from your workspace, from any app." : m.appStr("askwhy"),
 				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.") {
 					Check(id: "menu-ask", label: "Ask box", on: m.appv["ask"] as? Bool != false) { m.setAsk($0) }
 				}

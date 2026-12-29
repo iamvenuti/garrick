@@ -155,6 +155,10 @@ EXTRAS = (
     # at the Mac, in Settings. Its own tests stay in the repository.
     ("remote", "remote access", (("extras/remote", "System/remote", ("tests",)),)),
 )
+# The Ask box's own copy of the jobs extra's agent.py and its deny list (#1042), one source each:
+# beside the app's files, never in System/jobs/, which Garrick reads as "the jobs extra is installed".
+BESIDE = {"status": (("extras/jobs/agent.py", "System/status/agent.py"),
+                     ("extras/jobs/headless-settings.json", "System/status/headless-settings.json"))}
 # How long the status extra's first run may take before the installer gives
 # up on it and says how to run it by hand.
 PAGE_TIMEOUT = 300
@@ -1401,6 +1405,9 @@ def put_extra(w, root, name):
         for src, dest, skip in there:
             w.mkdir(root / dest)
             w.copy_tree(REPO / src, root / dest, skip=skip)
+        for src, dest in BESIDE.get(name, ()):
+            if there and (REPO / src).is_file():
+                w.copy_file(REPO / src, root / dest)
         return bool(there)
     raise InstallError(f"Garrick has no extra called {name}.")
 

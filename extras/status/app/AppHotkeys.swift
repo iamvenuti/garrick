@@ -95,7 +95,7 @@ extension StatusApp {
 			toast(spec == nil ? "No hotkey for the menu." : "\(label) opens the menu from any app."
 			      + (gaveWay ? " The Ask box has no hotkey now; set one under Ask hotkey." : ""))
 		} else {
-			toast(spec == nil ? "No hotkey for the Ask box." : "\(label) opens the Ask box from any app" + (askOn() ? "." : ", once Ask is on in Settings."))
+			toast(spec == nil ? "No hotkey for the Ask box." : "\(label) opens the Ask box from any app" + (askOn() ? (askCannot().map { ". " + $0 } ?? ".") : ", once Ask is on in Settings."))
 		}
 	}
 
@@ -113,13 +113,13 @@ extension StatusApp {
 		}, 1, &pressed, nil, &hotKeyHandler)
 	}
 
-	// The Ask box's key, held from any app while Ask is on, as
+	// The Ask box's key, held from any app while Ask is on and can run, as
 	// File › Ask Garrick… shows it with the window in front. Checked at launch
 	// and at every load of the page, so switching Ask needs no restart. The first time the app holds the key
 	// it says so once, with where to change it (#528): ⌘G stops being Find Next in the apps that use it.
 	// A key another app already holds this way is left to it.
 	func syncAskKey() {
-		let wanted = askOn() && !checking && !recording ? askSpec() : nil
+		let wanted = askReady() && !checking && !recording ? askSpec() : nil
 		let (key, mods) = keyEquivalent(recording ? nil : askSpec())
 		askMenuItem?.keyEquivalent = key
 		askMenuItem?.keyEquivalentModifierMask = mods
@@ -151,10 +151,10 @@ extension StatusApp {
 	func hotKeyPressed(_ which: UInt32) {
 		if which == 2 { return showAsk() }     // the one window, brought forward with the exchange it holds
 		if let panel = edgePanel {
-			if askOn() && !panel.shown { askCall(["warm"]) { _ in } }
+			if askReady() && !panel.shown { askCall(["warm"]) { _ in } }
 			panel.toggle()
 		} else if let button = statusItem?.button {
-			if askOn() { askCall(["warm"]) { _ in } }
+			if askReady() { askCall(["warm"]) { _ in } }
 			button.performClick(nil)
 		} else { showWindow() }
 	}

@@ -14,7 +14,7 @@ extension StatusApp {
 	// File › Ask Garrick… is there only with Ask on.
 	func validateMenuItem(_ item: NSMenuItem) -> Bool {
 		if item.action == #selector(showAsk(_:)) {
-			item.isHidden = !askOn()
+			item.isHidden = !askReady()
 			return !item.isHidden
 		}
 		return true

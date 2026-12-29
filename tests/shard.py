@@ -95,10 +95,12 @@ TOUCH_MAP = {
     "extras/jobs/launchers/": ["test_job_launchers", "test_update_logins"],
     "extras/jobs/launchd/": ["test_job_launchers", "test_update", "test_update_logins"],
     "extras/jobs/notes_job.py": ["test_notes_process", "test_jobs"],
-    "extras/status/ask.py": ["test_ask", "test_failures_plain"],
+    "extras/status/ask.py": ["test_ask", "test_ask_default", "test_failures_plain"],
+    "extras/status/app/AppAskSupport.swift": ["test_ask_default", "test_failures_plain", "test_failure_words"],
     "extras/status/app/Garrick.swift": ["test_failures_plain", "test_failure_words"],
     "extras/status/channels.py": ["test_channels", "test_status", "test_page_action", "test_operations"],
-    "extras/status/engine.py": ["test_channels", "test_ask", "test_ask_agent"],
+    "extras/status/engine.py": ["test_channels", "test_ask", "test_ask_agent", "test_ask_default"],
+    "extras/jobs/headless-settings.json": ["test_ask_default", "test_jobs"],
     "extras/status/engine_guard.py": ["test_channels"],
     "extras/status/inbox_run.py": ["test_inbox_run", "test_page_action", "test_decisions"],
     "extras/status/inbox_guard.py": ["test_inbox_run"],
@@ -684,6 +686,8 @@ TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/ap
 
 # 0.103.0 (core-01030, S1): where the public names are (#873). It adds a module to a run and maps no file by itself, so a file with
 # nothing else in TOUCH_MAP still runs the full suite.
+for _key in ("install.py", "update.py", "extras/jobs/agent.py"):     # #1042: Ask's own copy of the two files
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_ask_default"]
 PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
                   "tests/public_surface.json")
 # app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.

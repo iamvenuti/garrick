@@ -50,6 +50,8 @@ CHANGELOG = "# Changelog\n\n## [Unreleased]\n\n## [0.15.2] - 2026-10-10\n\nNotes
 
 import fake_cmux  # noqa: E402
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 
 def setUpModule():
     fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one

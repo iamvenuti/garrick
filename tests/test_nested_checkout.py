@@ -23,6 +23,8 @@ from fixtures import HAVE_GIT, build_workspace, commit_all, git, thread_note, wr
 
 import check  # noqa: E402  (fixtures puts the tools folder on sys.path)
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 # The explanation a shipped ledger template carries, written in each project
 # before it was shipped: common wording, on both sides of every wall.
 LEDGER = ("A row stays here once it is written, so the ledger is the record of what left the building. "

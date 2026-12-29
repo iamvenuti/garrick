@@ -29,6 +29,8 @@ import fixtures  # noqa: E402
 from fixtures import HAVE_GIT, git, write  # noqa: E402
 from test_next_up import TODAY, workspace  # noqa: E402
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 REPO = Path(__file__).resolve().parent.parent
 TOOLS = REPO / "template" / "System" / "tools"
 JOBS = REPO / "extras" / "jobs"

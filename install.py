@@ -22,10 +22,12 @@ import argparse
 import importlib.util
 import json
 import os
+import plistlib
 import posixpath
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import urllib.parse
 from pathlib import Path
@@ -164,7 +166,15 @@ BESIDE = {"status": (("extras/jobs/agent.py", "System/status/agent.py"),
 PAGE_TIMEOUT = 300
 # Set to 1, the status extra is put in place but not run: a test suite
 # installs hundreds of workspaces and needs the first run in a few of them.
+# The Garrick app is then not built either.
 NO_PAGE = "GARRICK_INSTALL_NO_PAGE"
+# Where a test says the app goes (#1044). "off": it is neither built nor opened. A folder: a scratch
+# build goes into it, which macOS is never told about, and nothing is opened; the path that would
+# have been opened is written to <folder>/opened. Not set: ~/Applications, and it is opened.
+APP_TO = "GARRICK_INSTALL_APP"
+# The longest a build may take, in seconds, and the variable a test shortens it with.
+BUILD_TIMEOUT = 900
+BUILD_LIMIT = "GARRICK_INSTALL_APP_SECONDS"
 
 
 class InstallError(Exception):
@@ -1392,6 +1402,83 @@ def outside_parts(root, source=None):
 # --------------------------------------------------------------------------- the status page
 
 
+def app_place():
+    """(folder the app goes in, whether it is a test's) or None where the installer builds no app.
+    Only a person at a terminal on a Mac gets one. A home that is not the account's own, or
+    GARRICK_NO_OUTSIDE=1, is a test's or a tool's: nothing is built there unless APP_TO names a folder."""
+    given = os.environ.get(APP_TO, "")
+    if os.environ.get(NO_PAGE) == "1" or given == "off" or sys.platform != "darwin":
+        return None
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    if given:
+        return Path(given).expanduser().resolve(), True
+    if os.environ.get(NO_OUTSIDE) == "1" or fake_home():
+        return None
+    return Path.home() / "Applications", False
+
+
+def workspace_of(app):
+    """The workspace an app bundle was built for, or None where it cannot be read."""
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as f:
+            return Path(plistlib.load(f)["GarrickWorkspace"]).resolve()
+    except Exception:
+        return None
+
+
+def make_app(root, say=print):
+    """The last step of an install a person ran in a terminal (#1044): build the Garrick app for this
+    workspace and open it. An app that is there for another workspace is never replaced. Nothing here
+    fails the install: each way out is one sentence."""
+    place = app_place()
+    script = root / "System" / "status" / "app" / "make-app.sh"
+    if place is None or not script.is_file():
+        return
+    dest, test = place
+    app = dest / "Garrick.app"
+    if os.path.lexists(str(app)) and workspace_of(app) != root.resolve():
+        say("The Garrick app in %s is for another workspace, so it was left as it is: say \"set up Garrick\" "
+            "to change that." % dest)
+        return
+    say("Making the Garrick app; this takes a minute or two.")
+    try:
+        limit = float(os.environ.get(BUILD_LIMIT) or BUILD_TIMEOUT)
+    except ValueError:
+        limit = BUILD_TIMEOUT
+    cmd = ["bash", str(script), "--workspace", str(root), "--dest", str(dest)] + (["--scratch"] if test else [])
+    why = ""
+    try:
+        # A group of its own, so a build that hangs is ended with everything it started.
+        build = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, start_new_session=True)
+        try:
+            _, err = build.communicate(timeout=limit)
+        except BaseException:
+            try:
+                os.killpg(build.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            build.communicate()
+            raise
+        if build.returncode != 0:
+            why = (err.strip().splitlines() or ["make-app.sh stopped with exit code %d" % build.returncode])[-1]
+    except subprocess.TimeoutExpired:
+        why = "the build took too long and was stopped"
+    except OSError as exc:
+        why = str(exc)
+    if why:
+        say("The Garrick app was not made (%s). Your workspace is ready, and \"set up Garrick\" offers the app again."
+            % why.replace("make-app: ", "").rstrip("."))
+        return
+    if test:
+        (dest / "opened").write_text(str(app) + "\n", encoding="utf-8")
+    elif subprocess.run(["open", str(app)], stdin=subprocess.DEVNULL, capture_output=True).returncode != 0:
+        say("The Garrick app is in %s, and did not open by itself." % dest)
+        return
+    say("The Garrick app is in %s, open on Start here." % dest)
+
+
 def put_extra(w, root, name):
     """Copy one of EXTRAS into the workspace, each of its folders where the
     table says, as its page says to copy it by hand. update.py's
@@ -1589,6 +1676,8 @@ def main(argv=None):
                 why = build_page(root)          # Explore's page and the check's result at install had no example yet
                 if why:
                     print(f"The Garrick app's first run with the example did not finish: {why}", file=sys.stderr)
+        if not args.config:
+            make_app(root)                     # last, after everything is committed
     except InstallError as exc:
         print(exc, file=sys.stderr)
         return 1

@@ -2639,11 +2639,11 @@ case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab.seed = "overview"
 # ---- Ask where it cannot run (#1042). Each case starts a second app of the same build with its own GARRICK_CLAUDE, so this Mac's
 # assistant is never looked for, and asks it what a tick would call, which key it would hold and why Ask is off (AppAsk.swift).
 
-def ask_app(d, fx, base, claude):
+def ask_app(d, fx, claude):
     before = fx.env.get("GARRICK_CLAUDE")
     fx.env["GARRICK_CLAUDE"] = str(claude)
     try:
-        return Drive(d.app, fx, base / "app-ask.log")
+        return Drive(d.app, fx, fx.base / "app-ask.log")
     finally:
         if before is None:
             fx.env.pop("GARRICK_CLAUDE")
@@ -2657,10 +2657,10 @@ def stand_in_claude(path):
 
 
 def case_ask_with_no_assistant_holds_no_key_and_calls_nothing_until_one_is_installed(d, fx, base):
-    claude = base / "stand-in-claude"
+    claude = fx.base / "stand-in-claude"
     two = None
     try:
-        two = ask_app(d, fx, base, claude)
+        two = ask_app(d, fx, claude)
         st = two.ask("askstate")
         assert "Claude Code was not found" in st["why"] and st["on"], st
         assert st["tick"] == "" and st["key"] is False and st["menu"] is False, st
@@ -2674,11 +2674,11 @@ def case_ask_with_no_assistant_holds_no_key_and_calls_nothing_until_one_is_insta
 
 
 def case_ask_with_its_files_or_its_deny_list_gone_says_why_and_calls_nothing(d, fx, base):
-    claude = base / "stand-in-claude"
+    claude = fx.base / "stand-in-claude"
     stand_in_claude(claude)
     two = None
     try:
-        two = ask_app(d, fx, base, claude)
+        two = ask_app(d, fx, claude)
         assert two.ask("askstate")["why"] == "", "Ask does not run on the fixture: %r" % two.ask("askstate")
         for name, words in (("headless-settings.json", "must never do"), ("agent.py", "files are missing")):
             path = fx.ws / "System" / "status" / name
@@ -2696,13 +2696,13 @@ def case_ask_with_its_files_or_its_deny_list_gone_says_why_and_calls_nothing(d, 
 
 
 def case_ask_switched_off_stays_off_when_it_can_run_or_cannot(d, fx, base):
-    claude = base / "stand-in-claude"
+    claude = fx.base / "stand-in-claude"
     settings = fx.ws / "System" / "garrick-settings.json"
     held = settings.read_bytes() if settings.is_file() else None
     two = None
     try:
         settings.write_text('{"ask": false}\n', encoding="utf-8")
-        two = ask_app(d, fx, base, claude)
+        two = ask_app(d, fx, claude)
         for installed in (False, True):
             if installed:
                 stand_in_claude(claude)
@@ -3062,6 +3062,8 @@ import app_check_server                    # the case of the home server's sign 
 
 app_check_server.attach(globals())
 import app_check_turns                     # the cases of the sessions that Garrick drives (0.112.0, #1018), in a file of their own
+
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 app_check_turns.attach(globals())
 

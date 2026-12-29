@@ -109,6 +109,8 @@ def attention_text(html):
 
 import fake_cmux  # noqa: E402
 
+os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
+
 
 def setUpModule():
     fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one

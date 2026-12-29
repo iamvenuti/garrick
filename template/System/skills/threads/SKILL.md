@@ -90,13 +90,13 @@ a new note or work nobody wrapped.
 | List, Next, Catch up, Find, Back | `reference/catch-up.md` |
 | The wall check | `reference/wall-check.md` |
 
-Wrap, Checkpoint, an action, Finish and New have the wall check in their own
-reference.
+Wrap, Checkpoint, an action, Finish and New run the wall check, which stands in
+their own reference.
 
 "Hold X" is a wrap. A background wrap reads `wrap.md` twice: this session, to
 brief it, and the subagent, before it writes. Close for the day reads `wrap.md`
 too, when this session wraps a thread of its own; so does a finish that finds a
-checkpoint. An action is one Todo line to tick, reopen or date, or an undo.
+checkpoint. An action: tick, reopen or date one Todo line, or undo.
 
 ## Resolving a name
 

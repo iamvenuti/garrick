@@ -47,11 +47,12 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 import unicodedata
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 try:
     import fcntl
@@ -189,17 +190,15 @@ REQUEST = re.compile(r"\.wrap-[A-Za-z0-9]{8,32}\.json")             # the name a
 TAKEN = re.compile(r"\.wrap-[A-Za-z0-9]{8,32}-taken-\d+\.json")    # the name it has while the tool reads it
 FORM = re.compile(r"\.wrap-[A-Za-z0-9-]{1,64}\.json")               # any name of the kind, a short or a printed one too
 SERIES = ("01234567890123456789", "abcdefghijklmnopqrstuvwxyz", "a1b2c3d4e5f6g7h8i9", "1a2b3c4d5e6f7g8h9i")
+# Every key that wrap.py (ALLOWED) or a checkpoint (operations.py) takes: a test holds the three alike.
+REQUEST_KEYS = frozenset(("zone", "project", "thread", "resume", "entry", "message", "todo", "checkpoint", "memory", "lock",
+                          "verb", "base", "prev", "items", "drop", "read"))
 NOT_SAVED = ", so nothing was saved: write a new one and run the command again with it"
 OLD_REQUEST = "the request file is more than ten minutes old, so it may be an earlier one" + NOT_SAVED
 WEAK_REQUEST = ("the request file has a name that another session could choose too; use eight letters and digits of your own, new for each call"
                 + NOT_SAVED)
 PLACE_REQUEST = "the request file is not in the folder of a thread's or a project's note of this workspace" + NOT_SAVED
 GONE_REQUEST = "another call has already taken the request file" + NOT_SAVED
-
-
-def request_name(name: str) -> bool:
-    """Whether a file with this name beside a note is a wrap's: one that a call may use, has just taken, or refuses for its name."""
-    return bool(FORM.fullmatch(name))
 
 
 def weak_name(name: str) -> bool:
@@ -276,6 +275,11 @@ def take_request(root: Path, stream) -> Tuple[str, Optional[Path], str]:
         return "", None, PLACE_REQUEST
     if opened.st_nlink > 1:                     # a second name: the words would stay in reach
         return "", None, "the request file has a second name" + NOT_SAVED
+    if folder is None:                          # not read, so not claimed: no claimed file can be left where nothing sweeps
+        with contextlib.suppress(OSError):
+            if os.path.samestat(os.lstat(path), opened):
+                path.unlink()
+        return "", None, PLACE_REQUEST
     taken = claim(path, opened)
     if taken is None:
         return "", None, GONE_REQUEST
@@ -288,11 +292,9 @@ def take_request(root: Path, stream) -> Tuple[str, Optional[Path], str]:
             taken.unlink()
         except OSError:
             why = "the request file could not be removed, so nothing was saved: remove it, then run the command again with a new one"
-        if folder is not None:
+        with contextlib.suppress(OSError):
             sweep_requests(folder)
-    if not why and folder is None:
-        why = PLACE_REQUEST
-    elif not why and weak_name(path.name):
+    if not why and weak_name(path.name):
         why = WEAK_REQUEST
     elif not why and abs(time.time() - opened.st_mtime) >= MAX_AGE:
         why = OLD_REQUEST
@@ -306,28 +308,65 @@ def drop_request(root: Path, stream) -> None:
             take_request(root, stream)
 
 
-def requests_under(folder: Path) -> Tuple[list, list]:
-    """(the request files under `folder` that no call may use any more, those a session may be about to use)."""
-    old, young = [], []
+def tracked(path: Path) -> bool:
+    """Whether git keeps this file. True where git does not answer: a file it may keep is not removed."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        done = subprocess.run(["git", "-C", str(path.parent), "ls-files", "-z", "--", ":(literal)" + path.name], capture_output=True, env=env,
+                              stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return done.returncode != 0 or bool(done.stdout)
+
+
+def leftover(path: Path) -> str:
+    """What a file that no call was handed is: "old", a request that no call may use any more, the only kind that is ever removed;
+    "young", one that a session may be about to use; "broken", an old one whose words do not read, which stays and is named; or ""
+    for any other file, the user's own with such a name too: `settings` is a name that a request may have."""
+    base = re.sub(r"-taken-\d+(?=\.json$)", "", path.name) if TAKEN.fullmatch(path.name) else path.name
+    if weak_name(base):
+        return ""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or tracked(path):
+            return ""
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            data = None
+    except OSError:
+        return ""
+    if data is not None and not (isinstance(data, dict) and {"zone", "project"} <= set(data) <= REQUEST_KEYS):
+        return ""
+    if abs(time.time() - st.st_mtime) < MAX_AGE:
+        return "young"
+    return "old" if data is not None else "broken"
+
+
+def requests_under(folder: Path) -> Dict[str, list]:
+    """The request files under `folder` by what they are: old, young and broken, as leftover() says."""
+    found = {"old": [], "young": [], "broken": []}
     for top, _, names in os.walk(str(folder)):
-        for name in names:
-            if request_name(name):
-                try:
-                    st = os.lstat(os.path.join(top, name))
-                except OSError:
-                    continue
-                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
-                    (old if abs(time.time() - st.st_mtime) >= MAX_AGE else young).append(Path(top) / name)
-    return old, young
+        for name in sorted(names):
+            kind = leftover(Path(top) / name) if FORM.fullmatch(name) else ""
+            if kind:
+                found[kind].append(Path(top) / name)
+    return found
 
 
-def sweep_requests(folder: Path) -> None:
-    """Remove the request files beside a note that no call may use any more: one older than ten minutes is refused, so
-    a session still at work with its own, newer file loses nothing."""
-    for path in requests_under(folder)[0]:
-        if path.parent == Path(folder):
+def sweep_requests(folder: Path) -> list:
+    """Remove the old request files beside a note: a session still at work with its own, newer file loses nothing. The names
+    of the broken ones, which stay for the user to look at."""
+    broken = []
+    for name in sorted(os.listdir(folder)):
+        path = Path(folder) / name
+        kind = leftover(path) if FORM.fullmatch(name) else ""
+        if kind == "old":
             with contextlib.suppress(OSError):
                 path.unlink()
+        elif kind == "broken":
+            broken.append(name)
+    return broken
 
 
 def request_elsewhere(folder: Optional[Path], names) -> str:

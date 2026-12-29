@@ -953,8 +953,9 @@ def uncommitted(zone_dir, paths):
     rels = [str(p.relative_to(zone_dir)) for p in paths]
     out = git_value(["status", "--porcelain", "--untracked-files=all", "--"] + rels, zone_dir)
     requests = request_tool()
+    mine = {p.name for d in paths if requests is not None and d.is_dir() for some in requests.requests_under(d).values() for p in some}
     return [name for line in out.splitlines() if line.strip() for name in [line[3:].strip().strip('"')]
-            if not (requests and line[:2] == "??" and requests.request_name(name.rsplit("/", 1)[-1]))]
+            if not (line[:2] == "??" and name.rsplit("/", 1)[-1] in mine)]
 
 
 def mid_turn(root, folder):
@@ -1011,14 +1012,16 @@ def preflight(zone_dir, folder, verb):
     made = [p for p in loose if machine_made(p)]
     loose = [p for p in loose if p not in made]
     requests = request_tool()
-    mine = {p.rsplit("/", 1)[-1] for p in loose}                           # by name: git writes a path with an accent in its own way
-    mine = {n for n in mine if requests is not None and requests.request_name(n)}
-    if mine:
-        old, young = [[p for p in some if p.name in mine] for some in requests.requests_under(folder)]
-        if young:
-            raise Refusal(f"A wrap or a checkpoint is being written in {young[0].parent.name}. Wait until it has run, ten minutes at most, then {verb}.")
-        made += [p.relative_to(zone_dir).as_posix() for p in old]          # their words were never saved, and no call takes them now
-        loose = [p for p in loose if p.rsplit("/", 1)[-1] not in {o.name for o in old}]
+    left = requests.requests_under(folder) if requests is not None else {}
+    if left.get("young"):
+        raise Refusal(f"A wrap or a checkpoint is being written in {left['young'][0].parent.name}. Wait until it has run, ten minutes at most, then {verb}.")
+    if left.get("broken"):
+        raise Refusal(f"{left['broken'][0].relative_to(zone_dir).as_posix()} holds the words of a wrap that never ran, and they do not read. "
+                      f"Look at it, remove it or move it out, then {verb}.")
+    if left.get("old"):                         # their words were never saved, and no call takes them now
+        made += [p.relative_to(zone_dir).as_posix() for p in left["old"]]
+        gone = {p.name for p in left["old"]}    # by name: git writes a path with an accent in its own way
+        loose = [p for p in loose if p.rsplit("/", 1)[-1] not in gone]
     if loose:
         raise Refusal(f"{loose[0]}{' and %d more' % (len(loose) - 1) if len(loose) > 1 else ''} is in {folder.name} but "
                       f"not in the zone's history, so nothing could bring it back. Commit it or move it out, then {verb}.")
@@ -2695,11 +2698,13 @@ def cmd_checkpoint(root, args, today):
     here would run the zone's wall check in the middle of the work."""
     state = {"base": None, "key": None, "at": None, "items": []}
     try:
-        return checkpoint_run(root, args, state)
+        reply = checkpoint_run(root, args, state)
     except Refusal as exc:
         reply = {"ok": False, "wrote": False, "refused": getattr(exc, "name", "where"), "say": str(exc)}
         reply.update(state)
-        return reply
+    if state.get("left"):
+        reply["say"] += " %s beside the note holds the words of a wrap that never ran, and they do not read: look at it, then remove it." % " and ".join(state["left"])
+    return reply
 
 
 def request_tool():
@@ -2751,7 +2756,10 @@ def checkpoint_run(root, args, state):
     zone_dir, project_dir, thread_dir, note = target_of(root, names)
     name = "%s, %s" % (project_dir.name, thread_dir.name) if thread_dir else project_dir.name
     if requests is not None:
-        requests.sweep_requests(note.parent)    # one that a session which ended never handed over
+        # one that a session which ended never handed over; what does not read stays, and the reply names it
+        broken = requests.sweep_requests(note.parent)
+        if broken:
+            state["left"] = broken
     raw = note.read_bytes()
     try:
         text = raw.decode("utf-8")

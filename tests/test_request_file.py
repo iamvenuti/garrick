@@ -18,6 +18,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -197,6 +198,13 @@ class Wrap(Files):
                     if stays:
                         path.unlink()
 
+    def test_one_in_a_wrong_place_is_never_claimed(self):
+        """A call killed after a claim would leave the words where nothing sweeps them."""
+        path = self.put(payload(), self.root / "System" / "generated")
+        with open(path) as given, mock.patch.object(wl, "claim", side_effect=AssertionError("claimed")):
+            self.assertEqual(("", None, wl.PLACE_REQUEST), wl.take_request(self.root, given))
+        self.assertFalse(path.exists())
+
     def test_a_name_that_two_sessions_could_choose_is_refused(self):
         """The one that the skill's first draft printed, a short one, few different characters, a series."""
         for word in ("7f3a", "k7q2m9x", "random", "aaaaaaaa", "ab12ab12", "12345678", "87654321", "abcdefgh", "a1b2c3d4", "A1B2C3D4E5", "xxxxxxxx"):
@@ -292,14 +300,14 @@ class Rename(Files):
         start = self.head()
         for verb in verbs:
             with self.subTest(verb[0]):
-                young = self.put("{}")
+                young = self.put(payload())
                 done = self.run_it(*verb)
                 said = done.stdout + done.stderr
                 self.assertEqual((1, True), (done.returncode, young.exists()), said)
                 self.assertIn("A wrap or a checkpoint is being written in Pricing.", said)
                 self.assertNotIn("Commit it", said)
                 young.unlink()
-                old = self.put("{}", age=wl.MAX_AGE + 5)
+                old = self.put(payload(), age=wl.MAX_AGE + 5)
                 done = self.run_it(*verb)
                 self.assertEqual(0, done.returncode, done.stdout + done.stderr)
                 self.assertFalse(old.exists() or (self.folder.parent / "Tariff" / NAME).exists())
@@ -307,14 +315,28 @@ class Rename(Files):
                 git(self.work, "reset", "-q", "--hard", start)
                 git(self.work, "clean", "-qfd")
 
-    def test_one_with_a_refused_name_goes_too_and_one_in_the_history_moves_along(self):
-        kept = self.put("kept", name=".wrap-kept5m8w.json", age=wl.MAX_AGE + 5)
+    def test_one_in_the_history_moves_along(self):
+        kept = self.put(payload(), name=".wrap-kept5m8w.json", age=wl.MAX_AGE + 5)
         git(self.work, "add", "-f", "--", str(kept.relative_to(self.work)))
         git(self.work, "commit", "-qm", "kept")
-        self.put("{}", name=".wrap-7f3a.json", age=wl.MAX_AGE + 5)
+        self.put(payload(), age=wl.MAX_AGE + 5)
         done = self.run_it("rename", "--zone", "Work", "--project", "Northwind", "--thread", "Pricing", "--to", "Tariff")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertEqual([kept.name], [p.name for p in (self.folder.parent / "Tariff").glob(".wrap-*")])
+
+    def test_one_whose_words_do_not_read_is_named_and_stays(self):
+        path = self.put('{"zone": "Work", "ent', age=wl.MAX_AGE + 5)
+        done = self.run_it("rename", "--zone", "Work", "--project", "Northwind", "--thread", "Pricing", "--to", "Tariff")
+        said = done.stdout + done.stderr
+        self.assertEqual((1, True), (done.returncode, path.exists()), said)
+        self.assertIn(NAME, said)
+        self.assertIn("they do not read", said)
+        self.assertNotIn("Commit it", said)
+
+    def test_the_users_own_file_with_such_a_name_is_never_removed(self):
+        path = self.put({"theme": "dark"}, name=".wrap-settings.json", age=wl.MAX_AGE + 5)
+        done = self.run_it("delete", "--zone", "Work", "--project", "Northwind", "--thread", "Pricing", "--confirm", "Pricing")
+        self.assertEqual((1, True), (done.returncode, path.exists()), done.stdout + done.stderr)
 
     def test_what_the_app_and_the_band_show_of_one(self):
         """The app's list of files not committed names it like any other new file; the band reads the lock and the last wrap alone."""
@@ -368,11 +390,53 @@ class Checkpoint(Files):
         self.assertEqual(before, self.thread.read_bytes())
 
     def test_opening_a_thread_takes_away_an_old_leftover(self):
-        old, new = self.put("{}", age=wl.MAX_AGE + 5), self.put("{}", name=".wrap-live8k3p.json")
+        old, new = self.put(payload(), age=wl.MAX_AGE + 5), self.put("{}", name=".wrap-live8k3p.json")
         done = subprocess.run([sys.executable, "-B", "System/tools/scaffold.py", "checkpoint"], input=json.dumps(self.ask(read=True)), cwd=str(self.root),
                               capture_output=True, text=True, env=dict(os.environ))
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertEqual((False, True), (old.exists(), new.exists()))
+
+    def test_an_open_removes_only_what_is_surely_a_request(self):
+        """One row for each condition: all must hold, or the file stays."""
+        old = wl.MAX_AGE + 5
+        good = dict(age=old)
+        rows = [("a request", ".wrap-m4x9t2bq.json", payload(), good, True), ("a checkpoint's", ".wrap-n5y8r3cv.json", self.ask(items=[]), good, True),
+                ("one a killed call had taken", ".wrap-p6z7s4dw-taken-4242.json", payload(), good, True),
+                ("the user's own", ".wrap-settings.json", {"theme": "dark"}, good, False),
+                ("a request with a key of its own", ".wrap-r2w6j8hk.json", dict(payload(), colour="red"), good, False),
+                ("a list", ".wrap-t3v5g9lz.json", [1, 2], good, False), ("a name the tool refuses", ".wrap-7f3a.json", payload(), good, False),
+                ("a name with a hyphen", ".wrap-keep-me.json", payload(), good, False), ("a young one", ".wrap-u8c4f6xn.json", payload(), {}, False),
+                ("an empty one", ".wrap-v9d5g7ym.json", "", good, False), ("half of one", ".wrap-w2f6h8zp.json", '{"zone": "Work", "pro', good, False),
+                ("one git tracks", ".wrap-x3g7j9aq.json", payload(), good, False), ("one with two links", ".wrap-y4h8k2br.json", payload(), good, False)]
+        paths = {}
+        for what, name, data, kw, _ in rows:
+            paths[what] = self.put(data, name=name, **kw)
+        git(self.work, "add", "-f", "--", str(paths["one git tracks"].relative_to(self.work)))
+        os.link(paths["one with two links"], self.folder / "other.json")
+        target = self.put(payload(), self.folder, "words.json", age=old)
+        link = self.folder / ".wrap-z5j9m3cs.json"
+        link.symlink_to(target)
+        done = subprocess.run([sys.executable, "-B", "System/tools/scaffold.py", "checkpoint", "--read", "--zone", "Work", "--project", "Northwind",
+                               "--thread", "Pricing"], cwd=str(self.root), capture_output=True, text=True, env=dict(os.environ), stdin=subprocess.DEVNULL)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        for what, _, _, _, goes in rows:
+            with self.subTest(what):
+                self.assertEqual(goes, not paths[what].exists())
+        self.assertTrue(link.is_symlink() and target.exists())
+        got = json.loads(done.stdout)
+        self.assertEqual([".wrap-v9d5g7ym.json", ".wrap-w2f6h8zp.json"], got["left"])
+        self.assertIn(".wrap-v9d5g7ym.json and .wrap-w2f6h8zp.json beside the note", got["say"])
+
+    def test_a_file_stays_where_git_does_not_answer(self):
+        path = self.put(payload(), age=wl.MAX_AGE + 5)
+        with mock.patch.object(wl.subprocess, "run", side_effect=OSError):
+            wl.sweep_requests(self.folder)
+        self.assertTrue(path.exists())
+
+    def test_the_keys_are_those_of_the_two_requests(self):
+        import operations
+        import wrap
+        self.assertEqual(set(wrap.ALLOWED) | set(operations.DECLARED["checkpoint"].fields) | {"verb"}, set(wl.REQUEST_KEYS))
 
 
 class Recovery(test_recover.Case):

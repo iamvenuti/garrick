@@ -310,12 +310,13 @@ def check_zone_name(name, others, pl):
     return None
 
 
-def validate(cfg, pl):
-    """Return a list of problems; empty means the config can be installed."""
+def validate(cfg, pl, described=True):
+    """Return a list of problems; empty means the config can be installed. `described` False is
+    the questions, which no longer ask what the owner does (#1044)."""
     problems = []
     if not cfg["owner"]["name"]:
         problems.append("The owner's name is missing.")
-    if not cfg["owner"]["description"]:
+    if described and not cfg["owner"]["description"]:
         problems.append("The one-line description of what the owner does is missing.")
     if not cfg["zones"]:
         problems.append("At least one zone is needed.")
@@ -547,9 +548,9 @@ def render_context(template_text, cfg):
             continue
         if section == "Me" and line.startswith("<"):
             desc = owner["description"]
-            if not desc.endswith((".", "!", "?")):
+            if desc and not desc.endswith((".", "!", "?")):
                 desc += "."
-            out.append(f"{owner['name']}. {desc}")
+            out.append(f"{owner['name']}. {desc}".rstrip())
             i += 1
             continue
         if section in rows and line.startswith("|"):
@@ -775,10 +776,12 @@ def source_version():
     return {"commit": "unknown", "date": "", "from": "copy"}
 
 
-def install(cfg, target, force=False, quiet=False):
+def install(cfg, target, force=False, quiet=False, asked=False):
+    """`asked`: the questions were put to a person, so no description of them is needed, and main()
+    says what to do next once the app is made."""
     pl = lib()
     cfg = normalise(cfg)
-    problems = validate(cfg, pl)
+    problems = validate(cfg, pl, described=not asked)
     if problems:
         raise InstallError("The setup has problems:\n  - " + "\n  - ".join(problems))
     check_git()
@@ -910,7 +913,8 @@ def install(cfg, target, force=False, quiet=False):
     else:
         say("  No command is allowed in advance, so your assistant asks before each one.")
     if page and not unbuilt:
-        say("  The Garrick app's files are in System/status, and \"Set up Garrick\" makes the app.")
+        if not asked:
+            say("  The Garrick app's files are in System/status, and \"Set up Garrick\" makes the app.")
     elif page:
         say(f"  The Garrick app's files are in System/status, but their first run did not finish: {unbuilt}")
         say(f"  To run it again: python3 System/status/status.py --workspace {shlex.quote(str(root))}")
@@ -920,9 +924,14 @@ def install(cfg, target, force=False, quiet=False):
             "Nothing needs changing.")
         say(f"  To use your own address instead, run this in {root}:")
         say(f"    {OWN_ADDRESS}")
-    say("")
-    say(f"Next: open {root} in your Claude or ChatGPT app, or start claude or codex there, and say \"set up Garrick\".")
+    if not asked:
+        say("")
+        say(next_line(root))
     return root
+
+
+def next_line(root):
+    return f"Next: open {root} in your Claude or ChatGPT app, or start claude or codex there, and say \"set up Garrick\"."
 
 
 # --------------------------------------------------------------------------- the parts outside the workspace (#860, #862)
@@ -1538,31 +1547,24 @@ def home_relative(answer):
     return p if p.is_absolute() else Path.home() / p
 
 
-def interview(pl, target=None, force=False):
-    check_git()  # before the first question, not after the last
-    print("Garrick setup. A few questions, one at a time. Press Enter to accept what is in [brackets].\n")
+def permission_question():
+    return ("May your assistant run Garrick's own tools, and git's %s inside the workspace, without asking each time? "
+            "That includes saving where a thread stands, and looking for unwrapped work and related notes when you open "
+            "one. None of them sends anything off your Mac. (y/n)" % joined(ALLOWED_GIT))
 
-    while True:
-        # --target keeps its usual meaning, relative to the current folder.
-        folder = Path(target).expanduser() if target else home_relative(
-            ask("Where should the workspace go?", suggestion()))
-        try:
-            root = check_target(folder, force=force)
-            break
-        except InstallError as exc:
-            print(exc, "\n")
-            target = None
 
-    name = ""
-    while not name:
-        name = ask("What is your name?")
-    desc = ""
-    while not desc:
-        desc = ask("In one line: what do you do, and for whom?")
+def shown(folder):
+    """A folder as the questions say it: under ~ where it is in the home folder."""
+    try:
+        return "~/" + str(Path(folder).relative_to(Path.home().resolve()))
+    except ValueError:
+        return str(folder)
 
+
+def ask_zones(pl, now):
     while True:
         raw = ask("Zones are the separate sides of your life, each kept apart. Type their names separated by commas.",
-                  ", ".join(DEFAULT_ZONES))
+                  ", ".join(now))
         names = [n.strip() for n in raw.split(",") if n.strip()]
         errors, seen = [], []
         for n in names:
@@ -1571,51 +1573,76 @@ def interview(pl, target=None, force=False):
                 errors.append(err)
             seen.append(n)
         if names and not errors:
-            break
+            return names
         print("\n".join(errors or ["Name at least one zone."]), "\n")
-    zones = [{"name": n, "holds": ask(f"What goes in {n}, in a few words? (Enter to skip)")} for n in names]
 
-    # One round for parties, which Enter skips. Each name becomes a party with a tag
-    # taken from the name; its zone is asked only when there is more than one.
-    # Domains, flags, people and aliases are not asked: the first session adds
-    # them when something needs them, and a --config file can still carry them.
-    raw = ask("Who do you work for or with? Names, separated by commas. Enter to skip.")
-    parties = []
-    for pname in [n.strip() for n in raw.split(",") if n.strip()]:
-        if any(p["name"].lower() == pname.lower() for p in parties):
-            continue
-        zone = names[0]
-        if len(names) > 1:
-            while True:
-                zone = ask(f"Which zone is {pname} in? ({', '.join(names)})", names[0])
-                match = [n for n in names if n.lower() == zone.lower()]
-                if match:
-                    zone = match[0]
-                    break
-                print(f"That is not one of your zones: {', '.join(names)}.\n")
-        taken = {p["tag"]: p["name"] for p in parties}
-        tag = pl.tag_for(pname, taken, zone)
-        while not tag:  # only a name with no letter to start a tag from, such as 4Birch
-            tag = ask(f"A short tag for {pname}, used in notes: one lowercase word that starts with a letter.").strip("`")
-            if tag in taken:
-                print(f"{tag} is already the tag for {taken[tag]}. Pick another.\n")
-                tag = ""
-            elif not pl.TAG_RE.match(tag):
-                print(f"A tag is {pl.TAG_RULE}, such as acme or acme-uk.\n")
-                tag = ""
-        parties.append({"name": pname, "what": "", "zone": zone, "tag": tag, "domains": [], "walled": True})
 
-    allow = ask("May your assistant run Garrick's own tools, and git's %s inside the workspace, without "
-                "asking each time? None of them sends anything off your Mac. (y/n)" % joined(ALLOWED_GIT),
-                "y").lower() in ("y", "yes")
+def ask_folder(force, default):
+    while True:
+        folder = home_relative(ask("Where should the workspace go?", default))
+        try:
+            return check_target(folder, force=force)
+        except InstallError as exc:
+            print(exc, "\n")
 
-    cfg = {"owner": {"name": name, "description": desc}, "zones": zones, "parties": parties,
+
+def app_words(wanted):
+    """What the go-ahead line says of the Garrick app, or "" where this install builds none."""
+    place = app_place()
+    if place is None:
+        return ""
+    if not wanted:
+        return ", and the Garrick app is not built"
+    app = place[0] / "Garrick.app"
+    if os.path.lexists(str(app)):
+        return ", and the Garrick app already in %s is left as it is if it is another workspace's" % shown(place[0])
+    return ", and the Garrick app is built and opened"
+
+
+def interview(pl, target=None, force=False):
+    """Three questions: the name, the permission and the go-ahead (#1044). The go-ahead line says where
+    the workspace goes, its zones and the app; an answer that is neither yes nor no changes them. What
+    someone works on and for whom is asked when the first piece of work needs it."""
+    check_git()  # before the first question, not after the last
+    print("Garrick setup. Three questions. Press Enter to accept what is in [brackets].\n")
+
+    root = None
+    try:
+        # --target keeps its usual meaning, relative to the current folder.
+        root = check_target(Path(target).expanduser() if target else home_relative(suggestion()), force=force)
+    except InstallError as exc:
+        print(exc, "\n")
+        root = ask_folder(force, suggestion())
+
+    name = ""
+    while not name:
+        name = ask("What is your name?")
+
+    allow = ask(permission_question(), "y").lower() in ("y", "yes")
+
+    names, build = list(DEFAULT_ZONES), True
+    while True:
+        zones = ("one zone, %s" % names[0] if len(names) == 1
+                 else "%d zones, %s" % (len(names), joined(names)))
+        print("Ready: Garrick goes in %s, with %s%s." % (shown(root), zones, app_words(build)))
+        answer = ask("Go ahead? (y to go ahead, n to stop, anything else to change these)", "y").strip().lower()
+        if answer in ("y", "yes"):
+            break
+        if answer in ("n", "no"):
+            print("Nothing was written.")
+            sys.exit(1)
+        root = ask_folder(force, shown(root))
+        names = ask_zones(pl, names)
+        if app_place() is not None:
+            build = ask("Build the Garrick app and open it? (y/n)", "y" if build else "n").lower() in ("y", "yes")
+
+    # The owner's own affairs are a party with no outside party in it, so a new workspace has a row for the
+    # walls to read. Only where there is a zone called Personal to hold it: no zone is guessed.
+    own = [{"name": OWN_PARTY, "what": "Personal matters, no outside party", "zone": n, "tag": "personal"}
+           for n in names if n == "Personal"]
+    cfg = {"owner": {"name": name, "description": ""}, "zones": [{"name": n} for n in names], "parties": own,
            "allow-commands": allow}
-    print(f"Ready to install in {root}: {count(zones, 'zone', 'zones')}, {count(parties, 'party', 'parties')}.")
-    if ask("Go ahead? (y/n)", "y").lower() not in ("y", "yes"):
-        print("Nothing was written.")
-        sys.exit(1)
-    return cfg, root
+    return cfg, root, build
 
 
 # --------------------------------------------------------------------------- the example
@@ -1666,8 +1693,8 @@ def main(argv=None):
                 raise InstallError(f"Could not read {args.config}: {exc}")
             target = args.target or cfg.get("target") or DEFAULT_TARGET
         else:
-            cfg, target = interview(lib(), args.target, args.force)
-        root = install(cfg, Path(target).expanduser(), force=args.force)
+            cfg, target, build = interview(lib(), args.target, args.force)
+        root = install(cfg, Path(target).expanduser(), force=args.force, asked=not args.config)
         for line in outside_parts(root):
             print("  " + line)
         if args.example:
@@ -1677,7 +1704,10 @@ def main(argv=None):
                 if why:
                     print(f"The Garrick app's first run with the example did not finish: {why}", file=sys.stderr)
         if not args.config:
-            make_app(root)                     # last, after everything is committed
+            if build:
+                make_app(root)                 # last, after everything is committed
+            print("")
+            print(next_line(root))
     except InstallError as exc:
         print(exc, file=sys.stderr)
         return 1

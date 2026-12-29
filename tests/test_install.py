@@ -569,7 +569,7 @@ class TagRuleTest(unittest.TestCase):
         for name in ("TAG_RE", "TAG_RULE", "tag_guess", "tag_for"):
             self.assertFalse(hasattr(installer, name), "install.py still carries %s of its own" % name)
         source = INSTALL.read_text(encoding="utf-8")
-        for use in ("pl.TAG_RE.match", "pl.TAG_RULE", "pl.tag_for("):
+        for use in ("pl.TAG_RE.match", "pl.TAG_RULE"):        # a tag is guessed by scaffold.py alone (#1044)
             self.assertIn(use, source, use)
         self.assertEqual("acme", installer.lib().tag_for("Acme Corp"))
 
@@ -672,9 +672,10 @@ class SourceFolderInstallTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.source.iterdir()), ["install.py", "template"])
 
     def test_questions_offer_another_folder(self):
-        answers = ["~/Garrick",                       # typed: refused, and asked again
+        answers = ["Sam Rivera", "",                  # the default is Garrick's own folder, so the other one is taken
+                   "c", "~/Garrick",                  # typed: refused, and asked again
                    "",                                # the default offered instead
-                   "Sam Rivera", "Independent advisor", "", "", "", "", "", "y"]
+                   "", "y"]
         r = run([self.installer], self.box.env, cwd=self.source, stdin="\n".join(answers) + "\n")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Where should the workspace go? [~/Garrick-workspace]", r.stdout)
@@ -691,6 +692,43 @@ class SourceFolderInstallTest(unittest.TestCase):
             self.untouched()
 
 
+class SameFilesFromAConfigTest(unittest.TestCase):
+    """#1044 changes the questions, not what a config gives: the installer of v0.112.0, run beside
+    today's template and extras, writes the same files but for what #1041 and #1042 add."""
+
+    BASE = "v0.112.0"
+    ADDED = {".claude/settings.json", "System/garrick-settings.json", "System/garrick-version.json",
+             "System/status/agent.py", "System/status/headless-settings.json"}
+
+    def files(self, root):
+        out = {}
+        for folder, dirs, names in os.walk(root):          # a linked folder is not walked into
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in names:
+                path = Path(folder) / name
+                rel = path.relative_to(root).as_posix()
+                out[rel] = os.readlink(path) if path.is_symlink() else path.read_bytes()
+        return out
+
+    def test_a_config_install_writes_what_it_did(self):
+        old = subprocess.run(["git", "-C", str(REPO), "show", self.BASE + ":install.py"], capture_output=True)
+        if old.returncode != 0:
+            self.skipTest("no %s tag in this clone" % self.BASE)
+        box = Sandbox()
+        self.addCleanup(box.close)
+        source = box.work / "then"
+        source.mkdir()
+        (source / "install.py").write_bytes(old.stdout)
+        for entry in REPO.iterdir():
+            if entry.name not in ("install.py", ".git"):
+                (source / entry.name).symlink_to(entry)
+        for installer, target in ((source / "install.py", "was"), (INSTALL, "is")):
+            r = run([installer, "--config", EXAMPLE, "--target", box.work / target], box.env)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        was, now = self.files(box.work / "was"), self.files(box.work / "is")
+        self.assertEqual([], sorted(k for k in set(was) | set(now) if k not in self.ADDED and was.get(k) != now.get(k)))
+
+
 def parse_context(root):
     """System/context.md as the workspace's own tools read it."""
     sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
@@ -705,102 +743,65 @@ def asked(stdout):
 
 
 class InteractiveTest(unittest.TestCase):
+    PERMISSION = ("May your assistant run Garrick's own tools, and git's status, diff, log, add and commit inside the "
+                  "workspace, without asking each time? That includes saving where a thread stands, and looking for "
+                  "unwrapped work and related notes when you open one. None of them sends anything off your Mac. (y/n) [y]")
+    GO = "Go ahead? (y to go ahead, n to stop, anything else to change these) [y]"
+
     def test_questions_in_order(self):
-        # #118: the folder, the name, the line, the zones and what each holds, one
-        # parties round, the commands and the go-ahead. No domain, wall, person or alias.
+        # #1044: the name, the permission and the go-ahead. The go-ahead line says the folder and the zones.
         box = Sandbox()
         try:
-            target = box.work / "asked"
-            answers = [
-                str(target),                      # where
-                "Sam Rivera",                     # name
-                "Independent advisor",            # one line
-                "",                               # zones: Work, Personal
-                "Clients", "",                    # what goes in each
-                "Acme Corp, Birch & Co",          # the parties, in one line
-                "",                               # Acme Corp: the first zone
-                "personal",                       # Birch & Co: another, in any case
-                "",                               # the commands allowed: the default, yes
-                "y",
-            ]
-            r = run([INSTALL], box.env, stdin="\n".join(answers) + "\n")
+            r = run([INSTALL], box.env, stdin="Sam Rivera\n\ny\n")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertEqual([
-                "Where should the workspace go? [~/Garrick]",
-                "What is your name?",
-                "In one line: what do you do, and for whom?",
-                "Zones are the separate sides of your life, each kept apart. Type their names separated by commas. "
-                "[Work, Personal]",
-                "What goes in Work, in a few words? (Enter to skip)",
-                "What goes in Personal, in a few words? (Enter to skip)",
-                "Who do you work for or with? Names, separated by commas. Enter to skip.",
-                "Which zone is Acme Corp in? (Work, Personal) [Work]",
-                "Which zone is Birch & Co in? (Work, Personal) [Work]",
-                "May your assistant run Garrick's own tools, and git's status, diff, log, add and commit inside the "
-                "workspace, without asking each time? None of them sends anything off your Mac. (y/n) [y]",
-                "Go ahead? (y/n) [y]",
-            ], asked(r.stdout))
-            self.assertIn(f"Ready to install in {target}: 2 zones, 2 parties.", r.stdout)
+            self.assertEqual(["What is your name?", self.PERMISSION, self.GO], asked(r.stdout))
+            self.assertIn("Ready: Garrick goes in ~/Garrick, with 2 zones, Work and Personal.", r.stdout)
+            target = box.home / "Garrick"
             ctx = parse_context(target)
-            self.assertEqual({t: (p["party"], p["zone"], p["domains"]) for t, p in ctx["parties"].items()},
-                             {"acme": ("Acme Corp", "Work", []), "birch": ("Birch & Co", "Personal", [])})
+            # The owner's own affairs, so the walls have a row to read and check.py has no finding.
+            self.assertEqual({t: (p["party"], p["zone"]) for t, p in ctx["parties"].items()},
+                             {"personal": ("Own affairs", "Personal")})
             self.assertEqual((ctx["people"], ctx["aliases"]), ([], {}))
-            self.assertTrue(all(ctx["zone_walled"].values()))      # a new zone is walled until its row says otherwise
+            self.assertTrue(all(ctx["zone_walled"].values()))
             text = (target / "System" / "context.md").read_text()
-            # What each party is stays for the user, or their assistant, to fill in.
-            self.assertIn("| Acme Corp | <What it is> | Work | `acme` |  |", text)
+            self.assertIn("\nSam Rivera.\n", text)
             self.assertIn("| Personal | <What Personal holds> |", text)
+            checked = run([target / "System" / "tools" / "check.py", "--json"], box.env, cwd=target)
+            self.assertEqual([], json.loads(checked.stdout)["findings"], checked.stdout)
         finally:
             box.close()
 
-    def test_the_parties_round_takes_tags_from_the_names(self):
+    def test_another_answer_changes_the_folder_and_the_zones_and_a_no_writes_nothing(self):
         box = Sandbox()
         try:
-            target = box.work / "plain"
-            answers = [
-                str(target), "Sam Rivera", "Independent advisor",
-                "Work", "",                              # one zone, so no party is asked its zone
-                "4Birch, Fernway Logistics, Fernway Freight, fernway logistics",
-                "",                                      # 4Birch gives no tag, so one is asked; Enter is refused
-                "4birch",                                # refused: a tag starts with a letter
-                "fourbirch",                             # accepted
-                "", "y",
-            ]
-            r = run([INSTALL], box.env, stdin="\n".join(answers) + "\n")
+            answers = ["Sam Rivera", "", "change", "asked", "Studio, Home", "y"]
+            r = run([INSTALL], box.env, cwd=box.work, stdin="\n".join(answers) + "\n")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            questions = asked(r.stdout)
-            self.assertNotIn("Which zone", r.stdout)
-            # Only a name that yields no tag has one asked, and the prompt gives the real rule.
-            self.assertEqual(3, questions.count(
-                "A short tag for 4Birch, used in notes: one lowercase word that starts with a letter."), questions)
-            self.assertNotIn("A short tag for Fernway", r.stdout)
-            self.assertIn("A tag is one lowercase word that starts with a letter", r.stdout)
-            ctx = parse_context(target)
-            # A name said twice is one party; a second Fernway gets a wider tag.
-            self.assertEqual({t: p["party"] for t, p in ctx["parties"].items()},
-                             {"fourbirch": "4Birch", "fernway": "Fernway Logistics",
-                              "fernway-freight": "Fernway Freight"})
-            self.assertIn(f"Ready to install in {target}: 1 zone, 3 parties.", r.stdout)
+            target = box.home / "asked"
+            self.assertEqual(["Home", "Studio"], sorted(p.name for p in (target / "Zones").iterdir()))
+            self.assertFalse((box.home / "Garrick").exists())
+            r = run([INSTALL], box.env, cwd=box.work, stdin="Sam Rivera\n\nn\n")
+            self.assertEqual(1, r.returncode)
+            self.assertIn("Nothing was written.", r.stdout)
+            self.assertFalse((box.home / "Garrick").exists())
         finally:
             box.close()
 
-    # Every answer after the folder: a name, a line, the default zones, and nothing else.
-    SHORT = ["Sam Rivera", "Independent advisor", "", "", "", "", "", "y"]
+    # Every answer: a name, the permission as it stands, and the go-ahead.
+    SHORT = ["Sam Rivera", "", "y"]
 
     def test_the_last_question_offers_the_commands_and_takes_a_no(self):
         box = Sandbox()
         try:
-            answers = ["ws-asked"] + self.SHORT[:-2] + ["n", "y"]
+            answers = ["Sam Rivera", "n", "y"]
             r = run([INSTALL], box.env, cwd=box.work, stdin="\n".join(answers) + "\n")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             asked = [line for line in r.stdout.splitlines() if line.startswith("May your assistant run")]
             self.assertEqual(1, len(asked), r.stdout)
-            self.assertEqual("May your assistant run Garrick's own tools, and git's status, diff, log, add and "
-                             "commit inside the workspace, without asking each time? None of them sends anything "
-                             "off your Mac. (y/n) [y]", asked[0])
+            self.assertEqual(self.PERMISSION, asked[0])
             # It is the last question before Go ahead, and a no writes nothing about permissions.
             self.assertLess(r.stdout.index(asked[0]), r.stdout.index("Go ahead?"))
-            target = box.home / "ws-asked"
+            target = box.home / "Garrick"
             self.assertFalse((target / ".claude" / "settings.json").exists())
             self.assertNotIn("allowed-commands", recorded_settings(target))     # nothing of the page is recorded (#503)
             self.assertIn("No command is allowed in advance", r.stdout)
@@ -810,13 +811,14 @@ class InteractiveTest(unittest.TestCase):
     def test_a_typed_folder_goes_in_the_home_folder(self):
         box = Sandbox()
         try:
-            r = run([INSTALL], box.env, cwd=box.work, stdin="\n".join(["ws-here"] + self.SHORT) + "\n")
+            answers = ["Sam Rivera", "", "c", "ws-here", "", "y"]
+            r = run([INSTALL], box.env, cwd=box.work, stdin="\n".join(answers) + "\n")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             target = box.home / "ws-here"
             self.assertTrue((target / "AGENTS.md").is_file())
             self.assertFalse((box.work / "ws-here").exists())
-            # The confirmation shows where it will go, not the words typed.
-            self.assertIn(f"Ready to install in {target}: 2 zones, 0 parties.", r.stdout)
+            # The confirmation shows where it will go, under ~.
+            self.assertIn("Ready: Garrick goes in ~/ws-here, with 2 zones", r.stdout)
         finally:
             box.close()
 
@@ -828,7 +830,7 @@ class InteractiveTest(unittest.TestCase):
             target = box.work / "ws-there"
             self.assertTrue((target / "AGENTS.md").is_file())
             self.assertFalse((box.home / "ws-there").exists())
-            self.assertIn(f"Ready to install in {target}: 2 zones", r.stdout)
+            self.assertIn("with 2 zones, Work and Personal.", r.stdout)
         finally:
             box.close()
 
@@ -837,8 +839,8 @@ class InteractiveTest(unittest.TestCase):
         try:
             cases = {
                 "no answers at all": "",
-                "a folder, then nothing": "ws-eof\n",  # "What is your name?" was asked forever
-                "all but Go ahead": "\n".join(["ws-eof"] + self.SHORT[:-1]) + "\n",  # "y" was assumed
+                "a name, then nothing": "Sam Rivera\n",  # "What is your name?" was asked forever
+                "all but Go ahead": "\n".join(self.SHORT[:-1]) + "\n",  # "y" was assumed
             }
             for label, stdin in cases.items():
                 r = run([INSTALL], box.env, cwd=box.work, stdin=stdin, timeout=20)
@@ -855,10 +857,10 @@ class InteractiveTest(unittest.TestCase):
             no_git = box.work / "bin"
             no_git.mkdir()
             env = dict(box.env, PATH=str(no_git))
-            r = run([INSTALL], env, cwd=box.work, stdin="\n".join(["ws-git"] + self.SHORT) + "\n", timeout=20)
+            r = run([INSTALL], env, cwd=box.work, stdin="\n".join(self.SHORT) + "\n", timeout=20)
             self.assertEqual(r.returncode, 1, r.stdout)
             self.assertIn("git is not installed", r.stderr)
-            self.assertNotIn("Where should the workspace go?", r.stdout)
+            self.assertNotIn("What is your name?", r.stdout)
             self.assertEqual(list(box.home.iterdir()), [])
         finally:
             box.close()

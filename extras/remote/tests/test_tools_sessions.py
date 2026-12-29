@@ -686,7 +686,7 @@ class TestTheTools(Case):
 
     def test_a_call_gives_the_names_a_confirmation_and_an_id_and_nothing_else(self):
         listed = {t.name: t for t in self.run_(self.server.list_tools())}
-        self.assertEqual({"session_preview": {"zone", "project", "thread", "driven_by", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "driven_by", "handle"},
+        self.assertEqual({"session_preview": {"zone", "project", "thread", "driven_by", "engine", "handle"}, "session_start": {"zone", "project", "thread", "confirmation", "driven_by", "engine", "handle"},
                           "session_list": {"handle"}, "session_end": {"session", "handle"},
                           "session_status": {"session", "handle"}, "session_send": {"session", "prompt", "confirmation", "handle"},
                           "session_read": {"session", "whole", "part", "handle"}, "session_cancel": {"session", "handle"},

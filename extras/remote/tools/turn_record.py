@@ -35,6 +35,7 @@ import re
 import secrets
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -74,7 +75,8 @@ IDLE_KEEP = 24 * 3600                                           # seconds a sess
 GIVE_UP = 30                                                    # seconds for a holder to have its lock: the copy is made after
 ENDING = 15                                                     # seconds Settings waits for the sessions it ends
 BUSY = ("starting", "working", "waiting")
-SWITCH = "work"                                                 # its line in switches.py
+SWITCH = "work"                                                 # its line in switches.py: for Claude Code
+SWITCH_OF = {"codex": "codex"}                                  # an engine with a yes of its own: one for Claude Code is none for it
 
 NOT_WAITING = "That action is not waiting any more. Nothing was done."
 LATE_SAY = "That action waited 15 minutes with no answer, so it did not run."
@@ -138,6 +140,11 @@ def sessions(root) -> list:
         return []
     out = [session(root, p.stem) for p in folder(root).glob("*.json")]
     return sorted((r for r in out if r), key=lambda r: r["created"])
+
+
+def named(rec) -> str:
+    """A session's name as the owner is asked about it: one that is not Claude Code's says whose it is."""
+    return "%s (%s)" % (rec["name"], "Codex") if rec.get("engine") == "codex" else rec["name"]
 
 
 def change(root, sid, **fields):
@@ -222,12 +229,42 @@ def reap(root, rec) -> dict:
                 os.killpg(now["pid"], signal.SIGKILL)               # the process of our own record, by its id and the time it started
             except OSError:
                 pass
+        end_all(now.get("under") or [])                             # what its engine started in a group of its own, as the holder last saw it
         for name in ("rules.md", "settings.json", "began", "cancel"):
             try:
                 (of(root, rec["id"]) / name).unlink()
             except OSError:
                 pass
         return put_turn(root, rec["id"], dict(now, state="lost", why="lost", say=LOST_SAY, ended=time.time()))
+
+
+def ids_under(pid) -> list:
+    """The id of every process that came from this one, whatever group it is in now."""
+    try:
+        got = subprocess.run(["/bin/ps", "-axo", "pid=,ppid="], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL, env={"LC_ALL": "C"}).stdout
+        pairs = [tuple(int(n) for n in line.split()) for line in got.splitlines() if len(line.split()) == 2]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    found, more = [], {pid}
+    while more:
+        more = {p for p, up in pairs if up in more and p not in found and p != pid}
+        found += sorted(more)
+    return found
+
+
+def under(pid) -> list:
+    """The same, each with when it began."""
+    return [(p, ss.began(p)) for p in ids_under(pid)]
+
+
+def end_all(rows) -> None:
+    """Stop what `under` gave, each by its id and the time it began."""
+    for pid, when in rows:
+        if when and ss.began(pid) == when:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
 
 
 def tell_end(rec, root) -> None:
@@ -255,9 +292,9 @@ def finish(recs, root, seconds=None) -> list:
 
 # ------------------------------------------------------------------ whether the owner still lets it
 
-def allowed(grant_id, root) -> bool:
-    """Whether the owner's switch for this is on for a connection, asked now."""
-    return _sib("switches").on(grant_id, SWITCH, root)
+def allowed(grant_id, root, engine=None) -> bool:
+    """Whether the owner's switch for this is on for a connection, asked now: the one of Claude Code, or of the engine that is named."""
+    return _sib("switches").on(grant_id, SWITCH_OF.get(engine, SWITCH), root)
 
 
 @contextlib.contextmanager
@@ -298,7 +335,7 @@ def still(root, rec) -> bool:
     switch on, and it holds the zone. What cannot be read says no."""
     try:
         hit = _grant(root, rec)
-        return (ss.read(Path(root) / "settings.json") or {}).get("status") == "on" and hit is not None and _sib("switches").on(hit[0], SWITCH, root) and reaches(root, rec)
+        return (ss.read(Path(root) / "settings.json") or {}).get("status") == "on" and hit is not None and allowed(hit[0], root, rec.get("engine")) and reaches(root, rec)
     except Exception:
         return False
 
@@ -378,7 +415,7 @@ def open_now(root, ws) -> list:
     out = []
     for rec in sessions(root):
         if os.path.realpath(rec["ws"]) == os.path.realpath(str(ws)) and held(root, rec["id"]):
-            out += [{"session": rec["id"], "approval": a["id"], "digest": a["digest"], "name": rec["name"], "zone": rec["zone"], "what": a["what"], "exact": a["exact"],
+            out += [{"session": rec["id"], "approval": a["id"], "digest": a["digest"], "name": named(rec), "zone": rec["zone"], "what": a["what"], "exact": a["exact"],
                      "why": MAC_ONLY.get(a["why"], ""), "means": a.get("means") or "Garrick cannot tell what this does.", "way": a["way"], "made": a["made"], "minutes": max(1, int((a["ends"] - time.time() + 59) // 60))}
                     for a in approvals(root, rec["id"]) if waits(root, rec["id"], a)]
     return sorted(out, key=lambda r: r["made"])

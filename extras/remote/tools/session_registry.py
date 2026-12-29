@@ -30,19 +30,21 @@ def register(server, run, data):
           "For work these tools cannot do, such as running a command: preview a Claude Code session on the Mac, in one zone, that the owner then uses in the "
           "Claude app. Name the zone, and a project and a thread as places gave them. It says the zone, the folder and the Mac, and gives a confirmation "
           "value. Nothing starts. With `driven_by` garrick, this chat gives the session its prompts (session_send) and the owner need not open the Claude app: use it "
-          "when the owner wants the work done from here.")
-    async def session_preview(ctx: Context, zone: str, project: str | None = None, thread: str | None = None, driven_by: str = "app", handle: str | None = None) -> dict:
-        return await run(ctx, "session_preview", handle, lambda s: session_start.preview(s, zone, project, thread, driven_by))
+          "when the owner wants the work done from here. `engine` is for a session with driven_by garrick, and only when the owner names one: codex for Codex. "
+          "Leave it out for Claude Code.")
+    async def session_preview(ctx: Context, zone: str, project: str | None = None, thread: str | None = None, driven_by: str = "app", engine: str | None = None,
+                              handle: str | None = None) -> dict:
+        return await run(ctx, "session_preview", handle, lambda s: session_start.preview(s, zone, project, thread, driven_by, engine))
 
     @tool("session_start", START,
           "Start the session that session_preview showed, with the same names and its `confirmation`. Show the owner the preview, and start only after the "
           "owner says yes. Garrick cannot check that. The value proves only that it was issued with this preview, once, for an hour: you send it back "
-          "yourself. Send `driven_by` as in the preview. It can take most of a minute. It reads nothing and waits: tell the owner its name, its link when there is one, and the words to say first. At most three are open at once.")
+          "yourself. Send `driven_by`, and `engine` when it was there, as in the preview. It can take most of a minute. It reads nothing and waits: tell the owner its name, its link when there is one, and the words to say first. At most three are open at once.")
     async def session_start_(ctx: Context, zone: str, project: str | None = None, thread: str | None = None, confirmation: str | None = None,
-                             driven_by: str = "app", handle: str | None = None) -> dict:
-        return await run(ctx, "session_start", handle, lambda s: session_start.start(s, zone, project, thread, confirmation, driven_by))
+                             driven_by: str = "app", engine: str | None = None, handle: str | None = None) -> dict:
+        return await run(ctx, "session_start", handle, lambda s: session_start.start(s, zone, project, thread, confirmation, driven_by, engine))
 
-    @tool("session_list", WRITE_STATUS, "The Claude Code sessions this connection started that are still open, in the zones this chat works in.")
+    @tool("session_list", WRITE_STATUS, "The Claude Code sessions this connection started that are still open, in the zones this chat works in, and its Codex sessions: those say `engine` codex.")
     async def session_list(ctx: Context, handle: str | None = None) -> dict:
         return await run(ctx, "session_list", handle, session_start.listing)
 

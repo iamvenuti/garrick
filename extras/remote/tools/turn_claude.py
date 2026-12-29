@@ -26,6 +26,7 @@ except ImportError:
     import turn_start as begin
 
 NAME = "Claude Code"
+MODES = ss.MODES
 Over, MOST_TEXT = turn_engine.Over, turn_engine.MOST_TEXT
 
 
@@ -37,14 +38,15 @@ def can(program, seconds=10) -> tuple:
     return begin.can(program, seconds)
 
 
-def trial(ws, zone, walled, hooks, folder, closed, conversation, guard_dir) -> dict:
+def trial(root, rec, walled, hooks, folder, closed, guard_dir) -> dict:
     """The settings of a start, once the guard in them answered as it should. Raises turn_start.Stop."""
     made = begin.settings(hooks, folder / "began", closed, ss.home(), os.environ.get("GARRICK_JOBS_DIR", ""))
-    begin.trial(made, ws, zone, walled, ss.home(), conversation, guard_dir)
+    begin.trial(made, rec["ws"], rec["zone"], walled, ss.home(), rec["conversation"], guard_dir)
     return made
 
 
 class Engine:
+    EXACT = False
     FILES = ("rules.md", "settings.json", "began")
 
     def __init__(self, turn):
@@ -52,7 +54,7 @@ class Engine:
 
     def prepare(self, rules):
         t = self.turn
-        made = trial(t.ws, t.zone, t.place.walled, t.hooks, t.dir, t.closed, t.rec["conversation"], t.guard_dir)
+        made = trial(t.root, t.rec, t.place.walled, t.hooks, t.dir, t.closed, t.guard_dir)
         self.guard_run = made["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         t.lay("rules.md", rules)
         t.lay("settings.json", json.dumps(made))
@@ -68,6 +70,9 @@ class Engine:
     def first(self, prompt):
         self.turn.send({"type": "control_request", "request_id": "init", "request": {"subtype": "initialize", "hooks": {}}})
         self.turn.send({"type": "user", "message": {"role": "user", "content": prompt}, "parent_tool_use_id": None, "session_id": ""})
+
+    def tick(self):
+        """Claude Code says that it works by its settings in its stream, before the first call that asks."""
 
     # -------------------------------------------------------------- the stream
 

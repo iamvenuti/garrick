@@ -76,7 +76,7 @@ class Turn:
         self.root, self.sid, self.n, self.exe, self.mode, self.prompt = Path(root), sid, n, exe, mode, prompt
         self.rec = tr.session(root, sid)
         self.now = tr.turn(root, sid)
-        if not self.rec or not self.now or self.now["n"] != n or self.now["state"] != "starting" or mode not in ss.MODES \
+        if not self.rec or not self.now or self.now["n"] != n or self.now["state"] != "starting" or mode not in engines.of(self.rec).MODES \
                 or self.now["prompt"] != tr.prompt_digest(self.rec["grant"], sid, prompt):
             raise SystemExit(2)
         self.dir = tr.of(root, sid)
@@ -106,7 +106,7 @@ class Turn:
             raise begin.Stop(turn_copy.NO_COPY)
         if not self.hooks:
             raise begin.Stop(begin.NO_GUARD_SAY)
-        self.engine.prepare(begin.rules(self.ws, self.zone, self.rec.get("project") or "", self.rec.get("thread") or ""))
+        self.engine.prepare(begin.rules(self.ws, self.zone, self.rec.get("project") or "", self.rec.get("thread") or "", getattr(engines.of(self.rec), "HEAD", None)))
 
     def lay(self, name, body):
         """A file of the start, in the session's own folder, for as long as the turn lasts."""
@@ -151,6 +151,7 @@ class Turn:
                 self.look()
                 looked = time.time()
             self.answers()
+            self.engine.tick()
             ready, _, _ = select.select([fd], [], [], 0.2)
             if not ready:
                 continue
@@ -172,10 +173,13 @@ class Turn:
         """One call that the engine asks about, as `r["tool_name"]` and `r["input"]`: it goes on, is told no, or waits for the owner."""
         tool, given = r.get("tool_name"), r.get("input")
         way, more = sort.judge(tool, given, self.place, self.moved)
-        if way == sort.RUN and tool in ("Read", "Bash"):
+        exact = getattr(self.engine, "EXACT", False)
+        if way == sort.RUN and tool in ("Read", "Bash") or exact and tool == "Bash" and way != sort.REFUSE:
             why = self.engine.guard(tool, given)
             if why:
                 way, more = sort.REFUSE, sort.WALL_SAY if why == "failed" else why
+        if way == sort.RUN and exact:
+            way, more = sort.OUTSIDE, ""                            # it runs as it was asked, out of the sandbox, and by no path that Garrick put in place of a name
         if way == sort.REFUSE:
             return self.no(rid, more)
         self.look()
@@ -191,6 +195,8 @@ class Turn:
             way = sort.OUTSIDE                                      # a chat cannot show it whole, so a yes there is a yes to something not seen
         told["means"] = words.means(tool, given, way == sort.CHAT, sort.kind(path, self.place) if tool in ("Write", "Edit") else "",
                                     isinstance(path, str) and sort.under(self.real(path), [self.place.folder]), sort.runs(tool, given, self.place))
+        if self.rec.get("engine"):
+            told["what"], told["means"] = [told[k].replace("Claude Code", "an assistant") for k in ("what", "means")]
         a = tr.ask(self.root, self.sid, self.n, tool, given, "chat" if way == sort.CHAT else "outside", told, more if way == sort.CHAT else self.is_now(tool, given))
         self.waiting[rid] = (a["id"], r)
         tell.asked(self.root, self.rec, a)
@@ -274,6 +280,7 @@ class Turn:
             return
         with contextlib.suppress(OSError):
             self.child.stdin.close()
+        left = tr.under(self.child.pid) + (self.now.get("under") or []) if getattr(self.engine, "EXACT", False) else []       # Codex gives each command a group of its own
         if self.result is None:
             with contextlib.suppress(OSError):
                 os.killpg(self.child.pid, signal.SIGTERM)           # our own child, not waited for yet: the id is still its own
@@ -286,6 +293,7 @@ class Turn:
         with contextlib.suppress(OSError):
             os.killpg(self.child.pid, signal.SIGKILL)               # it led a group of its own from its start: whatever is left of it goes too
         self.child.wait()
+        tr.end_all(left)
 
     def ended(self) -> bool:
         """Whether Claude Code is gone, without taking its id away: the group is still to be stopped."""
@@ -307,9 +315,12 @@ class Turn:
             except (OSError, ValueError, turn_copy.NoCopy):
                 changes = "Garrick could not compare the zone with its copy. The whole copy is kept for 7 days on the Mac."
         tr.put_text(self.root, self.sid, self.text())
-        self.put(state=state, why=why, say=say or WHY.get(why, ""), changes=changes, ended=time.time())
+        self.put(state=state, why=why, say=say or self.why(why), changes=changes, ended=time.time())
         tr.change(self.root, self.sid, used=time.time())
         tell.finished(self.root, self.rec, state)
+
+    def why(self, why):
+        return WHY.get(why, "").replace("Claude Code", engines.of(self.rec).NAME)
 
     def text(self):
         got = self.engine.said() if self.result else ""

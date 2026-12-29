@@ -36,6 +36,7 @@ MOST_PROMPT = 8000                  # characters
 PART = 6000                         # characters of the whole answer in one part
 GIVE_UP, LOST_SAY = tr.GIVE_UP, tr.LOST_SAY
 
+CODEX_OFF_SAY = "Giving work to a Codex session is off for this connection. The owner can turn it on at the Mac, in Settings, Remote access: it is a switch of its own. Nothing was sent."
 OFF_SAY = "Giving work to a session is off for this connection. The owner can turn it on at the Mac, in Settings, Remote access. Nothing was sent."
 NO_SESSION = "There is no such session that Garrick drives. session_list gives the ones that are open."
 PROMPT_SAY = "That prompt has something in it that Garrick does not pass on: %s. Nothing was sent."
@@ -54,13 +55,22 @@ PREVIEW_SAY = ("This would open a session of Claude Code named %s, in %s, on %s,
                "provider. It holds the workspace's rules and its context file, with the names of the parties of every zone. It reads its zone, the pages of the two wikis that the walls let it, "
                "and Garrick's own rules, skills and tools with no question. A web search runs with no question too, and its words go to the search service. Each other action waits for a yes from the owner. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
 
+CODEX_PREVIEW_SAY = ("This would open a session of Codex, not of Claude Code, named %s, in %s, on %s, that this chat gives work to. The prompts and the answers pass through the assistant's "
+                     "provider and through Codex's. It holds the workspace's rules and its context file, with the names of the parties of every zone. It reads its zone, the Knowledge wiki "
+                     "and Garrick's own rules, skills and tools with no question. It has no connectors, no web search and no helpers, and its commands reach no network, with a yes or without. Each other action waits for a yes from the owner, a page "
+                     "of the Meetings wiki too. %s Garrick cannot check that the owner answered this preview. Nothing is started yet.")
+
+
+def off_say(engine) -> str:
+    return CODEX_OFF_SAY if engine == "codex" else OFF_SAY
+
 
 def root() -> Path:
     return common.state_root()
 
 
-def allowed(grant_id, base=None) -> bool:
-    return tr.allowed(grant_id, base or root())
+def allowed(grant_id, base=None, engine=None) -> bool:
+    return tr.allowed(grant_id, base or root(), engine)
 
 
 # ------------------------------------------------------------------ the sessions
@@ -106,21 +116,26 @@ def find(s, session):
     return next((r for r in running() if r["id"] == session and mine(s, r)), None) if isinstance(session, str) and tr.ID.fullmatch(session) else None
 
 
+def whose(rec) -> dict:
+    """What an answer says of a session's engine: nothing for Claude Code, as before there was another."""
+    return {"engine": rec["engine"]} if rec.get("engine") else {}
+
+
 def row(rec) -> dict:
     now = tr.turn(root(), rec["id"]) or {}
-    return {"session": rec["id"], "name": rec["name"], "zone": rec["zone"], "driven_by": "garrick", "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(rec["created"])),
+    return {**whose(rec), "session": rec["id"], "name": rec["name"], "zone": rec["zone"], "driven_by": "garrick", "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(rec["created"])),
             "state": now.get("state") or "ready"}
 
 
-def can_open(s):
+def can_open(s, plan):
     """The refusal of a start that no session could come from, or None."""
-    engine = turn_engine.of(None)
+    engine = turn_engine.of(plan)
     why = engine.can(engine.exe() or "")[1]
-    return common.refusal("no_claude", why) if why else None
+    return common.refusal("no_codex" if plan.get("engine") else "no_claude", why) if why else None
 
 
 def preview_say(s, plan) -> str:
-    return PREVIEW_SAY % (ss.quoted(plan["name"]), ss.shown(plan["folder"]), plan["mac"], turn_tell.before(s.workspace))
+    return (CODEX_PREVIEW_SAY if plan.get("engine") else PREVIEW_SAY) % (ss.quoted(plan["name"]), ss.shown(plan["folder"]), plan["mac"], turn_tell.before(s.workspace))
 
 
 def open_one(s, plan) -> dict:
@@ -129,7 +144,7 @@ def open_one(s, plan) -> dict:
     base, sid = root(), secrets.token_hex(8)
     marker = next((h[3] for h in getattr(s, "held", ()) if h[0] == plan["zone"]), None)
     rec = {"id": sid, "grant": ss.who(s.grant_id), "ws": str(Path(s.workspace).resolve()), "zone": plan["zone"], "marker": marker, "project": plan["project"], "thread": plan["thread"],
-           "name": plan["name"], "created": time.time(), "used": time.time(), "turns": 0, "opened": False, "conversation": str(uuid.uuid4())}
+           "name": plan["name"], "created": time.time(), "used": time.time(), "turns": 0, "opened": False, "conversation": str(uuid.uuid4()), **whose(plan)}
     try:
         turn_start.rules(rec["ws"], rec["zone"], rec["project"] or "", rec["thread"] or "")
         hooks = turn_start.guard_folder(rec["ws"], ss.home())
@@ -138,11 +153,11 @@ def open_one(s, plan) -> dict:
         walled = {z["zone"]: z["walled"] for z in tr._sib("context").zones(Path(rec["ws"]))}
         tr.of(base, sid).mkdir(mode=0o700)
         closed = turn_start.closed(base, turn_tell.jobs_dir(), turn_tell.guard_dir(), hooks, ss.home())
-        turn_engine.of(rec).trial(rec["ws"], rec["zone"], walled, hooks, tr.of(base, sid), closed, rec["conversation"], turn_tell.guard_dir())
+        turn_engine.of(rec).trial(base, rec, walled, hooks, tr.of(base, sid), closed, turn_tell.guard_dir())
         rec = tr.keep(base, tr.folder(base) / (sid + ".json"), rec)
         if not tr.still(base, rec):
             tr.forget(base, sid)
-            return common.refusal("sessions_off", OFF_SAY)
+            return common.refusal("sessions_off", off_say(rec.get("engine")))
     except turn_start.Stop as e:
         tr.forget(base, sid)
         return common.refusal("not_started", str(e))
@@ -174,7 +189,7 @@ def bad_prompt(prompt) -> str:
 
 def send(s, session, prompt, confirmation=None) -> dict:
     until = time.time() + WAIT                                      # for the whole call: the look at Claude Code, the start and the wait
-    if not allowed(s.grant_id):
+    if not allowed(s.grant_id) and not allowed(s.grant_id, None, "codex"):
         return common.refusal("sessions_off", OFF_SAY)
     roaming = common.host_refusal(s.workspace)
     if roaming:
@@ -182,9 +197,11 @@ def send(s, session, prompt, confirmation=None) -> dict:
     rec = find(s, session)
     if rec is None:
         return common.refusal("no_session", NO_SESSION)
+    if not allowed(s.grant_id, None, rec.get("engine")):
+        return common.refusal("sessions_off", off_say(rec.get("engine")))
     why = bad_prompt(prompt)
     if why:
-        return common.refusal("bad_prompt", PROMPT_SAY % why)
+        return common.refusal("bad_prompt", PROMPT_SAY % (why.replace("Claude Code", "Codex") if rec.get("engine") else why))
     base = root()
     if confirmation in (None, ""):
         if (reap(base, rec) or {}).get("state") in tr.BUSY:
@@ -194,7 +211,7 @@ def send(s, session, prompt, confirmation=None) -> dict:
     exe = engine.exe()
     mode, why = engine.can(exe or "")
     if why:
-        return common.refusal("no_claude", why)
+        return common.refusal("no_codex" if rec.get("engine") else "no_claude", why)
     with tr.locked(base):                                           # one send at a time on this Mac: a repeat finds the first one's record
         now, digest = reap(base, rec), tr.prompt_digest(rec["grant"], rec["id"], prompt)
         if now and now["value"] == tr.value_digest(confirmation) and now["prompt"] == digest:
@@ -206,7 +223,7 @@ def send(s, session, prompt, confirmation=None) -> dict:
             if now.get("state") in tr.BUSY:
                 return common.refusal("still_running", BUSY_SAY)
             if not tr.still(base, rec):
-                return common.refusal("sessions_off", OFF_SAY)
+                return common.refusal("sessions_off", off_say(rec.get("engine")))
             started = launch(base, rec, prompt, digest, tr.value_digest(confirmation), exe, mode, until - time.time())
     if not started:
         return common.refusal("not_started", NOT_STARTED)
@@ -276,7 +293,7 @@ def wanted(s, a) -> dict:
 def state(s, rec, whole=False, part=1) -> dict:
     base = root()
     now = reap(base, rec)
-    out = {"session": rec["id"], "name": rec["name"], "state": now.get("state") or "ready"}
+    out = {**whose(rec), "session": rec["id"], "name": rec["name"], "state": now.get("state") or "ready"}
     if not now:
         return dict(out, say=NOTHING_YET)
     if now["state"] in tr.BUSY:
@@ -300,6 +317,10 @@ STATUS = {"done": "Its last prompt is done.", "failed": "Its last prompt ended w
 
 
 def status(rec) -> dict:
+    return {**whose(rec), **_status(rec)}
+
+
+def _status(rec) -> dict:
     """What a session is doing, for session_status: no word of a prompt, an answer or an action. What waits for the owner comes first."""
     base = root()
     now = reap(base, rec)

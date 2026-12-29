@@ -842,7 +842,7 @@ struct ChannelsView: View {
 				let failed = (m.value(["channels", "capability", "failed"]) as? [String] ?? []).map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", ")
 				Note(id: "capability", text: "Running at Read: \(said). Check: \(failed).")
 			}
-			Group { block("ask") }.disabled(!askInForce).opacity(askInForce ? 1 : AskSettingsView.dim)
+			block("ask").disabled(!askInForce)     // the controls draw themselves dimmed, as Telegram's do: a second dimming loses their words
 			SubHead(title: "Telegram", help: "Telegram keeps your messages and the answers on its servers. Remember this before you ask about a walled zone.")
 			block("telegram")
 			held

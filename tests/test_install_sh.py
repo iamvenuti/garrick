@@ -594,6 +594,15 @@ class TestTheSameWorkspace(Mac):
         self.assertIn(".claude/settings.json", one)                    # the permission rules, compared as every file
         self.assertEqual(self.history(first), self.history(second))
 
+        # What the script tells a person whose install stopped before the commit checks were in place: it puts them all back.
+        hooks = [repo / ".git" / "hooks" / "pre-commit" for repo in (second / "Wikis", second / "Zones" / "Work", second / "Zones" / "Personal")]
+        before = [h.read_bytes() for h in hooks]
+        for hook in hooks:
+            hook.unlink()
+        r = subprocess.run(["/usr/bin/python3", "System/tools/check.py", "--install-hooks"], cwd=str(second), env=self.case.env,
+                           capture_output=True, text=True)
+        self.assertEqual((0, before), (r.returncode, [h.read_bytes() for h in hooks if h.is_file()]), r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

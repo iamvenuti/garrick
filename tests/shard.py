@@ -191,7 +191,7 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
-for _key in ("extras/status/page_action.py", "update.py"):
+for _key in ("extras/status/page_action.py", "update.py", "template/System/tools/machine.py", "template/System/tools/operations.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_band_app"]
 for _key in ("extras/status/page_action.py", "template/System/tools/view_status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_jobs_note"]

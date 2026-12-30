@@ -8,7 +8,7 @@ description: >
   "update Garrick", "update the workspace", "what would an update change?",
   "is my Garrick up to date?", "is there a newer Garrick?", "tell me when a
   new Garrick is out", "what changed for me?", "merge the update", "finish the update", "refresh the
-  hooks", "what did the update merge?", or "split my rules", and when `System/tools/check.py` or the status page says a newer
+  hooks", "update the band", "what did the update merge?", or "split my rules", and when `System/tools/check.py` or the status page says a newer
   Garrick is out, an update waits to be merged, or an instruction file
   differs from what Garrick shipped.
 ---
@@ -39,6 +39,9 @@ a temporary folder outside the workspace and runs its update from there. Run
 it only when the user asks for an update or whether one exists. It sends one
 request with a User-Agent naming Garrick and the release, and nothing from
 the workspace.
+
+"Update the band" is `python3 System/tools/release.py update --tag v<the release the workspace runs> --band --apply`, which downloads that
+release and does the band's steps alone.
 
 ## Where things are
 

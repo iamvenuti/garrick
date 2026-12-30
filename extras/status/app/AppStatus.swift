@@ -471,10 +471,10 @@ struct StJobsCard: View {
 			let note = stText(m.jobs, "note")
 			if !note.isEmpty {
 				HStack(alignment: .firstTextBaseline, spacing: 12) {
-					Text(note).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("status-jobs-note").stMark("jobs-note", note)
-					Spacer(minLength: 0)
+					Text(note).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("status-jobs-note").stMark("jobs-note", note)
 					if stFlag(m.jobs, "offer") {
 						Button("Not now") { m.notNow() }.controlSize(.small).disabled(m.busy.contains("jobs-note")).accessibilityIdentifier("status-jobs-notnow")
+							.help("Hides this line for good. You can still say \"set up scheduled jobs\" at any time.")
 					}
 				}
 			} else if stFlag(m.jobs, "present") == false && m.rows("garrick").isEmpty && m.rows("yours").isEmpty {

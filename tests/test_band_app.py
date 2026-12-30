@@ -13,10 +13,12 @@ import hashlib
 import io
 import json
 import os
+import py_compile
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import unittest
 import zipfile
 from pathlib import Path
@@ -27,6 +29,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 import install  # noqa: E402
+import update  # noqa: E402
 from shared_install import SharedInstall  # noqa: E402
 from test_update import case_env, install_example  # noqa: E402
 
@@ -135,6 +138,13 @@ def write_download(dest, release, version):
     (dest / "CHANGELOG.md").write_text(changelog(release), encoding="utf-8")
 
 
+def tree_entry(folder, version):
+    """What release-hashes.json holds of the release at `folder`, made as update.py makes it from a tag."""
+    blobs = update.copy_seen(folder)[0]
+    blobs["VERSION"] = update.blob(update.version_parts((folder / "VERSION").read_bytes())[0])
+    return {"commit": version[0], "date": version[1], "files": update.tree_digest(blobs)}
+
+
 def zipped(folder):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -171,8 +181,9 @@ class Computer(unittest.TestCase):
             self.env.pop(name, None)
         self.env.update(GARRICK_CLAUDE=str(claude), GARRICK_INSTALL_APP="off", GARRICK_JOBS_DIR=str(self.base / "jobs"),
                         PYTHONPATH=str(stand), STAND_IN_DIR=str(self.downloads), STAND_IN_LOG=str(self.log))
-        self.release()
+        self.known = {}                                                 # the releases a later download records, by tag
         self.old_band()
+        self.release()
 
     # ----- what stands on this computer
 
@@ -181,6 +192,11 @@ class Computer(unittest.TestCase):
         tree = self.base / ("tree-" + release) / "garrick"
         if not tree.is_dir():
             write_download(tree, release, version)
+            record = tree / "release-hashes.json"           # as a real release records the ones before it
+            hashes = json.loads(record.read_text(encoding="utf-8"))
+            hashes["trees"].update(self.known)
+            record.write_text(json.dumps(hashes), encoding="utf-8")
+            self.known["v" + release] = tree_entry(tree, version)
         (self.downloads / ("v%s.zip" % release)).write_bytes(zipped(tree))
         (self.ws / "System" / "garrick-changelog.md").write_text(changelog(release), encoding="utf-8")
         stamp = self.stamp()
@@ -196,6 +212,7 @@ class Computer(unittest.TestCase):
     def old_band(self):
         """The copy an install keeps, of the release before, and the settings line that names its band."""
         write_download(self.kept, "0.199.0", OLD)
+        self.known["v0.199.0"] = tree_entry(self.kept, OLD)
         (self.home / ".claude").mkdir(exist_ok=True)
         (self.home / ".claude" / "settings.json").write_text(json.dumps(
             {"env": {"CLAUDE_CODE_PLUGIN_DIRS": str(self.kept / BAND)}}), encoding="utf-8")
@@ -281,11 +298,17 @@ class Laptop(Computer):
 
 
 class TestTheStepRuns(Laptop):
+    def workspace_files(self):
+        """Every file of the workspace but git's own, so that one the step adds is seen."""
+        return sorted(str(p.relative_to(self.ws)) for p in self.ws.rglob("*") if p.is_file() and not {".git", "__pycache__"} & set(p.parts))
+
     def test_a_stamp_that_arrived_by_sync_beside_an_older_band_brings_the_band_up_to_date(self):
+        files = self.workspace_files()
         reply = self.launch()
         self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"], reply)
         self.assertEqual(NEW[0], self.band_commit())
-        self.assertEqual(["v%s.zip" % RELEASE], self.downloads_asked())
+        self.assertEqual(["https://github.com/iamvenuti/garrick/archive/refs/tags/v%s.zip" % RELEASE], self.asked())     # and nothing else
+        self.assertEqual(files, self.workspace_files())                                      # nothing is added in the workspace
         self.assertIn("band-update", (self.base / "jobs" / "page-actions.log").read_text())   # it ran, so it is in the record
         again = self.launch()
         self.assertEqual("", again["say"], again)                                        # nothing left to do
@@ -329,18 +352,93 @@ class TestTheStepRuns(Laptop):
         mine = top / BAND / "hooks" / "register.tsx"
         mine.write_text("// mine\n", encoding="utf-8")
         reply = self.launch()
-        self.assertIn("left the band as it is", reply["say"], reply)
+        self.assertEqual("", reply["say"], reply)
+        self.assertIn("kept them to protect your changes", reply["detail"], reply)
         self.assertEqual("// mine\n", mine.read_text(encoding="utf-8"))
         asked = len(self.asked())
         self.launch()
         self.assertEqual(asked, len(self.asked()))
 
-    def test_the_kept_copy_changed_by_hand_is_moved_aside_with_the_change_as_at_an_update(self):
-        mine = self.kept / BAND / "hooks" / "register.tsx"
-        mine.write_text("// mine\n", encoding="utf-8")
-        self.launch()
-        asides = [p for p in self.kept.parent.iterdir() if p.name != self.kept.name]
-        self.assertEqual(["// mine\n"], [(p / BAND / "hooks" / "register.tsx").read_text(encoding="utf-8") for p in asides])
+    def asides(self):
+        return [p for p in self.kept.parent.iterdir() if p.name != self.kept.name]
+
+    def left_alone(self, why):
+        """The app's own step, on a kept copy it may not replace: nothing moved, nothing said, the reason kept, the old band's line to stay."""
+        before = digest(self.kept)
+        reply = self.launch()
+        self.assertEqual("", reply["say"], reply)
+        self.assertIn("The Garrick kept at %s was left as it is: " % self.kept, reply["detail"], reply)
+        self.assertIn(why, reply["detail"], reply)
+        self.assertEqual(before, digest(self.kept))
+        self.assertEqual([], self.asides())
+        self.assertEqual(OLD[0], self.band_commit())
+        self.assertIn("tried for Garrick %s" % RELEASE, self.launch()["detail"])      # once a release all the same
+
+    def test_the_apps_own_step_leaves_a_kept_copy_changed_by_hand(self):
+        (self.kept / BAND / "hooks" / "register.tsx").write_text("// mine\n", encoding="utf-8")
+        self.left_alone("may hold changes of yours")
+
+    def test_the_apps_own_step_leaves_a_kept_copy_with_a_file_of_your_own(self):
+        (self.kept / "extras" / "mine.txt").write_text("mine\n", encoding="utf-8")
+        self.left_alone("may hold changes of yours")
+
+    def test_the_apps_own_step_leaves_a_kept_copy_it_cannot_check(self):
+        (self.kept / "VERSION").write_text(version_text("dddd444", "2026-10-01"), encoding="utf-8")
+        before = digest(self.kept)
+        reply = self.launch()
+        self.assertEqual("", reply["say"], reply)
+        self.assertIn("cannot tell whether you changed it", reply["detail"], reply)
+        self.assertEqual(before, digest(self.kept))
+        self.assertEqual([], self.asides())
+
+    def test_the_button_moves_a_changed_kept_copy_aside_with_the_change_as_at_an_update(self):
+        (self.kept / BAND / "hooks" / "register.tsx").write_text("// mine\n", encoding="utf-8")
+        reply = self.app_asks({"verb": "band-update"})
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(NEW[0], self.band_commit())
+        self.assertEqual(["// mine\n"], [(p / BAND / "hooks" / "register.tsx").read_text(encoding="utf-8") for p in self.asides()])
+
+    def test_a_kept_copy_an_install_made_of_a_real_release_is_brought_up_to_date(self):
+        archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", "v0.113.0"], capture_output=True)
+        if archive.returncode:
+            self.skipTest("this clone has no v0.113.0 tag")
+        download = self.base / "download-0113"
+        download.mkdir()
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(str(download))
+        shutil.rmtree(str(self.kept))
+        install.copy_garrick(download, self.kept)                       # as put_kept_release() copies a download
+        (self.kept / "extras" / ".DS_Store").write_bytes(b"\0\0\0\1Bud1" + bytes(64))
+        py_compile.compile(str(self.kept / "install.py"))               # and what Python leaves beside a module it loads
+        self.assertTrue(list((self.kept / "__pycache__").glob("install.*.pyc")))
+        reply = self.launch()
+        self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"], reply)
+        self.assertEqual(NEW[0], self.band_commit())
+
+    def older_without_the_flag(self, path):
+        text = subprocess.run(["git", "-C", str(REPO), "show", "v0.113.0:" + path], capture_output=True)
+        if text.returncode:
+            self.skipTest("this clone has no v0.113.0 tag")
+        self.assertNotIn(b"--if-unchanged", text.stdout)
+        return text.stdout
+
+    def nothing_replaced(self):
+        (self.kept / BAND / "hooks" / "register.tsx").write_text("// mine\n", encoding="utf-8")
+        before = digest(self.kept)
+        reply = self.launch()
+        self.assertFalse(reply["ok"], reply)
+        self.assertEqual(before, digest(self.kept))
+        self.assertEqual([], self.asides())
+
+    def test_a_workspace_release_tool_that_does_not_know_the_flag_replaces_nothing(self):
+        (self.ws / "System" / "tools" / "release.py").write_bytes(self.older_without_the_flag("template/System/tools/release.py"))
+        self.nothing_replaced()
+
+    def test_a_download_whose_update_does_not_know_the_flag_replaces_nothing(self):
+        tree = self.base / ("tree-" + RELEASE) / "garrick"
+        (tree / "update.py").write_bytes(self.older_without_the_flag("update.py"))
+        (self.downloads / ("v%s.zip" % RELEASE)).write_bytes(zipped(tree))
+        self.nothing_replaced()
 
 
 class TestTheStepWaits(Laptop):

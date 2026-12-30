@@ -2195,11 +2195,13 @@ def band_claim(ws: Path, release: str) -> bool:
     return True
 
 
-def band_update(ws: Path, auto: bool = False) -> dict:
+def band_update(ws: Path, auto: bool = False, own: str = "") -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
     runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
     once the steps are done (band_state()), never from their words; `detail` keeps the folders and the reason a step left a copy alone,
-    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, and it runs once a release."""
+    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, it runs once a release, a band
+    changed by hand stays (--if-unchanged, which update.py holds to just before it would replace), and `say` is empty unless the band is new.
+    `own` is the release that step has read from the workspace's notes: with it, nothing is asked of GitHub but the download itself."""
     if auto:
         why = band_auto_wait(ws)
         if not why:
@@ -2210,16 +2212,18 @@ def band_update(ws: Path, auto: bool = False) -> dict:
                 why = "it was tried for Garrick %s on this computer already" % release
         if why:
             return {"say": "", "detail": why}
-        return dict(band_update(ws), auto=True)
+        got = band_update(ws, own=release)
+        return dict(got, say=got["say"] if got["say"] == BAND_CURRENT else "", auto=True)
     try:
-        running = str(release_state(ws).get("running") or "")
+        running = own or str(release_state(ws).get("running") or "")
     except Refused as e:
         raise fails("band-update", str(e))
     if not re.fullmatch(r"\d+\.\d+\.\d+", running):
         raise fails("band-update", "this workspace does not record which Garrick it runs, so the band was not updated")
     said, last = None, "release.py gave no report"
     try:
-        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", *(["--if-unchanged"] if own else []),
+                        "--json", timeout=RELEASE_UPDATE_TIMEOUT)
         said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
         why = (r.stderr or r.stdout).strip().splitlines()
         last = why[-1].rstrip(".") if why else last
@@ -3276,18 +3280,18 @@ def file_words(name: str, files: list, thread: bool) -> str:
 
 
 # What the app says when a tab already open did not take the files: the reason, by the word prompt_refusal() reads.
-FILES_KEPT = {"busy": "the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s again.",
-              "question": "the tab in cmux is waiting on a question. Answer it, then choose %s again.",
-              "draft": "the tab in cmux has text in its prompt box. Send it or clear it, then choose %s again.",
-              "unreadable": "Garrick could not tell whether the tab in cmux is ready. Look at the tab, then choose %s again.",
-              "long": "what names %s is too long for a tab that is already open."}
+FILES_KEPT = {"busy": "the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s in Finder again.",
+              "question": "the tab in cmux is waiting on a question. Answer it, then choose %s in Finder again.",
+              "draft": "the tab in cmux has text in its prompt box. Send it or clear it, then choose %s in Finder again.",
+              "unreadable": "Garrick could not tell whether the tab in cmux is ready. Look at the tab, then choose %s in Finder again.",
+              "long": "%s too long for a tab that is already open."}
 
 
 def files_refusal(why, n: int, said: str):
     """The refusal of an open with files, with the sentence the app shows; the desk's own words go under Details."""
     the, were, them = ("file", "was", "it") if n == 1 else ("files", "were", "them")
     if why in FILES_KEPT:
-        say = "The %s %s not passed on: %s" % (the, were, FILES_KEPT[why] % them)
+        say = "The %s %s not passed on: %s" % (the, were, FILES_KEPT[why] % (("its path is" if n == 1 else "their paths are") if why == "long" else them))
     elif why == "unsent":
         say = "The words that name the %s are in the tab in cmux but were not sent. Press Enter there to send them." % the
     else:
@@ -7344,17 +7348,24 @@ def count_card(ws: Path, req) -> dict:
 
 def hide_jobs_note(ws: Path) -> dict:
     """`jobs-note-hide` (#1057): *Not now* beside the Scheduled jobs card's text on a missing backup or nightly job, kept as "jobs-note": "hidden"
-    in System/garrick-settings.json, so it stays after an update. Every other key stays. It commits nothing."""
+    in System/garrick-settings.json, so it stays after an update. Every other key stays. That one file is then committed, so the workspace is not
+    left with a change nobody commits; one that already held an uncommitted change is left for the person, and a commit that does not go
+    through leaves the line hidden all the same."""
     lib = prefs().lib(ws)
     if lib is None or not settings_file_reads(ws):
         raise Refused("that could not be kept: System/garrick-settings.json does not read")
     try:
+        rel = "System/garrick-settings.json"
+        code, held = git(ws, "status", "--porcelain", "--", rel)        # before anything is written
+        clean = code == 0 and not held.strip()
         lib.migrate_shared_settings(ws)
         saved = lib.read_settings(ws)
         saved["jobs-note"] = "hidden"
         lib._write_settings(Path(ws), saved)
     except OSError:
         raise Refused("that could not be kept")
+    if clean and committing(ws, rel, "Hide the Scheduled jobs note")[0] != 0:
+        unstage_after_lock(ws, LITERAL + rel)
     return {"say": "Hidden."}
 
 

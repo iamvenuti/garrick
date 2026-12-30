@@ -2688,13 +2688,13 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
             if ".." in below.split("/") or not (sure or remote and (tail or parts == [""])):
                 return False
             cuts = [below] + [below[:i] for i, ch in enumerate(below) if ch.isspace()]
-            # `share:Projects/x` may be a label and a path: the zone must not even have that project.
-            cuts = [_PATH_TAIL_RE.sub("", c).rstrip(" .,:!?") for c in cuts] + ([] if sure else [below.split("/")[0]])
+            # `share:Projects/x`, `Review Projects/x`: maybe a label or a verb, so the zone must not even have that project.
+            cuts = [_PATH_TAIL_RE.sub("", c).rstrip(" .,:!?") for c in cuts] + ([] if sure and remote else [below.split("/")[0]])
             if any((c or not sure) and (z / c).exists() for c in cuts):
                 return False
         read = tuple(m.group(0).rstrip("/") + "/" for _, m in found)
-        whole = [path] if all(m.start() for _, m in found) else []
-        return not any(crosses([t]) for t in whole + [t for t in path_tokens(path) if not t.startswith(read)])
+        return not any(crosses([t]) for t in [path] * all(m.start() for _, m in found)
+                       + [t for t in path_tokens(path) if not t.startswith(read)])
 
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
@@ -2704,7 +2704,11 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
         if asis and line.count("`") % 2 == 0 and not any(unicodedata.category(ch) == "Cf" for ch in line):
             for a, b in _marked_spans(line):
                 text = line[a:b].strip("`[]()<>")
-                if elsewhere(text):
+                try:
+                    clear = line[a] != "<" and elsewhere(text)      # `<2 of these, then -> that` is prose
+                except (OSError, ValueError):                       # the disk cannot say (a name too long): reported
+                    clear = False
+                if clear:
                     line = line[:a] + line[a:b].replace(text, " " * len(text)) + line[b:]
         spans = _marked_spans(line)
         for path in path_tokens(line):

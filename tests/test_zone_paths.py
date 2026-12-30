@@ -155,9 +155,14 @@ class TestWhatOnlyLooksLikeOne(Case):
                      "TODO:see Projects/Birch/new.md", "master:Projects/Birch/new.md")
 
     def test_a_zones_name_that_ends_a_longer_folder_name(self):
-        self.clear("`Shared Projects/Acme/%s`" % DECK, "`Archive/Shared Projects/Acme/%s`" % DECK,
-                   "`../../Shared Projects/Acme/%s`" % DECK, "`/Volumes/Shared Projects/Acme/%s`" % DECK,
-                   "`2026 Projects/Acme/plan.md`", "[[Shared Projects/Acme/plan]]", "[p](<Shared Projects/Acme/plan.md>)")
+        self.clear("`Shared Projects/Birch/%s`" % DECK, "`Archive/Shared Projects/Birch/%s`" % DECK,
+                   "`../../Shared Projects/Birch/%s`" % DECK, "`/Volumes/Shared Projects/Birch/%s`" % DECK, "`Shared Projects/`",
+                   "`2026 Projects/Birch/plan.md`", "[[Shared Projects/Birch/plan]]", "[p](<Shared Projects/Birch/plan.md>)")
+
+    def test_with_no_remote_prefix_a_project_of_the_zone_is_enough(self):
+        """The word may be a verb, or the end of another path: the file need not be there yet."""
+        self.refused("`Review Projects/Acme/new.md`", "`Update Projects/Acme/Deliverables/plan-v2.md`",
+                     "`Drafts/Memo Projects/Acme/new.md`", "`Shared Projects/Acme/%s`" % DECK)
 
     def test_in_prose_the_word_before_is_only_a_word(self):
         self.refused("see Projects/Acme/note.md", "See Projects/Acme/new.md", "See Projects/Birch/new.md",
@@ -168,6 +173,16 @@ class TestWhatOnlyLooksLikeOne(Case):
                      "`cp Projects/Birch/new.md .`", "`mv Drafts/Memo Projects/Birch/new.md`",
                      "`Drafts/memo.md Projects/Birch/new.md`", "`Memo.md, Projects/Birch/new.md`",
                      "`Drafts/ Projects/Birch/new.md`", "`Rebuild with Projects/Birch/build.md`")
+
+    def test_prose_between_angle_brackets(self):
+        self.refused("sizes <2 Review Projects/Birch/new.md then -> send", "<Shared Projects/Birch/new.md>")
+
+    def test_a_name_too_long_for_the_disk_does_not_stop_the_check(self):
+        long = "`team-share:Shared Projects/Acme/%s.pptx`" % ("x" * 300)
+        found = self.crossings("On %s, from `../../../Personal/Notes/home.md`." % long)
+        self.assertEqual(2, len(found), found)
+        self.assertTrue(all("a path in another zone" in f for f in found), found)
+        self.assertTrue(any("Projects/Acme/xxx" in f for f in found) and any("Personal/Notes/home.md" in f for f in found), found)
 
     def test_a_path_that_is_there_in_the_zone(self):
         self.refused("`team-share:Shared Projects/Acme/note.md`", "`team-share:Projects/Acme/note.md`",

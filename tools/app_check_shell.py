@@ -1058,9 +1058,9 @@ def setup_card(d, setup=False):
     return d.ask("overview")
 
 
-def with_apps(d, base, *keys):
+def with_apps(d, fx, *keys):
     """Stand-ins of the assistant apps, in a folder of the case's own: this Mac's are never looked at."""
-    apps = base / "setup-apps"
+    apps = Path(fx.base) / "setup-apps"
     shutil.rmtree(apps, ignore_errors=True)
     apps.mkdir(parents=True)
     for k in keys:
@@ -1124,7 +1124,7 @@ def case_the_setup_line_offers_the_assistant_apps_this_mac_has(d, fx, base):
     setup_card(d)
     try:
         for keys in (("claude",), ("codex",), ("claude", "codex"), ()):
-            with_apps(d, base, *keys)
+            with_apps(d, fx, *keys)
             want = {"start-setup-copy"} | {"start-setup-" + k for k in keys} | (set() if keys else {"start-get-claude", "start-get-codex"})
             offered = {"start-setup-copy", "start-setup-claude", "start-setup-codex", "start-get-claude", "start-get-codex"}
             d.wait(lambda: offered & set(frames(d)) == want, 20, "%s to be drawn (now %s)" % (sorted(want), sorted(offered & set(frames(d)))))
@@ -1133,7 +1133,7 @@ def case_the_setup_line_offers_the_assistant_apps_this_mac_has(d, fx, base):
             setup_shot(d, "-".join(("apps",) + (keys or ("none",))))
         d.ask("overviewact", do="setupget", way="claude")
         assert d.ask("overview")["sessions"][-1] == "session:get https://claude.com/download"
-        with_apps(d, base, "claude")
+        with_apps(d, fx, "claude")
         A.set_launch(d, on={"note": True, "preview": True, "finder": True, "cmux": True, "codex": True, "claude": False})
         d.wait(lambda: d.ask("overview")["setupWays"] == [], 20, "Claude switched off in Settings")
         got = d.ask("overview")
@@ -1186,7 +1186,12 @@ def case_an_older_core_leaves_start_here_as_it_was(d, fx, base):
     try:
         assert original.count("def set_up(root)") == 1
         view.write_text(original.replace("def set_up(root)", "def not_there(root)"), encoding="utf-8")
+        old = A.live(d)["identity"]
+        time.sleep(11)                       # a helper that ended sooner than this counts as a crash, and waits
         d.ask("livekill")
+        d.wait(lambda: not A.live(d)["running"], 5, "the helper to end")
+        d.ask("liveopen")
+        d.wait(lambda: A.live(d)["running"] and A.live(d)["identity"] != old, 30, "a new helper, on the older core")
         setup_card(d, None)
         o = d.ask("overview")
         assert "start" in o["visible"] and o["next"] == "1" and "start-setup" not in frames(d), o

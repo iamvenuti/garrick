@@ -118,6 +118,18 @@ class Text(unittest.TestCase):
         self.assertEqual(["https://github.com/iamvenuti/garrick/releases"], re.findall(r"releases=(\S+)", self.code))
         self.assertEqual({"HOME", "TMPDIR"}, set(re.findall(r"\$\{?([A-Z][A-Z_0-9]*)", self.code)))
 
+    def test_only_the_harness_runs_it(self):
+        """A run outside install_sh_case.py would reach this Mac: Apple's installer, the real home, the app."""
+        known = {"tests/install_sh_case.py", "tests/test_install_sh.py", "tests/acceptance/run.py",      # through the harness
+                 "tests/test_release_script.py", "tools/release_script.py", "tests/shard.py"}            # read or name it only
+        found = {p.relative_to(REPO).as_posix() for top in ("tests", "tools", "examples", ".github", "template", "extras")
+                 for p in (REPO / top).rglob("*") if p.suffix in (".py", ".sh", ".yml", ".yaml", ".swift") and p.is_file()
+                 and re.search(r"(?<![\w-])install\.sh\b", p.read_text(encoding="utf-8", errors="replace"))}
+        self.assertEqual(set(), found - known)
+        for name in ("tests/test_install_sh.py", "tests/acceptance/run.py"):
+            text = (REPO / name).read_text(encoding="utf-8")
+            self.assertIn("import install_sh_case as case", text)
+
     def test_line_endings_stay(self):
         r = subprocess.run(["git", "check-attr", "eol", "install.sh"], cwd=str(REPO), capture_output=True, text=True)
         self.assertIn("eol: lf", r.stdout)

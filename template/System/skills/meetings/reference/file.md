@@ -124,8 +124,7 @@ One meeting at a time, even when several files are waiting.
    The source is the meeting page as this prints it: a Markdown link to the
    page's file, relative to the zone's `Todo.md`, which every Markdown reader
    follows, whichever folder it has open. Never an
-   `obsidian:` link, which opens Obsidian whatever the user chose to open
-   notes in. A line written earlier with a `[[<slug>]]` or an `obsidian:`
+   `obsidian:` link. A line written earlier with a `[[<slug>]]` or an `obsidian:`
    source keeps it; every reader takes all three:
    ```sh
    python3 System/skills/meetings/ingest.py link --zone <Zone> --slug <slug> --title "<short title>"

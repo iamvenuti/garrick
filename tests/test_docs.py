@@ -566,12 +566,12 @@ READ = re.compile(r"\blinks?\b|\bvault|\bplugin\b|\baddress\b", re.I)
 KEPT = {
     "template/System/skills/setup/SKILL.md": ('"I\'ve installed Obsidian" (or cmux, or another assistant)',),
     "template/System/skills/meetings/reference/file.md": (
-        "Never an `obsidian:` link, which opens Obsidian whatever the user chose to open notes in.",
+        "Never an `obsidian:` link.",
         "A line written earlier with a `[[<slug>]]` or an `obsidian:` source keeps it; every reader takes all three:"),
     "template/System/skills/todo/reference/sweep.md": (
         "never an `obsidian:` link; one written before as `[[<slug>]]` or `obsidian:` stays as it is.",),
     "template/System/skills/nurture/SKILL.md": (
-        "a link that opens Obsidian, in a live note, written as a relative link to the one file it leads to, on a yes",),
+        "an `obsidian://` link, in a live note, written as a relative link to the one file it leads to, on a yes",),
     "template/System/skills/update/SKILL.md": (
         "removes the retired Obsidian plugin where it is unchanged", "remove the retired Obsidian plugin"),
 }

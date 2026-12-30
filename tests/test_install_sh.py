@@ -196,9 +196,10 @@ class TestTheCopyThatRuns(Pasted):
 
     def test_half_of_the_script_runs_nothing(self):
         text = self.case.copy().rstrip("\n")
-        cuts = [m.start() for m in re.finditer("\n", text)][::7] + list(range(len(text) - 30, len(text) - len(' "$@"')))
+        cuts = [m.start() for m in re.finditer("\n", text)][::7] + list(range(len(text) - 40, len(text)))
         for cut in cuts:
-            self.case.pipe(text=text[:cut])
+            r = self.case.pipe(text=text[:cut])
+            self.assertNotIn("needs a Terminal window", r.stderr, "cut %d bytes before the end, it ran" % (len(text) - cut))
         self.assertEqual([], self.case.calls())
         self.nothing_left()
 
@@ -307,8 +308,10 @@ class TestWhatStopsIt(Pasted):
         self.assertEqual(130, self.case.start().until("Control-C to stop. ").interrupt().end())
 
     def test_an_update_is_not_for_this_command(self):
-        for word in ("--update", "--allowlist"):
-            self.stopped("only installs Garrick", word, "~/Garrick")
+        for words in (("--update", "~/Garrick"), ("--allowlist", "~/Garrick"), ("--target", "--update", "X"),
+                      ("--t", "--update", "2026-01-01", "X", "--band"), ("--target", "--allowlist", "X"), ("--target=X", "--upd"),
+                      ("--config", "--update", "X"), ("--example", "X", "--update")):
+            self.stopped("only installs Garrick", *words)
 
     def test_no_terminal(self):
         text = self.case.copy()
@@ -323,6 +326,14 @@ class TestWhatStopsIt(Pasted):
 
     def test_the_repositorys_copy_names_no_release(self):
         self.stopped("releases/latest/download/install.sh", mac=self.mac(script=case.SCRIPT.read_text(encoding="utf-8")))
+
+    def test_a_copy_whose_release_or_hash_has_not_the_form_of_one(self):
+        """An empty hash would equal shasum's empty answer, if shasum ever gave one."""
+        sha = hashlib.sha256(small_zip()).hexdigest()
+        for old, new in ((sha, ""), (sha, sha[:-1]), (sha, sha + "0"), (sha, "g" + sha[1:]), ("version='0.115.0'", "version=''"),
+                         ("version='0.115.0'", "version='0.115'"), ("version='0.115.0'", "version='0.115.0/../x'"),
+                         ("version='0.115.0'", "version='latest'")):
+            self.stopped("names no release", mac=self.mac(script=self.script().replace(old, new)))
 
     def test_root_and_another_system(self):
         for was, now, words in (("$(/usr/bin/id -u)", "0", "without sudo"), ("$(/usr/bin/uname -s)", "Linux", "this is not one")):
@@ -477,10 +488,14 @@ class TestAfterTheInstaller(Pasted):
             self.assertIn(words, run.text)
             self.no_temporary_folder()
 
-    def test_a_workspace_that_is_whole_is_called_one(self):
+    def test_a_workspace_whose_install_did_not_end_is_not_called_ready(self):
+        """install.py writes the stamp before the root's first commit and the zones' commit checks."""
         run = self.run_it("late")
         self.assertEqual(1, run.end())
-        self.assertIn("there is a Garrick workspace in ~/Garrick", run.text)
+        self.assertIn("The install in ~/Garrick did not finish", run.text)
+        self.assertIn("python3 System/tools/check.py --install-hooks", run.text)
+        self.assertIn("move it to the Trash", run.text)
+        self.assertNotIn("set up Garrick", run.text)
 
     def test_control_c_in_the_installer(self):
         run = self.run_it("wait").until("WRITING").interrupt()

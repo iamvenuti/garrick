@@ -100,8 +100,8 @@ class Text(unittest.TestCase):
 
     def test_one_function_and_one_call_on_the_last_line(self):
         self.assertTrue(self.code.lstrip().startswith("garrick_install() {\n"))
-        self.assertTrue(self.text.endswith('\n}\n\ngarrick_install "$@"\n'))
-        self.assertEqual([], [l for l in self.code.split("\n") if l and not l.startswith((" ", "garrick_install", "}"))])
+        self.assertTrue(self.text.endswith('\n}\n\n{ garrick_install "$@"; }\n'))
+        self.assertEqual([], [l for l in self.code.split("\n") if l and not l.startswith((" ", "garrick_install() {", "}", "{ garrick_install"))])
 
     def test_every_program_is_named_by_its_full_path(self):
         self.assertEqual([], re.findall(r"(?m)^\s*(?:curl|git|python3?|unzip|rm|sleep|mktemp|shasum|open|xcode-select) ", self.code))

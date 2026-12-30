@@ -86,8 +86,10 @@ garrick_install() {
   not_finished() {
     look
     case $found in
-      workspace) say "The installer stopped before its end, but there is a Garrick workspace in $shown." \
-                     'Open that folder in your assistant and say "set up Garrick".' ;;
+      workspace) say "The install in $shown did not finish. The folder may lack the checks that hold the walls before a commit." \
+                     'If nothing in it is yours yet, move it to the Trash and run the same command again.' \
+                     'If something is, ask your assistant to run this in that folder:' \
+                     '  python3 System/tools/check.py --install-hooks' ;;
       part) a_part ;;
       *) say "Garrick is not installed in $shown. To start again, run the same command. If you chose another folder, look there first." ;;
     esac
@@ -122,12 +124,14 @@ garrick_install() {
   force=''
   next=''
   for word in "$@"; do
+    case $word in                 # every word: install.py starts an update wherever --update stands
+      --u*|--a*) stop 'This command only installs Garrick. For a workspace you have, ask your assistant to "update Garrick".' ;;
+    esac
     if [ -n "$next" ]; then place=$word; next=''; continue; fi
     case $word in
       --t*=*) place=${word#*=} ;;
       --t*) next=yes ;;
       --f*) force=yes ;;
-      --u*|--a*) stop "This command only installs Garrick. For a workspace you have, ask your assistant to \"update Garrick\"." ;;
     esac
   done
   case $place in
@@ -142,9 +146,11 @@ garrick_install() {
   [ "$(/usr/bin/uname -s)" = Darwin ] || stop 'This command installs Garrick on a Mac, and this is not one.'
   [ "$(/usr/bin/id -u)" != 0 ] || stop 'Run this command as yourself, without sudo: Garrick belongs in your own home folder.'
   { [ -t 0 ] && [ -t 1 ]; } || stop 'Garrick asks before it installs, so it needs a Terminal window. Open Terminal and paste this whole line:' "  $command"
-  case $version$sha256 in
-    *'{'*|'') stop 'This copy of install.sh names no release. The one that does is at' "  $releases/latest/download/install.sh" ;;
-  esac
+  named=yes
+  case $version in *[!0-9.]*) named='' ;; [0-9]*.[0-9]*.[0-9]*) ;; *) named='' ;; esac
+  case $sha256 in *[!0-9a-f]*) named='' ;; esac
+  { [ -n "$named" ] && [ "${#sha256}" = 64 ]; } ||
+    stop 'This copy of install.sh names no release. The one that does is at' "  $releases/latest/download/install.sh"
 
   missing=''
   tools_there || missing=yes
@@ -218,4 +224,4 @@ garrick_install() {
   exit "$result"
 }
 
-garrick_install "$@"
+{ garrick_install "$@"; }

@@ -171,6 +171,20 @@ class NotNow(unittest.TestCase):
         self.assertEqual("", self.git("diff", "--cached", "--name-only"))
         self.assertEqual("hidden", self.settings()["jobs-note"])
 
+    def test_a_wall_refusal_puts_the_file_back_and_says_the_sentence_alone(self):
+        sentence = "A wall holds some material back from this project, so I have not used it. Nothing was written."
+        path, before = self.ws / "System" / "garrick-settings.json", self.git("status", "--porcelain")
+        held, head = path.read_bytes(), self.git("rev-parse", "HEAD")
+        hook = self.ws / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho 'Commit refused: 1 line reaches into another walled zone. Take it out and commit again.' >&2\nexit 1\n",
+                        encoding="utf-8")
+        hook.chmod(0o755)
+        said = self.ask()
+        self.assertFalse(said["ok"])
+        self.assertEqual(sentence, said["say"])
+        self.assertEqual((held, head, before), (path.read_bytes(), self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")))
+
     def test_only_the_apps_bridge_may_send_it(self):
         before = self.settings()
         self.assertFalse(self.ask(via="session")["ok"])

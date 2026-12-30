@@ -7346,11 +7346,28 @@ def count_card(ws: Path, req) -> dict:
     return {"say": "Counted." if did == "counted" else "Counting is off."}
 
 
+def commit_setting(ws: Path, rel: str, before: Optional[bytes], message: str, *, wall: Optional[str]) -> None:
+    """Commit one settings file of the workspace, by name. Refused by the wall check, the file gets back the bytes it held, `before` (None: it
+    was not there), unless it was edited meanwhile, and the reply is `wall` alone, as commit()'s is (#172). Not committed for any other
+    reason, the choice stays and nothing is left staged."""
+    path = ws / rel
+    mine = path.read_bytes()
+    code, why = committing(ws, LITERAL + rel, message)
+    if code == 0:
+        return
+    refused = bool(wall and code is not None and WALL_LINE.match(why))
+    if refused and path.is_file() and path.read_bytes() == mine:
+        path.unlink() if before is None else path.write_bytes(before)
+    unstage_after_lock(ws, LITERAL + rel)
+    if refused:
+        raise Refused(wall)
+
+
 def hide_jobs_note(ws: Path) -> dict:
     """`jobs-note-hide` (#1057): *Not now* beside the Scheduled jobs card's text on a missing backup or nightly job, kept as "jobs-note": "hidden"
     in System/garrick-settings.json, so it stays after an update. Every other key stays. That one file is then committed, so the workspace is not
     left with a change nobody commits; one that already held an uncommitted change is left for the person, and a commit that does not go
-    through leaves the line hidden all the same."""
+    through leaves the line hidden all the same, but for one the wall check refuses (commit_setting())."""
     lib = prefs().lib(ws)
     if lib is None or not settings_file_reads(ws):
         raise Refused("that could not be kept: System/garrick-settings.json does not read")
@@ -7358,14 +7375,16 @@ def hide_jobs_note(ws: Path) -> dict:
         rel = "System/garrick-settings.json"
         code, held = git(ws, "status", "--porcelain", "--", rel)        # before anything is written
         clean = code == 0 and not held.strip()
+        path = ws / rel
+        before = path.read_bytes() if path.is_file() else None
         lib.migrate_shared_settings(ws)
         saved = lib.read_settings(ws)
         saved["jobs-note"] = "hidden"
         lib._write_settings(Path(ws), saved)
     except OSError:
         raise Refused("that could not be kept")
-    if clean and committing(ws, rel, "Hide the Scheduled jobs note")[0] != 0:
-        unstage_after_lock(ws, LITERAL + rel)
+    if clean:
+        commit_setting(ws, rel, before, "Hide the Scheduled jobs note", wall=wall_refusal(ws))
     return {"say": "Hidden."}
 
 

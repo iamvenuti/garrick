@@ -27,9 +27,21 @@ extension StatusApp {
 			switch word {
 			case "rebuild": self.buildAgain(said?["hash"] as? String ?? "", say: said?["say"] as? String ?? "")
 			case "wait": behindBusy = false; noticeModel.older(said?["say"] as? String ?? "")
+			// The app is as new as its folder, so no rebuild is under way or to come: the band of this computer is looked at next (#1056).
+			case "ok": noticeModel.older(""); self.checkBand()
 			default: behindBusy = false; if said != nil { noticeModel.older("") }
 			}
 		}
+	}
+
+	// The band another computer's update left behind (#1056). The helper decides whether it runs: the band is older than the workspace, the
+	// files are what the last update recorded, another computer ran that update, and it was not tried for this release here. It is Settings'
+	// *Update the band* and no second way; the app says nothing of it. `behindBusy` stays until it ends, so it never runs beside a rebuild.
+	private func checkBand() {
+		let script = builder.deletingLastPathComponent().appendingPathComponent("page_action.py")
+		guard FileManager.default.fileExists(atPath: script.path),
+		      let request = try? JSONSerialization.data(withJSONObject: ["verb": "band-update", "auto": true]) else { behindBusy = false; return }
+		behindRun(python, [script.path, "--workspace", workspace.path, "--via", "page"], input: request) { _, _ in behindBusy = false }
 	}
 
 	// make-app.sh, as an update runs it: it leaves this app open (GARRICK_KEEP_RUNNING), and the relaunch comes after it.
@@ -57,16 +69,17 @@ extension StatusApp {
 		else { noticeModel.older("A new build of Garrick is ready. Quit Garrick and open it again to use it.") }
 	}
 
-	private func behindRun(_ program: String, _ arguments: [String], _ env: [String: String]? = nil, _ done: @escaping (Bool, Data) -> Void) {
-		let p = Process(), out = Pipe()
+	private func behindRun(_ program: String, _ arguments: [String], _ env: [String: String]? = nil, input: Data? = nil, _ done: @escaping (Bool, Data) -> Void) {
+		let p = Process(), out = Pipe(), asked = Pipe()
 		p.executableURL = URL(fileURLWithPath: program)
 		p.arguments = arguments
 		if let env { p.environment = env }
 		p.currentDirectoryURL = workspace
-		p.standardInput = FileHandle.nullDevice
+		if input == nil { p.standardInput = FileHandle.nullDevice } else { p.standardInput = asked }
 		p.standardOutput = out
 		p.standardError = FileHandle.nullDevice
 		do { try p.run() } catch { behindBusy = false; return }
+		if let input { asked.fileHandleForWriting.write(input); asked.fileHandleForWriting.closeFile() }
 		DispatchQueue.global(qos: .utility).async {
 			let data = out.fileHandleForReading.readDataToEndOfFile()
 			p.waitUntilExit()

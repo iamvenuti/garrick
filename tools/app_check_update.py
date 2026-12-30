@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import app_check_nopage as N
 import app_check_settings as S
@@ -238,10 +239,86 @@ def case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded
         shutil.rmtree(fx.base / "behind", ignore_errors=True)
 
 
+class RecordingHelper:
+    """System/status/page_action.py in the workspace swapped for one that only writes down what it is asked, and the HOME it is asked in, so that no
+    case here runs the band's step: the step itself is tested whole, in a home of its own, by tests/test_band_app.py. Put back at the end."""
+
+    def __init__(self, fx):
+        self.path = fx.ws / "System" / "status" / "page_action.py"
+        self.log = fx.base / "helper-asked.jsonl"
+        self.was = self.path.read_bytes()
+        self.log.unlink(missing_ok=True)
+        home = Path(fx.env["HOME"]).resolve()
+        assert fx.base.resolve() in home.parents, "the case's HOME is not the case's own: %s" % home
+        self.home = home
+        self.path.write_text(
+            "import json, os, sys\n"
+            "with open(%r, 'a') as f: f.write(json.dumps({'home': os.environ.get('HOME'), 'request': json.load(sys.stdin)}) + '\\n')\n"
+            "print(json.dumps({'ok': True, 'say': '', 'detail': ''}))\n" % str(self.log), encoding="utf-8")
+
+    def asked(self):
+        said = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        assert all(Path(x["home"]).resolve() == self.home for x in said), "the app asked in another home: %s" % said
+        return [x["request"] for x in said if x["request"].get("verb") == "band-update"]
+
+    def back(self):
+        self.path.write_bytes(self.was)
+
+
+AUTO = {"verb": "band-update", "auto": True}
+
+
+def case_an_app_that_is_current_asks_the_helper_about_the_band_at_launch_and_refresh(d, fx, base):
+    """#1056: at launch and at Refresh, an app as new as its folder asks band-update with auto, and no other way; the helper decides."""
+    helper, d2 = RecordingHelper(fx), None
+    try:
+        d2 = behind_app(d, fx)
+        A.native_ready(d2)
+        d2.wait(lambda: helper.asked() == [AUTO], 30, "the ask at launch")
+        time.sleep(2)
+        d2.ask("headact", do="refresh")
+        d2.wait(lambda: helper.asked() == [AUTO, AUTO], 30, "the ask at Refresh")
+    finally:
+        if d2:
+            d2.close()
+        helper.back()
+        shutil.rmtree(fx.base / "behind", ignore_errors=True)
+
+
+def case_an_app_that_waits_or_rebuilds_asks_nothing_about_the_band(d, fx, base):
+    """#1056: the band's step never runs at the same time as the app's own rebuild, and not while a sync has not finished."""
+    helper, d2, newer = RecordingHelper(fx), None, None
+    try:
+        d2 = behind_app(d, fx)
+        A.native_ready(d2)
+        d2.wait(lambda: helper.asked() == [AUTO], 30, "the ask at launch")
+        newer = NewerSources(fx, recorded=False)
+        d2.ask("headact", do="refresh")
+        d2.wait(lambda: d2.ask("notice")["sentence"] != "", 30, "the line with the command")
+        time.sleep(5)
+        assert helper.asked() == [AUTO], "asked while the folder is not what the update recorded: %s" % helper.asked()
+        newer.back()
+        newer = NewerSources(fx, recorded=True)
+        d2.ask("headact", do="refresh")
+        d2.wait(lambda: app_built_from(d2.app) == newer.hash, 420, "the app to build itself")
+        d2.wait(lambda: d2.ask("restart")["restarts"] == 1, 30, "the app to ask for its relaunch")
+        time.sleep(3)
+        assert helper.asked() == [AUTO], "asked while the app built itself: %s" % helper.asked()
+    finally:
+        if d2:
+            d2.close()
+        if newer:
+            newer.back()
+        helper.back()
+        shutil.rmtree(fx.base / "behind", ignore_errors=True)
+
+
 CASES = [
     ("U1: About says the app was updated, and Restart holds for an open question", case_about_says_the_app_was_updated_and_restart_holds_for_an_open_question),
     ("U1: an update asks the app to quit, and it stays for an open question or dialog", case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dialog),
     ("A1: an app older than a folder the update recorded builds itself after one Refresh and asks its relaunch", case_an_older_app_builds_itself_after_one_refresh),
     ("A1: an app already built from the folder offers the restart and builds nothing", case_an_app_built_already_offers_the_restart_and_builds_nothing),
     ("A1: an app older than a folder no update recorded says the command and builds nothing", case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded),
+    ("B1: an app as new as its folder asks about the band at launch and at Refresh", case_an_app_that_is_current_asks_the_helper_about_the_band_at_launch_and_refresh),
+    ("B1: an app that waits or builds itself asks nothing about the band", case_an_app_that_waits_or_rebuilds_asks_nothing_about_the_band),
 ]

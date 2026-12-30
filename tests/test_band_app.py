@@ -150,6 +150,8 @@ class Computer(unittest.TestCase):
     def setUp(self):
         self.base = SHARED.copy()
         self.addCleanup(SHARED.release)
+        before = real_band()                                            # the account's own, before and after every case
+        self.addCleanup(lambda: self.assertEqual(before, real_band()))
         self.ws = self.base / "ws"
         self.home = self.base / "home"
         self.downloads = self.base / "downloads"
@@ -209,9 +211,14 @@ class Computer(unittest.TestCase):
         profile = "(version 1)(allow default)(deny file-write* %s)(deny network*)" % denied
         return ["sandbox-exec", "-p", profile]
 
+    def app_process(self):
+        return subprocess.Popen(self.sandbox() + [sys.executable, "-I", "-B", str(self.base / "app.py"), str(self.ws)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+
     def app_asks(self, request):
-        r = subprocess.run(self.sandbox() + [sys.executable, "-I", "-B", str(self.base / "app.py"), str(self.ws)],
-                           input=json.dumps(request), capture_output=True, text=True, env=self.env, timeout=600)
+        p = self.app_process()
+        out, err = p.communicate(json.dumps(request), timeout=600)
+        r = subprocess.CompletedProcess(p.args, p.returncode, out, err)
         try:
             return json.loads(r.stdout)
         except ValueError:
@@ -236,6 +243,163 @@ class TestTheStepStaysInItsHome(Computer):
         self.assertEqual(NEW[0], self.band_commit())                    # the band of this home was brought up to date
         self.assertEqual(["v%s.zip" % RELEASE], self.downloads_asked())
         self.assertEqual(before, real_band())                           # and the account's was not touched
+
+SERVER = "f" * 32           # the id of the computer that ran the update
+AUTO = {"verb": "band-update", "auto": True}
+
+
+class Laptop(Computer):
+    """The computer that got the workspace's files by sync: what the app asks at launch and at Refresh."""
+
+    def setUp(self):
+        super().setUp()
+        self.ran_by(SERVER)
+
+    def ran_by(self, computer):
+        stamp = self.stamp()
+        stamp.pop("updated_by", None)
+        if computer is not None:
+            stamp["updated_by"] = computer
+        self.write_stamp(stamp)
+
+    def my_id(self, text):
+        folder = self.home / ".config" / "garrick"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "computer-id").write_text(text + "\n", encoding="utf-8")
+
+    def launch(self):
+        return self.app_asks(AUTO)
+
+    def nothing_ran(self, reply, because=""):
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual("", reply["say"], reply)
+        self.assertIn(because, reply.get("detail", ""))
+        self.assertEqual([], self.asked())                              # no download, not even a question to GitHub
+        self.assertEqual(OLD[0], self.band_commit())
+        self.assertFalse((self.home / ".config" / "garrick" / "band-tried").exists())
+        self.assertFalse((self.base / "jobs" / "page-actions.log").exists())
+
+
+class TestTheStepRuns(Laptop):
+    def test_a_stamp_that_arrived_by_sync_beside_an_older_band_brings_the_band_up_to_date(self):
+        reply = self.launch()
+        self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"], reply)
+        self.assertEqual(NEW[0], self.band_commit())
+        self.assertEqual(["v%s.zip" % RELEASE], self.downloads_asked())
+        self.assertIn("band-update", (self.base / "jobs" / "page-actions.log").read_text())   # it ran, so it is in the record
+        again = self.launch()
+        self.assertEqual("", again["say"], again)                                        # nothing left to do
+        self.assertEqual(1, len(self.downloads_asked()))
+
+    def test_no_network_keeps_the_old_band_and_is_tried_once_until_a_later_update(self):
+        (self.downloads / "offline").write_text("")
+        reply = self.launch()
+        self.assertFalse(reply["ok"], reply)
+        self.assertEqual("band-download", reply["plain"]["code"] if isinstance(reply.get("plain"), dict) else reply.get("failure"), reply)
+        self.assertEqual(OLD[0], self.band_commit())
+        asked = list(self.asked())
+        (self.downloads / "offline").unlink()
+        self.assertIn("tried for Garrick %s" % RELEASE, self.launch()["detail"])       # a second launch: not again
+        self.assertEqual(asked, self.asked())
+        self.release("0.201.0", ("cccc333", "2026-12-31"))                              # a later update arrives
+        self.ran_by(SERVER)
+        self.launch()
+        self.assertEqual("cccc333", self.band_commit())
+        self.assertEqual(["v0.200.0.zip", "v0.201.0.zip"], self.downloads_asked())
+        self.launch()
+        self.assertEqual(2, len(self.downloads_asked()))
+
+    def test_two_launches_at_once_run_it_once(self):
+        both = [self.app_process(), self.app_process()]
+        replies = [json.loads(p.communicate(json.dumps(AUTO), timeout=600)[0]) for p in both]
+        self.assertEqual(1, len(self.downloads_asked()), replies)
+        self.assertEqual(1, len([r for r in replies if r["say"]]), replies)
+
+    def own_download(self):
+        """A download of the release before that the person keeps and points the settings at, not the install's copy."""
+        top = self.base / "kept-by-me" / "garrick"
+        write_download(top, "0.199.0", OLD)
+        (self.downloads / "v0.199.0.zip").write_bytes(zipped(top))
+        (self.home / ".claude" / "settings.json").write_text(json.dumps(
+            {"env": {"CLAUDE_CODE_PLUGIN_DIRS": str(top / BAND)}}), encoding="utf-8")
+        return top
+
+    def test_a_download_changed_by_hand_is_left_as_it_is_and_tried_once(self):
+        top = self.own_download()
+        mine = top / BAND / "hooks" / "register.tsx"
+        mine.write_text("// mine\n", encoding="utf-8")
+        reply = self.launch()
+        self.assertIn("left the band as it is", reply["say"], reply)
+        self.assertEqual("// mine\n", mine.read_text(encoding="utf-8"))
+        asked = len(self.asked())
+        self.launch()
+        self.assertEqual(asked, len(self.asked()))
+
+    def test_the_kept_copy_changed_by_hand_is_moved_aside_with_the_change_as_at_an_update(self):
+        mine = self.kept / BAND / "hooks" / "register.tsx"
+        mine.write_text("// mine\n", encoding="utf-8")
+        self.launch()
+        asides = [p for p in self.kept.parent.iterdir() if p.name != self.kept.name]
+        self.assertEqual(["// mine\n"], [(p / BAND / "hooks" / "register.tsx").read_text(encoding="utf-8") for p in asides])
+
+
+class TestTheStepWaits(Laptop):
+    def test_the_computer_that_ran_the_update_does_nothing(self):
+        """One computer, and the home server itself."""
+        self.my_id(SERVER)
+        self.nothing_ran(self.launch(), "this computer ran")
+
+    def test_a_stamp_that_names_no_computer_is_unknown_and_nothing_runs(self):
+        self.ran_by(None)
+        self.nothing_ran(self.launch(), "no record says which computer")
+
+    def test_an_id_that_does_not_read_is_unknown_and_nothing_runs(self):
+        self.my_id("not an id")
+        self.nothing_ran(self.launch(), "own id does not read")
+
+    def test_a_sync_half_done_waits_and_runs_once_it_is_whole(self):
+        page = self.ws / "System" / "status" / "app" / "StatusApp.swift"
+        whole = page.read_bytes()
+        page.write_bytes(whole[:len(whole) // 2])
+        self.nothing_ran(self.launch(), "not all what the last update recorded")
+        page.write_bytes(whole)
+        self.launch()
+        self.assertEqual(NEW[0], self.band_commit())
+
+    def test_a_band_switched_off_is_left_alone(self):
+        (self.ws / "System" / "garrick-settings.json").write_text('{"band": false}\n', encoding="utf-8")
+        self.nothing_ran(self.launch(), "switched off")
+
+    def test_without_claude_code_nothing_runs(self):
+        shutil.rmtree(self.home / ".claude")
+        self.env.pop("GARRICK_CLAUDE")
+        self.nothing_ran(self.launch(), "not older")
+
+
+class TestTheUpdateSaysWhichComputerRanIt(Computer):
+    def update_on_the_server(self):
+        """The home server's own update, in a home of its own, to the download of the newer release."""
+        server = self.base / "server-home"
+        server.mkdir()
+        env = dict(self.env, HOME=str(server))
+        tree = self.base / ("tree-" + RELEASE) / "garrick"
+        r = subprocess.run(self.sandbox() + [sys.executable, str(tree / "install.py"), "--update", str(self.ws), "--apply"],
+                           capture_output=True, text=True, env=env, timeout=600)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        return server
+
+    def test_the_laptop_runs_it_after_the_servers_update_arrives_and_the_server_does_not(self):
+        server = self.update_on_the_server()
+        written = (server / ".config" / "garrick" / "computer-id").read_text(encoding="ascii").strip()
+        self.assertEqual(written, self.stamp()["updated_by"])
+        self.assertRegex(written, "^[0-9a-f]{32}$")
+        here = self.env
+        self.env = dict(here, HOME=str(server))
+        self.assertIn("this computer ran", self.app_asks(AUTO)["detail"])
+        self.env = here                                                                    # the laptop: the same files, its own home
+        reply = self.app_asks(AUTO)
+        self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"], reply)
+        self.assertEqual(NEW[0], self.band_commit())
 
 
 if __name__ == "__main__":

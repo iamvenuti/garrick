@@ -62,6 +62,35 @@ def path() -> Path:
     return folder() / FILE
 
 
+ID_FILE = "computer-id"                 # this computer's own name for itself: 32 random hex digits, no person's name, never synced
+ID = re.compile(r"[0-9a-f]{32}")
+
+
+def computer_id(create: bool = False) -> Optional[str]:
+    """This computer's random id, "" when it has none and `create` is not asked, None when the file is there and does not
+    hold one, or one cannot be made: not knowing which computer this is. An update writes it into the workspace's version
+    stamp (`updated_by`), and the app reads both to tell whether another computer ran the last update (#1056)."""
+    target = folder() / ID_FILE
+    for _ in range(2):
+        try:
+            found = target.read_text(encoding="ascii").strip()
+            return found if ID.fullmatch(found) else None
+        except FileNotFoundError:
+            if not create:
+                return ""
+        except (OSError, UnicodeError):
+            return None
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("x", encoding="ascii") as f:
+                f.write(os.urandom(16).hex() + "\n")
+        except FileExistsError:
+            pass                        # made by another process just now: read it
+        except OSError:
+            return None
+    return None
+
+
 def read() -> Dict[str, object]:
     """The record: the four fields as text, the role always one of ROLES, and `peers`, a list of names; `server_limit` and
     `server_silent_until` only when the file holds one that reads."""

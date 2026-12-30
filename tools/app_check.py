@@ -3069,6 +3069,9 @@ import app_check_turns                     # the cases of the sessions that Garr
 os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
 app_check_turns.attach(globals())
+import app_check_finder                    # the cases of the Finder menu on files (0.114.0, #1055), in a file of their own
+
+app_check_finder.attach(globals())
 
 
 if __name__ == "__main__":

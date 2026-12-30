@@ -370,6 +370,7 @@ for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/Garrick
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files"]
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/page_action.py", "tests/test_finder_files.py", "tests/test_finder_files_swift.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files_swift"]
+TOUCH_MAP["tools/app_check_finder.py"] = ["test_app_check", "test_app_snapshot"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

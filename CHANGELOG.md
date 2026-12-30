@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.114.0] - 2026-12-30
+
 Garrick's menu in Finder now shows on files, so you can right-click a PDF in a project and start a session on it. The Status tab says when Garrick runs no backup and no nightly check. If you keep Garrick on two computers, the second one brings its band up to date after an update on the first.
 
 **What to do once, after the update.** Nothing on one computer. On a second one, open Garrick there once the files have synced: from this release on, an update records which computer ran it, and the band follows from that.

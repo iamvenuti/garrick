@@ -83,6 +83,12 @@ class Card(unittest.TestCase):
         self.job("gr-fetch")
         self.assertEqual(BOTH, self.said()[0])
 
+    def test_a_job_under_its_old_name_counts(self):
+        self.job("backup", "garrick.backup")
+        self.assertEqual(NO_NIGHTLY, self.said()[0])
+        self.job("nurture", "garrick.nurture")
+        self.assertEqual("", self.said()[0])
+
     def test_the_server_is_told_and_a_laptop_copy_never(self):
         self.role("server")
         self.assertEqual(BOTH, self.said()[0])

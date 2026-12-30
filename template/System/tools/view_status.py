@@ -551,7 +551,8 @@ def jobs_note(root: Path, sched: Dict[str, dict]) -> dict:
         return quiet
     if settings.get("jobs-note") == "hidden":
         return {"note": "", "offer": False, "empty": NO_JOBS_HIDDEN}
-    there = {name for name, entry in sched.items() if garrick_job(entry.get("label"), name)}
+    old = _jobs().RENAMED_JOBS          # a job still under its name from before 0.49.0 runs all the same
+    there = {old.get(name, name) for name, entry in sched.items() if garrick_job(entry.get("label"), name)}
     text = JOBS_MISSING.get(("gr-backup" not in there, "gr-nightly" not in there), "")
     return {"note": text, "offer": bool(text), "empty": NO_JOBS}
 

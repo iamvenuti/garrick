@@ -81,7 +81,9 @@ AGENT_DIRS = ("~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/loca
 
 
 class DeskError(Exception):
-    """What went wrong, in words. `refused` is CmuxError's, when the cause is that cmux did not let desk in."""
+    """What went wrong, in words. `refused` is CmuxError's, when the cause is that cmux did not let desk in; or, for a prompt
+    that a tab already open was to get, what became of it: a key of NOT_READY (`unreadable` for "?") or `long`, and it was
+    not sent; `unsent`, it is in the tab and was not submitted; `unsure`, it may have arrived."""
 
     def __init__(self, message, refused=None):
         super().__init__(message)
@@ -660,7 +662,7 @@ def check_size(s: dict, text: str) -> None:
     """DeskError, with nothing sent, for a prompt too long for cmux to take in one call (see cmuxlib.REQUEST_LIMIT)."""
     if cx.paste_request(s, text)[2] > cx.REQUEST_LIMIT:
         raise DeskError("that prompt is too long to hand to cmux in one piece: the limit is %d KiB. Shorten it; nothing was sent"
-                        % (cx.REQUEST_LIMIT // 1024))
+                        % (cx.REQUEST_LIMIT // 1024), "long")
 
 
 NOT_READY = {"busy": "is mid-turn", "question": "is waiting on a question", "draft": "has text typed in its prompt box",
@@ -684,7 +686,8 @@ def hand_over(s: dict, text: str) -> str:
     if state == "clear":
         state = cx.live_input(s)
     if state != "clear":
-        raise DeskError("%s %s; nothing was sent" % (name, NOT_READY.get(state, NOT_READY["?"])))
+        raise DeskError("%s %s; nothing was sent" % (name, NOT_READY.get(state, NOT_READY["?"])),
+                        state if state in NOT_READY and state != "?" else "unreadable")
     if cx.binary() is None:
         raise DeskError("cmux is not installed here; nothing was sent")
     try:
@@ -698,10 +701,10 @@ def hand_over(s: dict, text: str) -> str:
         if cx.not_done(e):
             raise DeskError("%s; nothing was sent" % e, e.refused)
         raise DeskError("cmux did not confirm the prompt for %s: it may or may not have arrived. Desk did not send it again; "
-                        "look at the tab" % name)
+                        "look at the tab" % name, "unsure")
     if answer.get("submitted") is not True:
         raise DeskError("the prompt is in %s but was not submitted. Desk did not send it again; "
-                        "press Enter in the tab if the prompt is still waiting" % name)
+                        "press Enter in the tab if the prompt is still waiting" % name, "unsent")
     want = text.strip()
     waited = 0.0
     while True:
@@ -826,7 +829,7 @@ def cmd_open(desk: Desk, a) -> None:
             if a.front:
                 bring_forward()
             if not idle:
-                raise DeskError("%s is mid-turn; brought it forward and sent nothing" % tab_label(s))
+                raise DeskError("%s is mid-turn; brought it forward and sent nothing" % tab_label(s), "busy")
             got = hand_over(s, a.prompt)
             print("%s %s in %s: %s%s" % ("accepted by" if got == "accepted" else "submitted to", tab_label(s),
                                          s.get("workspace_name") or "?", said(a.prompt),

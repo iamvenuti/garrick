@@ -397,6 +397,7 @@ MACOS_ONLY = {
 # A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
 # test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
 RUNS_ON_LINUX = {
+    "test_band_app",                  # sandbox-exec is asked for on a Mac only: the same tests run without it
     "test_install_app",
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",

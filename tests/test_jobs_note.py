@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
 sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
 import view_status  # noqa: E402
-from test_update import case_env, install_example  # noqa: E402
+from test_update import case_env, install_example, tearDownModule  # noqa: E402,F401
 
 PA = REPO / "extras" / "status" / "page_action.py"
 BOTH = ('Garrick runs no backup and no nightly check on this Mac. Both are optional. To add them, say "set up scheduled jobs" '

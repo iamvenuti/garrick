@@ -127,6 +127,8 @@ MOVED = [
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 ADDED = ["Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
          "Finder, a tab that did not take the file says why",      # 0.114.0 (#1055)
+         "Finder, every refusal of a file brings the window forward",      # 0.115.0 (#1064)
+         "Finder, a file taken after another was refused leaves the reason in front",      # 0.115.0 (#1064)
          "Finder, an older action script opens the folder and says the file was left out",      # 0.114.0 (#1055)
          "ask with no assistant holds no key until one is installed",      # 0.113.0 (#1042)
          "Settings, Ask with no assistant dims its rows and says why",      # 0.113.0, the design verdict

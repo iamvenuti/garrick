@@ -16,6 +16,9 @@ enum ClaudeWindow { case ready, assumed, late }
 
 // How many files an older page_action.py made the app leave out of an open, by the folder it is waiting for (heardFiles()).
 var filesLeftOut: [String: Int] = [:]
+// When each folder's files were last sent to cmux, and when files were last refused: a tab that takes its own files a moment after another
+// refused some brings cmux over the reason, and this says so (heardFiles(), #1064).
+var filesSent: [String: Date] = [:], filesRefusedAt = Date.distantPast
 
 // Where Claude's log stands now, so only what it writes after the app is
 // started is read. nil where the log is not there at all.
@@ -163,8 +166,25 @@ extension StatusApp {
 	// Says why files did not go with their work, where it is seen: the link brought this app to the front, so no notification comes, and
 	// only Explore draws a toast. The line under the head (AppNotice.swift) stays until it is closed or the same work opens.
 	func filesLeft(_ why: String, _ folder: String) {
+		noticeModel.code = ""          // cmux's own line, if one still stands there, would hide this one
 		noticeModel.left(why, of: folder)
+		showReason(why)
 		toast(why)
+	}
+
+	// Garrick's window in front, with the reason under the head of whichever tab is open (#1064): out of the menu bar, out of the Dock, and from
+	// another Space, as *Open Garrick* brings it. A sheet covers that line, so an alert over the sheet says it too, and what is typed in the sheet stays.
+	func showReason(_ why: String) {
+		filesRefusedAt = Date()
+		if driving { return heard.append("front:" + why) }          // a driven app never comes forward: the case reads this
+		if window.isMiniaturized { window.deminiaturize(nil) }
+		showWindow()
+		window.orderFrontRegardless()                               // in front even where macOS keeps another app active
+		guard var sheet = window.attachedSheet else { return }
+		while let over = sheet.attachedSheet { sheet = over }
+		let alert = NSAlert()
+		alert.messageText = why
+		alert.beginSheetModal(for: sheet, completionHandler: nil)
 	}
 
 	// Opens a project or a thread with the files chosen in Finder, which filesRefused() let through. As launch() does, on
@@ -178,7 +198,12 @@ extension StatusApp {
 		}
 		menuActed = true
 		guard inWorkspace(folder.path) != nil else { return }
+		sendFiles(folder, files)
+	}
+
+	func sendFiles(_ folder: URL, _ files: [String]) {
 		noticeModel.passed(folder.path)
+		filesSent[folder.path] = Date()
 		act(["verb": "open", "folder": folder.path, "prompt": GarrickLink.phrase(for: folder), "files": files])
 	}
 
@@ -188,20 +213,41 @@ extension StatusApp {
 		guard request["verb"] as? String == "open" else { return said }
 		let key = request["folder"] as? String ?? ""
 		if let files = request["files"] as? [String] {
-			guard said["ok"] as? Bool == false else { return said }
+			guard said["ok"] as? Bool == false else {
+				// Files of other work were refused while these were on their way: cmux, in front for these, covers that reason. The window comes back.
+				if let sent = filesSent.removeValue(forKey: key), filesRefusedAt > sent, !(noticeModel.files + noticeModel.code).isEmpty { showReason(noticeModel.sentence) }
+				return said
+			}
 			guard said["say"] as? String == "open takes no files field" else {
-				// cmux that does not let Garrick in has its own line there, with its steps.
-				if cmuxSays[(said["plain"] as? [String: Any])?["code"] as? String ?? ""] == nil { noticeModel.left(bandLine(said).sentence, of: key) }
+				filesKept(said, key)
 				return said
 			}
 			filesLeftOut[key] = files.count
 			act(request.filter { $0.key != "files" })
 			return nil
 		}
-		guard let n = filesLeftOut.removeValue(forKey: key), said["ok"] as? Bool == true, let say = said["say"] as? String else { return said }
+		guard let n = filesLeftOut.removeValue(forKey: key) else { return said }
+		guard said["ok"] as? Bool == true, let say = said["say"] as? String else {
+			filesKept(said, key)
+			return said
+		}
 		let line = say + (n == 1 ? ". The file was" : ". The files were") + " not passed on: this workspace's Garrick is older than the app. Update it, then choose \(n == 1 ? "it" : "them") in Finder again."
+		noticeModel.code = ""
 		noticeModel.left(line, of: key)
+		showReason(line)
 		return said.merging(["say": line]) { _, new in new }
+	}
+
+	// An open with files was refused: the reason under the head, and Garrick's window in front of cmux with it (#1064).
+	func filesKept(_ said: [String: Any], _ folder: String) {
+		filesSent[folder] = nil
+		let line = bandLine(said).sentence
+		// cmux that does not let Garrick in has its own line there, with its steps: acted() shows it.
+		if cmuxSays[(said["plain"] as? [String: Any])?["code"] as? String ?? ""] == nil {
+			noticeModel.code = ""
+			noticeModel.left(line, of: folder)
+		}
+		showReason(line)
 	}
 
 	// Sends the link to a Claude whose window is up, and says what happened.

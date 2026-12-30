@@ -3065,10 +3065,11 @@ def cmux_desk() -> Path:
     return desk
 
 
-def run_desk(ws: Path, *args, timeout: int = 60) -> str:
+def run_desk(ws: Path, *args, timeout: int = 60, env: Optional[dict] = None) -> str:
     try:
         done = subprocess.run([sys.executable, str(cmux_desk()), "--workspace", str(ws)] + list(args),
-                              capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+                              capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                              env=dict(os.environ, **env) if env else None)
     except subprocess.TimeoutExpired:
         raise Refused("cmux did not answer in time")
     out = (done.stdout if done.returncode == 0 else done.stderr or done.stdout).strip().splitlines()
@@ -3323,7 +3324,9 @@ def cmux_act(ws: Path, req: dict) -> str:
             if len(words) > PROMPT_MAX:
                 raise Refused("the paths of those files are too long to start a session on")
         try:
-            said = run_desk(ws, "open", str(folder), "--prompt", words, "--front", *agent).splitlines()
+            # With files, cmux comes in front only once a tab took them: the app shows the reason of a refusal in its own window (#1064).
+            said = run_desk(ws, "open", str(folder), "--prompt", words, "--front", *agent,
+                            env={"GARRICK_DESK_FRONT": "sent"} if "files" in req else None).splitlines()
         except Refused as e:
             if "files" not in req or getattr(e, "reply", None):          # cmux let nobody in: its own row says so
                 raise

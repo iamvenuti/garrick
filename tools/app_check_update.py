@@ -240,8 +240,8 @@ def case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded
 
 
 class RecordingHelper:
-    """System/status/page_action.py in the workspace swapped for one that only writes down what it is asked, and the HOME it is asked in, so that no
-    case here runs the band's step: the step itself is tested whole, in a home of its own, by tests/test_band_app.py. Put back at the end."""
+    """System/status/page_action.py in the workspace given a few lines that write down a band-update it is asked, and the HOME it is asked in, and
+    answer it, so that no case here runs the band's step: the step itself is tested whole, in a home of its own, by tests/test_band_app.py. Put back at the end."""
 
     def __init__(self, fx):
         self.path = fx.ws / "System" / "status" / "page_action.py"
@@ -251,10 +251,20 @@ class RecordingHelper:
         home = Path(fx.env["HOME"]).resolve()
         assert fx.base.resolve() in home.parents, "the case's HOME is not the case's own: %s" % home
         self.home = home
-        self.path.write_text(
-            "import json, os, sys\n"
-            "with open(%r, 'a') as f: f.write(json.dumps({'home': os.environ.get('HOME'), 'request': json.load(sys.stdin)}) + '\\n')\n"
-            "print(json.dumps({'ok': True, 'say': '', 'detail': ''}))\n" % str(self.log), encoding="utf-8")
+        # The helper stays whole, so the window draws from it; only a band-update run of it as a program is written down and answered here.
+        hook = (
+            "if __name__ == '__main__' and '--via' in sys.argv:\n"
+            "    import io\n"
+            "    said = sys.stdin.read()\n"
+            "    if '\"band-update\"' in said:\n"
+            "        with open(%r, 'a') as f: f.write(json.dumps({'home': os.environ.get('HOME'), 'request': json.loads(said)}) + '\\n')\n"
+            "        print(json.dumps({'ok': True, 'say': '', 'detail': ''}))\n"
+            "        raise SystemExit(0)\n"
+            "    sys.stdin = io.StringIO(said)\n\n" % str(self.log))
+        text = self.was.decode("utf-8")
+        end = 'if __name__ == "__main__":\n    sys.exit(main())'
+        assert text.count(end) == 1
+        self.path.write_text(text.replace(end, hook + end), encoding="utf-8")
 
     def asked(self):
         said = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []

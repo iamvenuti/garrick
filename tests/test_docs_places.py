@@ -158,6 +158,16 @@ class OldAddresses(unittest.TestCase):
                 with self.subTest(page=page, anchor=anchor):
                     self.assertIn(anchor, there)
 
+    def test_the_guide_has_every_old_heading_too_and_shows_no_mark_as_text(self):
+        """The Guide takes a mark on a line of its own, with an empty line after it: two together were drawn as text."""
+        body = "".join(GUIDE.guide(DOCS))
+        self.assertNotIn("&lt;a id=", body)
+        ids = set(re.findall(r' id="([^"]+)"', body))
+        for page, anchors in KEPT.items():
+            for anchor in anchors[1:] if page != "README.md" else ():
+                with self.subTest(page=page, anchor=anchor):
+                    self.assertIn(GUIDE.page_id(page[len("docs/"):], anchor), ids)
+
     def test_a_heading_of_a_page_that_moved_opens_the_new_place_in_the_guide(self):
         docs = GUIDE.Docs(DOCS)
         for page in MOVED:

@@ -36,28 +36,21 @@ Allow about 30 minutes, longer if downloads are slow. You paste one command in T
 - [Your first day](docs/first-session.md)
 - [All the documentation](docs/README.md)
 
-<a id="your-project-knows-your-world-not-just-your-files"></a>
-<a id="the-record-stays-usable"></a>
-<a id="walls-if-you-hold-confidences"></a>
-<a id="ask-from-your-phone"></a>
-
 ## What Garrick keeps for you
 
 > Each zone is either **walled** or **open**. What is in a walled zone stays in that zone; what is in an open zone may go anywhere. Knowledge and System reach every zone, and a conversation that touches two walled zones is split before it is filed.
 
-If two clients must not mix, put each in its own walled zone. Separate folders inside one zone make no wall. A wall is a rule for your assistant, with a limited check before each commit. A clean paraphrase can pass, and the check does not stop chat replies or anything you send. Review what you share. [What the check covers](docs/principles.md#what-the-check-covers).
+<a id="your-project-knows-your-world-not-just-your-files"></a><a id="the-record-stays-usable"></a><a id="walls-if-you-hold-confidences"></a><a id="ask-from-your-phone"></a>If two clients must not mix, put each in its own walled zone. Separate folders inside one zone make no wall. A wall is a rule for your assistant, with a limited check before each commit. A clean paraphrase can pass, and the check does not stop chat replies or anything you send. Review what you share. [What the check covers](docs/principles.md#what-the-check-covers).
 
 ## Before you use it at work
 
 At work, use the assistant and account your employer approves. Files stay on your disk, but content the assistant reads goes to its provider. Garrick does not control the provider's retention or training settings.
 
-<a id="core-and-extras"></a>
-
 ## Status and documentation
 
 [![Tests](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml/badge.svg)](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
 
-Early, and changing often: see the [changelog](CHANGELOG.md).
+<a id="core-and-extras"></a>Early, and changing often: see the [changelog](CHANGELOG.md).
 
 ## Contributing
 

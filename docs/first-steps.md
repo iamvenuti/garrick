@@ -23,6 +23,7 @@ Before you use private material on a personal account, turn training off. This d
 - **ChatGPT:** in **Settings > Data Controls**, turn off **Improve the model for everyone**. Codex's own settings have a separate switch about training on full environments: turn that off too.
 
 <a id="2-prepare-git-and-python"></a>
+
 <a id="3-download-and-install-garrick"></a>
 
 ## 2. Paste one command

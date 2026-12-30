@@ -109,6 +109,7 @@ Nothing is connected to your mailbox or recorder, and nothing runs on a schedule
 **The follow-up.** Open your project in a fresh chat. Look at what you used, whether the brief was right and how much help each step needed. Then file one conversation and make one brief without help. Add an [extra](extras/index.md) only for a need you met.
 
 <a id="choose-how-you-work"></a>
+
 <a id="how-the-files-fit-together"></a>
 
 ## Start small

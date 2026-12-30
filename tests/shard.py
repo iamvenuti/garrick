@@ -380,6 +380,8 @@ TOUCH_MAP["tools/app_check_finder.py"] = ["test_app_check", "test_app_snapshot"]
 # install-01150 (#1065): the script a person pastes, the harness that keeps a run of it in, and the tool that fills the released copy.
 for _key in ("install.sh", "tests/install_sh_case.py", "tests/test_install_sh.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_sh"]
+for _key in ("install.sh", "tools/release_script.py", ".gitattributes"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_release_script"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

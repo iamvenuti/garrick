@@ -46,7 +46,8 @@ SEAMS = {
 OUTSIDE = ("xcode-select", "curl", "open", "defaults", "osascript", "launchctl", "pluginkit", "lsregister", "claude", "cmux",
            "codex", "sudo", "brew")
 REAL_PROGRAMS = ("/usr/bin/xcode-select", "/usr/bin/curl", "/usr/bin/open", "/usr/bin/defaults", "/usr/bin/osascript",
-                 "/bin/launchctl", "/usr/bin/pluginkit", "/usr/bin/sudo")
+                 "/bin/launchctl", "/usr/bin/pluginkit", "/usr/bin/sudo", "/usr/bin/security",
+                 "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister")
 
 
 class Unsafe(Exception):
@@ -148,8 +149,10 @@ class Terminal:
         return self.type("\x03")
 
     def hang_up(self):
+        """The window is closed: the terminal goes, and the shell in it passes the hang-up on to what it runs."""
         os.close(self.fd)
         self.fd = None
+        os.killpg(self.proc.pid, signal.SIGHUP)
         return self
 
     def end(self, timeout=300):
@@ -265,6 +268,10 @@ class Case:
             raise Unsafe("HOME is this account's own")
         if self.env.get("GARRICK_INSTALL_APP", "") == "":
             raise Unsafe("GARRICK_INSTALL_APP is not set")
+        if self.env.get("GARRICK_NO_OUTSIDE") != "1":
+            raise Unsafe("GARRICK_NO_OUTSIDE is not 1")
+        if self.folder not in Path(self.env.get("TMPDIR") or "/").resolve().parents:
+            raise Unsafe("TMPDIR is not in the test's folder")
         if not self.env["PATH"].startswith(str(self.bin) + ":"):
             raise Unsafe("the stand-ins are not first on PATH")
 

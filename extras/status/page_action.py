@@ -3280,18 +3280,18 @@ def file_words(name: str, files: list, thread: bool) -> str:
 
 
 # What the app says when a tab already open did not take the files: the reason, by the word prompt_refusal() reads.
-FILES_KEPT = {"busy": "the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s again.",
-              "question": "the tab in cmux is waiting on a question. Answer it, then choose %s again.",
-              "draft": "the tab in cmux has text in its prompt box. Send it or clear it, then choose %s again.",
-              "unreadable": "Garrick could not tell whether the tab in cmux is ready. Look at the tab, then choose %s again.",
-              "long": "what names %s is too long for a tab that is already open."}
+FILES_KEPT = {"busy": "the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s in Finder again.",
+              "question": "the tab in cmux is waiting on a question. Answer it, then choose %s in Finder again.",
+              "draft": "the tab in cmux has text in its prompt box. Send it or clear it, then choose %s in Finder again.",
+              "unreadable": "Garrick could not tell whether the tab in cmux is ready. Look at the tab, then choose %s in Finder again.",
+              "long": "%s too long for a tab that is already open."}
 
 
 def files_refusal(why, n: int, said: str):
     """The refusal of an open with files, with the sentence the app shows; the desk's own words go under Details."""
     the, were, them = ("file", "was", "it") if n == 1 else ("files", "were", "them")
     if why in FILES_KEPT:
-        say = "The %s %s not passed on: %s" % (the, were, FILES_KEPT[why] % them)
+        say = "The %s %s not passed on: %s" % (the, were, FILES_KEPT[why] % (("its path is" if n == 1 else "their paths are") if why == "long" else them))
     elif why == "unsent":
         say = "The words that name the %s are in the tab in cmux but were not sent. Press Enter there to send them." % the
     else:

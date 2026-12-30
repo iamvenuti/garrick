@@ -97,8 +97,8 @@ question where the user allowed Garrick's own commands.
    and puts it in `~/Applications`, printing its place as its last line.
    Then: "It's in your Applications folder as Garrick. Drag it to the Dock
    to keep it there." Add, as a statement and not a question, that the app
-   put Garrick in Finder's right-click menu, on any folder of a project or a
-   thread, and that you can turn it off. If it fails, say what its last line means in plain
+   put Garrick in Finder's right-click menu, on any folder or file of a project
+   or a thread, and that you can turn it off. If it fails, say what its last line means in plain
    words. When the last line says there is no Swift compiler, this Mac lacks
    Apple's command line tools, and the app cannot be made until they are
    there. Say so: "Making the app needs Apple's command line tools, and this

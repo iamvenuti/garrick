@@ -106,7 +106,7 @@ def case_a_tab_that_did_not_take_the_file_says_why(d, fx, base):
     folder, mine = work(d, fx)
     try:
         for n, name in ((1, "The file was not passed on"), (2, "The files were not passed on")):
-            band = name + ": the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s again." % ("it" if n == 1 else "them")
+            band = name + ": the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s in Finder again." % ("it" if n == 1 else "them")
             d.ask("reply", request=dict(OPENS, folder=str(folder), files=["a.pdf", "b.pdf"][:n]),
                   said={"ok": False, "say": "Pricing is mid-turn; brought it forward and sent nothing", "plain": {"code": "files", "say": band, "next": "", "band": band}})
             f = said(d)
@@ -135,7 +135,7 @@ def case_an_older_action_script_opens_the_folder_and_says_the_file_was_left_out(
         d.ask("act", request=dict(OPENS, folder=str(folder)))
         d.wait(lambda: "older than the app" in said(d)["sentence"], 30, "the folder to open without the file (now %s)" % said(d))
         assert said(d)["sentence"] == ("Opened Pricing: a new tab in Work. The file was not passed on: this workspace's Garrick is older than the app. "
-                                       "Update it, then choose again."), said(d)
+                                       "Update it, then choose it in Finder again."), said(d)
         stays(d, said(d)["sentence"])
         draw(d, "older-script")
         d.ask("act", request={"verb": "open", "folder": str(folder)})

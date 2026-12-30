@@ -199,7 +199,7 @@ extension StatusApp {
 			return nil
 		}
 		guard let n = filesLeftOut.removeValue(forKey: key), said["ok"] as? Bool == true, let say = said["say"] as? String else { return said }
-		let line = say + (n == 1 ? ". The file was" : ". The files were") + " not passed on: this workspace's Garrick is older than the app. Update it, then choose again."
+		let line = say + (n == 1 ? ". The file was" : ". The files were") + " not passed on: this workspace's Garrick is older than the app. Update it, then choose \(n == 1 ? "it" : "them") in Finder again."
 		noticeModel.left(line, of: key)
 		return said.merging(["say": line]) { _, new in new }
 	}

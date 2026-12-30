@@ -59,6 +59,8 @@ extension StatusApp {
 			                           "shown": !n.nativeWork.pane.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
 			                           "steps": o.steps.map { s in ["project": s.project as Any? ?? NSNull(), "meeting": s.meeting as Any? ?? NSNull(), "wrapped": s.wrapped as Any? ?? NSNull(),
 			                                                "briefed": s.briefed as Any? ?? NSNull(), "resumed": s.resumed as Any? ?? NSNull(), "closed": s.closed as Any? ?? NSNull()] as [String: Any] } ?? NSNull(),
+			                           "setup": o.setup as Any? ?? NSNull(), "setupLine": o.setupLine, "setupWays": o.setupWays, "setupGets": o.setupGets, "next": o.next,
+			                           "sessions": heard.filter { $0.hasPrefix("session:") },
 			                           "stepsNew": o.stepsNew, "recorded": o.recorded, "guided": o.guided,
 			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn, "narrow": o.narrow,
 			                           "graphLoads": exploreCard?.loads ?? 0, "graphPlace": graphPlaceIsOverview() ? "overview" : "window"]
@@ -91,6 +93,10 @@ extension StatusApp {
 			case "fold": o.fold(card)
 			case "copy": o.copy(step: (command["step"] as? Int ?? 1) - 1)
 			case "guide": o.guide(step: (command["step"] as? Int ?? 1) - 1)
+			case "setup": o.onSetup(command["way"] as? String ?? "")
+			case "setupcopy": o.copySetup()
+			case "setupget": if let app = setupApps.first(where: { $0.key == command["way"] as? String }), let url = URL(string: app.page) { o.onGet(url) }
+			case "linktaken": o.linkTaken = command["on"] as? Bool ?? true          // whether the next link of a new session is taken: a driven app opens none
 			case "forget":
 				defaults.removeObject(forKey: "overview.layout")
 				defaults.removeObject(forKey: "overview.imported")

@@ -296,17 +296,26 @@ extension StatusApp {
 	// started first and waited for, as startClaude() does, since it drops a link that comes while its window loads.
 	func openNewSession(_ request: [String: Any], _ said: [String: Any]) {
 		menuActed = true
+		// *Set up Garrick* on the Start here card (#1065): what came of it stands in its line too, and where nothing opened the words are on the clipboard.
+		let card = request["do"] as? String == "setup" ? nativeTodo?.nativeWork.overview : nil
+		let noSession = { (why: String, detail: String) in
+			guard let card else { return self.toast(why, detail: detail) }
+			card.copySetup()
+			card.setupSaid = why + " " + card.setupSaid
+			self.toast(card.setupSaid, detail: detail)
+		}
 		guard said["ok"] as? Bool == true else {
 			let line = bandLine(said)            // the plain sentence, the tool's own words as its detail (#511)
-			return toast(line.sentence, detail: line.detail)
+			return noSession(line.sentence, line.detail)
 		}
 		let apps = ["claude": (claudeBundle, "Claude"), "codex": (codexBundle, "Codex")]
 		guard let key = request["key"] as? String, let (bundle, app) = apps[key],
 		      let url = GarrickSession.link(key: key, text: said["url"] as? String ?? "") else {
-			return toast("That did not open a new session. Nothing was opened.")
+			return noSession("That did not open a new session. Nothing was opened.", "")
 		}
+		if driving { return driveSession(url, app, said, card) }
 		guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
-			toast("\(app) is not installed here any more. Garrick no longer offers it.")
+			noSession("\(app) is not installed here any more. Garrick no longer offers it.", "")
 			return rescanLaunchers()      // no page is built (P7a)
 		}
 		let prompt = said["prompt"] as? String ?? ""
@@ -315,8 +324,7 @@ extension StatusApp {
 			let took = GarrickSession.open(url, prompt: prompt, opener: { NSWorkspace.shared.open($0) },
 				openApp: { NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, _ in } },
 				copy: { self.copyText($0) })
-			self.toast(took ? "Opened a new session in \(app) with “\(prompt)” typed in. Press Enter to send it." : fallback,
-			           alsoNotify: !took)
+			self.sessionSaid(took, app, prompt, fallback, card)
 		}
 		guard bundle == claudeBundle, NSRunningApplication.runningApplications(withBundleIdentifier: claudeBundle).isEmpty else { return send() }
 		let from = claudeLogSize()
@@ -325,13 +333,31 @@ extension StatusApp {
 		cfg.activates = true
 		NSWorkspace.shared.openApplication(at: appURL, configuration: cfg) { _, error in
 			DispatchQueue.main.async {
-				guard error == nil else { return self.toast(fallback) }
+				guard error == nil else {
+					if card != nil { return noSession("\(app) did not start.", "") }
+					return self.toast(fallback)
+				}
 				DispatchQueue.global(qos: .userInitiated).async {
 					_ = awaitClaudeWindow(from: from)
 					DispatchQueue.main.async { send() }
 				}
 			}
 		}
+	}
+
+	func sessionSaid(_ took: Bool, _ app: String, _ prompt: String, _ fallback: String, _ card: OverviewModel?) {
+		let line = took ? "Opened a new session in \(app) with “\(prompt)” typed in. Press Enter to send it." : fallback
+		// macOS says only that the app took the link, never that a session came of it: the line names the way in that is left.
+		card?.setupSaid = took ? line + " If it is not there, press Copy and paste the words into a new session in \(workspacePlace)." : line
+		toast(line, alsoNotify: !took)
+	}
+
+	// --drive: the same steps with a recorder in place of the opener, the app and the clipboard, so that no case opens an app of this Mac.
+	func driveSession(_ url: URL, _ app: String, _ said: [String: Any], _ card: OverviewModel?) {
+		let prompt = said["prompt"] as? String ?? "", taken = nativeTodo?.nativeWork.overview.linkTaken ?? true
+		let took = GarrickSession.open(url, prompt: prompt, opener: { heard.append("session:open " + $0.absoluteString); return taken },
+			openApp: { heard.append("session:app " + app) }, copy: { heard.append("session:copy " + $0) })
+		sessionSaid(took, app, prompt, said["fallback"] as? String ?? "", card)
 	}
 
 	// Whether the page says the desk opens cmux here: the cmux extra, cmux

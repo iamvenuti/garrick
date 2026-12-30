@@ -237,6 +237,42 @@ class TheCommandTest(unittest.TestCase):
             self.assertRegex((REPO / "docs" / page).read_text(encoding="utf-8"), r"somebody (takes|took) over", page)
 
 
+class ReadmeTopTest(unittest.TestCase):
+    """#1062: what a reader meets first, before the picture and after it. It holds with the still picture of the Overview, and with
+    the recording that takes its place (examples/demo/readme-animation.md)."""
+
+    def setUp(self):
+        self.text = (REPO / "README.md").read_text(encoding="utf-8")
+        self.top, self.rest = self.text.split("\n## Why Garrick\n", 1)
+
+    def test_a_picture_with_words_for_who_cannot_see_it_stands_between_the_opening_and_why(self):
+        after = self.top.split("install it on your Mac](docs/first-steps.md).", 1)[1].strip()
+        block = re.fullmatch(r"!\[([^\]]{150,})\]\((docs/assets/[^)\s]+)\)|<picture>.*<img [^>]*alt=\"([^\"]{150,})\"[^>]*></picture>(?:\n\n.+)?", after, re.S)
+        self.assertIsNotNone(block, "no picture with an alt text that tells what it shows")
+        for name in re.findall(r"docs/assets/[\w./-]+", after):
+            self.assertTrue((REPO / name).is_file(), name)
+            self.assertLess((REPO / name).stat().st_size, 3 * 1024 * 1024, name)
+        if "<picture>" in after:                                     # an animation: who asked for less motion gets a still, light and dark
+            still = re.findall(r'<source media="[^"]*prefers-reduced-motion: reduce[^"]*" srcset="([^"]+)"', after)
+            self.assertEqual(2, len(still))
+            self.assertLess(after.index("prefers-reduced-motion"), after.index(".webp") if ".webp" in after else after.index(".gif"),
+                            "a browser takes the first source that fits, so the stills come first")
+
+    def test_it_says_what_the_install_takes_and_holds_no_command(self):
+        section = self.rest.split("\n## Try one piece of work\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("Allow about 30 minutes, longer if downloads are slow. You paste one command in Terminal, and you need either Claude's "
+                      "desktop app, on a plan with Claude Code access, or Codex in the ChatGPT desktop app.", section)
+        self.assertNotIn("```", self.text)
+
+    def test_the_badges_for_people_who_change_garrick_are_with_its_status(self):
+        for badge in ("badge/licence-", "badge/platform-"):
+            self.assertIn(badge, self.top)
+        status = self.rest.split("\n## Status and documentation\n", 1)[1].split("\n## ", 1)[0]
+        for badge in ("tests.yml/badge.svg", "badge/python-"):
+            self.assertNotIn(badge, self.top)
+            self.assertIn(badge, status)
+
+
 class LatestReleaseTest(unittest.TestCase):
     """A beginner downloads the newest release, never the default branch. One link and one
     folder serve every release, so the asset the docs name has to be the one the release

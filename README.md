@@ -2,13 +2,15 @@
 
 # Garrick
 
-[![Tests](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml/badge.svg)](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml) [![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE) ![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE) ![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
 
 **Leave any piece of work. Come back to the next action.**
 
 Garrick gives each piece of work a written state: where it stands, what comes next and who it's waiting on. It sits with the work's files, in folders on your Mac that are laid out the same way for every project. Carry on in Claude or Codex.
 
 Free and open source, for macOS, with Claude Code or Codex. **Your first step:** [install it on your Mac](docs/first-steps.md).
+
+![The Overview in the Mac app, light, on the demo workspace. First, Waiting on you now, headed "Two things need you.": 3 late actions in Work, each on a line with the date it was due, and Open the list; then 5 items waiting in the inboxes, with Process the Inbox, Open the Work inbox and Open the Meetings inbox. Below it, Your work: six pieces of work, most recently touched first, each with its next step, when it was touched, its state, Waiting or Late, who it waits on, if anyone, its todo chip, Resume, Open and a wrench that opens its menu.](docs/assets/status-overview.png)
 
 ## Why Garrick
 
@@ -26,9 +28,9 @@ If you work on one thing at a time, your assistant's own project is probably eno
 
 It asks something in return. You install it from Terminal, you wrap when you stop, and your assistant reads more at the start of each session. What it reads goes to its provider. Garrick makes its own folder and leaves your existing ones as they are, so you bring in the files you want it to use. It's early, and built from one person's working week.
 
-![The Overview in the Mac app, light, on the demo workspace. First, Waiting on you now, headed "Two things need you.": 3 late actions in Work, each on a line with the date it was due, and Open the list; then 5 items waiting in the inboxes, with Process the Inbox, Open the Work inbox and Open the Meetings inbox. Below it, Your work: six pieces of work, most recently touched first, each with its next step, when it was touched, its state, Waiting or Late, who it waits on, if anyone, its todo chip, Resume, Open and a wrench that opens its menu.](docs/assets/status-overview.png)
-
 ## Try one piece of work
+
+Allow about 30 minutes, longer if downloads are slow. You paste one command in Terminal, and you need either Claude's desktop app, on a plan with Claude Code access, or Codex in the ChatGPT desktop app.
 
 [Desktop first steps](docs/first-steps.md) takes you from an empty Mac to the Garrick app. Then say this to your assistant, with an invented supplier:
 
@@ -69,6 +71,8 @@ At work, use the assistant and account your employer approves. Files stay on you
 Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The installer also makes the [Garrick app](docs/app/overview.md). [Extras](docs/extras/index.md) include cmux, a meeting recorder, mail fetching, phone access and scheduled jobs; none is required for the first session.
 
 ## Status and documentation
+
+[![Tests](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml/badge.svg)](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
 
 Early, for macOS, and built from one person's working week. See the [changelog](CHANGELOG.md).
 

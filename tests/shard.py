@@ -177,7 +177,7 @@ for _key, _mods in (("extras/status/settings_guard.py", ["test_guard_hooks", "te
                     ("extras/status/page_action.py", ["test_guard_hooks"]),
                     ("update.py", ["test_guard_update", "test_hook_path"]),
                     ("docs/context.md", ["test_start_small"]),
-                    ("README.md", ["test_start_small", "test_docs", "test_docs_limits"]),
+                    ("README.md", ["test_start_small", "test_docs", "test_docs_limits", "test_using_the_app", "test_wrap"]),
                     ("template/System/tools/check.py", ["test_start_small"]),
                     ("template/System/tools/garrick_lib.py", ["test_start_small"]),
                     ("template/System/tools/history.py", ["test_start_small"])):

@@ -298,11 +298,17 @@ class Laptop(Computer):
 
 
 class TestTheStepRuns(Laptop):
+    def workspace_files(self):
+        """Every file of the workspace but git's own, so that one the step adds is seen."""
+        return sorted(str(p.relative_to(self.ws)) for p in self.ws.rglob("*") if p.is_file() and not {".git", "__pycache__"} & set(p.parts))
+
     def test_a_stamp_that_arrived_by_sync_beside_an_older_band_brings_the_band_up_to_date(self):
+        files = self.workspace_files()
         reply = self.launch()
         self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"], reply)
         self.assertEqual(NEW[0], self.band_commit())
-        self.assertEqual(["v%s.zip" % RELEASE], self.downloads_asked())
+        self.assertEqual(["https://github.com/iamvenuti/garrick/archive/refs/tags/v%s.zip" % RELEASE], self.asked())     # and nothing else
+        self.assertEqual(files, self.workspace_files())                                      # nothing is added in the workspace
         self.assertIn("band-update", (self.base / "jobs" / "page-actions.log").read_text())   # it ran, so it is in the record
         again = self.launch()
         self.assertEqual("", again["say"], again)                                        # nothing left to do

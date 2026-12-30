@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/e7733181-8aaf-4c77-b01e-c0c24707cf94
 
 The demo is the workspace of an invented advisor, Sam Rivera, four weeks into real use: two clients who compete, a wall between them, a carrier that works for both, a month of filed calls, and one call and a few emails still to file. [Its own page](../examples/demo/README.md) describes the people.
 
-You need git, Python 3.9 or later, and Claude Code or Codex. Build it from Garrick's files. The one-line install leaves none in Downloads. Where Claude Code or cmux is on your Mac, it keeps a copy in `~/Library/Application Support/Garrick/garrick`: use that folder in place of `~/Downloads/garrick` below. Otherwise [download the ZIP](terminal-setup.md#or-read-the-files-first) first:
+You need git, Python 3.9 or later, and Claude Code or Codex. Build it from Garrick's files. The one-line install leaves none in Downloads. Where Claude Code or cmux is on your Mac, it keeps a copy in `~/Library/Application Support/Garrick/garrick`: use that folder in place of `~/Downloads/garrick` below. If that folder is not there, [download the ZIP](terminal-setup.md#or-read-the-files-first) first:
 
 ```sh
 cd ~/Downloads/garrick

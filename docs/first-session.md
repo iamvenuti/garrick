@@ -26,13 +26,13 @@ Correct what is wrong in its summary. Paste only text you may share with your as
 
 > Prepare a brief for the supplier call and save it.
 
-Check what it says was decided, what you owe and what to ask.
+Check what it says was decided, what you owe and what to ask. Review it before you share it: [the check has limits](principles.md#what-the-check-covers).
 
 ## 4. Save where you stand
 
 > Wrap it.
 
-Garrick saves where the work stands, the next step and your open actions.
+Garrick saves where the work stands, the next step and your open actions. It may [ask you to approve commands](approvals.md).
 
 ## 5. Open a fresh chat and resume
 

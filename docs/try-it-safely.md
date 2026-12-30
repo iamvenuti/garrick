@@ -33,7 +33,7 @@ GARRICK_NO_OUTSIDE=1 python3 install.py
 
 An update turns the parts on again unless you set `GARRICK_NO_OUTSIDE=1` for the update too, or set the line from the table to `false`.
 
-**The Garrick app.** The install makes it when you run it in Terminal: it puts `Garrick.app` in `~/Applications`, the Applications folder of your own account, opens it, and switches on its entry in Finder's right-click menu (`"finder": false` keeps that off). An app that is there for another workspace is left as it is. Where the install made no app, setup offers it, or you can ask your assistant later. An extra's files come from the kept copy of Garrick in the table above. With neither Claude Code nor cmux on the Mac there is none, and they come from the [ZIP](terminal-setup.md#or-read-the-files-first). Add-ons you turn on later, such as scheduled jobs or the read guard, each say what they change on their own page.
+**The Garrick app.** The install makes it when you run it in Terminal: it puts `Garrick.app` in `~/Applications`, the Applications folder of your own account, opens it, and switches on its entry in Finder's right-click menu (`"finder": false` keeps that off). An app that is there for another workspace is left as it is. Where the install made no app, setup offers it, or you can ask your assistant later. An extra's files come from the kept copy of Garrick in the table above. If that folder is not there, download the [ZIP](terminal-setup.md#or-read-the-files-first) first. Add-ons you turn on later, such as scheduled jobs or the read guard, each say what they change on their own page.
 
 <a id="your-existing-setup-is-untouched"></a>
 

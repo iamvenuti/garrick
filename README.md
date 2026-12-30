@@ -54,7 +54,7 @@ At work, use the assistant and account your employer approves. Files stay on you
 
 ## Contributing
 
-Ask in [Discussions](https://github.com/iamvenuti/garrick/discussions). For issues and ideas, read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report a bypass of a documented check through [SECURITY.md](SECURITY.md).
+Ask in [Discussions](https://github.com/iamvenuti/garrick/discussions). For issues and ideas, read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report a bypass of a documented check through [SECURITY.md](SECURITY.md), using invented data.
 
 ## Licence
 

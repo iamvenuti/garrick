@@ -1193,5 +1193,46 @@ class TestTheSidebarNamesTheWork(unittest.TestCase):
         self.assertEqual(["Acme Review / Pricing", "Acme Review / Pricing", "Notes", "System", "Tab"], got)
 
 
+class TestNothingPointsBackAtTheDownload(Cmux):
+    """install.sh runs install.py from a temporary folder and removes that folder (#1065): nothing installed may need it."""
+
+    workspace = False
+
+    def test_no_file_no_link_and_no_name_holds_the_temporary_folder(self):
+        word = "garrick-install.zq7Findme"
+        source = self.tmp / word / "garrick"
+        names = subprocess.run(["git", "ls-files", "-z"], cwd=str(REPO), capture_output=True, check=True).stdout.decode().split("\0")
+        for name in filter(None, names):
+            if (REPO / name).is_file():
+                (source / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(REPO / name), str(source / name))
+        (source / "VERSION").write_text("commit: 0123abc\ndate: 2026-01-01\n")
+        for name in ("open", "cmux", "claude"):
+            recorder(self.bin, name, self.log)
+        env = {k: v for k, v in os.environ.items() if k not in ("GARRICK_INSTALL_NO_PAGE", "GARRICK_CALLER_BUILDS_PAGE")}
+        env.update({"GARRICK_INSTALL_APP": "off", "PYTHONDONTWRITEBYTECODE": "1", "GARRICK_JOBS_DIR": str(self.tmp / "jobs")})
+        self.assertNotEqual(ACCOUNT_HOME, Path(env["HOME"]).resolve())
+        r = subprocess.run([sys.executable, str(source / "install.py"), "--config", str(source / "examples" / "acme.json"),
+                            "--target", str(self.home / "Garrick"), "--example"], env=env, cwd=str(self.home), capture_output=True, text=True)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn(word, r.stdout + r.stderr, "the installer names a folder that is about to go")
+        shutil.rmtree(str(self.tmp / word))
+        self.assertEqual(str(self.band), self.dirs())
+        self.assertEqual(PLUGIN.read_bytes(), (Path(self.dirs()) / ".claude-plugin" / "plugin.json").read_bytes())
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())
+        self.assertTrue((self.home / "Garrick" / "System" / "generated").is_dir(), "the first run did not happen, so its files were not looked at")
+        found, looked = [], 0
+        for path in self.home.rglob("*"):
+            held = os.readlink(str(path)) if path.is_symlink() else path.name
+            looked += 1
+            if word in held or (path.is_file() and not path.is_symlink() and word.encode() in path.read_bytes()):
+                found.append(str(path.relative_to(self.home)))
+        self.assertEqual([], found)
+        self.assertGreater(looked, 1000)
+        kept = subprocess.run([sys.executable, str(self.kept / "install.py"), "--allowlist", str(self.home / "Garrick")], env=env,
+                              capture_output=True, text=True)
+        self.assertEqual(0, kept.returncode, kept.stderr)          # the kept copy runs by itself
+
+
 if __name__ == "__main__":
     unittest.main()

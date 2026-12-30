@@ -1,6 +1,6 @@
 # Your first session, in detail
 
-The aim is to leave with a brief you can use and a next action you can find tomorrow. Use either the desktop app or your terminal assistant, opened on your **own Garrick workspace**. No Obsidian, cmux, mail connection or recorder is needed. Nothing has to be set up first.
+The aim is to leave with a brief you can use and a next action you can find tomorrow. Use either the desktop app or your terminal assistant, opened on your **own Garrick workspace**. No cmux, mail connection or recorder is needed. Nothing has to be set up first.
 
 <a id="the-four-steps"></a>
 

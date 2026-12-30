@@ -35,6 +35,6 @@ Remote access uses the host's files, tools and permissions. It adds no new confi
 
 ## What you lose without it
 
-Only access from the phone. The desktop and terminal routes work independently of it. Obsidian on a phone is a separate way to read synced notes; it does not provide a remote assistant session.
+Only access from the phone. The desktop and terminal routes work independently of it. An app that reads synced notes on a phone is a separate matter; it does not provide a remote assistant session.
 
 Provider guidance checked on 1 October 2026. Follow the linked documentation for current availability and setup labels.

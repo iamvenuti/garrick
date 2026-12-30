@@ -152,7 +152,7 @@ The cmux extra adds a tenth, `desk`, under [Where you work](#where-you-work).
 |---|---|
 | [The Garrick app](app/overview.md), with its Mac app | Navigate and control |
 | [cmux](extras/cmux.md) and its `desk` skill, [the Garrick band](../extras/mods/README.md), [phone access](extras/phone-access.md) | Where you work |
-| [Obsidian](extras/obsidian.md), to browse the record as a linked vault; [ways in](extras/ways-in.md) and [a meeting recorder](extras/meeting-recorder.md), to feed it | The record |
+| [Ways in](extras/ways-in.md) and [a meeting recorder](extras/meeting-recorder.md), to feed it | The record |
 | [Scheduled jobs](extras/scheduled-jobs.md), which run the check, a script or an assistant on a schedule under a deny profile and spend caps; [the zone guard](../extras/hooks/README.md) | Underneath |
 
 ## The flows

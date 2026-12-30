@@ -66,7 +66,7 @@ At work, use the assistant and account your employer approves. Files stay on you
 
 ## Core and extras
 
-Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The installer also makes the [Garrick app](docs/app/overview.md). [Extras](docs/extras/index.md) include Obsidian, cmux, a meeting recorder, mail fetching, phone access and scheduled jobs; none is required for the first session.
+Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The installer also makes the [Garrick app](docs/app/overview.md). [Extras](docs/extras/index.md) include cmux, a meeting recorder, mail fetching, phone access and scheduled jobs; none is required for the first session.
 
 ## Status and documentation
 

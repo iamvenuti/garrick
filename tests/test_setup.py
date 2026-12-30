@@ -107,14 +107,24 @@ class TestTheShortSetup(unittest.TestCase):
         self.assertEqual(1, asked.count("?"), asked)
         self.assertIn("type, dictate, or talk and listen", " ".join(asked.split()))
         first = self.part("Run each command", "5. **Fix what is missing")
-        for moved in ("Obsidian?", "cleanupPeriodDays", "zone guard", "notifications.py", "desk.py",
+        for moved in ("cleanupPeriodDays", "zone guard", "notifications.py", "desk.py",
                       "Tell me when a new", "install.py --allowlist"):
             self.assertNotIn(moved, first, moved)
         rest = self.text.split('## "What else can Garrick do"', 1)[1].split("\n## ", 1)[0]
-        for moved in ("Obsidian?", "cleanupPeriodDays", "zone guard", "notifications.py hooks --install", "desk.py",
+        for moved in ("cleanupPeriodDays", "zone guard", "notifications.py hooks --install", "desk.py",
                       "Tell me when a new", "install.py --allowlist", "one per turn", "*The extras offer*"):
             self.assertIn(moved, rest, moved)
         self.assertIn('"what else can Garrick do"', self.text.split("---", 2)[1].replace("\n  ", " "))
+
+    def test_it_asks_and_records_nothing_about_another_notes_app(self):
+        """#1063: the one phrase left is the trigger a user may still say, and it has an answer that writes no line of its own."""
+        header, body = self.text.split("---", 2)[1:]
+        self.assertIn('"I\'ve installed Obsidian"', header)
+        self.assertNotIn("obsidian", body.lower())
+        self.assertNotIn("Notes in", body)
+        answer = " ".join(body.split('## "I\'ve installed <a tool>"', 1)[1].split("\n## ", 1)[0].split())
+        for said in ("Run the probe again", "needs nothing set up", "Markdown files", "does not apply the walls"):
+            self.assertIn(said, answer)
 
     def test_what_is_still_said_on_the_first_day(self):
         fixes = self.part("5. **Fix what is missing", "6. **Offer the Mac app**")
@@ -201,6 +211,21 @@ class TestProbe(Installed):
         after = subprocess.run(["git", "-C", str(self.root), "status", "--porcelain"], capture_output=True,
                                text=True, env=self.env).stdout
         self.assertEqual(before, after)
+
+
+class TestAnOlderSetupFile(Installed):
+    def test_a_setup_file_with_the_old_line_still_works(self):
+        """#1063: an older skill wrote a *Notes in Obsidian* line. Nothing reads it, and the check finds nothing in it."""
+        note = self.root / "System" / "setup.md"
+        note.write_text("# How I work here\n\nChecked 6 October 2026 by the setup skill. Say \"check my setup\" after installing or "
+                        "removing a tool.\n\n- **Assistant**: Claude Code, in its desktop app.\n- **Replies**: typed.\n"
+                        "- **Installed**: cmux, Obsidian.\n- **Notes in Obsidian**: yes, the workspace is a vault.\n", encoding="utf-8")
+        (self.root / ".obsidian").mkdir()
+        before = note.read_bytes()
+        r = self.run_tool("check.py", "--root", str(self.root), "--json")
+        self.assertEqual([], [f for f in json.loads(r.stdout)["findings"] if "setup.md" in f["path"]])
+        self.assertEqual(0, self.run_tool("probe.py").returncode)
+        self.assertEqual(before, note.read_bytes())
 
 
 class TestResumePoints(Installed):

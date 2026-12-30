@@ -66,7 +66,7 @@ PARTS = ((USE, (("Start here", ("why-garrick", "using-the-app", "use/arranged", 
          (ADVANCED, ((HOW, ("map", "architecture")),
                      ("The Garrick app", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar",
                                           "when-something-fails", "app/setup")),
-                     ("Where you work", ("harnesses", "extras/cmux", "extras/obsidian", "extras/toolkit")),
+                     ("Where you work", ("harnesses", "extras/cmux", "extras/toolkit")),
                      ("Agent framework", ("commands", "enforced", "read-guard")),
                      ("Garrick runtime", ("app/actions",)),
                      ("The record", ("concepts", "principles", "context")),
@@ -87,6 +87,7 @@ MAP_BOXES = {"The Garrick app": ((676, 160, 438, 144),),
              "Remote access": ((1302, 471, 311, 137), (1691, 434, 181, 212), (1961, 468, 308, 144))}
 SECTIONS = tuple(group for _, groups in PARTS for group in groups)
 POINTERS = ("getting-started.md", "extras/status-page.md")      # pages kept for old links, which only say where their text went: no line in the contents, and a link to one opens it
+GONE = ("extras/obsidian.md",)      # pages Garrick no longer ships, which an update leaves in a workspace's copy (#1063): the Guide does not draw them
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".svg": "image/svg+xml"}
 OUTSIDE = ("http://", "https://", "mailto:")
@@ -444,7 +445,7 @@ def contents(docs: Path, pages: List[str]) -> List[Tuple[str, List[str]]]:
             listed[ADDONS].append(target)
     placed = {p for names in listed.values() for p in names}
     for p in pages:
-        if p not in placed and p not in POINTERS:
+        if p not in placed and p not in POINTERS and p not in GONE:
             listed[ADDONS if p.startswith("extras/") else HOW].append(p)
     return [(title, listed[title]) for title, _ in SECTIONS if listed[title]]
 

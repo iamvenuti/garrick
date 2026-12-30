@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -447,6 +448,84 @@ class MovedTextTest(unittest.TestCase):
         self.assertIsNotNone(line, "no line under the old heading")
         self.assertIn("](../when-something-fails.md)", line.group(1))
         self.assertTrue((REPO / "docs" / "when-something-fails.md").is_file())
+
+
+OTHER_APP = re.compile("obsidian", re.I)              # also `.obsidian` and `obsidian://`
+# The reference pages say exactly what the wall check, Fade, a rename or an update reads: a link that opens Obsidian, or what a vault holds.
+READS_LINKS = {"docs/enforced.md", "docs/principles.md", "docs/commands.md", "docs/updating.md"}
+READ = re.compile(r"\blinks?\b|\bvault|\bplugin\b|\baddress\b", re.I)
+# What a skill has to know to leave an open vault and the user's old links alone, word for word, and the one phrase of the setup
+# skill that is a public name (tests/public_surface.json), so a user who says it is still answered.
+KEPT = {
+    "template/System/skills/setup/SKILL.md": ('"I\'ve installed Obsidian" (or cmux, or another assistant)',),
+    "template/System/skills/meetings/reference/file.md": (
+        "Never an `obsidian:` link, which opens Obsidian whatever the user chose to open notes in.",
+        "A line written earlier with a `[[<slug>]]` or an `obsidian:` source keeps it; every reader takes all three:"),
+    "template/System/skills/todo/reference/sweep.md": (
+        "never an `obsidian:` link; one written before as `[[<slug>]]` or `obsidian:` stays as it is.",),
+    "template/System/skills/nurture/SKILL.md": (
+        "a link that opens Obsidian, in a live note, written as a relative link to the one file it leads to, on a yes",),
+    "template/System/skills/update/SKILL.md": (
+        "removes the retired Obsidian plugin where it is unchanged", "remove the retired Obsidian plugin"),
+}
+
+
+def taught():
+    """Every text and picture source that introduces, teaches or shows Garrick. The changelog and docs/decisions/ are history."""
+    for top in ("README.md", "CONTRIBUTING.md", "SECURITY.md", ".github", "docs", "examples", "extras", "presentation", "template"):
+        top = REPO / top
+        for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
+            rel = path.relative_to(REPO).as_posix()
+            if (path.suffix in (".md", ".html", ".svg", ".srt", ".yml", ".txt") and path.is_file()
+                    and not rel.startswith("docs/decisions/") and "node_modules" not in path.parts):
+                yield rel, path.read_text(encoding="utf-8")
+
+
+def names_another_app(rel, text):
+    """The lines of one text that name Obsidian where they may not."""
+    if rel in READS_LINKS:
+        return [line for line in text.splitlines() if OTHER_APP.search(line) and not READ.search(line)]
+    if rel in KEPT:
+        text = " ".join(text.split())
+        for phrase in KEPT[rel]:
+            text = text.replace(phrase, "")
+        return [m.group(0) for m in re.finditer(r".{0,60}obsidian.{0,60}", text, re.I)]
+    return [line for line in text.splitlines() if OTHER_APP.search(line)]
+
+
+class NoOtherAppTest(unittest.TestCase):
+    """#1063: Garrick is not an add-on to Obsidian. The code still reads a vault's settings and links; no page presents it."""
+
+    def test_no_page_example_template_or_picture_names_it(self):
+        texts = dict(taught())
+        for rel in ("README.md", "docs/map.md", "docs/assets/adoption-ladder.html", "examples/demo/content/Zones/Work/Todo.md",
+                    "template/System/templates/zone/Todo.md", "extras/mods/README.md"):
+            self.assertIn(rel, texts)
+        found = ["%s: %s" % (rel, line.strip()[:120]) for rel, text in texts.items() for line in names_another_app(rel, text)]
+        self.assertEqual([], found)
+
+    def test_each_exception_is_still_needed(self):
+        for rel, phrases in KEPT.items():
+            text = " ".join((REPO / rel).read_text(encoding="utf-8").split())
+            for phrase in phrases:
+                self.assertIn(phrase, text, rel)
+        for rel in READS_LINKS:
+            self.assertRegex((REPO / rel).read_text(encoding="utf-8"), OTHER_APP, rel)
+
+    def test_the_test_sees_a_name_in_any_form(self):
+        for line in ("Browse in Obsidian.", "a `.obsidian/` folder", "obsidian://open?file=x"):
+            self.assertEqual([line], names_another_app("docs/map.md", line))
+            self.assertTrue(names_another_app("template/System/skills/setup/SKILL.md", line))
+        self.assertEqual(["Obsidian is nice."], names_another_app("docs/commands.md", "Obsidian is nice."))
+
+    def test_its_page_is_gone_and_the_guide_leaves_out_the_copy_an_update_keeps(self):
+        self.assertEqual([], [p.name for p in (REPO / "docs").rglob("*") if OTHER_APP.search(p.name)])
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = Path(tmp) / "docs"
+            shutil.copytree(REPO / "docs", docs)
+            (docs / "extras" / "obsidian.md").write_text("# Extra: Obsidian\n\nAn older page.\n", encoding="utf-8")
+            self.assertNotIn("extras/obsidian.md", [p for _, names in GUIDE.contents(docs, GUIDE.doc_pages(docs)) for p in names])
+            self.assertNotIn("An older page.", "".join(GUIDE.guide(docs)))
 
 
 # Instructions of an older Garrick that a current page must not give (the changelog keeps them as history).

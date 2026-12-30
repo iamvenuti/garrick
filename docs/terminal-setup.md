@@ -1,6 +1,6 @@
 # Terminal setup
 
-Use this route if you are comfortable with commands and want to choose your own tools. Claude Code or Codex CLI can run Garrick without a provider's desktop app. Obsidian and cmux are optional additions.
+Use this route if you are comfortable with commands and want to choose your own tools. Claude Code or Codex CLI can run Garrick without a provider's desktop app. cmux is an optional addition.
 
 Prefer an app window? Use [Desktop first steps](first-steps.md). The two routes share the same workspace and can be used on different days.
 
@@ -45,11 +45,11 @@ The first session asks you to approve the workspace's own scripts and git. [The 
 
 | Need | Optional tool | How it relates to Garrick |
 |---|---|---|
-| Browse notes and backlinks yourself | [Obsidian](extras/obsidian.md) | Opens the same Markdown files. It does not enforce confidentiality boundaries. |
+| Read the notes yourself | [Any app that opens Markdown](extras/toolkit.md) | Opens the same files. It does not enforce confidentiality boundaries. |
 | Work on several threads side by side | [cmux](extras/cmux.md) | Runs separate terminal sessions. Ask each assistant to open the corresponding Garrick thread. |
 | Ask about your work from your phone | [Phone access](extras/phone-access.md) | Connects to an assistant running on the computer that holds your files. Requirements differ by provider. |
 | Save selected mail into the inbox | [Ways in](extras/ways-in.md) | Adds fetching once manual filing is useful. |
 
-A typical terminal setup is Claude Code or Codex inside cmux, with Obsidian open for reading. You can also use a plain terminal and any text editor.
+A typical terminal setup is Claude Code or Codex inside cmux. You can also use a plain terminal and any text editor.
 
 For **Codex remote voice on iPhone**, add the ChatGPT desktop host app and pair the phone with it. Your CLI workflow can remain your everyday route; open the same Garrick folder in the app and resume from its notes. Do not assume a CLI conversation appears in the app automatically. **Claude Code Remote Control** can instead run from a terminal without the Claude desktop app. The [phone guide](extras/phone-access.md) covers both.

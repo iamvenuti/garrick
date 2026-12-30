@@ -1,6 +1,6 @@
 # Overview, in detail
 
-One window that answers two questions before you open anything: is anything wrong, and where do things stand? The Garrick app is the control panel over your zones, projects and threads, and not where the work happens: it opens a piece of work in the app you work in. The [Mac app](#a-mac-app) is its one frontend, and draws every card itself. Its code keeps the name it had when it was a web page, the status page: it is in `extras/status/`, copied into a workspace's `System/status/`. It needs no server, no account and no network, and it works whether or not you use Obsidian or cmux: it checks which of them this machine has and offers only what will work.
+One window that answers two questions before you open anything: is anything wrong, and where do things stand? The Garrick app is the control panel over your zones, projects and threads, and not where the work happens: it opens a piece of work in the app you work in. The [Mac app](#a-mac-app) is its one frontend, and draws every card itself. Its code keeps the name it had when it was a web page, the status page: it is in `extras/status/`, copied into a workspace's `System/status/`. It needs no server, no account and no network, and it works whether or not you use cmux: it checks which apps this machine has and offers only what will work.
 
 The installer puts the App's files in your new workspace. The app itself is built when you say yes to the offer during setup, or later when you ask your assistant to make it. It opens on the Overview, with your work listed first.
 

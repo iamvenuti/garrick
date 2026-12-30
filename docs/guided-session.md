@@ -15,7 +15,7 @@ Bring:
 - The names of the parties involved. A party can be a client, partner or confidential internal project.
 - Which zone each party belongs to, and which of those zones hold material that must not mix with the others. A wall is a flag on a zone: it is walled or open. Start with the zones relevant to this project; you can add others later.
 
-The facilitator will help with unfamiliar terms. You do not need to prepare a complete map of your work, install Obsidian or cmux, or connect your mail account.
+The facilitator will help with unfamiliar terms. You do not need to prepare a complete map of your work, install cmux, or connect your mail account.
 
 ## In the session
 
@@ -41,4 +41,4 @@ Return to the project for a real task, then wrap it. Try filing one more convers
 
 Two to three weeks later, start by opening your project in a fresh chat. Review what you actually used, whether the brief was accurate, and how much help each step needed. Then repeat one filing and brief without the facilitator directing you.
 
-Add an [extra](extras/index.md) only to address a need you encountered: browsing in Obsidian, several terminal sessions in cmux, mail intake or [phone access](extras/phone-access.md). The files and resume notes stay the same whichever interface you choose.
+Add an [extra](extras/index.md) only to address a need you encountered: several terminal sessions in cmux, mail intake or [phone access](extras/phone-access.md). The files and resume notes stay the same whichever interface you choose.

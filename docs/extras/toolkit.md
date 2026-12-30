@@ -6,7 +6,7 @@ A Garrick workspace is folders of Markdown and an assistant that works in them. 
 
 Notes, thread notes and deliverable drafts are `.md` files, and macOS opens them as plain text unless you tell it otherwise.
 
-- **A default app for `.md`.** Pick an editor that shows Markdown rendered, so a double-click in Finder opens a note readable. The author uses [Typora](https://typora.io). [Obsidian](obsidian.md) can be the default too, but it opens the whole vault around one file.
+- **A default app for `.md`.** Pick an editor that shows Markdown rendered, so a double-click in Finder opens a note readable. The author uses [Typora](https://typora.io). Any app that opens Markdown will do. It reads and changes the files you open; it does not know or enforce Garrick's [walls](../principles.md#what-the-check-covers).
 - **A preview in Finder.** A Quick Look extension renders a `.md` file when you press the space bar on it, without opening anything. The author uses [QLMarkdown](https://github.com/sbarex/QLMarkdown), which is open source. Turn its extension on once in System Settings.
 - **A plain-text editor** for the config files, such as `.json`, where rendering gets in the way. Any will do. The author uses [CotEditor](https://coteditor.com).
 
@@ -27,4 +27,4 @@ Plans for Claude and Codex have limits, and a long session or a scheduled job ca
 
 ## What you lose without them
 
-Nothing that Garrick does. The workspace installs, opens and wraps threads, and checks itself the same way. Without a Markdown app you read notes in Obsidian, your assistant or a text editor. Without a dictation app you type, or use the built-in dictation. Without a usage monitor you find out about a limit when you reach it.
+Nothing that Garrick does. The workspace installs, opens and wraps threads, and checks itself the same way. Without a Markdown app you read notes in your assistant or a text editor. Without a dictation app you type, or use the built-in dictation. Without a usage monitor you find out about a limit when you reach it.

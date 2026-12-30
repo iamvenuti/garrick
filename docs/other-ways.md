@@ -23,11 +23,11 @@ When you want your own, run `python3 install.py` in `~/garrick-source`. It asks 
 
 ## Start small
 
-![Start small. Climb when you want to. Level 1, Organise: Claude or Codex in its desktop app, and the Garrick workspace and app, for one list of your work, a resume point for every piece of it, and walls around the zones you mark walled. Level 2, Feed it: mail, files and recorder transcripts in an inbox, so conversations and mail are filed when you ask. Level 3, Own the interface: Obsidian to browse and cmux for parallel sessions, so you work in the tools you choose, on the same files. Level 4, Work from anywhere: your assistant's remote features, or Garrick's remote access, so you can ask about your work from your phone. Add what you need.](assets/adoption-ladder.png)
+![Start small. Climb when you want to. Level 1, Organise: Claude or Codex in its desktop app, and the Garrick workspace and app, for one list of your work, a resume point for every piece of it, and walls around the zones you mark walled. Level 2, Feed it: mail, files and recorder transcripts in an inbox, so conversations and mail are filed when you ask. Level 3, Own the interface: a terminal, and cmux for parallel sessions, so you work in the tools you choose, on the same files. Level 4, Work from anywhere: your assistant's remote features, or Garrick's remote access, so you can ask about your work from your phone. Add what you need.](assets/adoption-ladder.png)
 
 1. **Organise:** [first steps](first-steps.md), then [your first day](first-session.md).
 2. **Feed it:** [ways in](extras/ways-in.md) for mail and files, and [a meeting recorder](extras/meeting-recorder.md).
-3. **Own the interface:** [terminal setup](terminal-setup.md), [Obsidian](extras/obsidian.md) and [cmux](extras/cmux.md).
+3. **Own the interface:** [terminal setup](terminal-setup.md) and [cmux](extras/cmux.md).
 4. **Work from anywhere:** [phone access](extras/phone-access.md) through your assistant's own app, or Garrick's [remote access](extras/remote-access.md).
 
 ## Choose how you work
@@ -37,7 +37,7 @@ Both routes use the same files, rules and skills. You can change routes later.
 | If you prefer… | Start here | What you need |
 |---|---|---|
 | A normal app window, with help setting up if wanted | [Desktop first steps](first-steps.md), or a [guided session](guided-session.md) | Claude's desktop app in its Code tab, or Codex in the ChatGPT desktop app. Terminal is used for installation; daily work happens in the app. |
-| A terminal and tools you choose yourself | [Terminal setup](terminal-setup.md) | Claude Code or Codex CLI. A provider's desktop app is optional. Add Obsidian for browsing or cmux for several sessions when useful. |
+| A terminal and tools you choose yourself | [Terminal setup](terminal-setup.md) | Claude Code or Codex CLI. A provider's desktop app is optional. Add cmux for several sessions when useful. |
 
 Already set up? [Your first day](first-session.md) takes one conversation through filing, a brief and a saved next action. Start with one project; add the rest as you need it.
 

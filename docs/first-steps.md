@@ -1,6 +1,6 @@
 # Desktop first steps
 
-Use Garrick in a normal app window. Choose **the Code tab of Claude's desktop app** or **Codex in the ChatGPT desktop app**. After installation, you ask the assistant to manage the files and run Garrick's tools. You do not need Obsidian, cmux or a mail connection.
+Use Garrick in a normal app window. Choose **the Code tab of Claude's desktop app** or **Codex in the ChatGPT desktop app**. After installation, you ask the assistant to manage the files and run Garrick's tools. You do not need cmux or a mail connection.
 
 Allow about 30 minutes to prepare the Mac, longer if downloads or account setup take time. Then follow [Your first day](first-session.md) to turn one conversation into a brief and a saved next action. A [guided session](guided-session.md) combines setup and that first piece of work in up to two hours.
 
@@ -136,7 +136,7 @@ A blank workspace will have nothing useful to say to “what's open” until you
 
 Type or use dictation first. In Claude, the microphone lets you dictate a prompt. In Codex, use **Start voice chat** if offered by your account and app. Voice chat and dictation are different: dictation enters text; a voice chat also lets you hear replies. [OpenAI's voice guide](https://learn.chatgpt.com/docs/features/voice) describes availability. Mac dictation is available under **System Settings > Keyboard > Dictation**.
 
-Once the workflow works at your desk, [phone access](extras/phone-access.md) can let you ask about your work while the laptop stays at home. [Extras](extras/index.md) also covers browsing in Obsidian and selected-mail intake. None is part of this initial setup.
+Once the workflow works at your desk, [phone access](extras/phone-access.md) can let you ask about your work while the laptop stays at home. [Extras](extras/index.md) also covers selected-mail intake. Neither is part of this initial setup.
 
 ## If something goes wrong
 

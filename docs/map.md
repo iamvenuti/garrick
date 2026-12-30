@@ -16,7 +16,7 @@ Read: [Overview](app/overview.md), [Todo](app/todo.md), [Context](app/context.md
 
 The Claude or Codex app, cmux or a terminal. Each runs the same thing underneath: the harness, which is your assistant's own program. The harness does the work and calls the model, which runs in the cloud.
 
-Read: [Claude Code and Codex](harnesses.md), [cmux](extras/cmux.md), [Obsidian](extras/obsidian.md), [a desktop toolkit](extras/toolkit.md).
+Read: [Claude Code and Codex](harnesses.md), [cmux](extras/cmux.md), [a desktop toolkit](extras/toolkit.md).
 
 ## Agent framework
 

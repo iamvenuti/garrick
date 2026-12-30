@@ -7,7 +7,7 @@ Read after `SKILL.md`: the dispatcher's *Resolving a name* and *Listening mode* 
 These are the rules in `System/rules.md` that this request carries out, word for word.
 
 - **Rewrite the Resume here block at the end of any session that produced a decision or a deliverable**, so that it describes now. Add a dated entry below it; keep the old entries.
-- **Open actions live in the zone's `Todo.md`.** A thread note says where the work stands; it is not a to-do list, and actions are not copied into it. An action that opens with its thread's link keeps pointing at a live thread: when a thread is renamed, its lines follow. Dates go last on the line, where Obsidian Tasks reads them.
+- **Open actions live in the zone's `Todo.md`.** A thread note says where the work stands; it is not a to-do list, and actions are not copied into it. An action that opens with its thread's link keeps pointing at a live thread: when a thread is renamed, its lines follow. Dates go last on the line, where every reader of the list looks for them.
 - **A deadline nobody gave says so.** The Deadline row reads "not given" where nobody has dated the work, and "none" only where somebody said there is none.
 - **If your assistant has a memory of its own**, keep one entry per live thread that says where its resume point is, and nothing else, with its `source:` and `created:`. No status: the note has it. A parked thread's entry is moved to `parked/` in the memory folder (*Park* in `lifecycle.md` does it). Delete the entry when the thread is finished.
 - **"I'm being interrupted"**, **"hold this"** and **"hold X"** run the wrap, as "wrap it" does.
@@ -223,7 +223,7 @@ focus, as under *No name given*). Then:
      they name this thread or only a party or person. Touch no line that names
      another thread. **Tick a line as it was written; the outcome goes in the
      dated entry, not on the line.** `[ ]` becomes `[x]` and
-     `✅ <YYYY-MM-DD>`, today, goes last, as Obsidian Tasks writes it, and
+     `✅ <YYYY-MM-DD>`, today, goes last, and
      nothing else on the line changes: "file the drafts" stays "file the
      drafts", and the issue numbers they were filed as go in step 7's entry.
      **Never add a line for work that is already done.** `Todo.md` holds what

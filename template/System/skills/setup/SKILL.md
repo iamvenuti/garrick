@@ -16,7 +16,7 @@ description: >
 # Setup
 
 Garrick was built on one person's Mac, and a new one is never the same: a
-different assistant, the app or the terminal, cmux or not, Obsidian or not.
+different assistant, the app or the terminal, cmux or not.
 This skill looks before it assumes. It finds what is installed, asks only what
 it cannot find, and writes the answer to `System/setup.md`, so the next
 session starts knowing how this user works instead of guessing.
@@ -46,7 +46,7 @@ question where the user allowed Garrick's own commands.
    already know which assistant you are, and whether you run in a desktop app
    or a terminal: don't ask that.
 2. **Say it back in one or two sentences**, and only what matters for
-   working here. Spoken: "You're in the Claude app, with Obsidian and cmux
+   working here. Spoken: "You're in the Claude app, with cmux
    installed, and git saves your history under your own name. Right?"
 3. **Ask one thing**, unless the user has already said it: "Will you mostly
    type, dictate, or talk and listen?" Listening means every reply comes in its
@@ -62,9 +62,8 @@ question where the user allowed Garrick's own commands.
 
    - **Assistant**: <assistant>, in <its desktop app | a terminal>.
    - **Replies**: <typed | spoken first, for listening>.
-   - **Installed**: <what the probe found that Garrick can use: cmux, Obsidian, gh, the other assistant>.
+   - **Installed**: <what the probe found that Garrick can use: cmux, gh, the other assistant>.
    - **Not installed**: <what Garrick would use but is absent>. Never suggest a step that needs one of these; name the extra that adds it if it would help.
-   - **Notes in Obsidian**: <yes, the workspace is a vault | no | not asked>.
    - **Told of a new Garrick**: <yes, once a day | no | not asked>.
    ```
    Commit it alone in the workspace's own repository, as two commands:
@@ -151,10 +150,6 @@ the last, go to *The extras offer* below.
   where Claude Code is installed, Garrick in Finder's right-click menu once
   the app is made, and Garrick's sidebar where cmux is installed. Add that
   the user can ask you to turn any of them off.
-- Only if Obsidian is installed: "Do you want to browse your notes in
-  Obsidian?" A yes means the workspace folder is opened as a vault: say
-  how (Obsidian, *Open folder as vault*, the workspace folder), never do
-  it for them.
 - Only if there is more than one assistant or app: "Which one will you
   use day to day?"
 - Only if the assistant is Claude Code or Codex: "Do you want me to stop
@@ -259,11 +254,21 @@ workspace's root and for each zone and wiki. With none, say before you offer
 it that the job then commits on this Mac only, and that a copy elsewhere needs
 a private remote, which the user makes.
 
+## "I've installed <a tool>"
+
+Run the probe again and rewrite `System/setup.md` as step 4 of *Set up
+Garrick* says, keeping every line of the user's own, then say what changed.
+Offer only what the tool adds: for cmux, its row in *The extras offer*; for
+another assistant, the question about which one they use day to day. An app
+that only reads or edits notes needs nothing set up: say that the notes are
+Markdown files it can open, that it does not apply the walls, and that
+Settings › Opening work opens a note in the app macOS has for `.md` files.
+
 ## "Set up notifications"
 
 Ask the notification question of *What else can Garrick do*, alone, and
 act on the answer as it says. Then say where the rest is chosen: the status
-page's Settings › Notifications, in the Mac app or Obsidian. Without the
+page's Settings › Notifications, in the Mac app. Without the
 status page, notices go to this Mac, and never to a phone, until
 `notifications` in `System/garrick-settings.json` says otherwise; the status page's docs say
 how it reads.

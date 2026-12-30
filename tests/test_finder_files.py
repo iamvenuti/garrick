@@ -163,7 +163,7 @@ class TestTheAppsRoute(unittest.TestCase):
                                       "openerInstalled(link.app)", "guard let now = GarrickLink.openable(", "filesRefused(link.files, in: now.path)",
                                       "launchFiles(link.app, now, link.files)")]
         self.assertEqual(sorted(order), order)
-        self.assertIn("let why = filesRefused(link.files, in: now.path) { return toast(why) }\n\t\tguard link.files.isEmpty else { return launchFiles(", h)
+        self.assertIn("let why = filesRefused(link.files, in: now.path) { return filesLeft(why, now.path) }\n\t\tguard link.files.isEmpty else { return launchFiles(", h)
         self.assertEqual(1, swift.count("launchFiles(link.app"))
 
     def test_the_desk_is_sent_the_paths_and_never_the_words(self):

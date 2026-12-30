@@ -15,13 +15,17 @@ let cmuxSteps = "guide-extras-cmux--the-socket-password"         // docs/extras/
 final class NoticeModel: ObservableObject {
 	@Published var code = ""                             // the row of FAILURES it says; "" while there is none
 	@Published var behind = ""                           // the app is older than its code (#933, AppBehind.swift); "" while it is not
-	var sentence: String { cmuxSays[code] ?? behind }
-	var height: CGFloat { sentence.isEmpty ? 0 : code.isEmpty ? noticeTall : noticeHeight }    // the behind line holds a command: it wraps, never cut
+	@Published var files = ""                            // why a file chosen in Finder did not go with its work (#1055, AppOpen.swift); "" while none is left out
+	var filesOf = ""                                     // the project or thread it speaks of
+	var sentence: String { cmuxSays[code] ?? (files.isEmpty ? behind : files) }
+	var height: CGFloat { sentence.isEmpty ? 0 : code.isEmpty && files.isEmpty ? noticeTall : noticeHeight }    // the behind line holds a command: it wraps, never cut
 	var changed: () -> Void = {}
 	var how: () -> Void = {}
 	func show(_ code: String) { guard cmuxSays[code] != nil else { return }; self.code = code; changed() }
 	func older(_ line: String) { behind = line; changed() }
-	func close() { if code.isEmpty { behind = "" } else { code = "" }; changed() }
+	func left(_ line: String, of folder: String) { files = line; filesOf = folder; changed() }
+	func passed(_ folder: String) { if !files.isEmpty && filesOf == folder { files = ""; changed() } }          // the same work opened: the line has had its use
+	func close() { if !code.isEmpty { code = "" } else if !files.isEmpty { files = "" } else { behind = "" }; changed() }
 }
 let noticeModel = NoticeModel()
 

@@ -8,6 +8,7 @@ import json
 import os
 import plistlib
 import shutil
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -37,11 +38,27 @@ def said(d):
     return d.ask("shared")["feedback"]
 
 
+def stays(d, sentence):
+    """The sentence is in the line under the head, drawn, until it is closed: a toast is drawn in Explore alone."""
+    N.tabs_on(d)
+    d.wait(lambda: d.ask("notice")["shown"], 10, "the line under the head")
+    got = d.ask("notice")
+    assert got["sentence"] == sentence and got["height"] > 0, got
+
+
 def draw(d, name):
+    """The window with the sentence on screen, at the window's least width and at 1280, light and dark, only where a run asks for pictures."""
     to = os.environ.get("GARRICK_F1_SHOTS")
-    if to:
-        Path(to).mkdir(parents=True, exist_ok=True)
-        d.ask("snapshot", path=str(Path(to) / (name + ".png")))
+    if not to:
+        return
+    Path(to).mkdir(parents=True, exist_ok=True)
+    N.tabs_on(d)
+    d.ask("todoact", do="tab", tab="overview")
+    for width in (A.WIDTH_LEAST, 1280):
+        for dark in (False, True):
+            d.ask("size", width=width, height=900, dark=dark)
+            time.sleep(1)
+            assert d.ask("snapshot", path=str(Path(to) / ("%s-%d-%s.png" % (name, width, "dark" if dark else "light")))).get("ok"), "no picture of the window"
 
 
 def work(d, fx):
@@ -74,6 +91,7 @@ def case_a_link_with_files_is_read_and_one_bad_file_refuses_it(d, fx, base):
         got = ask([good], say=True)
         assert got["why"].startswith("Garrick cannot pass on that file: ") and got["why"].endswith("Nothing was opened."), got
         assert said(d)["sentence"] == got["why"], said(d)
+        stays(d, got["why"])
         draw(d, "a-bad-file")
         got = ask(["Sources/Finder case/Second.pdf", good])
         assert got["why"].startswith("Garrick cannot pass on one of those files: "), got
@@ -93,7 +111,10 @@ def case_a_tab_that_did_not_take_the_file_says_why(d, fx, base):
                   said={"ok": False, "say": "Pricing is mid-turn; brought it forward and sent nothing", "plain": {"code": "files", "say": band, "next": "", "band": band}})
             f = said(d)
             assert f["sentence"] == band and f["ok"] is False and "mid-turn" in f["detail"], f
+            stays(d, band)
             draw(d, "not-passed-on-%d" % n)
+        d.ask("noticeact", do="close")
+        assert d.ask("notice")["sentence"] != band, "the cross left the line there"
     finally:
         shutil.rmtree(mine, ignore_errors=True)
 
@@ -115,6 +136,7 @@ def case_an_older_action_script_opens_the_folder_and_says_the_file_was_left_out(
         d.wait(lambda: "older than the app" in said(d)["sentence"], 30, "the folder to open without the file (now %s)" % said(d))
         assert said(d)["sentence"] == ("Opened Pricing: a new tab in Work. The file was not passed on: this workspace's Garrick is older than the app. "
                                        "Update it, then choose again."), said(d)
+        stays(d, said(d)["sentence"])
         draw(d, "older-script")
         d.ask("act", request={"verb": "open", "folder": str(folder)})
         d.wait(lambda: said(d)["sentence"] == "Opened Pricing: a new tab in Work", 30, "a plain open to say nothing of files (now %s)" % said(d))

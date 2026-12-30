@@ -311,7 +311,7 @@ extension StatusApp {
 			let why = link.flatMap { filesRefused($0.files, in: $0.folder) }
 			let words = at.map { GarrickLink.words(for: $0, files: link?.files ?? []) } ?? ""
 			let line = opened("Claude", at?.lastPathComponent ?? "", words)
-			if command["say"] as? Bool == true, link != nil { toast(why ?? line, alsoNotify: false) }
+			if command["say"] as? Bool == true, let link { if let why { filesLeft(why, link.folder) } else { toast(line, alsoNotify: false) } }
 			driveSay(["id": id, "read": link != nil, "folder": at?.path ?? "", "files": link?.files ?? [], "why": why ?? "", "words": words, "line": line])
 		case "reply":
 			// A reply delivered as the action script would deliver it: twice, or late, for the cases that need that.

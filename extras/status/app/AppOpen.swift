@@ -160,16 +160,25 @@ extension StatusApp {
 		return nil
 	}
 
+	// Says why files did not go with their work, where it is seen: the link brought this app to the front, so no notification comes, and
+	// only Explore draws a toast. The line under the head (AppNotice.swift) stays until it is closed or the same work opens.
+	func filesLeft(_ why: String, _ folder: String) {
+		noticeModel.left(why, of: folder)
+		toast(why)
+	}
+
 	// Opens a project or a thread with the files chosen in Finder, which filesRefused() let through. As launch() does, on
 	// words that name them (GarrickLink.words). The cmux desk is sent the files' paths, never the words: page_action.py checks
 	// them again and writes the same words itself.
 	func launchFiles(_ app: String, _ folder: URL, _ files: [String]) {
 		guard app == "cmux" && deskReady() else {
+			noticeModel.passed(folder.path)
 			launch(app, folder.path, phrase: GarrickLink.words(for: folder, files: files))
 			return
 		}
 		menuActed = true
 		guard inWorkspace(folder.path) != nil else { return }
+		noticeModel.passed(folder.path)
 		act(["verb": "open", "folder": folder.path, "prompt": GarrickLink.phrase(for: folder), "files": files])
 	}
 
@@ -179,14 +188,20 @@ extension StatusApp {
 		guard request["verb"] as? String == "open" else { return said }
 		let key = request["folder"] as? String ?? ""
 		if let files = request["files"] as? [String] {
-			guard said["ok"] as? Bool == false, said["say"] as? String == "open takes no files field" else { return said }
+			guard said["ok"] as? Bool == false else { return said }
+			guard said["say"] as? String == "open takes no files field" else {
+				// cmux that does not let Garrick in has its own line there, with its steps.
+				if cmuxSays[(said["plain"] as? [String: Any])?["code"] as? String ?? ""] == nil { noticeModel.left(bandLine(said).sentence, of: key) }
+				return said
+			}
 			filesLeftOut[key] = files.count
 			act(request.filter { $0.key != "files" })
 			return nil
 		}
 		guard let n = filesLeftOut.removeValue(forKey: key), said["ok"] as? Bool == true, let say = said["say"] as? String else { return said }
-		return said.merging(["say": say + (n == 1 ? ". The file was" : ". The files were")
-			+ " not passed on: this workspace's Garrick is older than the app. Update it, then choose again."]) { _, new in new }
+		let line = say + (n == 1 ? ". The file was" : ". The files were") + " not passed on: this workspace's Garrick is older than the app. Update it, then choose again."
+		noticeModel.left(line, of: key)
+		return said.merging(["say": line]) { _, new in new }
 	}
 
 	// Sends the link to a Claude whose window is up, and says what happened.

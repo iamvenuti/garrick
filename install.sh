@@ -206,7 +206,7 @@ garrick_install() {
   [ "${answer%% *}" = "$sha256" ] ||
     stop 'The download is not the file this command expects, so it was removed and Garrick is not installed.' \
          'Run the same command again. If it says this twice, do not go on: tell us at' '  https://github.com/iamvenuti/garrick/issues'
-  /usr/bin/unzip -q "$temporary/garrick.zip" -d "$temporary" ||
+  /usr/bin/unzip -q "$temporary/garrick.zip" -d "$temporary" </dev/null ||
     stop 'The download could not be unpacked: look at the free space on this Mac. Garrick is not installed.'
 
   step=install

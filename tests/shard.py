@@ -364,6 +364,13 @@ for _key in ("template/System/tools/notifications.py", "template/System/tools/re
 for _key in ("update.py", "tests/test_update_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
 
+# finder-01140 (#1055): the Finder menu on files, its rules and words in Python and in Swift, and each row of the cmux table with a file.
+for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/GarrickFinder.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppOpen.swift",
+             "extras/status/page_action.py", "extras/cmux/desk.py", "template/System/tools/operations.py", "tests/test_cmux.py", "tests/test_finder_files.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files"]
+for _key in ("extras/status/app/GarrickShared.swift", "extras/status/page_action.py", "tests/test_finder_files.py", "tests/test_finder_files_swift.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files_swift"]
+
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",
@@ -380,6 +387,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_finder_files_swift",      # finder-01140 (#1055): GarrickShared.swift compiled alone
     "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",

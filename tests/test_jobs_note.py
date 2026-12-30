@@ -128,6 +128,43 @@ class NotNow(unittest.TestCase):
         self.assertTrue(self.ask()["ok"])
         self.assertEqual(dict(before, **{"jobs-note": "hidden"}), self.settings())
 
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.ws), *args], capture_output=True, text=True, env=self.env, check=True).stdout
+
+    def mine(self):
+        """A change of the person's own that is staged and one that is not, neither of them the settings file."""
+        (self.ws / "staged.md").write_text("mine\n", encoding="utf-8")
+        self.git("add", "staged.md")
+        with (self.ws / "AGENTS.local.md").open("a", encoding="utf-8") as f:
+            f.write("mine\n")
+        return self.git("status", "--porcelain")
+
+    def test_it_commits_the_settings_file_alone_and_leaves_the_index_as_it_was(self):
+        before, head = self.mine(), self.git("rev-parse", "HEAD")
+        self.assertTrue(self.ask()["ok"])
+        self.assertEqual(before, self.git("status", "--porcelain"))
+        self.assertEqual(head, self.git("rev-parse", "HEAD~1"))
+        self.assertEqual("System/garrick-settings.json\n", self.git("show", "--name-only", "--format=", "HEAD"))
+
+    def test_a_settings_file_with_a_change_of_yours_is_left_uncommitted(self):
+        path = self.ws / "System" / "garrick-settings.json"
+        path.write_text(json.dumps(dict(self.settings(), mine=1)), encoding="utf-8")
+        head = self.git("rev-parse", "HEAD")
+        self.assertTrue(self.ask()["ok"])
+        self.assertEqual(head, self.git("rev-parse", "HEAD"))
+        self.assertEqual("hidden", self.settings()["jobs-note"])
+
+    def test_a_commit_a_hook_refuses_keeps_the_choice_and_says_nothing_of_it(self):
+        hook = self.ws / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual({"ok": True, "say": "Hidden."}, {k: v for k, v in self.ask().items() if k in ("ok", "say")})
+        self.assertEqual(head, self.git("rev-parse", "HEAD"))
+        self.assertEqual("", self.git("diff", "--cached", "--name-only"))
+        self.assertEqual("hidden", self.settings()["jobs-note"])
+
     def test_only_the_apps_bridge_may_send_it(self):
         before = self.settings()
         self.assertFalse(self.ask(via="session")["ok"])

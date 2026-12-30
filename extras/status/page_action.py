@@ -7348,17 +7348,24 @@ def count_card(ws: Path, req) -> dict:
 
 def hide_jobs_note(ws: Path) -> dict:
     """`jobs-note-hide` (#1057): *Not now* beside the Scheduled jobs card's text on a missing backup or nightly job, kept as "jobs-note": "hidden"
-    in System/garrick-settings.json, so it stays after an update. Every other key stays. It commits nothing."""
+    in System/garrick-settings.json, so it stays after an update. Every other key stays. That one file is then committed, so the workspace is not
+    left with a change nobody commits; one that already held an uncommitted change is left for the person, and a commit that does not go
+    through leaves the line hidden all the same."""
     lib = prefs().lib(ws)
     if lib is None or not settings_file_reads(ws):
         raise Refused("that could not be kept: System/garrick-settings.json does not read")
     try:
+        rel = "System/garrick-settings.json"
+        code, held = git(ws, "status", "--porcelain", "--", rel)        # before anything is written
+        clean = code == 0 and not held.strip()
         lib.migrate_shared_settings(ws)
         saved = lib.read_settings(ws)
         saved["jobs-note"] = "hidden"
         lib._write_settings(Path(ws), saved)
     except OSError:
         raise Refused("that could not be kept")
+    if clean and committing(ws, rel, "Hide the Scheduled jobs note")[0] != 0:
+        unstage_after_lock(ws, LITERAL + rel)
     return {"say": "Hidden."}
 
 

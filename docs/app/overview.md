@@ -196,7 +196,7 @@ The buttons that change something tick, date, add, park and wake, make, rename a
 
 - **Needs** python3: runs the helper the app reads and the actions it takes.
 - **Needs** Apple's command line tools: make-app.sh builds the app with Swift.
-- **Setup:** About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app.
+- **Setup:** About two minutes: an install in Terminal builds the app; where it made none, setup or your assistant builds it.
 - **Cost:** Nothing. A question in the Ask box runs your assistant, which counts against its plan.
 - **Leaves this Mac:** to the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it.
 - **The check looks for:** the app is built in ~/Applications.

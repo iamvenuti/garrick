@@ -3081,10 +3081,17 @@ def clear_asides(kept, keep):
     return said
 
 
-def refresh_kept(kept):
+def refresh_kept(kept, if_unchanged=False):
     """Move the kept copy aside and put a copy of this Garrick in its place, so every path that names it stays right. A copy
     that cannot be made puts the old one back. The copy just moved aside is kept; older ones an earlier refresh left go only when
-    clear_asides() has shown that they hold nothing of the person's (L4, #907)."""
+    clear_asides() has shown that they hold nothing of the person's (L4, #907). With `if_unchanged`, which the app's own step asks for
+    (#1056), a copy that is not, whole, the release it names is left where it is, and so is one this cannot tell of: it is looked at
+    here, just before it would be moved."""
+    if if_unchanged:
+        try:
+            aside_unchanged(kept, kept, release_trees())
+        except AsideKept as why:
+            return said_with("The Garrick kept at %s was left as it is: %s." % (kept, why), NEED_KEPT)
     aside = kept_aside(kept)
     try:
         os.rename(str(kept), str(aside))
@@ -3242,12 +3249,12 @@ def outside_part_step(root, what, path, shown):
     return said_with(line, NEED_BAND if what == "the Garrick band" else NEED_HOOKS_OWN), None
 
 
-def band_steps(root):
+def band_steps(root, if_unchanged=False):
     """The band's own steps of an update and no other: what Settings › About's Update the band runs (--band, #898). The places come from the
     assistant's settings and the kept copy, never from the caller."""
     steps = [outside_part_step(root, what, path, shown) for what, path, shown in outside_found(root)
              if what == "the Garrick band" and not kept_band(root, path)]
-    return steps + outside_steps(root, sidebar=False)
+    return steps + outside_steps(root, sidebar=False, if_unchanged=if_unchanged)
 
 
 def hooks_only(root, apply):
@@ -3279,13 +3286,14 @@ def same_release(root, what):
             what, mine or "an unknown release", theirs or "an unknown release"))
 
 
-def band_only(root, apply):
+def band_only(root, apply, if_unchanged=False):
     """{"then": [what each step said, or would do], "applied"}. Only from the release the workspace runs: another one's band would not match it."""
     same_release(root, "The band comes")
-    return {"applied": bool(apply), "then": run_steps(band_steps(root)) if apply else [what for what, _ in band_steps(root)]}
+    steps = band_steps(root, if_unchanged)
+    return {"applied": bool(apply), "then": run_steps(steps) if apply else [what for what, _ in steps]}
 
 
-def outside_steps(root, sidebar=True):
+def outside_steps(root, sidebar=True, if_unchanged=False):
     """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
     is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
     never turns on what it cannot read). A part with no marker is turned on once, and the step says how to turn it off."""
@@ -3306,7 +3314,7 @@ def outside_steps(root, sidebar=True):
     if stale:
         steps.append((said_with("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
                                 "copy this Garrick in its place, and remove any older copy an earlier update put there that is still as "
-                                "Garrick shipped it" % stale, top=stale), lambda kept=stale: refresh_kept(kept)))
+                                "Garrick shipped it" % stale, top=stale), lambda kept=stale: refresh_kept(kept, if_unchanged)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers
@@ -5266,6 +5274,8 @@ def main(argv=None):
                          "(needs --apply)")
     ap.add_argument("--band", action="store_true",
                     help="only the Garrick band's own steps: bring the copy your assistant loads to this release, and nothing else (needs --apply)")
+    ap.add_argument("--if-unchanged", action="store_true",
+                    help="with --band, replace the kept copy only when it is still the release it names, file for file (the app's own step)")
     ap.add_argument("--hooks", action="store_true",
                     help="only the guard hooks kept outside the workspace: copy this Garrick's over them, and nothing else (needs --apply)")
     ap.add_argument("--details", action="store_true",
@@ -5304,8 +5314,10 @@ def main(argv=None):
             got = hooks_only(root, args.apply)
             print(json.dumps(got, indent=2) if args.json else "\n".join(got["then"]) or "The guard hooks are up to date.")
             return 0
+        if args.if_unchanged and not args.band:
+            ap.error("--if-unchanged goes with --band")
         if args.band:
-            got = band_only(root, args.apply)
+            got = band_only(root, args.apply, args.if_unchanged)
             print(json.dumps(got, indent=2) if args.json else "\n".join(got["then"]) or "The Garrick band is up to date.")
             return 0
         p = plan(root)

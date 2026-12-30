@@ -289,7 +289,7 @@ def ahead_of_release(root: Path) -> bool:
 
 def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_json: bool = False,
            split: bool = False, yes: bool = False, clean: tuple = (), refresh_hooks: bool = False, band: bool = False,
-           hooks: bool = False, details: bool = False) -> int:
+           hooks: bool = False, details: bool = False, if_unchanged: bool = False) -> int:
     """Download the release `tag`, the newest when empty, and run its update
     on this workspace, or with `split` its split of the instruction files.
     Returns the update's exit code. Never a release older than the workspace
@@ -330,6 +330,7 @@ def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_js
         cmd += [a for c in clean for a in ("--clean", c)]
         cmd += ["--refresh-hooks"] if refresh_hooks else []
         cmd += ["--band"] if band else []
+        cmd += ["--if-unchanged"] if if_unchanged else []          # a release that does not know it stops, and replaces nothing
         cmd += ["--hooks"] if hooks else []
         cmd += ["--details"] if details else []
         return subprocess.run(cmd, cwd=str(tmp)).returncode
@@ -377,6 +378,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     up.add_argument("--json", action="store_true", help="the update's report as JSON")
     up.add_argument("--band", action="store_true",
                     help="only the Garrick band's own steps: bring the copy your assistant loads to this release (needs --apply)")
+    up.add_argument("--if-unchanged", action="store_true",
+                    help="with --band, replace the kept copy only when it is still the release it names, file for file")
     up.add_argument("--hooks", action="store_true",
                     help="only the guard hooks kept outside the workspace: copy the release's over them (needs --apply)")
     up.add_argument("--details", action="store_true",
@@ -412,7 +415,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         try:
             return update(root, args.tag, args.apply, args.only, args.json, args.split, args.yes, tuple(args.clean),
-                          args.refresh_hooks, args.band, args.hooks, args.details)
+                          args.refresh_hooks, args.band, args.hooks, args.details,
+                          args.if_unchanged)
         except ReleaseError as exc:
             print(exc, file=sys.stderr)
             return 1

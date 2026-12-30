@@ -2195,11 +2195,12 @@ def band_claim(ws: Path, release: str) -> bool:
     return True
 
 
-def band_update(ws: Path, auto: bool = False) -> dict:
+def band_update(ws: Path, auto: bool = False, if_unchanged: bool = False) -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
     runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
     once the steps are done (band_state()), never from their words; `detail` keeps the folders and the reason a step left a copy alone,
-    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, and it runs once a release."""
+    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, it runs once a release, a band
+    changed by hand stays (`if_unchanged`, which update.py holds to just before it would replace), and `say` is empty unless the band is new."""
     if auto:
         why = band_auto_wait(ws)
         if not why:
@@ -2210,7 +2211,8 @@ def band_update(ws: Path, auto: bool = False) -> dict:
                 why = "it was tried for Garrick %s on this computer already" % release
         if why:
             return {"say": "", "detail": why}
-        return dict(band_update(ws), auto=True)
+        got = band_update(ws, if_unchanged=True)
+        return dict(got, say=got["say"] if got["say"] == BAND_CURRENT else "", auto=True)
     try:
         running = str(release_state(ws).get("running") or "")
     except Refused as e:
@@ -2219,7 +2221,8 @@ def band_update(ws: Path, auto: bool = False) -> dict:
         raise fails("band-update", "this workspace does not record which Garrick it runs, so the band was not updated")
     said, last = None, "release.py gave no report"
     try:
-        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", *(["--if-unchanged"] if if_unchanged else []),
+                        "--json", timeout=RELEASE_UPDATE_TIMEOUT)
         said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
         why = (r.stderr or r.stdout).strip().splitlines()
         last = why[-1].rstrip(".") if why else last

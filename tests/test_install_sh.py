@@ -516,7 +516,7 @@ class TestTheSameWorkspace(Mac):
     this commit's, made as a release makes it, and the script is the one tools/release_script.py makes for it."""
 
     # What holds the time of its own run, and so differs between any two installs: only its presence is compared.
-    TIMED = re.compile(r"^System/generated/|/?\.git/(index|logs/.*|objects/.*|refs/heads/.*|COMMIT_EDITMSG)$")
+    TIMED = re.compile(r"^System/generated/|/?\.git/(index|logs/.*|objects/.*|refs/heads/.*|info/refs|COMMIT_EDITMSG)$")
 
     def answers(self, run):
         run.until("What is your name?").type("Robin Hale\n").until("without asking each time?").type("\n")

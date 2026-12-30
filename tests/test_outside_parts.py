@@ -1199,7 +1199,7 @@ class TestNothingPointsBackAtTheDownload(Cmux):
     workspace = False
 
     def test_no_file_no_link_and_no_name_holds_the_temporary_folder(self):
-        word = "garrick-install.zq7Findme"
+        word = "garrick-install." + "%012x" % int.from_bytes(os.urandom(6), "big")        # never this file's own text, which the kept copy holds
         source = self.tmp / word / "garrick"
         names = subprocess.run(["git", "ls-files", "-z"], cwd=str(REPO), capture_output=True, check=True).stdout.decode().split("\0")
         for name in filter(None, names):

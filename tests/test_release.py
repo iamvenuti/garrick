@@ -645,7 +645,7 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
         band = text[text.index("def band_update("):text.index("def hooks_refresh(")]
         self.assertEqual(1, band.count('release_run(ws, "update"'))         # the band's own run: only ever with --band, and from one caller
         self.assertIn('"--tag", "v" + running, "--band", "--apply"', band)
-        self.assertEqual(1, len(re.findall(r"return band_update\(ws\)", text)))
+        self.assertEqual(1, len(re.findall(r"return band_update\(ws, req\.get\(\"auto\"\) is True\)", text)))
         hooks = text[text.index("def hooks_refresh("):text.index("def band_detail(")]
         self.assertIn('release_run(ws, "update", "--tag", "v" + running, "--hooks", "--apply"', hooks)      # and the hooks' own: only ever with --hooks
         self.assertEqual(1, len(re.findall(r"return hooks_refresh\(ws\)", text)))

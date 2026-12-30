@@ -161,6 +161,8 @@ TOUCH_MAP = {
     "docs/decisions/": ["test_concept_gate"],
     "extras/hooks/read_guard.py": ["test_read_guard", "test_connector_guard", "test_decisions", "test_zone_guard", "test_settings_actions", "test_settings_ui"],
     "tests/read_guard_case.py": ["test_read_guard", "test_connector_guard", "test_decisions"],
+    "tests/test_band_app.py": ["test_band_app"],
+    "tests/test_jobs_note.py": ["test_jobs_note"],
 }
 # nurture-0780 (#661): a held history move retries instead of asking.
 for _key in ("template/System/tools/history.py", "extras/status/finding_queue.py", "template/System/tools/nurture.py",
@@ -189,6 +191,10 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+for _key in ("extras/status/page_action.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_band_app"]
+for _key in ("extras/status/page_action.py", "template/System/tools/view_status.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_jobs_note"]
 TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_live"]
@@ -391,6 +397,7 @@ MACOS_ONLY = {
 # A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
 # test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
 RUNS_ON_LINUX = {
+    "test_band_app",                  # sandbox-exec is asked for on a Mac only: the same tests run without it
     "test_install_app",
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",

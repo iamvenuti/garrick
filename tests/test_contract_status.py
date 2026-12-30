@@ -239,7 +239,8 @@ class TestTheDocument(Seeded):
 
     def test_a_part_that_cannot_be_read_is_empty_never_made_up(self):
         empty = view.status_reader().document(self.base / "nowhere", self.base / "no-jobs", NOW, self.base / "no-agents")
-        self.assertEqual({"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []}, empty["jobs"])
+        self.assertEqual({"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []},
+                         {k: v for k, v in empty["jobs"].items() if k not in ("note", "offer", "empty")})     # beside the rows, the text on a missing job (#1057)
         self.assertEqual([], empty["repos"] + empty["wikis"])
         self.assertIsNone(empty["calls"])
         self.assertIsNone(empty["check"])

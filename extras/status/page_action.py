@@ -344,6 +344,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import hashlib
 import html
 import importlib.util
 import inspect
@@ -385,6 +386,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "connected-service", "channel-answers",
          "count-card",
          "first-steps",
+         "jobs-note-hide",
          "remote",
          "wrap", "session-url", "look-now",
          "note-copy", "note-edit", "copy-look", "copy-replace", "copy-discard", "copy-undo")
@@ -629,6 +631,8 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     req = req if isinstance(req, dict) else {}
     if ok and req.get("verb") == "remote" and req.get("action") == "approvals":
         return                              # the Ask window asks what waits, again and again (#1018): it changes nothing
+    if ok and req.get("verb") == "band-update" and req.get("auto") is True and not say:
+        return                              # the app looked at launch or Refresh and ran nothing (#1056)
     parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
         if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
@@ -2124,11 +2128,88 @@ def commit_held(ws: Path, held: list, version: str, *, wall: Optional[str]) -> l
 BAND_CURRENT = "The Garrick band is up to date. New Claude Code sessions show it."
 
 
-def band_update(ws: Path) -> dict:
+def band_auto_wait(ws: Path) -> str:
+    """Why the app, at launch or Refresh, does not run Update the band by itself (#1056); "" when it may. It may only where the band
+    is older than the workspace, the workspace's files are what the last update recorded (a sync that has not finished waits), and
+    another computer ran that update. Anything it cannot tell is a wait. Reads only."""
+    try:
+        stamp = json.loads(ws.joinpath("System", "garrick-version.json").read_text(encoding="utf-8"))
+        ran = stamp.get("updated_by") if isinstance(stamp, dict) else None
+    except (OSError, ValueError):
+        return "the version stamp does not read"
+    machine = machine_tool(ws)
+    if machine is None or not isinstance(ran, str) or not ran:
+        return "no record says which computer ran the last update"
+    mine = machine.computer_id()
+    if mine is None:
+        return "this computer's own id does not read"
+    if mine == ran:
+        return "this computer ran the last update"
+    try:
+        settings = json.loads(ws.joinpath("System", "garrick-settings.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except (OSError, ValueError):
+        return "System/garrick-settings.json does not read"
+    if not isinstance(settings, dict) or settings.get("band", True) is not True:
+        return "the band is switched off"
+    try:
+        if not prefs().lib(ws).stale_bands(ws):
+            return "the band is not older than the workspace"
+        hashing = import_file("garrick_app_hash", ws / "System" / "tools" / "app_hash.py")
+        disk = hashing.source_hash(ws.joinpath(*hashing.APP_FOLDER))
+        if not disk or disk != hashing.recorded_hash(ws):
+            return "the workspace's files are not all what the last update recorded"
+    except Exception:
+        return "the workspace does not say whether it is up to date"
+    return ""
+
+
+def import_file(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def machine_tool(ws: Path):
+    """System/tools/machine.py of this workspace, or None; one without computer_id() knows no computer."""
+    try:
+        module = import_file("garrick_machine_id", ws / "System" / "tools" / "machine.py")
+    except Exception:
+        return None
+    return module if callable(getattr(module, "computer_id", None)) else None
+
+
+def band_claim(ws: Path, release: str) -> bool:
+    """Once for each release of this workspace (#1056): a file of this computer's own, outside the workspace so that no sync carries
+    it, made before the step runs. Two launches at once make it once. One that cannot be made means the step does not run."""
+    folder = machine_tool(ws).folder() / "band-tried"
+    name = "%s-%s" % (hashlib.sha256(str(ws.resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:16], release)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(str(folder / name), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except OSError:
+        return False
+    return True
+
+
+def band_update(ws: Path, auto: bool = False) -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
     runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
     once the steps are done (band_state()), never from their words; `detail` keeps the folders and the reason a step left a copy alone,
-    for the "?" of the row."""
+    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, and it runs once a release."""
+    if auto:
+        why = band_auto_wait(ws)
+        if not why:
+            release = str(prefs().lib(ws).workspace_release(ws) or "")
+            if not re.fullmatch(r"\d+\.\d+\.\d+", release):
+                why = "this workspace does not record which Garrick it runs"
+            elif not band_claim(ws, release):
+                why = "it was tried for Garrick %s on this computer already" % release
+        if why:
+            return {"say": "", "detail": why}
+        return dict(band_update(ws), auto=True)
     try:
         running = str(release_state(ws).get("running") or "")
     except Refused as e:
@@ -7158,6 +7239,22 @@ def count_card(ws: Path, req) -> dict:
     return {"say": "Counted." if did == "counted" else "Counting is off."}
 
 
+def hide_jobs_note(ws: Path) -> dict:
+    """`jobs-note-hide` (#1057): *Not now* beside the Scheduled jobs card's text on a missing backup or nightly job, kept as "jobs-note": "hidden"
+    in System/garrick-settings.json, so it stays after an update. Every other key stays. It commits nothing."""
+    lib = prefs().lib(ws)
+    if lib is None or not settings_file_reads(ws):
+        raise Refused("that could not be kept: System/garrick-settings.json does not read")
+    try:
+        lib.migrate_shared_settings(ws)
+        saved = lib.read_settings(ws)
+        saved["jobs-note"] = "hidden"
+        lib._write_settings(Path(ws), saved)
+    except OSError:
+        raise Refused("that could not be kept")
+    return {"say": "Hidden."}
+
+
 FIRST_STEPS_FILE = ("System", "generated", "first-steps.json")      # view.py's STEPS_FILE
 FIRST_STEPS = ("resumed", "closed", "back")      # back: Settings' "Show it again" takes `closed` away
 
@@ -7223,7 +7320,7 @@ def act(ws: Path, req, today=None, now=None):
     if req["verb"] == "release-update":
         return release_update(ws, req.get("held"))
     if req["verb"] == "band-update":
-        return band_update(ws)
+        return band_update(ws, req.get("auto") is True)
     if req["verb"] == "hooks-refresh":
         return hooks_refresh(ws)
     if req["verb"] == "note-read":
@@ -7270,6 +7367,8 @@ def act(ws: Path, req, today=None, now=None):
         return count_card(ws, req)
     if req["verb"] == "first-steps":
         return first_steps(ws, req)
+    if req["verb"] == "jobs-note-hide":
+        return hide_jobs_note(ws)
     if req["verb"] == "inbox-run":
         return inbox_run_start(ws)
     if req["verb"] == "intake-answer":
@@ -7327,6 +7426,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
          "connected-service", "channel-answers",
              "count-card",
              "first-steps",
+             "jobs-note-hide",
              "session-url",
              "band-update", "hooks-refresh",
              "remote", "look-now",

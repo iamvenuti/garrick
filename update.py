@@ -1645,6 +1645,14 @@ def check_errors(root, paths):
             if f.get("severity") == "error" and f.get("path") in touched]
 
 
+def this_computer():
+    """This computer's random id (machine.computer_id), made on its first update; "" where an update may write nothing outside the
+    workspace, or none can be made. Never an older stamp's: an update that cannot say which computer ran it says nothing."""
+    install.lib()                       # puts System/tools on the path, where machine.py is
+    import machine
+    return machine.computer_id(create=os.environ.get(install.NO_OUTSIDE) != "1") or ""
+
+
 def stamp(root, p, done, today=None):
     """Record the newer Garrick in System/garrick-version.json and commit it.
     The list of files keeps, for each, the fingerprint of what Garrick last
@@ -1690,6 +1698,9 @@ def stamp(root, p, done, today=None):
     new["updates"] = history
     if app:
         new["app_hash"] = app
+    ran = this_computer()
+    if ran:
+        new["updated_by"] = ran         # which computer ran it: the app on another one brings its own band up to date (#1056)
     if isinstance(old.get("offers"), dict):
         new["offers"] = old["offers"]       # what an update offered once, and the answer: never asked again
     if left:

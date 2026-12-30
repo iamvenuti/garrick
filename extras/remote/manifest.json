@@ -499,6 +499,13 @@
    "reason": "Records what the App's Start here card did. It has no meaning for a remote assistant."
   },
   {
+   "name": "jobs-note-hide",
+   "kind": "verb",
+   "disposition": "internal",
+   "release": "none",
+   "reason": "Hides a line on the app's own Status tab (#1057)."
+  },
+  {
    "name": "look-now",
    "kind": "verb",
    "disposition": "internal",

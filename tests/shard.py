@@ -162,6 +162,7 @@ TOUCH_MAP = {
     "extras/hooks/read_guard.py": ["test_read_guard", "test_connector_guard", "test_decisions", "test_zone_guard", "test_settings_actions", "test_settings_ui"],
     "tests/read_guard_case.py": ["test_read_guard", "test_connector_guard", "test_decisions"],
     "tests/test_band_app.py": ["test_band_app"],
+    "tests/test_jobs_note.py": ["test_jobs_note"],
 }
 # nurture-0780 (#661): a held history move retries instead of asking.
 for _key in ("template/System/tools/history.py", "extras/status/finding_queue.py", "template/System/tools/nurture.py",
@@ -192,6 +193,8 @@ for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_setti
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
 for _key in ("extras/status/page_action.py", "update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_band_app"]
+for _key in ("extras/status/page_action.py", "template/System/tools/view_status.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_jobs_note"]
 TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_live"]

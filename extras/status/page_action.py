@@ -386,6 +386,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "connected-service", "channel-answers",
          "count-card",
          "first-steps",
+         "jobs-note-hide",
          "remote",
          "wrap", "session-url", "look-now",
          "note-copy", "note-edit", "copy-look", "copy-replace", "copy-discard", "copy-undo")
@@ -630,9 +631,9 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     req = req if isinstance(req, dict) else {}
     if ok and req.get("verb") == "remote" and req.get("action") == "approvals":
         return                              # the Ask window asks what waits, again and again (#1018): it changes nothing
-    parts = [str(req.get("verb", "?"))[:20]]
     if ok and req.get("verb") == "band-update" and req.get("auto") is True and not say:
         return                              # the app looked at launch or Refresh and ran nothing (#1056)
+    parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
         if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
             parts.append("%s=%s" % (k, json.dumps(req[k], ensure_ascii=False)[:120]))
@@ -7238,6 +7239,22 @@ def count_card(ws: Path, req) -> dict:
     return {"say": "Counted." if did == "counted" else "Counting is off."}
 
 
+def hide_jobs_note(ws: Path) -> dict:
+    """`jobs-note-hide` (#1057): *Not now* beside the Scheduled jobs card's text on a missing backup or nightly job, kept as "jobs-note": "hidden"
+    in System/garrick-settings.json, so it stays after an update. Every other key stays. It commits nothing."""
+    lib = prefs().lib(ws)
+    if lib is None or not settings_file_reads(ws):
+        raise Refused("that could not be kept: System/garrick-settings.json does not read")
+    try:
+        lib.migrate_shared_settings(ws)
+        saved = lib.read_settings(ws)
+        saved["jobs-note"] = "hidden"
+        lib._write_settings(Path(ws), saved)
+    except OSError:
+        raise Refused("that could not be kept")
+    return {"say": "Hidden."}
+
+
 FIRST_STEPS_FILE = ("System", "generated", "first-steps.json")      # view.py's STEPS_FILE
 FIRST_STEPS = ("resumed", "closed", "back")      # back: Settings' "Show it again" takes `closed` away
 
@@ -7350,6 +7367,8 @@ def act(ws: Path, req, today=None, now=None):
         return count_card(ws, req)
     if req["verb"] == "first-steps":
         return first_steps(ws, req)
+    if req["verb"] == "jobs-note-hide":
+        return hide_jobs_note(ws)
     if req["verb"] == "inbox-run":
         return inbox_run_start(ws)
     if req["verb"] == "intake-answer":
@@ -7407,6 +7426,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
          "connected-service", "channel-answers",
              "count-card",
              "first-steps",
+             "jobs-note-hide",
              "session-url",
              "band-update", "hooks-refresh",
              "remote", "look-now",

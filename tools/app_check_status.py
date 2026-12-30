@@ -900,6 +900,54 @@ def case_status_the_list_of_jobs_shows_titles(d, fx, base):
         clean(d)
 
 
+NOTE_ALL = 'Garrick runs no backup and no nightly check on this Mac. Both are optional. To add them, say "set up scheduled jobs" to your assistant.'
+
+
+def no_jobs(note="", offer=False, empty="No scheduled jobs found."):
+    """The jobs part of a workspace with no job, as the helper says it (#1057); the three keys are left out for an older helper."""
+    part = {"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []}
+    if note or offer or empty != "No scheduled jobs found.":
+        part.update(note=note, offer=offer, empty=empty)
+    return dict(doc(failed=0), jobs=part)
+
+
+def case_status_the_text_on_no_backup_has_not_now_and_older_helpers_draw_as_before(d, fx, base):
+    """#1057: the card says what a missing backup or nightly job means, with *Not now*, which sends one request; after it the card says
+    "No scheduled jobs". A laptop copy and an older helper draw today's line and no button."""
+    need_screen()
+    try:
+        feed(d, no_jobs(NOTE_ALL, True), context_tab=False)
+        if SHOTS["dir"]:
+            folder = Path(SHOTS["dir"])
+            folder.mkdir(parents=True, exist_ok=True)
+            for width in SIZES:
+                for dark in (False, True):
+                    size(d, width, dark)
+                    assert d.ask("snapshot", path=str(folder / ("Status no jobs - %s - %d.png" % ("dark" if dark else "light", width)))).get("ok")
+            size(d, 1280, False)
+
+        def check(m, got):
+            assert m["jobs-note"]["text"] == NOTE_ALL and "jobs-empty" not in m, m.get("jobs-note")
+        at_each_size(d, check)
+        d.ask("bridge", clear=True)
+        press(d, "status-jobs-notnow")
+        assert acts(d, "jobs-note-hide") == [{"verb": "jobs-note-hide"}], "Not now did not send its one request"
+        d.ask("statusfeed", frozen=True, doc=no_jobs(empty="No scheduled jobs"))
+        m = marks(d)[0]
+        assert "jobs-note" not in m and m["jobs-empty"]["text"] == "No scheduled jobs" and "status-jobs-notnow" not in controls(d), m.get("jobs-empty")
+        d.ask("statusfeed", frozen=True, doc=no_jobs())                       # a laptop copy, or an older helper
+        m = marks(d)[0]
+        assert "jobs-note" not in m and m["jobs-empty"]["text"] == "No scheduled jobs found." and "status-jobs-notnow" not in controls(d), m.get("jobs-empty")
+        # one of the two is there: its row and the one line that names the other
+        missing = 'Garrick runs no backup on this Mac. It is optional. To add it, say "set up scheduled jobs" to your assistant.'
+        d.ask("statusfeed", frozen=True, doc=dict(doc(failed=0), jobs={"present": True, "failed": 0, "late": 0, "note": missing, "offer": True,
+                                                                       "empty": "No scheduled jobs found.", "garrick": [job("gr-nightly", garrick=True)], "yours": []}))
+        m = marks(d)[0]
+        assert m["jobs-note"]["text"] == missing and "job-gr-nightly" in m, sorted(m)
+    finally:
+        clean(d)
+
+
 CASES = [
     ("Status is drawn by the app from the document", case_status_is_drawn_by_the_app_from_the_document),
     ("Status, a failed job says so and Run now sends the page's request", case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request),
@@ -918,4 +966,5 @@ CASES = [
     ("Status, a job panel opens its log, a wiki its log and page, and a repository copies its folder", case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_repository_copies_its_folder),
     ("Status, the attention switch is kept across a start", case_status_the_attention_switch_is_kept_across_a_start),
     ("Status, the list of jobs shows titles and keeps the technical name under them", case_status_the_list_of_jobs_shows_titles),
+    ("Status, a missing backup or nightly job is said, with Not now", case_status_the_text_on_no_backup_has_not_now_and_older_helpers_draw_as_before),
 ]

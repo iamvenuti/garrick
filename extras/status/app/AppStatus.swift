@@ -95,6 +95,15 @@ final class StatusModel: ObservableObject {
 		if !(send?(request) ?? false) { busy.remove(k) }     // a refused one leaves the button as it was
 	}
 
+	// *Not now* beside the text on a missing backup or nightly job (#1057): kept in the workspace's settings, so it stays away after an update.
+	func notNow() {
+		guard !busy.contains("jobs-note") else { return }
+		let request: StJSON = ["verb": "jobs-note-hide"]
+		sent.append(request)
+		busy.insert("jobs-note")
+		if !(send?(request) ?? false) { busy.remove("jobs-note") }
+	}
+
 	// *Show both*: the page's request, {zone, project, thread, file}, as its button posts it to the host.
 	func showBoth(_ request: StJSON) {
 		revealed.append(request)
@@ -104,6 +113,7 @@ final class StatusModel: ObservableObject {
 
 	func replied(_ request: StJSON, _ reply: StJSON) {
 		let verb = request["verb"] as? String ?? ""
+		if verb == "jobs-note-hide" { busy.remove("jobs-note"); return }
 		guard verb == "run" || verb == "fix" else { return }
 		busy.remove(key(for: request))
 	}
@@ -457,8 +467,19 @@ struct StJobsCard: View {
 	var body: some View {
 		let meta = [(m.failed, "failed"), (m.late, "late")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " \u{00B7} ")
 		StCard(m: m, id: "jobs", title: "Scheduled jobs", meta: meta) {
-			if stFlag(m.jobs, "present") == false && m.rows("garrick").isEmpty && m.rows("yours").isEmpty {
-				Text("No scheduled jobs found.").foregroundColor(.secondary)
+			// What a missing backup or nightly job means (#1057), in the helper's words; an older helper sends none, and the card draws as before.
+			let note = stText(m.jobs, "note")
+			if !note.isEmpty {
+				HStack(alignment: .firstTextBaseline, spacing: 12) {
+					Text(note).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("status-jobs-note").stMark("jobs-note", note)
+					Spacer(minLength: 0)
+					if stFlag(m.jobs, "offer") {
+						Button("Not now") { m.notNow() }.controlSize(.small).disabled(m.busy.contains("jobs-note")).accessibilityIdentifier("status-jobs-notnow")
+					}
+				}
+			} else if stFlag(m.jobs, "present") == false && m.rows("garrick").isEmpty && m.rows("yours").isEmpty {
+				let empty = stText(m.jobs, "empty")
+				Text(empty.isEmpty ? "No scheduled jobs found." : empty).foregroundColor(.secondary).stMark("jobs-empty", empty.isEmpty ? "No scheduled jobs found." : empty)
 			}
 			ForEach([("Garrick's", "garrick"), ("Yours", "yours")], id: \.1) { head, key in
 				let rows = m.rows(key).filter { !m.attention || !stFlag($0, "ok") }
@@ -850,7 +871,7 @@ final class NativeStatus {
 	func replied(_ request: StJSON, _ reply: StJSON) {
 		model.replied(request, reply)
 		let verb = request["verb"] as? String ?? ""
-		if verb == "run" || verb == "fix" { reread(force: true) }
+		if verb == "run" || verb == "fix" || verb == "jobs-note-hide" { reread(force: true) }
 	}
 
 	// The helper does not watch what Status reads: the app asks for the document again when the tab is shown, when the jobs or the check change, after its own requests,

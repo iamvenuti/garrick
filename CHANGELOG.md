@@ -21,7 +21,7 @@ Garrick's menu in Finder now shows on files, so you can right-click a PDF in a p
 
 ### Fixed
 
-- After an update on a home server, the band on a laptop copy stayed on the old release and said so in every session (#1056). The Garrick app on the laptop now updates it, at launch or at *Refresh*, once the sync has finished. It tries once for each release, and leaves a band you changed by hand alone.
+- After an update on a home server, the band on a laptop copy stayed on the old release and said so in every session (#1056). The Garrick app on the laptop now updates it, at launch or at *Refresh*, once the sync has finished. It tries once for each release. A band whose files you changed stays as it is.
 - The check no longer reports a path on a remote drive, such as `team-share:Shared Projects/…`, as a path in another zone, or a folder whose name only ends as a zone's does (#945). This holds for a path in backticks or in a link. Where the form leaves a doubt, the check still reports it: without the drive's name, `Shared Projects/Acme` is reported when the other zone has a project called Acme.
 
 ## [0.113.0] - 2026-12-29

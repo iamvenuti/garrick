@@ -32,62 +32,36 @@ It asks something in return. You install it from Terminal, you wrap when you sto
 
 Allow about 30 minutes, longer if downloads are slow. You paste one command in Terminal, and you need either Claude's desktop app, on a plan with Claude Code access, or Codex in the ChatGPT desktop app.
 
-[Desktop first steps](docs/first-steps.md) takes you from an empty Mac to the Garrick app. Then say this to your assistant, with an invented supplier:
+- [Install Garrick](docs/first-steps.md)
+- [Your first day](docs/first-session.md)
+- [All the documentation](docs/README.md)
 
-> Help me prepare my next supplier call with Northwind Paper, for Acme.
-
-[Your first day](docs/first-session.md) carries on from there: notes of the call, a brief, and a next action you find again tomorrow. [Other ways in](docs/other-ways.md) has the video, the terminal route, a demo workspace and how the files fit together.
+<a id="your-project-knows-your-world-not-just-your-files"></a>
+<a id="the-record-stays-usable"></a>
+<a id="walls-if-you-hold-confidences"></a>
+<a id="ask-from-your-phone"></a>
 
 ## What Garrick keeps for you
 
-### Your project knows your world, not just your files
-
-Add your meetings and what you read, and any piece of work can draw on them. Both start empty, so you can begin with your files alone. Meetings keeps conversations and correspondence with their sources. Knowledge keeps published material you read.
-
-### The record stays usable
-
-When you ask, Garrick files what came in. It asks before it corrects anything. Finished work steps aside, and you can still find it. [How Garrick keeps context](docs/context.md) shows its five stages: start small, take in, keep true, use within walls and let fade.
-
-### Walls, if you hold confidences
-
-If you hold other people's confidences, put each client in its own walled zone. Your assistant follows the rule, and a check runs before each commit. The check has limits, so review what you share.
-
-This is for advisors, account managers, people working with partners under NDA, and members of a team who handle separate internal projects. For two internal projects to have a wall, put each in its own walled zone, even if both belong to one company. A party tag is an index and holds nothing back.
-
 > Each zone is either **walled** or **open**. What is in a walled zone stays in that zone; what is in an open zone may go anywhere. Knowledge and System reach every zone, and a conversation that touches two walled zones is split before it is filed.
 
-**What the walls mean:** they are rules for the assistant, backed by limited checks before a commit. Separate folders inside one zone do not create a wall; a walled zone does. In supported text files, the check catches links, embeds and paths that point into another walled zone, and files copied whole from one. A clean paraphrase can pass, and so can a name typed by hand across zones. Generated Word, PowerPoint and PDF contents are outside the text scan. The hook does not block chat replies, initial file writes or sending. Review anything you intend to share. [Principles and limits](docs/principles.md#the-threat-model) explain who the check is for and what it reads.
-
-### Ask from your phone
-
-You don't need to be at your desk to know where your work stands. Ask from your phone, by voice where your assistant's app supports it. With Garrick's [remote access](docs/extras/remote-access.md) you can also go through your zones, projects and threads, and download files once you allow it. Your Mac has to be awake and online. [Phone access](docs/extras/phone-access.md) says what each route needs.
+If two clients must not mix, put each in its own walled zone. Separate folders inside one zone make no wall. A wall is a rule for your assistant, with a limited check before each commit. A clean paraphrase can pass, and the check does not stop chat replies or anything you send. Review what you share. [What the check covers](docs/principles.md#what-the-check-covers).
 
 ## Before you use it at work
 
 At work, use the assistant and account your employer approves. Files stay on your disk, but content the assistant reads goes to its provider. Garrick does not control the provider's retention or training settings.
 
-## Core and extras
-
-Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The installer also makes the [Garrick app](docs/app/overview.md). [Extras](docs/extras/index.md) include cmux, a meeting recorder, mail fetching, phone access and scheduled jobs; none is required for the first session.
+<a id="core-and-extras"></a>
 
 ## Status and documentation
 
 [![Tests](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml/badge.svg)](https://github.com/iamvenuti/garrick/actions/workflows/tests.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
 
-Early, for macOS, and built from one person's working week. See the [changelog](CHANGELOG.md).
-
-- [Desktop first steps](docs/first-steps.md) and [terminal setup](docs/terminal-setup.md).
-- [Your first day](docs/first-session.md) and [guided setup](docs/guided-session.md).
-- [Command reference](docs/commands.md), [principles and limits](docs/principles.md), and [assistant compatibility](docs/harnesses.md).
-- [Concepts](docs/concepts.md), the words Garrick uses; [architecture](docs/architecture.md), how the parts fit together; [how Garrick keeps context](docs/context.md); and [what is enforced, and what is asked](docs/enforced.md).
-- [Updating to a newer Garrick](docs/updating.md), keeping what you changed.
-- [The demo workspace](examples/demo/README.md) and [the introduction](presentation/index.html), a slide deck you open in a browser from your downloaded copy.
+Early, and changing often: see the [changelog](CHANGELOG.md).
 
 ## Contributing
 
-Ask questions and give feedback in [Discussions](https://github.com/iamvenuti/garrick/discussions).
-
-Issues and ideas are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report a bypass of a documented check through [SECURITY.md](SECURITY.md), using fictional data.
+Ask in [Discussions](https://github.com/iamvenuti/garrick/discussions). For issues and ideas, read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report a bypass of a documented check through [SECURITY.md](SECURITY.md).
 
 ## Licence
 

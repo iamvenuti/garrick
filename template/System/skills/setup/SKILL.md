@@ -216,8 +216,7 @@ the user says yes, write nothing and copy nothing.
    --workspace .`: every extra this workspace can see, already in the order
    to set them up, each after the extras it requires, with whether it is
    installed. Reads only; runs nothing. An extra it does not list is
-   described in `System/garrick-docs/extras/every-extra.md`, in the same
-   order.
+   described in `System/garrick-docs/extras/index.md`, in the same order.
 2. **Offer one at a time**, in that order, and only an extra that is not
    installed, whose `requires.extras` are installed, and whose
    `requires.tools` the probe found. Leave out remote access unless the

@@ -91,7 +91,7 @@ A notice is short and plain: the zone or thread and what happened, such as "Work
 - *Suggest a change* opens a new discussion under Ideas.
 - *Release notes* lists every release with what it changed.
 
-**Extras**, in About, has a row for each extra Garrick can see: its name, one short line on what it sends and where, with details under its "?", and on the right whether it is installed and working, as the last check found. A row that is not working says what is not so, and what to do. The rows come from each extra's manifest; [Every extra](../extras/every-extra.md) lists them all.
+**Extras**, in About, has a row for each extra Garrick can see: its name, one short line on what it sends and where, with details under its "?", and on the right whether it is installed and working, as the last check found. A row that is not working says what is not so, and what to do. The rows come from each extra's manifest; [Every extra](../extras/index.md) lists them all.
 
 Each one opens GitHub in your browser, and nothing is sent until you submit it there yourself. Use invented names (Acme, Birch) in anything you report, never a real client's: pointing at a link says so too. A way to get past the wall check goes in a private report, not an issue, as [SECURITY.md](../../SECURITY.md) says, and the bug form points there. A refusal by the wall check that should have passed has a form of its own among GitHub's issue forms.
 

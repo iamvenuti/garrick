@@ -42,7 +42,7 @@ To allow those commands in a workspace already installed, because you answered n
 python3 install.py --allowlist ~/Garrick
 ```
 
-To start with something to try Garrick on, add `--example` to either form of the install. It adds [the example](example.md), Robin Hale's work at an invented furniture maker, as a zone of its own, Example, with its files in `Quillfield Shared/` in the workspace's top folder. `python3 System/tools/example.py archive` puts it away again, and `restore` brings it back.
+To start with something to try Garrick on, add `--example` to either form of the install. It adds [the example](other-ways.md#the-example), Robin Hale's work at an invented furniture maker, as a zone of its own, Example, with its files in `Quillfield Shared/` in the workspace's top folder. `python3 System/tools/example.py archive` puts it away again, and `restore` brings it back.
 
 The installer writes inside the target folder, and outside it only for the parts that come on with every install, each after a backup of any file it changes and never over a value of yours. Where Claude Code is installed, it keeps a copy of this Garrick at `~/Library/Application Support/Garrick/garrick` and loads the [Garrick band](../extras/mods/README.md#load-it) from it through `~/.claude/settings.json`. Where cmux is installed, it links and selects [Garrick's sidebar](extras/cmux.md#a-sidebar) and adds its settings to `~/.config/cmux/cmux.json`. The [Finder menu](app/menu-bar.md#finder) comes on when the app is made. To turn one off and keep it off, set `"band"`, `"finder"` or `"cmux-sidebar"` to `false` in `System/garrick-settings.json`, or ask your assistant. In the workspace, the installer refuses a target that is your home folder, sits under `~/Documents`, `~/Desktop`, `~/Downloads` or `~/Library` (macOS blocks scheduled jobs from reading those), overlaps the folder Garrick came in (that folder, one inside it, or one holding it), or already has files in it. It compares the folders themselves, not their names: on a Mac, `~/garrick` and `~/Garrick` are the same folder. `--force` lets it install next to files that are already there, but it still stops if the folder holds an `AGENTS.md`, `System`, `Zones`, `Wikis`, `.git`, `.gitignore`, `.claude` or `.agents`.
 
@@ -101,6 +101,19 @@ python3 System/tools/scaffold.py thread --zone Work --project "Acme" --name "Sup
 ```
 
 A thread is asked nothing about its papers: the project decides. In one job the thread folder holds its note and working notes, and what it makes goes in the project's `Deliverables/`. In separate jobs the thread has a `Sources/` and a `Deliverables/` of its own, and its own ledger once something is published. Its own papers are storage, not a wall: sibling threads can still read and link what it keeps. A thread has no choice of its own: a request that names a papers choice for a thread, to `scaffold.py thread` or `scaffold.py layout`, is refused with a sentence that names the project's switch.
+
+### When you ask for work with somebody new
+
+When you ask for work with an organisation your workspace doesn't know, in your own words ("Help me prepare my next supplier call"), your assistant asks one question:
+
+> Acme Corp isn't in your workspace yet. Shall I add it as a party in Work, which means its confidences are yours to keep, and start a Supplier call thread for it?
+
+With more than one zone that could take it, the same question names the other. One yes covers the row in `System/context.md`, its tag, the project and its first thread. You are never asked to invent a tag or a thread name. Mail domains, people, more walls and connected accounts wait until something needs them. Two things it never decides for you:
+
+- **Two of your parties share a name**, when one organisation deals with you in two capacities: "Two of your parties are called Acme Corp: the supplier in Work, and the research client in Consulting. Which one is this call with?"
+- **The same organisation in a second capacity.** It asks whether to keep the two apart. A yes puts each in a walled zone of its own, because only a zone holds material apart.
+
+A party can stand for an internal project as well as a company.
 
 ### Changing one job or separate jobs later
 

@@ -75,7 +75,7 @@ DOWNLOAD_FOLDER = re.compile(r"~/Downloads/([A-Za-z0-9._-]+)")
 # The one line a person pastes (#1065). Options for install.py go after it, after the word `garrick`.
 COMMAND = '/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"'
 BEGINNER = ("docs/first-steps.md", "docs/terminal-setup.md", "docs/other-ways.md", "docs/commands.md", "docs/try-it-safely.md",
-            "docs/first-session.md", "docs/first-session-in-detail.md", "docs/updating.md")
+            "docs/first-session.md", "docs/updating.md")
 
 
 def release_archive():
@@ -733,8 +733,8 @@ class WrapAsACommandTest(unittest.TestCase):
                     found.append("%s: %s" % (page, hit.group(0)))
         self.assertEqual([], found)
 
-    def test_the_commands_and_first_session_pages_and_concepts_say_one_command_carries_the_steps(self):
-        for page in ("docs/commands.md", "docs/first-session-in-detail.md", "docs/concepts.md"):
+    def test_the_commands_page_and_concepts_say_one_command_carries_the_steps(self):
+        for page in ("docs/commands.md", "docs/concepts.md"):
             flat = " ".join((REPO / page).read_text(encoding="utf-8").split())
             self.assertIn("System/tools/wrap.py", flat, page)
         commands = " ".join((REPO / "docs" / "commands.md").read_text(encoding="utf-8").split())

@@ -58,4 +58,4 @@ Read: [remote access](extras/remote-access.md), [Telegram](extras/telegram.md), 
 
 Not a part of the picture: how to install Garrick, try it, update it and add to it.
 
-Read: [other ways in](other-ways.md), [first steps](first-steps.md), [set up in a terminal](terminal-setup.md), [a guided session](guided-session.md), [the first session in detail](first-session-in-detail.md), [the example](example.md), [try it safely](try-it-safely.md), [updating](updating.md), [add-ons](extras/index.md).
+Read: [other ways in](other-ways.md), [first steps](first-steps.md), [set up in a terminal](terminal-setup.md), [try it safely](try-it-safely.md), [updating](updating.md), [add-ons](extras/index.md).

@@ -73,7 +73,7 @@ PARTS = ((USE, (("Start here", ("why-garrick", "using-the-app", "use/arranged", 
                      ("Inbox", ("extras/ways-in", "extras/meeting-recorder")),
                      ("Scheduled jobs", ("extras/scheduled-jobs",)),
                      ("Remote access", ("extras/remote-access", "extras/telegram", "extras/channels", "extras/phone-access", "machines")),
-                     (ADDONS, ("other-ways", "first-steps", "terminal-setup", "guided-session", "first-session-in-detail", "example", "try-it-safely", "updating", "extras/index")))))
+                     (ADDONS, ("other-ways", "first-steps", "terminal-setup", "try-it-safely", "updating", "extras/index")))))
 # Where each part stands in docs/architecture/solution.png, as (left, top, width, height) on a picture of MAP_SIZE. The links over the picture
 # and the small map at the top of each page of *Advanced* are both drawn from this.
 MAP_SIZE = (2296, 1606)
@@ -86,7 +86,9 @@ MAP_BOXES = {"The Garrick app": ((676, 160, 438, 144),),
              "Scheduled jobs": ((1302, 1028, 311, 110),),
              "Remote access": ((1302, 471, 311, 137), (1691, 434, 181, 212), (1961, 468, 308, 144))}
 SECTIONS = tuple(group for _, groups in PARTS for group in groups)
-POINTERS = ("getting-started.md", "extras/status-page.md")      # pages kept for old links, which only say where their text went: no line in the contents, and a link to one opens it
+# Pages with no line in the contents, which a link still opens: those kept for old links, which only say where their text went, and
+# README.md, the front page of docs/ on GitHub, which holds these same contents (#1066).
+POINTERS = ("getting-started.md", "extras/status-page.md", "extras/every-extra.md", "guided-session.md", "first-session-in-detail.md", "example.md", "README.md")
 GONE = ("extras/obsidian.md",)      # pages Garrick no longer ships, which an update leaves in a workspace's copy (#1063): the Guide does not draw them
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".svg": "image/svg+xml"}

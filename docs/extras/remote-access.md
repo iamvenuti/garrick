@@ -524,6 +524,20 @@ If the Mac is off or asleep, you see the assistant's own error, not a sentence f
 
 Approvals from the phone, switching a reach from the phone, delete, adding a party, owner-only operations and long jobs. Sign-in with a passkey comes in a later release.
 
+## What it needs, costs and sends
+
+<!-- facts: remote, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->
+
+- **Needs** the Garrick app first.
+- **Needs** an address: a relay or a server of your own brings the assistant's calls to this Mac.
+- **Setup:** About twenty minutes, in Settings › Remote access.
+- **Cost:** Nothing from Garrick. A relay or a server of your own may charge.
+- **Secret:** The grants of connected assistants, kept in ~/Library/Application Support/Garrick/remote/, which only you can read.
+- **Leaves this Mac:** to a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json`.
+- **The check looks for:** the service would start: this computer may serve and the address is set; the service is loaded.
+
+<!-- /facts: remote -->
+
 ## What you lose without it
 
 Only the service. Everything else in Garrick works without it, and nothing here changes when it is off.

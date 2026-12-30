@@ -67,6 +67,8 @@ Leave two things alone:
 
 ## 4. Start your first day
 
+<a id="6-add-voice-or-another-convenience-later"></a>
+
 Follow [Your first day](first-session.md): one conversation, a brief, and a next action you find again tomorrow. A few notes, typed or [dictated](extras/toolkit.md#dictation), are enough. Your mail, [your phone](extras/phone-access.md) and other [extras](extras/index.md) can wait.
 
 ## If something goes wrong

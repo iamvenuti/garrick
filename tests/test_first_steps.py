@@ -265,12 +265,12 @@ class TheWords(unittest.TestCase):
         self.assertEqual(5, len(self.steps), "the card lists five steps")
         self.notes = "".join(re.findall(r'"([^"]*)"', swift.split("let firstNotes = ", 1)[1].split("\n\n", 1)[0].split("\nfinal class", 1)[0]))
         self.page = (ROOT / "docs" / "first-session.md").read_text(encoding="utf-8")
-        self.detail = (ROOT / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
+        self.detail = (ROOT / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
+        self.assertEqual(1, self.detail.count("\n### The five first steps\n"))
+        self.detail = self.detail.split("\n### The five first steps\n", 1)[1].split("\n## ", 1)[0]
 
     def test_the_guide_gives_the_same_five_steps_in_the_same_words(self):
-        self.assertIn("\n## The five steps\n", self.detail)
-        section = self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0]
-        items = re.findall(r"^\d\. (.+)$", section, re.M)
+        items = re.findall(r"^\d\. (.+)$", self.detail, re.M)
         self.assertEqual(5, len(items))
         for (title, say, line, _), item in zip(self.steps, items):
             self.assertIn("**%s.**" % title, item)
@@ -283,7 +283,7 @@ class TheWords(unittest.TestCase):
         swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
         said = "Say these to your assistant."
         self.assertIn('Text("%s")' % said, swift)
-        self.assertIn(said, self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0])
+        self.assertIn(said, self.detail)
         self.assertEqual(["Say what you need to prepare", "Give Garrick one conversation", "Get a brief from Garrick", "Save where you stand", "Come back to it"],
                          [s[0] for s in self.steps])
         self.assertEqual(("with your own notes; Copy takes this sentence with sample notes after it", "Press Resume on the row of the work you saved."),

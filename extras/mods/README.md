@@ -103,3 +103,15 @@ claude plugin test garrick-band
 ```
 
 The repository's test suite runs both when `claude` is installed, and CI runs them on the tested version.
+
+## What it needs, costs and sends
+
+<!-- facts: mods, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->
+
+- **Needs** Claude Code: the band is a Claude Code mod.
+- **Setup:** None: the install and the update turn it on.
+- **Cost:** Nothing.
+- **Leaves this Mac:** nothing.
+- **The check looks for:** nothing beyond its being installed.
+
+<!-- /facts: mods -->

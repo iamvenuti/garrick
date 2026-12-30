@@ -136,6 +136,20 @@ Delete `System/cmux`, `System/skills/desk`, the `desk` link and `System/desk.jso
 
 To take the sidebar away and keep it away, set `"cmux-sidebar": false` in `System/garrick-settings.json`, or ask your assistant to turn the sidebar off. Then run `cmux sidebar select` for another one, or right-click the sidebar button, and delete `~/.config/cmux/sidebars/garrick.js`. No install or update puts it back. The keys the installer added to `cmux.json` stay; its backup beside the file holds the file as it was.
 
+## What it needs, costs and sends
+
+<!-- facts: cmux, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->
+
+- **Needs** cmux: the terminal whose tabs desk opens and closes.
+- **Needs** python3: runs desk.
+- **Setup:** About ten minutes, with cmux installed.
+- **Cost:** Nothing from Garrick; cmux is a separate app.
+- **Secret:** The cmux socket password, for the Garrick app's tab buttons, kept in cmux's Settings, and a file only you can read: ~/Library/Logs/garrick-jobs/cmux-socket.password.
+- **Leaves this Mac:** nothing.
+- **The check looks for:** the desk skill is in place.
+
+<!-- /facts: cmux -->
+
 ## What you lose without it
 
 Nothing about Garrick itself. One thread at a time, in whatever terminal or terminal tab you already use, works exactly the same: the resume point lives in the thread note, not in cmux's session state, so closing a plain terminal and opening a new one loses you nothing that "open [thread]" doesn't put straight back in front of you. What you lose is a tab per thread kept for you, and each wrap done in its thread's own session.

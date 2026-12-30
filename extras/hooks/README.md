@@ -170,3 +170,16 @@ Add it to the `hooks` block of `~/.claude/settings.json`, beside any others:
 ```
 
 The installer does not write this line: like the waiting hook's, it lives in your home folder, outside the workspace, and you choose to add it. Its tests: `python3 -m unittest discover -s tests -p test_parked_hint.py`.
+
+## What it needs, costs and sends
+
+<!-- facts: hooks, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->
+
+- **Needs** python3: runs each hook.
+- **Needs** Claude Code or Codex: the assistant that calls the hooks.
+- **Setup:** About five minutes: add the hooks to your assistant's settings.
+- **Cost:** Nothing.
+- **Leaves this Mac:** nothing.
+- **The check looks for:** nothing beyond its being installed.
+
+<!-- /facts: hooks -->

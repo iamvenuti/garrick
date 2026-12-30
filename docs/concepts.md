@@ -32,7 +32,7 @@ The word the Garrick App's *Your work* list uses for a thread, and the only unit
 
 ### Spoken form
 
-The `spoken:` line in a hub or thread note's frontmatter: how a name that does not say how it is said is heard, such as `spoken: fourth quarter planning` for Q4 Planning. A request matches it as well as the name. `scaffold.py` asks for one when a project or thread name needs it, and refuses a zone name that cannot be said aloud, since a zone has no note to carry one. See [Voice](../template/System/skills/threads/reference/lifecycle.md#the-rules-behind-this-request) in the `threads` skill.
+The `spoken:` line in a hub or thread note's frontmatter: how a name that does not say how it is said is heard, such as `spoken: fourth quarter planning` for Q4 Planning. A request matches it as well as the name. `scaffold.py` asks for one when a project or thread name needs it, and refuses a zone name that cannot be said aloud, since a zone has no note to carry one. A thread's name alone is enough where only one thread has it; otherwise say the project first, "Supplier Review, Next Call". See [Voice](../template/System/skills/threads/reference/lifecycle.md#the-rules-behind-this-request) in the `threads` skill.
 
 ### Hub note
 
@@ -42,7 +42,7 @@ The project's own note, named after it: `<Project>/<Project>.md`. It says what t
 
 ### Resume here
 
-The `### Resume here` block at the top of a thread note's `## State of play` section. It says where the thread stands, the live artifact and how to rebuild it, the next action, what to keep in mind, who it waits on and the deadline. "Open X" reads it back in two sentences; "wrap X" rewrites it so it describes now and adds a dated entry below it, leaving the older entries as they are. See [One resume point per thread](principles.md#one-resume-point-per-thread).
+The `### Resume here` block at the top of a thread note's `## State of play` section. It says where the thread stands, the live artifact and how to rebuild it, the next action, what to keep in mind, who it waits on and the deadline. "Open X" reads it back in two sentences; "wrap X" rewrites it so it describes now and adds a dated entry below it, leaving the older entries as they are. A fresh chat should answer from this block without being told again; if it can't, ask it to check the workspace instructions and the note before you give it more material. See [One resume point per thread](principles.md#one-resume-point-per-thread).
 
 ### Checkpoint
 
@@ -72,7 +72,7 @@ Every hub and thread note carries `status:` in its frontmatter, with one of thre
 
 ### Wrap and Resume
 
-One way to save a thread's place, and one way back. A wrap (also said "I'm being interrupted", "hold this" or "hold Acme pricing") asks nothing. Your assistant writes the words that need judgment, the new Resume here block, the dated entry and the actions, and one command, `System/tools/wrap.py`, rewrites the block, adds the entry, files the actions and commits, then answers with a receipt: saved, refused (with the hook's sentence), conflict or failed. Where the assistant can run work in the background it does, so you can leave at once. The note's last write is the only record of where you were, so there is nothing else to keep right. The *back* rule of `next_up.py` rests on the note's modification time: a job or a checkout that touches a note can move it. Whether a wrap has landed is a separate record: a wrap holds a lock file in `System/generated/` while it runs, so it cannot be started twice, and writes the time it finished beside it, which the band and Close read. See [Opening and wrapping](commands.md#opening-and-wrapping).
+One way to save a thread's place, and one way back. A wrap (also said "I'm being interrupted", "hold this" or "hold Acme pricing") asks nothing. Your assistant writes the words that need judgment, the new Resume here block, the dated entry and the actions, and one command, `System/tools/wrap.py`, rewrites the block, adds the entry, files the actions and commits, then answers with a receipt: saved, refused (with the hook's sentence), conflict or failed. Only *saved* means that the commit was made; a commit is history saved on your Mac, and sending anything needs a yes of its own. Where the assistant can run work in the background it does, so you can leave at once. The note's last write is the only record of where you were, so there is nothing else to keep right. The *back* rule of `next_up.py` rests on the note's modification time: a job or a checkout that touches a note can move it. Whether a wrap has landed is a separate record: a wrap holds a lock file in `System/generated/` while it runs, so it cannot be started twice, and writes the time it finished beside it, which the band and Close read. See [Opening and wrapping](commands.md#opening-and-wrapping).
 
 ### History file
 
@@ -88,7 +88,7 @@ A zone's flag, **Walled**, `yes` or `no`, in the Zones table. A file belongs to 
 
 ### Party
 
-An organisation or person whose confidences you hold. Each has a tag, one lowercase word, which a project or thread may carry in `party:` and a meeting page in `parties:`, as an index: "what did Acme say" finds its pages. A party carries no wall; its zone does.
+An organisation or person whose confidences you hold. Each has a tag, one lowercase word, which a project or thread may carry in `party:` and a meeting page in `parties:`, as an index: "what did Acme say" finds its pages. A party carries no wall; its zone does. See [When you ask for work with somebody new](commands.md#when-you-ask-for-work-with-somebody-new).
 
 ### The Zones table
 
@@ -191,11 +191,13 @@ Where everything lands first: a recording's transcript in `Wikis/Meetings/raw/in
 
 ### Intake
 
-The skill that empties the inboxes, started by "process the inbox", or by the Garrick App's *Process the Inbox* button, which runs it in the background and turns each question into a row of *Waiting on you now*. It files a conversation into Meetings, something to read into Knowledge and material for a project into that project's `Sources/`, and asks when the zone, a party or the project is unclear. See [The two memories](commands.md#the-two-memories).
+The skill that empties the inboxes, started by "process the inbox", or by the Garrick App's *Process the Inbox* button, which runs it in the background and turns each question into a row of *Waiting on you now*. It files a conversation into Meetings, something to read into Knowledge and material for a project into that project's `Sources/`, and asks when the zone, a party or the project is unclear. Confirm the source, the date and the zone when it asks: naming a party on a page does not wall it, its zone does. Read the page against the original, and correct mistakes then. See [The two memories](commands.md#the-two-memories).
 
 ### Brief
 
 What "prep me for X" puts together before a meeting: the Meetings pages for that party or person, newest first, and what is still open with them in the zone's `Todo.md`, checked against the walls of the project it is for. It answers in the conversation and writes nothing, unless you say yes to saving it in the project's `Deliverables/`. The `meetings` skill makes it.
+
+A brief made from a conversation you have just filed is different: "prepare a brief for the supplier call and save it". The brief goes into the thread note, the one place the next session looks: your words under *The ask*, the brief under *State of play*, and the Resume here block filled in, with the filed page as its source and the one thing due as the next action, which is also a line in your zone's `Todo.md`. A separate file in `Deliverables/` is offered rather than written. Check the brief against its source, and review it before you share it: the commit check catches only certain kinds of leak.
 
 ## Actions
 
@@ -241,7 +243,7 @@ The assistant program that runs the model and works on your files: Claude Code o
 
 ### The interview
 
-The `interview` skill, the opening move in a new workspace: "interview me". It asks about what you do, for whom and whose confidences you hold, one question at a time, keeping a record in `System/interviews/` as it goes. Then it proposes the first parties, walls, projects, threads and open actions, and sets them up only on your yes.
+The `interview` skill, the opening move in a new workspace: "interview me". It asks one question at a time: what you do and for whom, whose confidences you hold, whose material may go anywhere and whose may not, the five things you do every week, who you owe something now, where your files live and what you keep forgetting. It pushes back on vague answers and keeps a record in `System/interviews/` as it goes. Say "stop" when you have said enough. Then it proposes zones, walls, projects, first threads and open actions, lists what it still does not know, and sets up only what you say yes to. Allow twenty minutes. Nothing needs it: you can start with one piece of work instead.
 
 ### Setup
 

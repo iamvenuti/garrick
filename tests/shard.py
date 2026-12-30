@@ -347,7 +347,7 @@ for _key in ("extras/status/status.py", "extras/status/app/AppExplore.swift", "t
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 # extras-0980 (#872): one manifest per extra, its loader, the check's extras region, the generated page and Settings' extras rows.
-for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", "docs/extras/every-extra.md", "tests/test_extra_manifest.py",
+for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", "docs/extras/index.md", "tests/test_extra_manifest.py",
              "extras/status/live.py", "template/System/skills/setup/SKILL.md",
              *("extras/%s/extra.json" % _n for _n in ("cmux", "fetch", "hooks", "jobs", "mods", "remote", "status"))):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_extra_manifest"]
@@ -769,8 +769,12 @@ TOUCH_MAP["docs/decisions/internals/app.md"] = TOUCH_MAP["docs/decisions/"] + ["
 # 0.108.0 (G2, #957): the everyday pages.
 for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/solution.png", "docs/first-session.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
-TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
+TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_docs"]
 TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
+# 0.115.0 (docs-01150, #1066): the front pages' length, the Guide's order in docs/README.md, and every old address of a docs page.
+for _key in ("README.md", "docs/", "extras/status/guide.py", "extras/status/app/AppOverview.swift",
+             "template/System/skills/setup/SKILL.md", "install.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_docs_places"]
 # skills-01130 (#1041): the wrap's and the checkpoint's request file, which the tool reads and removes.
 for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
              "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):

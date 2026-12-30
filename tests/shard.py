@@ -377,6 +377,9 @@ for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/Garrick
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/page_action.py", "tests/test_finder_files.py", "tests/test_finder_files_swift.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files_swift"]
 TOUCH_MAP["tools/app_check_finder.py"] = ["test_app_check", "test_app_snapshot"]
+# install-01150 (#1065): the script a person pastes, the harness that keeps a run of it in, and the tool that fills the released copy.
+for _key in ("install.sh", "tests/install_sh_case.py", "tests/test_install_sh.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_sh"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
@@ -394,6 +397,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_install_sh",      # install-01150 (#1065): install.sh is for a Mac, and runs inside macOS's sandbox
     "test_finder_files_swift",      # finder-01140 (#1055): GarrickShared.swift compiled alone
     "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",

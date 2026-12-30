@@ -132,12 +132,14 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	// A link opens a project or a thread in an opener and nothing else. A link without this build's
 	// token is dropped without a word, so a web page that fires garrick:// links cannot make the app
 	// say or do anything. With the token, the folder must be one the Finder menu would offer
-	// (GarrickShared.swift), the opener switched on in Settings and installed, checked again here.
+	// (GarrickShared.swift), each file it names one the menu would take in that folder, and the opener
+	// switched on in Settings and installed, checked again here. One bad file, and nothing opens.
 	func handleLink(_ url: URL) {
 		guard !checking, let link = GarrickLink.parse(url, token: linkToken) else { return }
 		guard GarrickLink.openable(link.folder, workspace: workspace.path) != nil else {
 			return toast("Garrick opens only a project or a thread from Finder. Nothing was opened.")
 		}
+		if let why = filesRefused(link.files, in: link.folder) { return filesLeft(why, link.folder) }
 		let name = link.app == "cmux" ? "cmux" : link.app.capitalized
 		guard launcherOn(link.app) else {
 			return toast("\(name) is switched off in Settings, under Opening work. Nothing was opened.")
@@ -145,11 +147,13 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		guard openerInstalled(link.app) else {
 			return toast("\(name) is not installed here. Nothing was opened.")
 		}
-		// launch() checks the folder lexically only. The folder is checked once more, symlinks resolved, right
-		// before the opener gets it, and the opener gets the resolved path: nothing swapped in the meantime is opened.
+		// launch() checks the folder lexically only. The folder and the files are checked once more, symlinks resolved, right
+		// before the opener gets them, and the opener gets the resolved path: nothing swapped in the meantime is opened.
 		guard let now = GarrickLink.openable(link.folder, workspace: workspace.path) else {
 			return toast("Garrick opens only a project or a thread from Finder. Nothing was opened.")
 		}
+		if let why = filesRefused(link.files, in: now.path) { return filesLeft(why, now.path) }
+		guard link.files.isEmpty else { return launchFiles(link.app, now, link.files) }
 		launch(link.app, now.path, phrase: GarrickLink.phrase(for: now))
 	}
 

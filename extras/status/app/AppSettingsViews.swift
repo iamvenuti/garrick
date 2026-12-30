@@ -737,8 +737,8 @@ struct MenuRowsView: View {
 					              clear: { m.said["key-hotkey"] = nil; m.tell(["hotkey": NSNull()]) })
 				}
 				if m.has("finder") && m.appStr("finder") != "missing" {
-					SRow("menu-finder", "Right-click menu in Finder", hint: ["on": "On. Right-click a project folder and choose Garrick."][m.appStr("finder")] ?? "Off. Switch on Garrick under Extensions, in System Settings.",
-					     help: "Adds Garrick to the right-click menu of a project folder. macOS asks you to switch it on, and the button opens that place.") {
+					SRow("menu-finder", "Right-click menu in Finder", hint: ["on": "On. Right-click a project folder, or a file in it, and choose Garrick."][m.appStr("finder")] ?? "Off. Switch on Garrick under Extensions, in System Settings.",
+					     help: "Adds Garrick to the right-click menu of a project folder and of a file in it. macOS asks you to switch it on, and the button opens that place.") {
 						Act(id: "menu-finder", title: "Open Login Items & Extensions") { m.tell(["finder": "settings"]) }
 					}
 				}

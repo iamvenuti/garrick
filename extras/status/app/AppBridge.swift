@@ -139,8 +139,10 @@ extension StatusApp {
 	// The reply: the toast, then each of the app's own surfaces that sent it, which shows a park or a wake at once and ends what it
 	// showed running. An action the Ask box ran (#344) is handed on the same way, without the toast: the box has its own reply.
 	func acted(_ request: [String: Any], _ said: [String: Any], toasting: Bool = true) {
+		if request["verb"] as? String == "band-update", request["auto"] as? Bool == true { behindBusy = false; return }          // the app's own ask (#1056): nothing is said
 		if driving { driveSay(["acted": request["verb"] as? String ?? "", "ok": said["ok"] as? Bool ?? false, "built": said["built"] != nil]) }
 		if approvalsHeard(request, said) { return }          // the Ask box's own reading and its yes or no (#1018)
+		guard let said = heardFiles(request, said) else { return }          // an older page_action.py takes no files (AppOpen.swift, #1055)
 		// Process the Inbox from the menu or the panel: with no background run to be had, the visible session opens (#634).
 		if request["verb"] as? String == "inbox-run", let visible = inboxFallback {
 			inboxFallback = nil

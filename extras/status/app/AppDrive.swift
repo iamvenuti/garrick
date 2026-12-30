@@ -303,6 +303,16 @@ extension StatusApp {
 			var said = workActions.summary()
 			said["id"] = id
 			driveSay(said)
+		case "finderlink":
+			// A Finder link (#1055) read and checked as handleLink() does it, with nothing opened: what it names, why it is refused, and
+			// what a session and a line on screen would say. `say` shows the refusal or the line, as the app shows it.
+			let link = URL(string: command["url"] as? String ?? "").flatMap { GarrickLink.parse($0, token: linkToken) }
+			let at = link.flatMap { GarrickLink.openable($0.folder, workspace: workspace.path) }
+			let why = link.flatMap { filesRefused($0.files, in: $0.folder) }
+			let words = at.map { GarrickLink.words(for: $0, files: link?.files ?? []) } ?? ""
+			let line = opened("Claude", at?.lastPathComponent ?? "", words)
+			if command["say"] as? Bool == true, let link { if let why { filesLeft(why, link.folder) } else { toast(line, alsoNotify: false) } }
+			driveSay(["id": id, "read": link != nil, "folder": at?.path ?? "", "files": link?.files ?? [], "why": why ?? "", "words": words, "line": line])
 		case "reply":
 			// A reply delivered as the action script would deliver it: twice, or late, for the cases that need that.
 			acted(command["request"] as? [String: Any] ?? [:], command["said"] as? [String: Any] ?? [:])

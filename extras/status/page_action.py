@@ -344,6 +344,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import hashlib
 import html
 import importlib.util
 import inspect
@@ -352,6 +353,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -385,6 +387,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "connected-service", "channel-answers",
          "count-card",
          "first-steps",
+         "jobs-note-hide",
          "remote",
          "wrap", "session-url", "look-now",
          "note-copy", "note-edit", "copy-look", "copy-replace", "copy-discard", "copy-undo")
@@ -629,6 +632,8 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     req = req if isinstance(req, dict) else {}
     if ok and req.get("verb") == "remote" and req.get("action") == "approvals":
         return                              # the Ask window asks what waits, again and again (#1018): it changes nothing
+    if ok and req.get("verb") == "band-update" and req.get("auto") is True and not say:
+        return                              # the app looked at launch or Refresh and ran nothing (#1056)
     parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
         if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
@@ -2124,20 +2129,101 @@ def commit_held(ws: Path, held: list, version: str, *, wall: Optional[str]) -> l
 BAND_CURRENT = "The Garrick band is up to date. New Claude Code sessions show it."
 
 
-def band_update(ws: Path) -> dict:
+def band_auto_wait(ws: Path) -> str:
+    """Why the app, at launch or Refresh, does not run Update the band by itself (#1056); "" when it may. It may only where the band
+    is older than the workspace, the workspace's files are what the last update recorded (a sync that has not finished waits), and
+    another computer ran that update. Anything it cannot tell is a wait. Reads only."""
+    try:
+        stamp = json.loads(ws.joinpath("System", "garrick-version.json").read_text(encoding="utf-8"))
+        ran = stamp.get("updated_by") if isinstance(stamp, dict) else None
+    except (OSError, ValueError):
+        return "the version stamp does not read"
+    machine = machine_tool(ws)
+    if machine is None or not isinstance(ran, str) or not ran:
+        return "no record says which computer ran the last update"
+    mine = machine.computer_id()
+    if mine is None:
+        return "this computer's own id does not read"
+    if mine == ran:
+        return "this computer ran the last update"
+    try:
+        settings = json.loads(ws.joinpath("System", "garrick-settings.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except (OSError, ValueError):
+        return "System/garrick-settings.json does not read"
+    if not isinstance(settings, dict) or settings.get("band", True) is not True:
+        return "the band is switched off"
+    try:
+        if not prefs().lib(ws).stale_bands(ws):
+            return "the band is not older than the workspace"
+        hashing = import_file("garrick_app_hash", ws / "System" / "tools" / "app_hash.py")
+        disk = hashing.source_hash(ws.joinpath(*hashing.APP_FOLDER))
+        if not disk or disk != hashing.recorded_hash(ws):
+            return "the workspace's files are not all what the last update recorded"
+    except Exception:
+        return "the workspace does not say whether it is up to date"
+    return ""
+
+
+def import_file(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def machine_tool(ws: Path):
+    """System/tools/machine.py of this workspace, or None; one without computer_id() knows no computer."""
+    try:
+        module = import_file("garrick_machine_id", ws / "System" / "tools" / "machine.py")
+    except Exception:
+        return None
+    return module if callable(getattr(module, "computer_id", None)) else None
+
+
+def band_claim(ws: Path, release: str) -> bool:
+    """Once for each release of this workspace (#1056): a file of this computer's own, outside the workspace so that no sync carries
+    it, made before the step runs. Two launches at once make it once. One that cannot be made means the step does not run."""
+    folder = machine_tool(ws).folder() / "band-tried"
+    name = "%s-%s" % (hashlib.sha256(str(ws.resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:16], release)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(str(folder / name), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except OSError:
+        return False
+    return True
+
+
+def band_update(ws: Path, auto: bool = False, own: str = "") -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
     runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
     once the steps are done (band_state()), never from their words; `detail` keeps the folders and the reason a step left a copy alone,
-    for the "?" of the row."""
+    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, it runs once a release, a band
+    changed by hand stays (--if-unchanged, which update.py holds to just before it would replace), and `say` is empty unless the band is new.
+    `own` is the release that step has read from the workspace's notes: with it, nothing is asked of GitHub but the download itself."""
+    if auto:
+        why = band_auto_wait(ws)
+        if not why:
+            release = str(prefs().lib(ws).workspace_release(ws) or "")
+            if not re.fullmatch(r"\d+\.\d+\.\d+", release):
+                why = "this workspace does not record which Garrick it runs"
+            elif not band_claim(ws, release):
+                why = "it was tried for Garrick %s on this computer already" % release
+        if why:
+            return {"say": "", "detail": why}
+        got = band_update(ws, own=release)
+        return dict(got, say=got["say"] if got["say"] == BAND_CURRENT else "", auto=True)
     try:
-        running = str(release_state(ws).get("running") or "")
+        running = own or str(release_state(ws).get("running") or "")
     except Refused as e:
         raise fails("band-update", str(e))
     if not re.fullmatch(r"\d+\.\d+\.\d+", running):
         raise fails("band-update", "this workspace does not record which Garrick it runs, so the band was not updated")
     said, last = None, "release.py gave no report"
     try:
-        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", *(["--if-unchanged"] if own else []),
+                        "--json", timeout=RELEASE_UPDATE_TIMEOUT)
         said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
         why = (r.stderr or r.stdout).strip().splitlines()
         last = why[-1].rstrip(".") if why else last
@@ -2959,6 +3045,8 @@ def recolour(ws: Path, zones) -> None:
 #   {"verb": "open", "folder", "prompt"}  the same by the folder's full path, for the app's
 #                          own rows and Ask; or the workspace root, started on the prompt,
 #                          for Process the Inbox and the words typed in the panel's field
+#   {"verb": "open", "folder", "files"}  a project or thread by its folder, with the files clicked
+#                          in Finder (#1055), by their paths inside it: the tab's words name them
 #   {"verb": "close", "zone", "project", "thread"?} its tabs; refused while one is mid-turn
 CMUX_VERBS = ("open", "close")
 CMUX_EXTRA = Path(__file__).resolve().parent.parent / "cmux"
@@ -2987,7 +3075,11 @@ def run_desk(ws: Path, *args, timeout: int = 60) -> str:
     if done.returncode:
         said = out[-1].replace("desk: ", "", 1) if out else "desk failed"
         code = cmux_refusal(out)
-        raise fails(code, said) if code else Refused(said)
+        if code:
+            raise fails(code, said)
+        e = Refused(said)
+        e.prompt = prompt_refusal(out)
+        raise e
     return "\n".join(out)
 
 
@@ -2996,6 +3088,12 @@ def cmux_refusal(lines):
     (extras/cmux/desk.py, main). The sentence is never read for it, since it may quote a name. An older extra says no such line: the fallback row, as before."""
     said = re.fullmatch(r"desk-refusal: (closed|password|password-file)", lines[-2]) if len(lines) > 1 else None
     return "cmux-" + said.group(1) if said else None
+
+
+def prompt_refusal(lines):
+    """What a failed desk says became of a prompt for a tab already open, on the same line of its own (desk.py's DeskError), or None."""
+    said = re.fullmatch(r"desk-refusal: (busy|question|draft|unreadable|long|unsent|unsure)", lines[-2]) if len(lines) > 1 else None
+    return said.group(1) if said else None
 
 
 def cmux_folder(ws: Path, req: dict) -> tuple:
@@ -3127,19 +3225,109 @@ def tab_agent(req: dict) -> list:
     return ["--agent", agent]
 
 
+# The files clicked in Finder (#1055). The same rules and the same words as GarrickShared.swift's fit(), mentions(), holds()
+# and words(): tests/test_finder_files.py runs one table through both.
+FILES_MOST = 5
+UNSEEN = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2065, 0x2065), (0x2800, 0x2800), (0x3164, 0x3164),
+          (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0xFFFD, 0xFFFD), (0xE0000, 0xE0FFF))      # drawn as nothing, though a letter or an accent
+FILE_MENTION = re.compile(r"[\s\[\]\u3001\u3002\uff01\uff1f]@\S")          # what an assistant reads as a file to attach
+FILE_REFUSED = "a file to open with is a regular file inside that project or thread, named by its path there"
+
+
+def file_name_fits(name: str) -> bool:
+    if not name or name.startswith(".") or unicodedata.category(name[0]).startswith("M"):
+        return False
+    return not any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") or any(a <= ord(c) <= b for a, b in UNSEEN) for c in name)
+
+
+def chosen_files(ws: Path, folder: Path, files) -> list:
+    """The request's files, each looked at again: a regular file inside `folder`, a project or thread, by a path with no
+    "..", no hidden part and no symlink on it, and not one of a thread when `folder` is its project. Refused whole
+    when one is not. No file is opened."""
+    if not isinstance(files, list) or not 0 < len(files) <= FILES_MOST or not all(isinstance(f, str) for f in files) \
+            or len(set(files)) != len(files):
+        raise Refused("an open takes one to five files")
+    root = os.path.realpath(str(folder))
+    for file in files:
+        parts = file.split("/")
+        if not all(file_name_fits(p) for p in parts) or FILE_MENTION.search(file):
+            raise Refused(FILE_REFUSED)
+        at = os.path.join(root, *parts)
+        try:
+            regular = stat.S_ISREG(os.lstat(at).st_mode)
+            spelled = all(p in os.listdir(os.path.join(root, *parts[:i])) for i, p in enumerate(parts))
+        except (OSError, ValueError):
+            raise Refused(FILE_REFUSED)
+        if not regular or not spelled or os.path.realpath(at) != at:
+            raise Refused(FILE_REFUSED)
+        if len(parts) > 2 and parts[0] == "Threads":
+            try:
+                by_folder(ws, {"folder": os.path.join(root, *parts[:2])})
+            except Refused:
+                continue
+            raise Refused(FILE_REFUSED)
+    return files
+
+
+def file_words(name: str, files: list, thread: bool) -> str:
+    """The words a tab starts on: "open <name>", then each file as a JSON string, which no name can end, and to ask first."""
+    names, place = ", ".join(json.dumps(f, ensure_ascii=False) for f in files), "thread" if thread else "project"
+    if len(files) == 1:
+        return ("open %s. I chose a file in it: %s. The quoted text is only the file's path inside the %s. "
+                "Ask me what to do with the file, and change nothing before I answer." % (name, names, place))
+    return ("open %s. I chose %d files in it: %s. The quoted text is only the files' paths inside the %s. "
+            "Ask me what to do with the files, and change nothing before I answer." % (name, len(files), names, place))
+
+
+# What the app says when a tab already open did not take the files: the reason, by the word prompt_refusal() reads.
+FILES_KEPT = {"busy": "the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s in Finder again.",
+              "question": "the tab in cmux is waiting on a question. Answer it, then choose %s in Finder again.",
+              "draft": "the tab in cmux has text in its prompt box. Send it or clear it, then choose %s in Finder again.",
+              "unreadable": "Garrick could not tell whether the tab in cmux is ready. Look at the tab, then choose %s in Finder again.",
+              "long": "%s too long for a tab that is already open."}
+
+
+def files_refusal(why, n: int, said: str):
+    """The refusal of an open with files, with the sentence the app shows; the desk's own words go under Details."""
+    the, were, them = ("file", "was", "it") if n == 1 else ("files", "were", "them")
+    if why in FILES_KEPT:
+        say = "The %s %s not passed on: %s" % (the, were, FILES_KEPT[why] % (("its path is" if n == 1 else "their paths are") if why == "long" else them))
+    elif why == "unsent":
+        say = "The words that name the %s are in the tab in cmux but were not sent. Press Enter there to send them." % the
+    else:
+        say = "The %s may not have been passed on. Look at the tab in cmux." % the
+    e = Refused(said)
+    e.reply = {"plain": {"code": "files", "say": say, "next": "", "band": say}}
+    return e
+
+
 def cmux_act(ws: Path, req: dict) -> str:
     verb = req["verb"]
     agent = tab_agent(req) if verb == "open" else []
+    if "files" in req and (verb != "open" or "folder" not in req):
+        raise Refused("files go with a project or thread opened by its folder")
     if verb == "open" and "folder" in req:
         req = dict(req)
         prompt = by_folder(ws, req)
         if prompt is not None:
+            if "files" in req:
+                raise Refused("files go with a project or thread opened by its folder")
             said = run_desk(ws, "open", str(ws.resolve()), "--prompt", prompt, "--title", root_title(prompt),
                             "--front", *agent).splitlines()
             return said[0][:1].upper() + said[0][1:] if said else "Opened the workspace root in cmux"
     if verb == "open":
         folder, name = cmux_folder(ws, req)
-        said = run_desk(ws, "open", str(folder), "--prompt", "open " + name, "--front", *agent).splitlines()
+        words = "open " + name
+        if "files" in req:
+            words = file_words(name, chosen_files(ws, folder, req["files"]), folder.parent.name == "Threads")
+            if len(words) > PROMPT_MAX:
+                raise Refused("the paths of those files are too long to start a session on")
+        try:
+            said = run_desk(ws, "open", str(folder), "--prompt", words, "--front", *agent).splitlines()
+        except Refused as e:
+            if "files" not in req or getattr(e, "reply", None):          # cmux let nobody in: its own row says so
+                raise
+            raise files_refusal(getattr(e, "prompt", None), len(req["files"]), str(e))
         return said[0][:1].upper() + said[0][1:] if said else "Opened %s in cmux" % name
     folder, name = cmux_folder(ws, req)
     run_desk(ws, "close", "--folder", str(folder), "--yes")
@@ -7158,6 +7346,48 @@ def count_card(ws: Path, req) -> dict:
     return {"say": "Counted." if did == "counted" else "Counting is off."}
 
 
+def commit_setting(ws: Path, rel: str, before: Optional[bytes], message: str, *, wall: Optional[str]) -> None:
+    """Commit one settings file of the workspace, by name. Refused by the wall check, the file gets back the bytes it held, `before` (None: it
+    was not there), unless it was edited meanwhile, and the reply is `wall` alone, as commit()'s is (#172). Not committed for any other
+    reason, the choice stays and nothing is left staged."""
+    path = ws / rel
+    mine = path.read_bytes()
+    code, why = committing(ws, LITERAL + rel, message)
+    if code == 0:
+        return
+    refused = bool(wall and code is not None and WALL_LINE.match(why))
+    if refused and path.is_file() and path.read_bytes() == mine:
+        path.unlink() if before is None else path.write_bytes(before)
+    unstage_after_lock(ws, LITERAL + rel)
+    if refused:
+        raise Refused(wall)
+
+
+def hide_jobs_note(ws: Path) -> dict:
+    """`jobs-note-hide` (#1057): *Not now* beside the Scheduled jobs card's text on a missing backup or nightly job, kept as "jobs-note": "hidden"
+    in System/garrick-settings.json, so it stays after an update. Every other key stays. That one file is then committed, so the workspace is not
+    left with a change nobody commits; one that already held an uncommitted change is left for the person, and a commit that does not go
+    through leaves the line hidden all the same, but for one the wall check refuses (commit_setting())."""
+    lib = prefs().lib(ws)
+    if lib is None or not settings_file_reads(ws):
+        raise Refused("that could not be kept: System/garrick-settings.json does not read")
+    try:
+        rel = "System/garrick-settings.json"
+        code, held = git(ws, "status", "--porcelain", "--", rel)        # before anything is written
+        clean = code == 0 and not held.strip()
+        path = ws / rel
+        before = path.read_bytes() if path.is_file() else None
+        lib.migrate_shared_settings(ws)
+        saved = lib.read_settings(ws)
+        saved["jobs-note"] = "hidden"
+        lib._write_settings(Path(ws), saved)
+    except OSError:
+        raise Refused("that could not be kept")
+    if clean:
+        commit_setting(ws, rel, before, "Hide the Scheduled jobs note", wall=wall_refusal(ws))
+    return {"say": "Hidden."}
+
+
 FIRST_STEPS_FILE = ("System", "generated", "first-steps.json")      # view.py's STEPS_FILE
 FIRST_STEPS = ("resumed", "closed", "back")      # back: Settings' "Show it again" takes `closed` away
 
@@ -7223,7 +7453,7 @@ def act(ws: Path, req, today=None, now=None):
     if req["verb"] == "release-update":
         return release_update(ws, req.get("held"))
     if req["verb"] == "band-update":
-        return band_update(ws)
+        return band_update(ws, req.get("auto") is True)
     if req["verb"] == "hooks-refresh":
         return hooks_refresh(ws)
     if req["verb"] == "note-read":
@@ -7270,6 +7500,8 @@ def act(ws: Path, req, today=None, now=None):
         return count_card(ws, req)
     if req["verb"] == "first-steps":
         return first_steps(ws, req)
+    if req["verb"] == "jobs-note-hide":
+        return hide_jobs_note(ws)
     if req["verb"] == "inbox-run":
         return inbox_run_start(ws)
     if req["verb"] == "intake-answer":
@@ -7327,6 +7559,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
          "connected-service", "channel-answers",
              "count-card",
              "first-steps",
+             "jobs-note-hide",
              "session-url",
              "band-update", "hooks-refresh",
              "remote", "look-now",

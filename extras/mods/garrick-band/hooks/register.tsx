@@ -364,7 +364,8 @@ export function workspaceRelease(text: string | null | undefined): Release | nul
   return commit === null ? null : { commit, date: dateOf(data.date) }
 }
 
-const say = (r: Release) => (r.date === null ? r.commit : `${r.commit} of ${r.date}`)
+// What an old band says: the one way the app gives, then the way with no app (a server, or a computer without it).
+export const STALE_LINE = 'Old band: Garrick › Settings › About › Update the band, or ask Claude.'
 
 // The line to show, or null. A band dated later than the workspace is the newer
 // one: the workspace is what needs the update, and this line says nothing of that.
@@ -373,7 +374,8 @@ export function staleBand(band: Release | null, workspace: Release | null): stri
   if (band.commit.startsWith(workspace.commit) || workspace.commit.startsWith(band.commit)) return null
   if (band.date !== null && workspace.date !== null && band.date > workspace.date) return null
 
-  return `This band is from ${say(band)}; the workspace runs ${say(workspace)}. Run \`python3 update.py\` from the newer Garrick, or see Updating.`
+  // Short enough to read whole in the desktop app, which cuts a line that does not fit (#1056): 70 characters at most.
+  return STALE_LINE
 }
 
 async function checkBand($: any) {

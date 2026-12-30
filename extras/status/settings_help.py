@@ -40,7 +40,7 @@ ROWS: List[Tuple[str, str, str, str]] = [
     (r'id="menu-style"', "menu-style", "Shows as",
      "A panel opens when the pointer rests at the top of that edge of the screen."),
     (r'id="menu-finder"', "menu-finder", "Right-click menu in Finder",
-     "Adds Garrick to the right-click menu of a project folder. macOS asks you to switch it on, and the button opens that place."),
+     "Adds Garrick to the right-click menu of a project folder and of a file in it. macOS asks you to switch it on, and the button opens that place."),
     # Ask
     (r'id="menu-ask"', "menu-ask", "Ask box",
      "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead."),

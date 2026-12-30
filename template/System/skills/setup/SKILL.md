@@ -6,7 +6,7 @@ description: >
   missing on a yes, then hand over to the interview or fill in the resume
   points of the projects already here. Use when the user says "set up
   Garrick", "first run", "get me started", "what else can Garrick do",
-  "check my setup", "what do you know about my setup", "I've installed Obsidian" (or cmux, or another
+  "set up scheduled jobs", "set up a backup", "add an extra", "check my setup", "what do you know about my setup", "I've installed Obsidian" (or cmux, or another
   assistant), "fill in my resume points", "add a rule", "make that a
   rule", "set up notifications", "tell me when a session needs me", "turn
   the band off", "turn the Finder menu off" or "turn the sidebar off", and
@@ -97,8 +97,8 @@ question where the user allowed Garrick's own commands.
    and puts it in `~/Applications`, printing its place as its last line.
    Then: "It's in your Applications folder as Garrick. Drag it to the Dock
    to keep it there." Add, as a statement and not a question, that the app
-   put Garrick in Finder's right-click menu, on any folder of a project or a
-   thread, and that you can turn it off. If it fails, say what its last line means in plain
+   put Garrick in Finder's right-click menu, on any folder or file of a project
+   or a thread, and that you can turn it off. If it fails, say what its last line means in plain
    words. When the last line says there is no Swift compiler, this Mac lacks
    Apple's command line tools, and the app cannot be made until they are
    there. Say so: "Making the app needs Apple's command line tools, and this
@@ -212,8 +212,11 @@ the last, go to *The extras offer* below.
 ## The extras offer
 
 At the end of *What else can Garrick do*, once, and on "what extras are
-there", "add an extra" or "set up <an extra>". Each extra says in its own manifest what
-it needs, how long it takes, what it costs and what it sends.
+there", "add an extra", "set up <an extra>", "set up scheduled jobs" or "set
+up a backup". Each extra says in its own manifest what it needs, how long it
+takes, what it costs and what it sends. When the user names one, such as
+scheduled jobs or a backup, start at that extra and go on to no other. Until
+the user says yes, write nothing and copy nothing.
 
 1. **Read them.** Run `python3 System/tools/extra_manifest.py list
    --workspace .`: every extra this workspace can see, already in the order
@@ -232,11 +235,29 @@ it needs, how long it takes, what it costs and what it sends.
    points at a notice, say that the notice comes first, never its words.
 4. **On a yes**, follow the extra's `page`, found under
    `System/garrick-docs/` for a page under `docs/`, else in the Garrick
-   download. Say how; never change a setting outside the workspace for
-   them. A secret is named with where it is kept, and the user types it at
+   download. The workspace does not hold an extra's files until it is set
+   up; see *Where an extra's files are* below. Say how; never change a
+   setting outside the workspace for them. A secret is named with where it is kept, and the user types it at
    the prompt the page gives: never ask for its value in the chat.
 5. **On a no**, go on to the next, and do not offer it again in this
    session.
+
+**Where an extra's files are.** On an ordinary install, a copy of Garrick is
+kept at `~/Library/Application Support/Garrick/garrick`, where Claude Code or
+cmux is installed; the scheduled jobs' files are its `extras/jobs/`. Use it
+only when it is the release the workspace runs: the newest release named in
+its `CHANGELOG.md` is the newest in `System/garrick-changelog.md`. An update
+replaces the copy while the band or the sidebar is on, so with both off it can
+be old. With no copy, or an old one, the files come from the download of the
+same release: on `https://github.com/iamvenuti/garrick/releases`, the user
+takes `garrick.zip` under that release and unpacks it. Never ask for "your clone": a new user
+has none.
+
+**Before the backup job.** It commits and pushes every repository of the
+workspace. Look for a remote first: list the remotes git has for the
+workspace's root and for each zone and wiki. With none, say before you offer
+it that the job then commits on this Mac only, and that a copy elsewhere needs
+a private remote, which the user makes.
 
 ## "Set up notifications"
 

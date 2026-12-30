@@ -14,6 +14,9 @@ import WebKit
 // where the log could not be read, or the ceiling reached with no mark.
 enum ClaudeWindow { case ready, assumed, late }
 
+// How many files an older page_action.py made the app leave out of an open, by the folder it is waiting for (heardFiles()).
+var filesLeftOut: [String: Int] = [:]
+
 // Where Claude's log stands now, so only what it writes after the app is
 // started is read. nil where the log is not there at all.
 func claudeLogSize() -> UInt64? {
@@ -52,14 +55,16 @@ extension StatusApp {
 	// way or another, so no launcher leaves the phrase to be rebuilt: Claude
 	// types it into the session, Codex and cmux put it on the clipboard and say
 	// so, and Finder, which can take nothing, names it.
-	func opened(_ app: String, _ name: String, _ phrase: String) -> String {
+	func opened(_ app: String, _ name: String, _ words: String) -> String {
+		let phrase = GarrickLink.brief(words)
 		if phrase.isEmpty { return "Opened \(app) in \(name)." }
 		if app == "Claude" || app == "Codex" { return "Opened \(app) in \(name) with “\(phrase)” typed in. Press Enter to send it." }
 		return "Opened \(app) in \(name). The clipboard now holds “\(phrase)”; paste it to resume."
 	}
 
-	func notOpened(_ app: String, _ name: String, _ phrase: String) -> String {
-		phrase.isEmpty ? "\(app) did not open \(name)."
+	func notOpened(_ app: String, _ name: String, _ words: String) -> String {
+		let phrase = GarrickLink.brief(words)
+		return phrase.isEmpty ? "\(app) did not open \(name)."
 			: "\(app) did not open \(name). The phrase that resumes it is “\(phrase)”."
 	}
 
@@ -72,8 +77,9 @@ extension StatusApp {
 		"Starting Claude, then opening \(name). This takes a few seconds."
 	}
 
-	func claudeWasLate(_ name: String, _ phrase: String) -> String {
-		phrase.isEmpty ? "Claude did not say its window was ready within forty seconds. Opened \(name) anyway."
+	func claudeWasLate(_ name: String, _ words: String) -> String {
+		let phrase = GarrickLink.brief(words)
+		return phrase.isEmpty ? "Claude did not say its window was ready within forty seconds. Opened \(name) anyway."
 			: "Claude did not say its window was ready within forty seconds. Opened \(name) anyway; "
 			  + "if the session came up empty, the phrase that resumes it is “\(phrase)”."
 	}
@@ -136,6 +142,66 @@ extension StatusApp {
 		default:
 			return false
 		}
+	}
+
+	// Why the files a Finder link names may not go with it, in one sentence, or nil when each may (#1055). `path` is a folder
+	// openable() accepted; each file is looked at now, symlinks resolved (GarrickLink.holds).
+	func filesRefused(_ files: [String], in path: String) -> String? {
+		guard !files.isEmpty else { return nil }
+		let one = files.count == 1
+		guard let folder = GarrickLink.openable(path, workspace: workspace.path),
+		      files.allSatisfy({ GarrickLink.holds(folder, $0, workspace: workspace.path) }) else {
+			return "Garrick cannot pass on \(one ? "that file" : "one of those files"): it is not where it was, or it is not a file of that project or thread. Nothing was opened."
+		}
+		guard GarrickLink.words(for: folder, files: files).unicodeScalars.count <= GarrickLink.mostWords else {
+			return one ? "The path of that file is too long to pass on. Nothing was opened."
+				: "The paths of those files are too long to pass on together. Choose fewer. Nothing was opened."
+		}
+		return nil
+	}
+
+	// Says why files did not go with their work, where it is seen: the link brought this app to the front, so no notification comes, and
+	// only Explore draws a toast. The line under the head (AppNotice.swift) stays until it is closed or the same work opens.
+	func filesLeft(_ why: String, _ folder: String) {
+		noticeModel.left(why, of: folder)
+		toast(why)
+	}
+
+	// Opens a project or a thread with the files chosen in Finder, which filesRefused() let through. As launch() does, on
+	// words that name them (GarrickLink.words). The cmux desk is sent the files' paths, never the words: page_action.py checks
+	// them again and writes the same words itself.
+	func launchFiles(_ app: String, _ folder: URL, _ files: [String]) {
+		guard app == "cmux" && deskReady() else {
+			noticeModel.passed(folder.path)
+			launch(app, folder.path, phrase: GarrickLink.words(for: folder, files: files))
+			return
+		}
+		menuActed = true
+		guard inWorkspace(folder.path) != nil else { return }
+		noticeModel.passed(folder.path)
+		act(["verb": "open", "folder": folder.path, "prompt": GarrickLink.phrase(for: folder), "files": files])
+	}
+
+	// A workspace whose page_action.py or operations.py is older than this app refuses a request that names files. The folder then
+	// opens as before 0.114.0, and the reply says that the files were left out. The reply to go on with, or nil: it was sent again.
+	func heardFiles(_ request: [String: Any], _ said: [String: Any]) -> [String: Any]? {
+		guard request["verb"] as? String == "open" else { return said }
+		let key = request["folder"] as? String ?? ""
+		if let files = request["files"] as? [String] {
+			guard said["ok"] as? Bool == false else { return said }
+			guard said["say"] as? String == "open takes no files field" else {
+				// cmux that does not let Garrick in has its own line there, with its steps.
+				if cmuxSays[(said["plain"] as? [String: Any])?["code"] as? String ?? ""] == nil { noticeModel.left(bandLine(said).sentence, of: key) }
+				return said
+			}
+			filesLeftOut[key] = files.count
+			act(request.filter { $0.key != "files" })
+			return nil
+		}
+		guard let n = filesLeftOut.removeValue(forKey: key), said["ok"] as? Bool == true, let say = said["say"] as? String else { return said }
+		let line = say + (n == 1 ? ". The file was" : ". The files were") + " not passed on: this workspace's Garrick is older than the app. Update it, then choose \(n == 1 ? "it" : "them") in Finder again."
+		noticeModel.left(line, of: key)
+		return said.merging(["say": line]) { _, new in new }
 	}
 
 	// Sends the link to a Claude whose window is up, and says what happened.

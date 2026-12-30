@@ -18,6 +18,10 @@ If you work on one thing at a time, your assistant's own project is probably eno
 
 It asks something in return. You install it from Terminal, you wrap when you stop, and your assistant reads more at the start of each session. What it reads goes to its provider. Garrick makes its own folder and leaves your existing ones as they are, so you bring in the files you want it to use. It's early, and built from one person's working week.
 
+## Why I built it
+
+I built Garrick for myself. I keep a lot of work open at once with Claude and Codex, and each piece moves a little, then waits, on someone else or on me. Coming back was the hard part. I had to find the right files and notes again, and explain where we were, before I could ask anything useful. So now, when I stop, I have the assistant write down where the work stands and what comes next, in a file I can read and correct. I've run my own work this way for months, and I kept fixing it until it seemed worth sharing.
+
 ## What Garrick keeps for you
 
 - **More than your files.** Add your meetings and what you read, and any piece of work can draw on them.

@@ -72,7 +72,7 @@ TOUCH_MAP = {
     "template/System/tools/check.py": ["test_walls_cases", "test_staged_paths", "test_pathspec_commit", "test_decide",
                                        "test_zones", "test_allow_ledger", "test_merge_hooks", "test_check_history",
                                        "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals",
-                                       "test_wall_paths"],
+                                       "test_wall_paths", "test_zone_paths"],
     "install.py": ["test_merge_hooks"],
     # The history mover (#502) and the guard behind "compact the meetings" (#479).
     "template/System/tools/history.py": ["test_history", "test_history_workspace", "test_nurture_history",
@@ -161,6 +161,8 @@ TOUCH_MAP = {
     "docs/decisions/": ["test_concept_gate"],
     "extras/hooks/read_guard.py": ["test_read_guard", "test_connector_guard", "test_decisions", "test_zone_guard", "test_settings_actions", "test_settings_ui"],
     "tests/read_guard_case.py": ["test_read_guard", "test_connector_guard", "test_decisions"],
+    "tests/test_band_app.py": ["test_band_app"],
+    "tests/test_jobs_note.py": ["test_jobs_note"],
 }
 # nurture-0780 (#661): a held history move retries instead of asking.
 for _key in ("template/System/tools/history.py", "extras/status/finding_queue.py", "template/System/tools/nurture.py",
@@ -189,6 +191,10 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+for _key in ("extras/status/page_action.py", "update.py", "template/System/tools/machine.py", "template/System/tools/operations.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_band_app"]
+for _key in ("extras/status/page_action.py", "template/System/tools/view_status.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_jobs_note"]
 TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_live"]
@@ -364,6 +370,14 @@ for _key in ("template/System/tools/notifications.py", "template/System/tools/re
 for _key in ("update.py", "tests/test_update_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
 
+# finder-01140 (#1055): the Finder menu on files, its rules and words in Python and in Swift, and each row of the cmux table with a file.
+for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/GarrickFinder.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppOpen.swift",
+             "extras/status/page_action.py", "extras/cmux/desk.py", "template/System/tools/operations.py", "tests/test_cmux.py", "tests/test_finder_files.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files"]
+for _key in ("extras/status/app/GarrickShared.swift", "extras/status/page_action.py", "tests/test_finder_files.py", "tests/test_finder_files_swift.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files_swift"]
+TOUCH_MAP["tools/app_check_finder.py"] = ["test_app_check", "test_app_snapshot"]
+
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",
@@ -380,6 +394,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_finder_files_swift",      # finder-01140 (#1055): GarrickShared.swift compiled alone
     "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
     "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
@@ -391,6 +406,7 @@ MACOS_ONLY = {
 # A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
 # test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
 RUNS_ON_LINUX = {
+    "test_band_app",                  # sandbox-exec is asked for on a Mac only: the same tests run without it
     "test_install_app",
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",

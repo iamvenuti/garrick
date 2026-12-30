@@ -308,7 +308,7 @@ DECLARED: Dict[str, Op] = {
     "release-update": _op(("held",), (), "workspace", retry="safe"),
     # Settings › About's Update the band (#898): the update's own band steps, from the release this workspace runs. It takes no field, so
     # no path: the places come from the assistant's settings and the copy the update keeps. Only the app's bridge.
-    "band-update": _op((), (), "machine", retry="safe"),
+    "band-update": _op(("auto",), (), "machine", retry="safe"),
     # The update report's Update the hooks (#955): the update's own copy of its hook files. No field, so no path, for the same reason.
     "hooks-refresh": _op((), (), "machine", retry="safe"),
     # Settings › Memory's unsaved values, counted by fade.py (#108): it only reads.
@@ -397,8 +397,8 @@ DECLARED: Dict[str, Op] = {
     # launchd starts the job; nothing in the workspace is touched here.
     "run": _op(("job",), ("job",), "machine"),
     # The cmux verbs: a tab in a folder, by name or by the folder itself.
-    # `agent`: the assistant the tab starts, for this open only (#307).
-    "open": _op(("zone", "project", "thread", "folder", "prompt", "agent"), ("project", "thread", "folder"), "machine"),
+    # `agent`: the assistant the tab starts, for this open only (#307). `files`: with `folder`, the files clicked in Finder (#1055).
+    "open": _op(("zone", "project", "thread", "folder", "prompt", "agent", "files"), ("project", "thread", "folder"), "machine"),
     "close": _op(("zone", "project", "thread"), ("project", "thread"), "machine"),
     # The checkpoint a session writes into a thread note as the work happens,
     # sent as one JSON object to scaffold.py. The one declared verb the page
@@ -438,6 +438,8 @@ DECLARED: Dict[str, Op] = {
     # What the Start here card records (#959): *Resume* pressed once, or the card closed, in System/generated/first-steps.json.
     # Only the app's bridge. It commits nothing and keeps no record here.
     "first-steps": _op(("done",), ("done",), "workspace", False, "safe"),
+    # *Not now* beside the Scheduled jobs card's text (#1057): "jobs-note" in System/garrick-settings.json.
+    "jobs-note-hide": _op((), (), "workspace", False, "safe"),
     # Remote access: Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
     # sends it and nothing else does (page_action.py's PAGE_ONLY); the handler is the extra's own System/remote/
     # settings_actions.py, and without the extra the verb is refused in a sentence. `action` is one of page_action.REMOTE_ACTIONS.

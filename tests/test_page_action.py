@@ -2760,7 +2760,7 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(len(accepted), len(set(accepted)), accepted)
         # The wall question's two verbs and *Commit them* are the page's own buttons (#548, #550, #595): no row names them, so that no document an
         # assistant reads offers one. The section says so in words.
-        self.assertEqual(("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer", "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "session-url", "band-update", "hooks-refresh", "remote", "look-now",
+        self.assertEqual(("walls-look", "walls-allow", "commit-files", "chase", "layout", "outbox-drop", "inbox-run", "intake-answer", "machine-role", "read-guard", "connected-service", "channel-answers", "count-card", "first-steps", "jobs-note-hide", "session-url", "band-update", "hooks-refresh", "remote", "look-now",
                           "copy-look", "copy-replace", "copy-discard", "copy-undo"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
         # The two of a remote connection (#994) are in the remote access page: no other caller has them.
         self.assertEqual(("note-copy", "note-edit"), pa.REMOTE_ONLY)

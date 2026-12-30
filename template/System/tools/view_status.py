@@ -520,6 +520,43 @@ def job_rows(folder: Path, now: dt.datetime, sched: Dict[str, dict], running: Op
     return sorted(out, key=lambda j: j["name"].casefold())
 
 
+# What the Scheduled jobs card says where Garrick's backup or nightly job is not there (#1057): information, with no colour, badge or notice.
+ADD_JOBS = 'say "set up scheduled jobs" to your assistant.'
+JOBS_MISSING = {
+    (True, True): "Garrick runs no backup and no nightly check on this Mac. Both are optional. To add them, " + ADD_JOBS,
+    (True, False): "Garrick runs no backup on this Mac. It is optional. To add it, " + ADD_JOBS,
+    (False, True): "Garrick runs no nightly check on this Mac. It is optional. To add it, " + ADD_JOBS,
+}
+NO_JOBS = "No scheduled jobs found."
+NO_JOBS_HIDDEN = "No scheduled jobs"        # after *Not now*, which hides both forms of the text for good
+
+
+def jobs_note(root: Path, sched: Dict[str, dict]) -> dict:
+    """What the card says beside its rows: {"note": the text, or "", "offer": whether *Not now* goes with it, "empty": the line of a card with no
+    job}. The backup and the nightly job are the two that count, as launchd holds them (a plist of Garrick's in the agents folder); the user's
+    own jobs never do. A laptop copy says nothing of it, since no job may run there."""
+    quiet = {"note": "", "offer": False, "empty": NO_JOBS}
+    try:
+        if _sibling("machine.py", "garrick_view_machine").role() == "roaming":
+            return quiet
+    except Exception:
+        return quiet
+    try:
+        settings = json.loads(Path(root).joinpath("System", "garrick-settings.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except (OSError, ValueError):
+        return quiet
+    if not isinstance(settings, dict):
+        return quiet
+    if settings.get("jobs-note") == "hidden":
+        return {"note": "", "offer": False, "empty": NO_JOBS_HIDDEN}
+    old = _jobs().RENAMED_JOBS          # a job still under its name from before 0.49.0 runs all the same
+    there = {old.get(name, name) for name, entry in sched.items() if garrick_job(entry.get("label"), name)}
+    text = JOBS_MISSING.get(("gr-backup" not in there, "gr-nightly" not in there), "")
+    return {"note": text, "offer": bool(text), "empty": NO_JOBS}
+
+
 def jobs_card(rows: List[dict]) -> dict:
     """The jobs for the card: Garrick's and the user's, and the figure in its heading (`failed`, `late`: a job critical and not late is failed)."""
     behind = sum(1 for j in rows if j["state"] == "critical" and j["status"].startswith("late"))
@@ -849,6 +886,6 @@ def _document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: 
     check = check_card(root, now, explain)
     refused = refused_today(folder, now) if (agent is not None if ledger is None else ledger) else 0
     return {"api": API, "readable": True, "now": now.isoformat(timespec="seconds"),
-            "warning": warning(rows, yours(root, check_facts(root, now)), refused), "jobs": jobs_card(rows),
+            "warning": warning(rows, yours(root, check_facts(root, now)), refused), "jobs": dict(jobs_card(rows), **jobs_note(root, sched)),
             "calls": calls_card(agent, folder, now, sched) if agent is not None else None, "check": check,
             "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "drift": drift_rows(drifted), "left": list(LEFT)}

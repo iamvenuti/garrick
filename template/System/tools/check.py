@@ -2641,7 +2641,9 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     `..` or with every link resolved, it lands in another zone or not. Zones
     never reference each other unless asked (#340). A bare word in prose, not
     marked as a path and with no extension, counts only when the path it names
-    is there in the other zone ("work/life balance" is not a path)."""
+    is there in the other zone ("work/life balance" is not a path). A marked
+    path on a remote drive (`share:Shared Projects/x`), or in a folder whose
+    name only ends as a zone's does, is not that zone's (#945, elsewhere())."""
     try:
         mine = next((z.resolve() for z in ws.zones if z.resolve() in note.resolve().parents), None)
         others = [_folded(z.resolve().parts) for z in ws.zones if z.resolve() != mine]
@@ -2667,9 +2669,47 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
             return any(lands(b / v) for v in variants for b in bases if (b / v).exists())
         return any(lands(start) for start in (present or [b / v for v in variants for b in bases]))
 
+    def elsewhere(text: str) -> bool:
+        """Is the marked `text` surely no path into another zone, for every zone's name in it? In doubt, no."""
+        remote = re.match(r"(?!file:|\d+:)(?:[\w+-]{2,}|[\w.+-]+@[\w.-]+):(?=[^\s/])", text, re.I)
+        path = text[remote.end():] if remote else text
+        spelled = [(z, re.escape(unicodedata.normalize("NFC", z.name)).replace("\\ ", r"\s+").replace("'", "['’]"))
+                   for z in ws.zones if z.name in names]
+        found = [(z, m) for z, n in spelled for m in re.finditer(r"(?<=/)%s(?!\w)/?|%s/" % (n, n), path, re.I)]
+        if not found or path != path.strip() or re.search(r"[`\[\]<>|:;]", path):
+            return False
+        for z, m in found:
+            parts, below = path[:m.start()].split("/"), path[m.end():].lstrip("/")
+            words = [w for part in parts if part.split() != [part] for w in part.split()]
+            # The words of a folder's name (`Shared Projects/`), not of a command or a sentence (`see Projects/`).
+            verb = r"(?!(?:see|open|read|copy|move|use|edit|from|to|in|and|with|the)$)"
+            tail = parts[-1][-1:].isspace() and parts[-1].strip() and all(re.match(verb + r"[\w&'’-]+$", w, re.I) for w in words)
+            sure = tail and all(w[0].isupper() or w[0].isdigit() for w in words)
+            if ".." in below.split("/") or not (sure or remote and (tail or parts == [""])):
+                return False
+            cuts = [below] + [below[:i] for i, ch in enumerate(below) if ch.isspace()]
+            # `share:Projects/x`, `Review Projects/x`: maybe a label or a verb, so the zone must not even have that project.
+            cuts = [_PATH_TAIL_RE.sub("", c).rstrip(" .,:!?") for c in cuts] + ([] if sure and remote else [below.split("/")[0]])
+            if any((c or not sure) and (z / c).exists() for c in cuts):
+                return False
+        read = tuple(m.group(0).rstrip("/") + "/" for _, m in found)
+        return not any(crosses([t]) for t in [path] * all(m.start() for _, m in found)
+                       + [t for t in path_tokens(path) if not t.startswith(read)])
+
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
     for line in lines:
+        # A line that is rewritten to be read, or whose backticks do not pair, keeps every path in it.
+        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\|``", line)
+        if asis and line.count("`") % 2 == 0 and not any(unicodedata.category(ch) == "Cf" for ch in line):
+            for a, b in _marked_spans(line):
+                text = line[a:b].strip("`[]()<>")
+                try:
+                    clear = line[a] != "<" and elsewhere(text)      # `<2 of these, then -> that` is prose
+                except (OSError, ValueError):                       # the disk cannot say (a name too long): reported
+                    clear = False
+                if clear:
+                    line = line[:a] + line[a:b].replace(text, " " * len(text)) + line[b:]
         spans = _marked_spans(line)
         for path in path_tokens(line):
             if path not in out and crosses([path], _bare_path(path, line, spans)) \

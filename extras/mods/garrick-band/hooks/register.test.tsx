@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { bandRelease, bandSlot, staleBand, workspaceRelease, buildIndex, doneFile, doneFinished, endsWithQuestion, fileHref, foldersUp, FULL, label, launcherSettings, linkify, liveNote, lockFile, lockRunning, lockStart, lookup, MARK, markCells, paneMarkdown, parseNote, percentOf, resumePrompt, rootOf, signature, switchedOff, WRAP_LOCK_MS, wrapPrompt } from './register'
+import { bandRelease, bandSlot, STALE_LINE, staleBand, workspaceRelease, buildIndex, doneFile, doneFinished, endsWithQuestion, fileHref, foldersUp, FULL, label, launcherSettings, linkify, liveNote, lockFile, lockRunning, lockStart, lookup, MARK, markCells, paneMarkdown, parseNote, percentOf, resumePrompt, rootOf, signature, switchedOff, WRAP_LOCK_MS, wrapPrompt } from './register'
 
 const ROOT = '/v'
 const NOTE = `---
@@ -1426,8 +1426,9 @@ describe('a band older than the workspace', () => {
 
   test('says so when the commits differ, and says nothing when they do not or cannot be told', () => {
     expect(staleBand(rel('3b61b836', '2026-10-01'), rel('c16b738a', '2026-11-10')))
-      .toBe('This band is from 3b61b836 of 2026-10-01; the workspace runs c16b738a of 2026-11-10. Run `python3 update.py` from the newer Garrick, or see Updating.')
-    expect(staleBand(rel('3b61b836'), rel('c16b738a'))).toMatch(/^This band is from 3b61b836; the workspace runs c16b738a\./)
+      .toBe('Old band: Garrick › Settings › About › Update the band, or ask Claude.')
+    expect(STALE_LINE.length).toBeLessThanOrEqual(70)
+    expect(staleBand(rel('3b61b836'), rel('c16b738a'))).toBe(STALE_LINE)
     expect(staleBand(rel('c16b738'), rel('c16b738a'))).toBeNull()       // one hash is the other's prefix
     expect(staleBand(rel('c16b738a'), rel('c16b738'))).toBeNull()
     expect(staleBand(null, rel('c16b738a'))).toBeNull()
@@ -1454,7 +1455,7 @@ describe('a band older than the workspace', () => {
   test('the band shows one dim line on a mismatch', async ($, on) => {
     await withVersions($, on, 'commit: 3b61b836\ndate: 2026-10-01\n', '{"commit": "c16b738a", "date": "2026-11-10"}')
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect(await band.find({ text: /This band is from 3b61b836 of 2026-10-01; the workspace runs c16b738a of 2026-11-10/ })).toBeDefined()
+    expect(await band.find({ text: /^Old band: Garrick › Settings › About › Update the band, or ask Claude\.$/ })).toBeDefined()
     expect(await band.find({ key: 'wrap' })).toBeDefined()
   })
 
@@ -1468,7 +1469,7 @@ describe('a band older than the workspace', () => {
     test(`the band shows nothing with ${what}`, async ($, on) => {
       await withVersions($, on, own, stamp)
       const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-      expect(await band.find({ text: /This band is from/ })).toBeUndefined()
+      expect(await band.find({ text: /^Old band:/ })).toBeUndefined()
       expect(await band.find({ key: 'wrap' })).toBeDefined()
     })
   }

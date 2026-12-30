@@ -4,6 +4,26 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+Garrick's menu in Finder now shows on files, so you can right-click a PDF in a project and start a session on it. The Status tab says when Garrick runs no backup and no nightly check. If you keep Garrick on two computers, the second one brings its band up to date after an update on the first.
+
+**What to do once, after the update.** Nothing on one computer. On a second one, open Garrick there once the files have synced: from this release on, an update records which computer ran it, and the band follows from that.
+
+### Added
+
+- Right-click a file inside a project or a thread and Finder offers *Garrick*, as it does on a folder (#1055). The session opens the work, is told which file you chose, and asks what to do with it before it changes anything. Several files of one thread open that thread once, and five items is still the limit. In cmux, a tab that is in the middle of a turn, is waiting on a question or has text in its prompt box gets nothing, and Garrick says why the file was not passed on. See [Finder](docs/app/menu-bar.md#finder).
+- The *Scheduled jobs* card on the Status tab says when Garrick runs no backup or no nightly check on this Mac, that both are optional, and what to say to add them (#1057). *Not now* hides it for good. A laptop copy never shows it.
+- *Why Garrick* has a short section on where Garrick came from.
+
+### Changed
+
+- "Set up scheduled jobs", "set up a backup" and "add an extra" now start the setup skill, which knows where the job files are on an ordinary install (#1057). Before it offers the backup, it looks for a git remote. With none, it tells you that the backup stays on this Mac until you add one.
+- The band's line about being out of date is shorter, and names the button that fixes it: *Update the band*, in Settings, *About* (#1056).
+
+### Fixed
+
+- After an update on a home server, the band on a laptop copy stayed on the old release and said so in every session (#1056). The Garrick app on the laptop now updates it, at launch or at *Refresh*, once the sync has finished. It tries once for each release. A band whose files you changed stays as it is.
+- The check no longer reports a path on a remote drive, such as `team-share:Shared Projects/…`, as a path in another zone, or a folder whose name only ends as a zone's does (#945). This holds for a path in backticks or in a link. Where the form leaves a doubt, the check still reports it: without the drive's name, `Shared Projects/Acme` is reported when the other zone has a project called Acme.
+
 ## [0.113.0] - 2026-12-29
 
 A new user now gets from the download to a finished day without a stop on the way. The installer asks three questions and opens the app, the first task ends in a brief, "wrap it" asks for no approval of a command, and the next morning "open" picks the work up again. A chat on your phone can also give work to a Codex session, and Garrick can tell a fact that changed from one that was wrong.

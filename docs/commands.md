@@ -12,13 +12,15 @@ In Terminal, with nothing downloaded first ([Desktop first steps](first-steps.md
 /bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"
 ```
 
-It says what it will do and waits for Return. If the Mac has no git or Python, it asks Apple's installer for the command line tools and waits for them, 30 minutes at most. It downloads the release's `garrick.zip` into a temporary folder, compares its SHA-256, runs `install.py` from there and removes the folder. The SHA-256 finds a damaged download; it is no protection if someone else controls the GitHub account. The command uses no `sudo`, changes no shell profile, and stops when `~/Garrick` is a workspace already or holds other files. It installs only: for a workspace you have, say "update Garrick". Options go to `install.py` after a name:
+It says what it will do and waits for Return. If the Mac has no git or Python, it asks Apple's installer for the command line tools and waits for them, 30 minutes at most. It downloads the release's `garrick.zip` into a temporary folder, compares its SHA-256, runs `install.py` from there and removes the folder. The SHA-256 finds a damaged download; it is no protection if someone else controls the GitHub account. The command uses no `sudo`, changes no shell profile, and stops when `~/Garrick` is a workspace already or holds other files. It installs only: for a workspace you have, say "update Garrick". Options go to `install.py` after a name. With `--config`, add `--target` too, even when the file names a `target`: the command looks at `~/Garrick` and speaks of it unless `--target` names another folder. After Return, a `--config` install asks nothing more.
+
+For another folder:
 
 ```sh
 /bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)" garrick --target ~/Elsewhere
 ```
 
-This way leaves no copy of Garrick in Downloads. Where Claude Code or cmux is installed, the copy at `~/Library/Application Support/Garrick/garrick` is the folder Garrick came in for the commands on this page. With neither, download the [ZIP](terminal-setup.md#or-read-the-files-first) when a command needs that folder.
+This way leaves no copy of Garrick in Downloads. Where Claude Code or cmux is installed, the copy at `~/Library/Application Support/Garrick/garrick` is the folder Garrick came in for the commands on this page. If that folder is not there, download the [ZIP](terminal-setup.md#or-read-the-files-first) first.
 
 To read the files before you run anything, run the installer yourself, from the folder that holds Garrick's files. They are in `~/Downloads/garrick` for the [ZIP](terminal-setup.md#or-read-the-files-first) and `~/garrick-source` for a clone:
 

@@ -28,17 +28,19 @@ Before you use private material on a personal account, turn training off. This d
 
 ## 2. Paste one command
 
-Open Terminal: press Command and Space, type `Terminal`, and press Return. Paste this line and press Return:
+Open Terminal: press Command and Space, type `Terminal`, and press Enter (the Return key). Paste this line and press Enter:
 
 ```sh
 /bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"
 ```
 
-It says what it will do and waits for Return. Then:
+It says what it will do and waits for you to press Enter. Then:
 
 1. If your Mac lacks git or Python, Apple's window opens. Press **Install**, not **Get Xcode**, and agree to the licence. This takes 5 to 15 minutes. On a Mac your employer manages, the IT team may have to do it.
 2. It downloads the newest Garrick and starts its installer, which asks three things: your name, whether your assistant may run Garrick's own tools without asking each time, and a go-ahead. The go-ahead line says where your workspace goes, normally `Garrick` in your home folder.
 3. The Garrick app opens on *Start here*. You can close Terminal.
+
+Work that must stay apart goes in separate walled zones: [what the installer sets up](commands.md#install).
 
 <a id="the-commands-it-asks-to-approve"></a>
 
@@ -52,12 +54,12 @@ The line runs a script from Garrick's releases on GitHub, so you trust Garrick a
 
 On *Start here*, the first line is **Set up Garrick**. Press the button for your assistant. It opens a new session in your Garrick folder, with "Set up Garrick" typed.
 
-Before you press Return, choose what the assistant may do without asking. The choice is below the box where you type:
+Before you press Enter, choose what the assistant may do without asking. The choice is below the box where you type:
 
 - **Claude:** click the mode and choose **Accept edits**. Claude then writes and updates your notes without asking, and still asks before it runs other commands. The app remembers this for the folder.
 - **Codex:** choose the setting whose description says that Codex works inside your workspace on its own, but asks before it runs commands outside it or reaches the internet. The names change between versions, so go by the description. If none fits, choose the one that asks more often.
 
-Press Return. The assistant looks at what your Mac has, asks whether you will type or talk, and offers to set up your first piece of work.
+Press Enter. The assistant looks at what your Mac has, asks whether you will type or talk, and offers to set up your first piece of work.
 
 Leave two things alone:
 

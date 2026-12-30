@@ -81,7 +81,7 @@ Tomorrow, return for that next action. Once this is useful, add another project 
 
 ## Try the wall with fictional data
 
-Use the separate `~/Garrick-demo` workspace for this exercise, never your real one. If it is not built yet, build it in Terminal from Garrick's files. The one-line install keeps none, so [download the ZIP](terminal-setup.md#or-read-the-files-first) first:
+Use the separate `~/Garrick-demo` workspace for this exercise, never your real one. If it is not built yet, build it in Terminal from Garrick's files. The one-line install leaves none in Downloads, so [download the ZIP](terminal-setup.md#or-read-the-files-first) first:
 
 ```sh
 cd ~/Downloads/garrick

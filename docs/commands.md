@@ -6,13 +6,21 @@ Requires macOS, Python 3.9 or later, and git. If `git --version` fails, run `xco
 
 ## Install
 
-Paste one line in Terminal. It downloads the newest release and runs its installer; [Desktop first steps](first-steps.md#2-paste-one-command) says the rest:
+In Terminal, with nothing downloaded first ([Desktop first steps](first-steps.md#2-paste-one-command) goes through it):
 
 ```sh
 /bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"
 ```
 
-Or run the installer yourself, from the folder that holds Garrick's files. They are in `~/Downloads/garrick` for the [ZIP](terminal-setup.md#or-read-the-files-first) and `~/garrick-source` for a clone:
+It says what it will do and waits for Return. If the Mac has no git or Python, it asks Apple's installer for the command line tools and waits for them, 30 minutes at most. It downloads the release's `garrick.zip` into a temporary folder, compares its SHA-256, runs `install.py` from there and removes the folder. The SHA-256 finds a damaged download; it is no protection if someone else controls the GitHub account. The command uses no `sudo`, changes no shell profile, and stops when `~/Garrick` is a workspace already or holds other files. It installs only: for a workspace you have, say "update Garrick". Options go to `install.py` after a name:
+
+```sh
+/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)" garrick --target ~/Elsewhere
+```
+
+This way leaves no copy of Garrick in Downloads. Where Claude Code or cmux is installed, the copy at `~/Library/Application Support/Garrick/garrick` is the folder Garrick came in for the commands on this page. With neither, download the [ZIP](terminal-setup.md#or-read-the-files-first) when a command needs that folder.
+
+To read the files before you run anything, run the installer yourself, from the folder that holds Garrick's files. They are in `~/Downloads/garrick` for the [ZIP](terminal-setup.md#or-read-the-files-first) and `~/garrick-source` for a clone:
 
 ```sh
 python3 install.py
@@ -26,9 +34,9 @@ To skip the questions (for a demo, a test, or a guided session), pass a config f
 python3 install.py --config examples/acme.json --target ~/Garrick-acme
 ```
 
-`examples/acme.json` is a complete fictional setup (an advisor with two clients, Acme Corp and Birch & Co, in a walled zone). Copy it and edit it as a starting point for your own config. Its keys are `owner`, `zones`, `parties`, `people`, `aliases`, and `allow-commands`, the last question, which is `true` unless the file says `false`, so a config run asks nothing. A config carries more than the questions do: each party's mail domains, a zone's `party` and `new-parties` (a zone is walled unless its `new-parties` is `open` and its party is open), and the people and aliases, all installed as written.
+`examples/acme.json` is a complete fictional setup (an advisor with two clients, Acme Corp and Birch & Co, in a walled zone). Copy it and edit it as a starting point for your own config. Its keys are `owner`, `zones`, `parties`, `people`, `aliases`, and `allow-commands`, the permission question, which is `true` unless the file says `false`, so a config run asks nothing. A config carries more than the questions do: each party's mail domains, a zone's `party` and `new-parties` (a zone is walled unless its `new-parties` is `open` and its party is open), and the people and aliases, all installed as written.
 
-To allow those commands in a workspace already installed, because you answered no or installed before Garrick asked, run this from a folder with this release's files, the [ZIP](terminal-setup.md#or-read-the-files-first) for example. It writes the same rules and changes nothing else, and it overwrites neither file:
+To allow those commands in a workspace already installed, because you answered no or installed before Garrick asked, run this from the folder Garrick came in, with this release's files. It writes the same rules and changes nothing else, and it overwrites neither file:
 
 ```sh
 python3 install.py --allowlist ~/Garrick

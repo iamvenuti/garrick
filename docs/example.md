@@ -26,7 +26,7 @@ To a new workspace, as you install it:
 /bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)" garrick --example
 ```
 
-Or as a workspace of its own, to look at without installing yours, from the folder that holds [Garrick's files](terminal-setup.md#or-read-the-files-first):
+Or as a workspace of its own, to look at without installing yours, from the folder that holds Garrick's files. Where Claude Code or cmux is on your Mac, that is `~/Library/Application Support/Garrick/garrick`. With neither, download the [ZIP](terminal-setup.md#or-read-the-files-first) first:
 
 ```sh
 python3 examples/example-work/build.py --target ~/Garrick-example

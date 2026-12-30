@@ -161,6 +161,7 @@ TOUCH_MAP = {
     "docs/decisions/": ["test_concept_gate"],
     "extras/hooks/read_guard.py": ["test_read_guard", "test_connector_guard", "test_decisions", "test_zone_guard", "test_settings_actions", "test_settings_ui"],
     "tests/read_guard_case.py": ["test_read_guard", "test_connector_guard", "test_decisions"],
+    "tests/test_band_app.py": ["test_band_app"],
 }
 # nurture-0780 (#661): a held history move retries instead of asking.
 for _key in ("template/System/tools/history.py", "extras/status/finding_queue.py", "template/System/tools/nurture.py",
@@ -189,6 +190,8 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+for _key in ("extras/status/page_action.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_band_app"]
 TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_live"]
@@ -620,6 +623,8 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift
 TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]
 # 0.95.0 fix round: modules the touched run missed, mapped from the files that broke them in CI.
 TOUCH_MAP["extras/status/app/AppAsk.swift"] = TOUCH_MAP.get("extras/status/app/AppAsk.swift", []) + ["test_layout_control"]      # Ask's layout opens the app's dialog
+for _key in ("extras/status/page_action.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_band_app"]
 TOUCH_MAP["extras/status/app/AppWork.swift"] = TOUCH_MAP.get("extras/status/app/AppWork.swift", []) + ["test_inbox_run"]         # the helper's inbox row runs the inbox
 for _key in ("extras/remote/agent/garrick.remote.plist", "extras/remote/agent/"):                                                # every shipped plist
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status"]

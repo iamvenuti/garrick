@@ -1,13 +1,14 @@
 // Garrick's Finder extension (#346): right-click a project or a thread folder in the
 // workspace's Zones/, or any folder inside one (#861), and Finder offers Garrick > Open <it> in
-// cmux, Claude or Codex, for the first thread or project found going up from the folder.
+// cmux, Claude or Codex, for the first thread or project found going up from the folder. A file inside
+// one shows the same menu (#1055), and the link then names the file too.
 //
 // It is sandboxed (the App Sandbox entitlement is the only one it has), so it opens
 // nothing itself: a choice becomes a garrick://open link that only Garrick.app, the app
 // that holds this build's token, answers. The app checks the folder and the opener again.
 //
-// It reads folder names and whether a hub note or a thread note exists, never a note's
-// content. Which openers are on is told by files the app keeps in the folder named by
+// It reads the names of folders and files, what kind of thing each is, and whether a hub note
+// or a thread note exists, never a file's content. Which openers are on is told by files the app keeps in the folder named by
 // GarrickFinderState in this extension's Info.plist: one empty file for each opener
 // that is switched on in Settings and installed. The extension reads whether the file is
 // there, so turning an opener off needs no rebuild. Checked on macOS 27 with a scratch build: the
@@ -22,8 +23,6 @@ final class GarrickFinder: FIFinderSync {
 	private var workspace: String { info["GarrickWorkspace"] as? String ?? "" }
 	private var token: String { info["GarrickLinkToken"] as? String ?? "" }
 	private var state: String { info["GarrickFinderState"] as? String ?? "" }
-	// The most folders one right-click opens at once.
-	private let most = 5
 
 	override init() {
 		super.init()
@@ -33,17 +32,20 @@ final class GarrickFinder: FIFinderSync {
 		FIFinderSyncController.default().directoryURLs = Set(watched)
 	}
 
-	private func folders() -> [URL] {
+	private func chosen() -> [(folder: URL, files: [String])] {
 		guard !workspace.isEmpty, !token.isEmpty, let chosen = FIFinderSyncController.default().selectedItemURLs() else { return [] }
-		// Each folder resolved to its project or thread, each target once; every one resolved, or none.
-		return GarrickLink.targets(chosen.map { $0.path }, workspace: workspace, most: most)
+		// Each folder and file resolved to its project or thread, each of those once; every one resolved, or none.
+		return GarrickLink.selection(chosen.map { $0.path }, workspace: workspace)
 	}
 
 	override func menu(for menuKind: FIMenuKind) -> NSMenu? {
-		let targets = folders()
-		guard menuKind == .contextualMenuForItems, !targets.isEmpty, !state.isEmpty else { return nil }
-		let on = GarrickLink.openers.filter { FileManager.default.fileExists(atPath: state + "/" + $0) }
-		guard !on.isEmpty else { return nil }
+		guard menuKind == .contextualMenuForItems, !state.isEmpty else { return nil }
+		return menu(targets: chosen().map { $0.folder }, on: GarrickLink.openers.filter { FileManager.default.fileExists(atPath: state + "/" + $0) })
+	}
+
+	// The menu for these projects and threads and these openers, or nil with none of either.
+	func menu(targets: [URL], on: [String]) -> NSMenu? {
+		guard !targets.isEmpty, !on.isEmpty else { return nil }
 		let sub = NSMenu(title: "Garrick")
 		for k in on {
 			let item = NSMenuItem(title: GarrickLink.title(opener: k, targets: targets), action: #selector(open(_:)), keyEquivalent: "")
@@ -70,8 +72,8 @@ final class GarrickFinder: FIFinderSync {
 		let i = sender.tag - 1
 		guard GarrickLink.openers.indices.contains(i), app.pathExtension == "app" else { return }
 		let opener = GarrickLink.openers[i]
-		for folder in folders() {
-			guard let link = GarrickLink.url(app: opener, folder: folder.path, token: token) else { continue }
+		for one in chosen() {
+			guard let link = GarrickLink.url(app: opener, folder: one.folder.path, files: one.files, token: token) else { continue }
 			NSWorkspace.shared.open([link], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
 		}
 	}

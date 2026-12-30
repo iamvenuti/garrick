@@ -109,6 +109,7 @@ A connected assistant gets eight read tools: `places`, `thread_state`, `search`,
 | `files-progress` | verb | Internal |  | The service reports the progress of long work itself, in a later release. |
 | `files-stop` | verb | Internal |  | The service cancels long work itself, in a later release. |
 | `first-steps` | verb | Internal |  | Records what the App's Start here card did. It has no meaning for a remote assistant. |
+| `jobs-note-hide` | verb | Internal |  | Hides a line on the app's own Status tab (#1057). |
 | `look-now` | verb | Internal |  | The App's Look now button, which starts a look through the whole workspace. It has no meaning for a remote assistant. |
 | `note-read` | verb | Internal |  | It reads a path without asking which zone the path is in. The read tools replace it. |
 | `operations` | verb | Internal |  | The service reads the record of operations itself, to answer a status call. |

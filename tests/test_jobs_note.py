@@ -154,7 +154,7 @@ class AfterAnUpdate(unittest.TestCase):
             tar.extractall(old, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
         (base / "home").mkdir()
         (base / "gitconfig").write_text("[user]\n\tname = Test Runner\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n")
-        env = dict(case_env(base), GARRICK_NO_OUTSIDE="1")
+        env = dict(case_env(base), GARRICK_NO_OUTSIDE="1", GARRICK_INSTALL_APP="off")
         ws = base / "ws"
 
         def run(*args):

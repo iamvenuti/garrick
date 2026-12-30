@@ -397,8 +397,8 @@ DECLARED: Dict[str, Op] = {
     # launchd starts the job; nothing in the workspace is touched here.
     "run": _op(("job",), ("job",), "machine"),
     # The cmux verbs: a tab in a folder, by name or by the folder itself.
-    # `agent`: the assistant the tab starts, for this open only (#307).
-    "open": _op(("zone", "project", "thread", "folder", "prompt", "agent"), ("project", "thread", "folder"), "machine"),
+    # `agent`: the assistant the tab starts, for this open only (#307). `files`: with `folder`, the files clicked in Finder (#1055).
+    "open": _op(("zone", "project", "thread", "folder", "prompt", "agent", "files"), ("project", "thread", "folder"), "machine"),
     "close": _op(("zone", "project", "thread"), ("project", "thread"), "machine"),
     # The checkpoint a session writes into a thread note as the work happens,
     # sent as one JSON object to scaffold.py. The one declared verb the page

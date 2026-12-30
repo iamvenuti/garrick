@@ -352,6 +352,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -2959,6 +2960,8 @@ def recolour(ws: Path, zones) -> None:
 #   {"verb": "open", "folder", "prompt"}  the same by the folder's full path, for the app's
 #                          own rows and Ask; or the workspace root, started on the prompt,
 #                          for Process the Inbox and the words typed in the panel's field
+#   {"verb": "open", "folder", "files"}  a project or thread by its folder, with the files clicked
+#                          in Finder (#1055), by their paths inside it: the tab's words name them
 #   {"verb": "close", "zone", "project", "thread"?} its tabs; refused while one is mid-turn
 CMUX_VERBS = ("open", "close")
 CMUX_EXTRA = Path(__file__).resolve().parent.parent / "cmux"
@@ -2987,7 +2990,11 @@ def run_desk(ws: Path, *args, timeout: int = 60) -> str:
     if done.returncode:
         said = out[-1].replace("desk: ", "", 1) if out else "desk failed"
         code = cmux_refusal(out)
-        raise fails(code, said) if code else Refused(said)
+        if code:
+            raise fails(code, said)
+        e = Refused(said)
+        e.prompt = prompt_refusal(out)
+        raise e
     return "\n".join(out)
 
 
@@ -2996,6 +3003,12 @@ def cmux_refusal(lines):
     (extras/cmux/desk.py, main). The sentence is never read for it, since it may quote a name. An older extra says no such line: the fallback row, as before."""
     said = re.fullmatch(r"desk-refusal: (closed|password|password-file)", lines[-2]) if len(lines) > 1 else None
     return "cmux-" + said.group(1) if said else None
+
+
+def prompt_refusal(lines):
+    """What a failed desk says became of a prompt for a tab already open, on the same line of its own (desk.py's DeskError), or None."""
+    said = re.fullmatch(r"desk-refusal: (busy|question|draft|unreadable|long|unsent|unsure)", lines[-2]) if len(lines) > 1 else None
+    return said.group(1) if said else None
 
 
 def cmux_folder(ws: Path, req: dict) -> tuple:
@@ -3127,19 +3140,109 @@ def tab_agent(req: dict) -> list:
     return ["--agent", agent]
 
 
+# The files clicked in Finder (#1055). The same rules and the same words as GarrickShared.swift's fit(), mentions(), holds()
+# and words(): tests/test_finder_files.py runs one table through both.
+FILES_MOST = 5
+UNSEEN = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2065, 0x2065), (0x2800, 0x2800), (0x3164, 0x3164),
+          (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0xFFFD, 0xFFFD), (0xE0000, 0xE0FFF))      # drawn as nothing, though a letter or an accent
+FILE_MENTION = re.compile(r"[\s\[\]\u3001\u3002\uff01\uff1f]@\S")          # what an assistant reads as a file to attach
+FILE_REFUSED = "a file to open with is a regular file inside that project or thread, named by its path there"
+
+
+def file_name_fits(name: str) -> bool:
+    if not name or name.startswith(".") or unicodedata.category(name[0]).startswith("M"):
+        return False
+    return not any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") or any(a <= ord(c) <= b for a, b in UNSEEN) for c in name)
+
+
+def chosen_files(ws: Path, folder: Path, files) -> list:
+    """The request's files, each looked at again: a regular file inside `folder`, a project or thread, by a path with no
+    "..", no hidden part and no symlink on it, and not one of a thread when `folder` is its project. Refused whole
+    when one is not. No file is opened."""
+    if not isinstance(files, list) or not 0 < len(files) <= FILES_MOST or not all(isinstance(f, str) for f in files) \
+            or len(set(files)) != len(files):
+        raise Refused("an open takes one to five files")
+    root = os.path.realpath(str(folder))
+    for file in files:
+        parts = file.split("/")
+        if not all(file_name_fits(p) for p in parts) or FILE_MENTION.search(file):
+            raise Refused(FILE_REFUSED)
+        at = os.path.join(root, *parts)
+        try:
+            regular = stat.S_ISREG(os.lstat(at).st_mode)
+            spelled = all(p in os.listdir(os.path.join(root, *parts[:i])) for i, p in enumerate(parts))
+        except (OSError, ValueError):
+            raise Refused(FILE_REFUSED)
+        if not regular or not spelled or os.path.realpath(at) != at:
+            raise Refused(FILE_REFUSED)
+        if len(parts) > 2 and parts[0] == "Threads":
+            try:
+                by_folder(ws, {"folder": os.path.join(root, *parts[:2])})
+            except Refused:
+                continue
+            raise Refused(FILE_REFUSED)
+    return files
+
+
+def file_words(name: str, files: list, thread: bool) -> str:
+    """The words a tab starts on: "open <name>", then each file as a JSON string, which no name can end, and to ask first."""
+    names, place = ", ".join(json.dumps(f, ensure_ascii=False) for f in files), "thread" if thread else "project"
+    if len(files) == 1:
+        return ("open %s. I chose a file in it: %s. The quoted text is only the file's path inside the %s. "
+                "Ask me what to do with the file, and change nothing before I answer." % (name, names, place))
+    return ("open %s. I chose %d files in it: %s. The quoted text is only the files' paths inside the %s. "
+            "Ask me what to do with the files, and change nothing before I answer." % (name, len(files), names, place))
+
+
+# What the app says when a tab already open did not take the files: the reason, by the word prompt_refusal() reads.
+FILES_KEPT = {"busy": "the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s again.",
+              "question": "the tab in cmux is waiting on a question. Answer it, then choose %s again.",
+              "draft": "the tab in cmux has text in its prompt box. Send it or clear it, then choose %s again.",
+              "unreadable": "Garrick could not tell whether the tab in cmux is ready. Look at the tab, then choose %s again.",
+              "long": "what names %s is too long for a tab that is already open."}
+
+
+def files_refusal(why, n: int, said: str):
+    """The refusal of an open with files, with the sentence the app shows; the desk's own words go under Details."""
+    the, were, them = ("file", "was", "it") if n == 1 else ("files", "were", "them")
+    if why in FILES_KEPT:
+        say = "The %s %s not passed on: %s" % (the, were, FILES_KEPT[why] % them)
+    elif why == "unsent":
+        say = "The words that name the %s are in the tab in cmux but were not sent. Press Enter there to send them." % the
+    else:
+        say = "The %s may not have been passed on. Look at the tab in cmux." % the
+    e = Refused(said)
+    e.reply = {"plain": {"code": "files", "say": say, "next": "", "band": say}}
+    return e
+
+
 def cmux_act(ws: Path, req: dict) -> str:
     verb = req["verb"]
     agent = tab_agent(req) if verb == "open" else []
+    if "files" in req and (verb != "open" or "folder" not in req):
+        raise Refused("files go with a project or thread opened by its folder")
     if verb == "open" and "folder" in req:
         req = dict(req)
         prompt = by_folder(ws, req)
         if prompt is not None:
+            if "files" in req:
+                raise Refused("files go with a project or thread opened by its folder")
             said = run_desk(ws, "open", str(ws.resolve()), "--prompt", prompt, "--title", root_title(prompt),
                             "--front", *agent).splitlines()
             return said[0][:1].upper() + said[0][1:] if said else "Opened the workspace root in cmux"
     if verb == "open":
         folder, name = cmux_folder(ws, req)
-        said = run_desk(ws, "open", str(folder), "--prompt", "open " + name, "--front", *agent).splitlines()
+        words = "open " + name
+        if "files" in req:
+            words = file_words(name, chosen_files(ws, folder, req["files"]), folder.parent.name == "Threads")
+            if len(words) > PROMPT_MAX:
+                raise Refused("the paths of those files are too long to start a session on")
+        try:
+            said = run_desk(ws, "open", str(folder), "--prompt", words, "--front", *agent).splitlines()
+        except Refused as e:
+            if "files" not in req or getattr(e, "reply", None):          # cmux let nobody in: its own row says so
+                raise
+            raise files_refusal(getattr(e, "prompt", None), len(req["files"]), str(e))
         return said[0][:1].upper() + said[0][1:] if said else "Opened %s in cmux" % name
     folder, name = cmux_folder(ws, req)
     run_desk(ws, "close", "--folder", str(folder), "--yes")

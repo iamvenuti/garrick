@@ -1114,6 +1114,7 @@
     "trigger update split my rules": "phrase",
     "trigger update tell me when a new Garrick is out": "phrase",
     "trigger update update Garrick": "phrase",
+    "trigger update update the band": "phrase",
     "trigger update update the workspace": "phrase",
     "trigger update what changed for me?": "phrase",
     "trigger update what did the update merge?": "phrase",

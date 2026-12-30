@@ -20,13 +20,13 @@ The dates move with the day you add it, so "yesterday" is always true.
 
 ## Add it
 
-To a new workspace, as you install it, from the folder Garrick came in:
+To a new workspace, as you install it:
 
 ```sh
-python3 install.py --example
+/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)" garrick --example
 ```
 
-Or as a workspace of its own, to look at without installing yours:
+Or as a workspace of its own, to look at without installing yours, from the folder that holds [Garrick's files](terminal-setup.md#or-read-the-files-first):
 
 ```sh
 python3 examples/example-work/build.py --target ~/Garrick-example

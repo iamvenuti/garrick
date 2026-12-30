@@ -2,7 +2,7 @@
 
 One window that answers two questions before you open anything: is anything wrong, and where do things stand? The Garrick app is the control panel over your zones, projects and threads, and not where the work happens: it opens a piece of work in the app you work in. The [Mac app](#a-mac-app) is its one frontend, and draws every card itself. Its code keeps the name it had when it was a web page, the status page: it is in `extras/status/`, copied into a workspace's `System/status/`. It needs no server, no account and no network, and it works whether or not you use cmux: it checks which apps this machine has and offers only what will work.
 
-The installer puts the App's files in your new workspace. The app itself is built when you say yes to the offer during setup, or later when you ask your assistant to make it. It opens on the Overview, with your work listed first.
+The installer puts the App's files in your new workspace. The app itself is made at the end of the install, when you run it in Terminal, or later when you ask your assistant to make it. It opens on the Overview, with your work listed first.
 
 ![The Overview in the Mac app, light, on the demo workspace. First, Waiting on you now, headed "Two things need you.": 3 late actions in Work, each on a line with the date it was due, and Open the list; then 5 items waiting in the inboxes, with Process the Inbox, Open the Work inbox and Open the Meetings inbox. Below it, Your work: six pieces of work, most recently touched first, each with its next step, when it was touched, its state, Waiting or Late, who it waits on, if anyone, its todo chip, Resume, Open and a wrench that opens its menu.](../assets/status-overview.png)
 

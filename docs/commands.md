@@ -6,13 +6,19 @@ Requires macOS, Python 3.9 or later, and git. If `git --version` fails, run `xco
 
 ## Install
 
-From the folder Garrick came in, `~/Downloads/garrick` for the download or `~/garrick-source` for a clone:
+Paste one line in Terminal. It downloads the newest release and runs its installer; [Desktop first steps](first-steps.md#2-paste-one-command) says the rest:
+
+```sh
+/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"
+```
+
+Or run the installer yourself, from the folder that holds Garrick's files. They are in `~/Downloads/garrick` for the [ZIP](terminal-setup.md#or-read-the-files-first) and `~/garrick-source` for a clone:
 
 ```sh
 python3 install.py
 ```
 
-This asks three questions, one at a time: your name, whether the assistant may run Garrick's own tools and git's commands that look at or save history without asking each time ([what that allows](first-steps.md#the-commands-it-asks-to-approve)), and a go-ahead. Press Enter to accept the default in brackets. The go-ahead line says where the workspace goes (default `~/Garrick`), its zones (`Work` and `Personal`) and that the Garrick app is built and opened; an answer that is not yes or no changes them, and a no writes nothing. A folder name on its own, such as `Garrick-work`, goes in your home folder. What you do, what each zone holds and who you work for are asked when the first piece of work needs them; say "interview me" to be asked about all of it at once. A wall is an explicit pair of tags whose material must not be used in each other's projects. Separate folders and different party tags do not create walls automatically, and the installer declares none. Zones added later follow [Another zone](#another-zone). The installer also puts the [Garrick app](app/overview.md)'s files in `System/status/`, runs its first check, and then builds the app and opens it, only for a person at a terminal and never with `--config`; an app that is there for another workspace is left as it is.
+This asks three questions, one at a time: your name, whether the assistant may run Garrick's own tools and git's commands that look at or save history without asking each time ([what that allows](approvals.md)), and a go-ahead. Press Enter to accept the default in brackets. The go-ahead line says where the workspace goes (default `~/Garrick`), its zones (`Work` and `Personal`) and that the Garrick app is built and opened; an answer that is not yes or no changes them, and a no writes nothing. A folder name on its own, such as `Garrick-work`, goes in your home folder. What you do, what each zone holds and who you work for are asked when the first piece of work needs them; say "interview me" to be asked about all of it at once. A wall is a flag on a zone: what is in a walled zone stays in that zone, and the installer marks each zone walled. Separate folders inside one zone do not create a wall, and neither does a party tag. Zones added later follow [Another zone](#another-zone). The installer also puts the [Garrick app](app/overview.md)'s files in `System/status/`, runs its first check, and then builds the app and opens it, only for a person at a terminal and never with `--config`; an app that is there for another workspace is left as it is.
 
 To skip the questions (for a demo, a test, or a guided session), pass a config file:
 
@@ -22,7 +28,7 @@ python3 install.py --config examples/acme.json --target ~/Garrick-acme
 
 `examples/acme.json` is a complete fictional setup (an advisor with two clients, Acme Corp and Birch & Co, in a walled zone). Copy it and edit it as a starting point for your own config. Its keys are `owner`, `zones`, `parties`, `people`, `aliases`, and `allow-commands`, the last question, which is `true` unless the file says `false`, so a config run asks nothing. A config carries more than the questions do: each party's mail domains, a zone's `party` and `new-parties` (a zone is walled unless its `new-parties` is `open` and its party is open), and the people and aliases, all installed as written.
 
-To allow those commands in a workspace already installed, because you answered no or installed before Garrick asked, run this from the folder Garrick came in. It writes the same rules and changes nothing else, and it overwrites neither file:
+To allow those commands in a workspace already installed, because you answered no or installed before Garrick asked, run this from a folder with this release's files, the [ZIP](terminal-setup.md#or-read-the-files-first) for example. It writes the same rules and changes nothing else, and it overwrites neither file:
 
 ```sh
 python3 install.py --allowlist ~/Garrick

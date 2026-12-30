@@ -67,7 +67,7 @@ Check the brief against the source. The assistant applies the walls you have dec
 
 > The next action is [your actual next action], due [date]. Wrap it, and run the workspace check. Explain any problem in plain language.
 
-The assistant writes the new resume point, the dated entry and your actions, and one command, `System/tools/wrap.py`, does the rest: it saves the changes in the appropriate local git repository and answers with a receipt, *saved* when the commit was made, or *refused*, *conflict* or *failed* with the reason, in which case nothing was changed. It may ask you to approve commands; [the commands it asks to approve](first-steps.md#the-commands-it-asks-to-approve) says what each one does and how to allow them once. “Commit” here means saving local history; Garrick's rules require separate approval to publish or send.
+The assistant writes the new resume point, the dated entry and your actions, and one command, `System/tools/wrap.py`, does the rest: it saves the changes in the appropriate local git repository and answers with a receipt, *saved* when the commit was made, or *refused*, *conflict* or *failed* with the reason, in which case nothing was changed. It may ask you to approve commands; [the commands it asks to approve](approvals.md) says what each one does and how to allow them once. “Commit” here means saving local history; Garrick's rules require separate approval to publish or send.
 
 ## 5. Open a fresh chat and resume
 
@@ -81,7 +81,7 @@ Tomorrow, return for that next action. Once this is useful, add another project 
 
 ## Try the wall with fictional data
 
-Use the separate `~/Garrick-demo` workspace for this exercise, never your real one. If it is not built yet, build it in Terminal from the folder Garrick came in, `~/Downloads/garrick` for the download:
+Use the separate `~/Garrick-demo` workspace for this exercise, never your real one. If it is not built yet, build it in Terminal from Garrick's files. The one-line install keeps none, so [download the ZIP](terminal-setup.md#or-read-the-files-first) first:
 
 ```sh
 cd ~/Downloads/garrick

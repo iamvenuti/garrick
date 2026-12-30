@@ -71,9 +71,8 @@ question where the user allowed Garrick's own commands.
    `git -C . commit -m "Setup: how I work here"`.
 5. **Fix what is missing, on a yes, one at a time:**
    - *git has no name or address*: saving history fails. Ask for the name
-     and address to use, and set them in each repository with the command in
-     `docs/getting-started.md`, or `git config user.name` and
-     `user.email` per repository.
+     and address to use, and set them with `git config user.name` and
+     `git config user.email` in each repository.
    - *git skips the wall check* somewhere: run
      `git config core.hooksPath .git/hooks` in each repository named, after
      saying what it does.

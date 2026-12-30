@@ -6,7 +6,7 @@ By the end, you should have one conversation filed, a useful brief, and a next a
 
 ## Before the call
 
-Follow [Desktop first steps](first-steps.md) through preparing your Mac and choosing an assistant. Download Garrick, but leave its installation for the session if you want help with the questions. Someone comfortable in Terminal can use [Terminal setup](terminal-setup.md) instead. Both routes produce the same workspace.
+Follow step 1 of [Desktop first steps](first-steps.md). Leave step 2, the install, for the session if you want help with the questions. Someone comfortable in Terminal can use [Terminal setup](terminal-setup.md) instead. Both routes produce the same workspace.
 
 Bring:
 

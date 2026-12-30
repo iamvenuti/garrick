@@ -14,7 +14,8 @@ Notes, thread notes and deliverable drafts are `.md` files, and macOS opens them
 
 Garrick is built to be spoken to: its rules name short phrases such as "open X" and "wrap it". Speaking is faster than typing for most prompts, and the assistant reads through the odd misheard word.
 
-- **macOS dictation** is built in and enough to start with.
+- **macOS dictation** is built in and enough to start with. It is in **System Settings > Keyboard > Dictation**.
+- **Your assistant's own.** In Claude, the microphone beside the box dictates a prompt. In Codex, use **Start voice chat** if your account and app offer it: a voice chat also lets you hear the replies. [OpenAI's voice guide](https://learn.chatgpt.com/docs/features/voice) says where it is available.
 - **A dictation app** helps once you dictate most prompts. Look for one that transcribes on your Mac, so the audio never leaves it, and that lets you paste into any app with a hotkey. The author uses [VoiceInk](https://github.com/Beingpax/VoiceInk), which is open source and transcribes locally.
 
 Some dictation apps can also send the transcribed text to a cloud model to clean it up. That step sends what you said, including anything confidential, to that model's provider before it reaches your assistant. Decide whether you want it, and turn it off for work whose confidences you hold.

@@ -22,7 +22,7 @@ Read: [Claude Code and Codex](harnesses.md), [cmux](extras/cmux.md), [a desktop 
 
 Garrick's part of your assistant: the rules it follows, what it knows about you, the skills and tools it uses, and the guards that stop some mistakes. Every session loads them from your workspace. The wall check on a save is the exception: git runs it, not the harness.
 
-Read: [every command](commands.md), [what is enforced and what is asked](enforced.md), [the read guard](read-guard.md).
+Read: [every command](commands.md), [the commands it asks to approve](approvals.md), [what is enforced and what is asked](enforced.md), [the read guard](read-guard.md).
 
 ## Garrick runtime
 

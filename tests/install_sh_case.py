@@ -112,6 +112,8 @@ class Terminal:
         self.fd, theirs = os.openpty()
 
         def attach():
+            for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(s, signal.SIG_DFL)      # as in a Terminal window: a suite run in the background ignores Control-C
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
         self.proc = subprocess.Popen(argv, stdin=theirs, stdout=theirs, stderr=theirs, env=env, cwd=str(cwd),
                                      start_new_session=True, preexec_fn=attach)

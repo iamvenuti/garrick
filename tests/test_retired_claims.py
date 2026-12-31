@@ -65,7 +65,7 @@ class RetiredClaims(unittest.TestCase):
         """#968. The changelog and docs/decisions/ keep what was true when they were written."""
         app = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
         pane = app.split("struct RemoteSettingsView: View {", 1)[1].split("\n}\n", 1)[0]
-        texts = [(rel, text, rel == "docs/extras/remote-access.md") for rel, text in pages()]
+        texts = [(rel, text, rel == "docs/extras/remote-access.md" or rel.startswith("docs/reference/remote-")) for rel, text in pages()]
         texts += [("the Settings pane", pane, True)]
         for rel in ("extras/status/settings_remote.py", "extras/remote/extra.json", "extras/remote/notice.md", "extras/remote/state.py"):
             texts.append((rel, (REPO / rel).read_text(encoding="utf-8"), True))

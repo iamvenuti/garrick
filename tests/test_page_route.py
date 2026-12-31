@@ -193,6 +193,6 @@ class TestWhatCountsAsTheApp(RouteCase):
 
 class TestTheDocsSayWhoCannotPress(unittest.TestCase):
     def test_a_scratch_build_a_build_elsewhere_and_a_translocated_app_are_named(self):
-        text = (Path(__file__).resolve().parent.parent / "docs" / "enforced.md").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parent.parent / "docs" / "reference" / "allow-once.md").read_text(encoding="utf-8")
         for words in ("outside `~/Applications` or `/Applications`", "scratch build", "translocated", "cannot press the page-only buttons"):
             self.assertIn(words, text)

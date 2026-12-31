@@ -1088,9 +1088,10 @@ class TestLinksOpenAsChosen(StatusCase):
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
         "template/System/tools/finding_kinds.py": "knows the warning about such a link by its words",
         "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
-        "docs/enforced.md": "frozen: what the wall check reads",
-        "docs/principles.md": "says what the wall check reads, as enforced.md does",
+        "docs/reference/wall-check.md": "says what the wall check reads",
+        "docs/principles.md": "says what the wall check reads, as wall-check.md does",
         "CHANGELOG.md": "history: what an earlier release did",
+        "CHANGELOG-older.md": "history: what an earlier release did",
     }
 
     def test_nothing_garrick_ships_writes_an_obsidian_link(self):

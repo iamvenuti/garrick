@@ -803,6 +803,22 @@ for _key in ("install.py", "template/System/skills/threads/", "template/System/s
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_taught_commands"]
 # skills-01130 (#1046): the wrap, the checkpoint, close for the day and an action, each in a file of its own.
 TOUCH_MAP["template/System/skills/threads/reference/"] += ["test_wrap", "test_compaction", "test_memory_pointer"]
+# docs-01160 (#1067): the five long pages in short ones, the index, the lists written from the code, and the changelog in two files.
+TOUCH_MAP["docs/reference/"] = ["test_reference", "test_docs", "test_docs_places", "test_docs_limits", "test_guide_page", "test_using_the_app", "test_wrap",
+                                "test_status_no_page", "test_retired_claims", "test_walls_page", "test_safety_page"]
+for _page, _mods in (("projects", ["test_layout"]), ("nurture", ["test_nurture"]), ("allow-once", ["test_page_route"]), ("check", ["test_wall_paths"]),
+                     ("read-guard-rules", ["test_connector_guard"]), ("app-cards", ["test_layout"]),
+                     ("app-window", ["test_overview_review", "test_shell_native"]), ("app-launchers", ["test_status_more"]),
+                     ("jobs-nightly", ["test_nurture"]), ("remote-setup", ["test_remote_address", "test_remote_context"]),
+                     ("remote-reach", ["test_remote_context", "test_remote_verb"]), ("remote-actions", ["test_remote_context", "test_remote_manifest", "test_page_action"]),
+                     ("remote-privacy", ["test_remote_logs", "test_remote_notice"])):
+    TOUCH_MAP["docs/reference/%s.md" % _page] = _mods
+for _key in ("docs/", "extras/status/guide.py", "extras/remote/manifest.json", "template/System/tools/check.py", "template/System/tools/finding_kinds.py",
+             "template/AGENTS.md", "template/System/skills/update/", "install.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_reference"]
+TOUCH_MAP["tools/reference_lists.py"] = ["test_reference"]
+TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_places"]
+TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
 
 
 def touched(files, names=None):

@@ -859,13 +859,13 @@ GUIDE_SHOWN = "[].filter.call(document.querySelectorAll('.gd-page'),function(p){
 
 
 @no_page
-def case_the_guide_opens_in_two_parts_with_advanced_folded(d, fx, base):
-    """#957: Use Garrick is open and comes first, Advanced is folded, and opening a page of Advanced unfolds it. Fails on v0.104.0,
+def case_the_guide_opens_in_two_parts_with_reference_folded(d, fx, base):
+    """#957: Use Garrick is open and comes first, Reference is folded, and opening a page of Reference unfolds it. Fails on v0.104.0,
     whose contents are five open groups."""
     js = open_guide_fresh(d)
-    assert js("[].map.call(document.querySelectorAll('.gd-part>h2,.gd-adv>summary'),function(h){return h.textContent}).join()") == "Use Garrick,Advanced"
-    assert js("document.querySelector('.gd-adv').open") is False, "Advanced is not folded"
-    assert js("document.querySelector('.gd-adv .gd-it>a').checkVisibility()") is False, "a page of Advanced shows while it is folded"
+    assert js("[].map.call(document.querySelectorAll('.gd-part>h2,.gd-adv>summary'),function(h){return h.textContent}).join()") == "Use Garrick,Reference"
+    assert js("document.querySelector('.gd-adv').open") is False, "Reference is not folded"
+    assert js("document.querySelector('.gd-adv .gd-it>a').checkVisibility()") is False, "a page of Reference shows while it is folded"
     assert js("document.querySelector('.gd-it>a').checkVisibility()") is True, "Use Garrick is not open"
     js("document.querySelector('.gd-adv>summary').click();0")
     assert js("document.querySelector('.gd-adv').open") is True
@@ -876,18 +876,18 @@ def case_the_guide_opens_in_two_parts_with_advanced_folded(d, fx, base):
 
 @no_page
 def case_a_search_of_the_guide_covers_both_parts_and_lists_use_garrick_first(d, fx, base):
-    """#957: a search opens Advanced, its results come after Use Garrick's, and clearing it folds Advanced again. Fails on v0.104.0, which
+    """#957: a search opens Reference, its results come after Use Garrick's, and clearing it folds Reference again. Fails on v0.104.0, which
     has no parts."""
     js = open_guide_fresh(d)
     search = "(function(){var q=document.querySelector('.gd-q');q.value='%s';q.dispatchEvent(new Event('input'))})()"
     js(search % "walls")
-    assert js("document.querySelector('.gd-adv').open") is True, "a search did not open Advanced"
+    assert js("document.querySelector('.gd-adv').open") is True, "a search did not open Reference"
     seen = "[].filter.call(document.querySelectorAll('.gd-it'),function(l){return l.checkVisibility()}).map(function(l){return l.closest('.gd-adv')?1:0}).join('')"
     got = js(seen)
     assert "0" in got and "1" in got, "the search did not find pages in both parts: %s" % got
-    assert got == "".join(sorted(got)), "an Advanced page is listed above a Use Garrick page: %s" % got
+    assert got == "".join(sorted(got)), "an Reference page is listed above a Use Garrick page: %s" % got
     js(search % "")
-    assert js("document.querySelector('.gd-adv').open") is False, "Advanced stayed open after the search was cleared"
+    assert js("document.querySelector('.gd-adv').open") is False, "Reference stayed open after the search was cleared"
 
 
 @no_page
@@ -1230,7 +1230,7 @@ CASES = SETUP_CASES + [
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
     ("every page of the Guide opens from its contents", case_every_page_of_the_guide_opens_from_its_contents),
-    ("the Guide opens in two parts, with Advanced folded", case_the_guide_opens_in_two_parts_with_advanced_folded),
+    ("the Guide opens in two parts, with Reference folded", case_the_guide_opens_in_two_parts_with_reference_folded),
     ("a search of the Guide covers both parts and lists Use Garrick first", case_a_search_of_the_guide_covers_both_parts_and_lists_use_garrick_first),
     ("a link to a pointer page opens it in the Guide's window", case_a_link_to_a_pointer_page_opens_it_in_the_guides_window),
     ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),

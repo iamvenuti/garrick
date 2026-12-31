@@ -75,7 +75,7 @@ class TheReason(RemoteCase):
             self.assertIn(reason, logs.REASONS)
 
     def test_the_docs_list_every_reason(self):
-        text = (EXTRA.parents[1] / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        text = (EXTRA.parents[1] / "docs" / "reference" / "remote-privacy.md").read_text(encoding="utf-8")
         listed = text[text.index("one more word, its reason"):text.index("`bad_request` means")]
         self.assertEqual([], [r for r in mod("logs").REASONS if "`%s`" % r not in listed])
 

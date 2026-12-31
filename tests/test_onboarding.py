@@ -48,6 +48,8 @@ def journey(name, said, workspace, steps, asks, never_asks, says, not_says=()):
 
 
 ADD = "Shall I add it as a party"
+APART = ("Acme Corp isn't in your workspace yet, and Work already holds Birch. Shall I give Acme Corp a walled zone of its own, so that "
+         "nothing from one turns up in work for the other, and start a Supplier call thread for it there?")
 AMBIGUOUS = ("Two of your parties are called Acme Corp: the supplier in Work, and the research client "
              "in Consulting. Which one is this call with?")
 BOTH_SIDES = ("These notes mention both, and they are in two walled zones. Which zone is this brief for? "
@@ -61,7 +63,7 @@ JOURNEYS = [
         "Help me prepare my next supplier call.",
         "Acme Corp is in neither Parties nor any project's hub note.",
         [1, 3, 6, 7, 8, 9],
-        [ADD],
+        [ADD, APART],
         ["a tag", "a thread name", "a mail domain", "a wall", "a person's row"],
         ["Nobody is asked for a tag, a thread name, a mail domain, a person's row, a second wall or an "
          "integration.",
@@ -182,13 +184,25 @@ class JourneysTest(unittest.TestCase):
         have = steps()
         path = [1, 3, 6, 7, 8, 9]
         asked = " ".join(q.lower() for n in path for q in questions(have[n]))
-        for word in ("tag", "domain", "wall", "called", "zone is"):
+        for word in ("tag", "domain", "called", "zone is"):
             self.assertNotIn(word, asked, word)
-        self.assertEqual(2, len([q for n in path for q in questions(have[n])]),
-                         "the one question, in its two forms: with and without the other zone named")
+        self.assertEqual(3, len([q for n in path for q in questions(have[n])]),
+                         "the one question, in its three forms: alone, with the other zone named, and where the zone holds somebody to keep apart")
         self.assertIn("isn't in your workspace yet", have[3])
         self.assertIn("which means its confidences are yours to keep", have[3])
         self.assertIn("start a Supplier call thread for it", have[3])
+
+    def test_a_party_never_joins_another_client_without_a_clear_word(self):
+        """#1073: the short way named the zone and not who is in it, so a yes put two clients in one."""
+        asked = steps()[3]
+        self.assertIn(flat(APART), asked)
+        for needle in ('Say "together" to put it in Work, where what one tells you can be used for the other.', "**Where that zone is open, or already holds",
+                       'any answer that is not clearly "together", is the zone of its own', "met only through the job that the zone is for is not",
+                       "When you cannot tell, keep them apart",
+                       "where the zone holds another party, open it with who is there"):
+            self.assertIn(needle, asked, needle)
+        self.assertIn('scaffold.py zone --name "<Zone>" --holds "<Party>" --walled', steps()[6])
+        self.assertIn("put a new party beside another outside party without saying so", flat(route()))
 
     def test_the_ambiguous_questions_are_shipped_word_for_word(self):
         """The wording is the deliverable: these two sentences are what the user
@@ -252,10 +266,10 @@ class RoutesTest(unittest.TestCase):
         self.assertIn("Tell me one thing you need to prepare, and I'll set up just enough to do it.", hand_over)
         self.assertIn("Or say 'interview me'", hand_over)
         self.assertIn("the `meetings` skill's *Nothing there yet*", hand_over)
-        self.assertIn("the `interview` skill is the twenty minutes that sets up the whole workspace first, "
-                      "and is unchanged", hand_over)
+        self.assertIn("I'll ask three questions about your work first", hand_over)
+        self.assertIn("the `interview` skill is the five minutes that set up the whole workspace first", hand_over)
 
-    def test_the_interview_is_untouched_and_still_has_its_own_phrases(self):
+    def test_the_interview_still_has_its_own_phrases(self):
         from test_skills import triggers
         self.assertEqual({"interview me", "get to know me", "ask me about my work",
                           "help me set up my workspace", "where do i start"},
@@ -299,7 +313,7 @@ class CommandsTest(unittest.TestCase):
 
 
 class FirstSessionTest(unittest.TestCase):
-    """The first session does not teach Garrick's vocabulary first: the short page a beginner reads, and what docs/commands.md
+    """The first session does not teach Garrick's vocabulary first: the short page a beginner reads, and what docs/reference/projects.md
     and docs/concepts.md say of each step in detail, where that text went from *Your first session, in detail* (#1066)."""
 
     def setUp(self):
@@ -319,9 +333,9 @@ class FirstSessionTest(unittest.TestCase):
     def test_the_first_request_is_an_ordinary_one(self):
         first = self.page.split("## 1. ", 1)[1].split("\n## ", 1)[0]
         self.assertIn("> Help me prepare my next supplier call", first)
-        self.assertIn("[one question](commands.md#when-you-ask-for-work-with-somebody-new)", first)
-        commands = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
-        party = commands.split("\n### When you ask for work with somebody new\n", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("[one question](reference/projects.md#when-you-ask-for-work-with-somebody-new)", first)
+        projects = (REPO / "docs" / "reference" / "projects.md").read_text(encoding="utf-8")
+        party = projects.split("\n## When you ask for work with somebody new\n", 1)[1].split("\n## ", 1)[0]
         self.assertIn("Help me prepare my next supplier call", party)
         self.assertIn("Acme Corp isn't in your workspace yet.", party)
         self.assertIn("You are never asked to invent a tag or a thread name", party)
@@ -331,7 +345,8 @@ class FirstSessionTest(unittest.TestCase):
         """It keeps its place on the page, under the short way rather than above it."""
         self.assertLess(self.page.index("## 1. Say what you need to prepare"), self.page.index('Say "interview me"'))
         self.assertLess(self.page.index("## 5. "), self.page.index("## If you prefer to set everything up first"))
-        self.assertIn("Allow twenty minutes.", self.page)
+        self.assertIn("Allow five minutes.", self.page)
+        self.assertIn("Allow five minutes.", self.concept("The interview"))
         self.assertIn("Nothing needs it", self.concept("The interview"))
 
     def test_the_brief_lands_where_the_next_session_looks(self):

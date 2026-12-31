@@ -53,29 +53,33 @@ E = html.escape
 PROJECT = "https://github.com/iamvenuti/garrick"
 DOCS = ("System", "garrick-docs")
 PREFIX = "guide-"
-# The contents, in two parts (#957): *Use Garrick*, open, and *Advanced*, folded. Each part holds its groups in reading order. A page this
+# The contents, in two parts (#957): *Use Garrick*, open, and *Reference*, folded (*Advanced* until 0.116.0, #1067). Each part holds its groups in reading order. A page this
 # does not list goes at the end of Add-ons when it is in docs/extras/, and beside the map otherwise; the extras pages follow
 # docs/extras/index.md, in the order it links them.
-USE, ADVANCED = "Use Garrick", "Advanced"
+USE, REFERENCE = "Use Garrick", "Reference"
+ASK_FIRST = "Your assistant answers from these pages. Ask it, or look it up yourself."      # the first line of *Reference*, here and in docs/README.md
 MAP, ADDONS, HOW = "map.md", "Set up and add-ons", "The map"
-PARTS = ((USE, (("Start here", ("why-garrick", "using-the-app", "use/arranged", "first-session")),
+PARTS = ((USE, (("Start here", ("why-garrick", "using-the-app", "use/arranged", "first-session", "use/say")),
                 ("Everyday work", ("everyday/open-and-wrap", "everyday/actions", "everyday/calls-and-mail", "everyday/find", "everyday/correct")),
                 ("The app, screen by screen", ("use/overview", "use/todo", "use/context", "use/status", "use/ask", "use/explore", "use/settings", "use/menu-bar")),
-                ("Your workspace", ("use/words", "use/walls", "use/update", "use/when-wrong")))),
-         # The groups of *Advanced* are the parts of the picture on the map page (*Where you work* is its app, terminal and harness boxes): each is a heading there.
-         (ADVANCED, ((HOW, ("map", "architecture")),
+                ("Your workspace", ("use/words", "use/walls", "use/jobs", "use/phone", "use/update", "use/when-wrong")))),
+         # The groups of *Reference* are the parts of the picture on the map page (*Where you work* is its app, terminal and harness boxes): each is a heading there.
+         (REFERENCE, ((HOW, ("reference", "map", "architecture")),
                      ("The Garrick app", ("app/overview", "app/todo", "app/context", "app/status", "app/ask", "app/explore", "app/settings", "app/menu-bar",
-                                          "when-something-fails", "app/setup")),
+                                          "reference/app-cards", "reference/app-buttons", "reference/app-launchers", "reference/app-window", "when-something-fails", "app/setup")),
                      ("Where you work", ("harnesses", "extras/cmux", "extras/toolkit")),
-                     ("Agent framework", ("commands", "approvals", "enforced", "read-guard")),
+                     ("Agent framework", ("commands", "reference/projects", "reference/wrap", "reference/published", "reference/check", "reference/check-settings",
+                                          "approvals", "enforced", "reference/wall-check", "reference/allow-once", "read-guard", "reference/read-guard-rules")),
                      ("Garrick runtime", ("app/actions",)),
-                     ("The record", ("concepts", "principles", "context")),
+                     ("The record", ("concepts", "principles", "context", "reference/recall", "reference/nurture", "reference/corrections", "reference/fading")),
                      ("Inbox", ("extras/ways-in", "extras/meeting-recorder")),
-                     ("Scheduled jobs", ("extras/scheduled-jobs",)),
-                     ("Remote access", ("extras/remote-access", "extras/telegram", "extras/channels", "extras/phone-access", "machines")),
-                     (ADDONS, ("other-ways", "first-steps", "terminal-setup", "try-it-safely", "updating", "extras/index")))))
+                     ("Scheduled jobs", ("extras/scheduled-jobs", "reference/jobs-nightly", "reference/jobs-assistant", "reference/jobs-own")),
+                     ("Remote access", ("extras/remote-access", "reference/remote-setup", "reference/remote-reach", "reference/remote-privacy", "reference/remote-actions",
+                                        "reference/remote-notes", "reference/remote-files", "reference/remote-sessions", "reference/remote-work", "reference/remote-codex",
+                                        "extras/telegram", "extras/channels", "extras/phone-access", "machines")),
+                     (ADDONS, ("other-ways", "first-steps", "terminal-setup", "reference/install", "try-it-safely", "updating", "extras/index")))))
 # Where each part stands in docs/architecture/solution.png, as (left, top, width, height) on a picture of MAP_SIZE. The links over the picture
-# and the small map at the top of each page of *Advanced* are both drawn from this.
+# and the small map at the top of each page of *Reference* are both drawn from this.
 MAP_SIZE = (2296, 1606)
 MAP_BOXES = {"The Garrick app": ((676, 160, 438, 144),),
              "Where you work": ((109, 160, 445, 144), (1237, 160, 410, 144), (109, 1267, 1763, 130)),
@@ -544,7 +548,7 @@ class Docs:
 
 
 def small_map(part: str) -> str:
-    """The line at the top of a page of *Advanced*: the map in small with `part` lit, and its name. Both lead to that part on the map page."""
+    """The line at the top of a page of *Reference*: the map in small with `part` lit, and its name. Both lead to that part on the map page."""
     if part not in MAP_BOXES:
         return ""
     rects = "".join('<rect x="%d" y="%d" width="%d" height="%d" rx="24"%s/>' % (box + (' class="on"' if name == part else "",))
@@ -614,8 +618,8 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
     for part, _ in PARTS:
         if part not in groups_of:
             continue
-        if part == ADVANCED:
-            toc.append('<details class="gd-part gd-adv"><summary>%s</summary>%s</details>' % (E(part), "".join(groups_of[part])))
+        if part == REFERENCE:
+            toc.append('<details class="gd-part gd-adv"><summary>%s</summary><p class="gd-note">%s</p>%s</details>' % (E(part), E(ASK_FIRST), "".join(groups_of[part])))
         else:
             toc.append('<div class="gd-part"><h2>%s</h2>%s</div>' % (E(part), "".join(groups_of[part])))
     side = ('<div class="gd-side"><div class="gd-nav"><button type="button" class="gd-back" aria-label="Back" title="Back (⌘[)" disabled>‹ Back</button>'
@@ -636,6 +640,7 @@ GUIDE_CSS = r"""
 .gd-part>h2,.gd-adv>summary{font:700 var(--fs-sub)/1.3 var(--sans);color:var(--ink);margin:6px 0 2px;padding:4px 0;border:0}
 .gd-adv{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}.gd-adv>summary{cursor:pointer;min-height:28px;border-radius:6px}
 .gd-adv>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.gd-note{margin:2px 0 8px;font-size:var(--fs-meta);color:var(--ink2)}
 .gd-sec h3{margin:14px 0 4px;font-size:var(--fs-meta);letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
 .gd-toc ul{list-style:none;margin:0;padding:0}.gd-toc a{display:block;padding:3px 8px;border-radius:6px;font-size:var(--fs-meta);color:var(--ink2)}
 .gd-toc a:hover{background:var(--wash);color:var(--ink);text-decoration:none}.gd-it.on>a{background:var(--wash);color:var(--ink);font-weight:560}

@@ -92,6 +92,9 @@ RULES = {
         'Nobody is asked for a tag, a thread name,',
         'And where material is in hand that names both,',
         '> These notes mention both, and they are in',
+        '**Where that zone is open, or already holds somebody',      # #1073: a new party never joins another client on a plain yes
+        "> Acme Corp isn't in your workspace yet, and Work already holds Birch.",
+        '6. **On the yes, the two scripts, in this order.** Where the yes was for a zone',
         '5. **The same organisation in a second capacity: ask',
         '> Is this the same Acme Corp in another',
         'A yes writes the row in the other zone',

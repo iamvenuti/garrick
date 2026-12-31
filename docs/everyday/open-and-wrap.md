@@ -1,6 +1,6 @@
 # Open work, and save it before you stop
 
-Two habits matter most: open work by its name, and wrap it before you stop.
+Open work by its name, and wrap it before you stop.
 
 ## Open it
 
@@ -10,13 +10,13 @@ Press *Resume* in the app, or tell your assistant:
 
 It tells you where the work stands and what comes next.
 
-If an earlier session on it ended without being saved, your assistant can offer to save what it left. Say yes or no. It sometimes misses this, so wrapping is still the safe habit.
+If an earlier session ended without being saved, your assistant can offer to save what it left. It can miss this, so wrap.
 
 ## Save it
 
 > Wrap it.
 
-This saves where you are, the next step and your open actions. If you have a doubt, say it too: "wrap it, I'm not sure about the second option". It will be there when you come back.
+This saves where you are, the next step and your open actions. Say a doubt too: "wrap it, I'm not sure about the second option".
 
 ## Other things you can say
 

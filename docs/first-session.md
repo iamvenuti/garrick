@@ -1,6 +1,6 @@
 # Your first day
 
-Try these five steps with an invented supplier: you look after Acme, and Northwind Paper supplies it. Or use real work. The *Start here* card in the app shows the same steps and ticks each one.
+Try these five steps with real work, or with an invented supplier: you look after Acme, and Northwind Paper supplies it. The *Start here* card in the app shows the same steps and ticks each one.
 
 ## 1. Say what you need to prepare
 
@@ -8,7 +8,7 @@ Tell your assistant, in your own words:
 
 > Help me prepare my next supplier call with Northwind Paper, for Acme.
 
-For a new supplier it asks [one question](commands.md#when-you-ask-for-work-with-somebody-new), then makes a place for the work.
+For a new supplier it asks [one question](reference/projects.md#when-you-ask-for-work-with-somebody-new), then makes a place for the work.
 
 ## 2. Give it one conversation
 
@@ -36,10 +36,10 @@ Garrick saves where the work stands, the next step and your open actions. It may
 
 ## 5. Open a fresh chat and resume
 
-Tomorrow, press *Resume* on that row in the app. Your assistant tells you where you stopped, without you explaining it again.
+Tomorrow, press *Resume* on that row in the app. Your assistant tells you where you stopped.
 
 ## If you prefer to set everything up first
 
-Say "interview me". Your assistant asks about your work, one question at a time, then proposes how to arrange it. Allow twenty minutes.
+Say "interview me". Your assistant asks three questions, keeps a note of your answers, and proposes how to arrange your work. It sets nothing up before your yes. Allow five minutes.
 
 More: [how the steps tick themselves](app/overview.md#the-five-first-steps), and [an example](other-ways.md#the-example).

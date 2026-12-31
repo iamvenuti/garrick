@@ -44,7 +44,7 @@ def documents():
     """Every page a reader might copy a command from. The changelog is history, not instructions."""
     for path in sorted(REPO.rglob("*")):
         rel = path.relative_to(REPO)
-        if (path.suffix in (".md", ".yml", ".html") and ".git" not in rel.parts and rel.name != "CHANGELOG.md"
+        if (path.suffix in (".md", ".yml", ".html") and ".git" not in rel.parts and rel.name not in ("CHANGELOG.md", "CHANGELOG-older.md")
                 and path.is_file()):
             yield rel.as_posix(), path.read_text(encoding="utf-8")
 
@@ -74,7 +74,7 @@ LATEST = re.compile(r"https://github\.com/iamvenuti/garrick/releases/latest/down
 DOWNLOAD_FOLDER = re.compile(r"~/Downloads/([A-Za-z0-9._-]+)")
 # The one line a person pastes (#1065). Options for install.py go after it, after the word `garrick`.
 COMMAND = '/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"'
-BEGINNER = ("docs/first-steps.md", "docs/terminal-setup.md", "docs/other-ways.md", "docs/commands.md", "docs/try-it-safely.md",
+BEGINNER = ("docs/first-steps.md", "docs/terminal-setup.md", "docs/other-ways.md", "docs/reference/install.md", "docs/try-it-safely.md",
             "docs/first-session.md", "docs/updating.md")
 
 
@@ -209,8 +209,8 @@ class DesktopFirstStepsTest(unittest.TestCase):
             self.assertIn(said, self.wrong)
 
     def test_the_pages_that_speak_of_a_yes_lead_to_the_table(self):
-        for page in ("first-steps.md", "terminal-setup.md", "commands.md", "enforced.md"):
-            self.assertIn("](approvals.md)", (REPO / "docs" / page).read_text(encoding="utf-8"), page)
+        for page in ("first-steps.md", "terminal-setup.md", "reference/install.md", "enforced.md"):
+            self.assertIn("](%sapprovals.md)" % ("../" * page.count("/")), (REPO / "docs" / page).read_text(encoding="utf-8"), page)
         after = self.text.split('<a id="the-commands-it-asks-to-approve"></a>', 1)[1]      # the table's old place leads there too
         self.assertIn("](approvals.md)", after.strip().split("\n", 1)[0])
 
@@ -224,7 +224,7 @@ class TheCommandTest(unittest.TestCase):
             for line in text.splitlines():
                 if "/install.sh)" in line:
                     found.setdefault(page, []).append(line)
-        for page in ("docs/first-steps.md", "docs/terminal-setup.md", "docs/commands.md"):
+        for page in ("docs/first-steps.md", "docs/terminal-setup.md", "docs/reference/install.md"):
             self.assertIn(page, found)
         for page, lines in found.items():
             for line in lines:
@@ -499,14 +499,14 @@ class QuietCommandsTest(unittest.TestCase):
     def test_no_page_teaches_them_but_the_commands_reference(self):
         found = []
         for page, text in current_pages():
-            if page == "docs/commands.md" or page in APP_BRANCH_PAGES:
+            if page == "docs/reference/wrap.md" or page in APP_BRANCH_PAGES:
                 continue
             for m in QUIET_COMMANDS.finditer(text):
                 found.append("%s: %s" % (page, m.group(0)))
         self.assertEqual([], found)
 
     def test_the_commands_reference_lists_each_once_under_also_understood(self):
-        text = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8")
         self.assertEqual(1, text.count("\n### Also understood\n"))
         block = text.split("\n### Also understood\n", 1)[1].split("\n## ", 1)[0]
         bullets = [line for line in block.splitlines() if line.startswith("- ")]
@@ -559,7 +559,8 @@ class MovedTextTest(unittest.TestCase):
 
 OTHER_APP = re.compile("obsidian", re.I)              # also `.obsidian` and `obsidian://`
 # The reference pages say exactly what the wall check, Fade, a rename or an update reads: a link that opens Obsidian, or what a vault holds.
-READS_LINKS = {"docs/enforced.md", "docs/principles.md", "docs/commands.md", "docs/updating.md"}
+READS_LINKS = {"docs/reference/wall-check.md", "docs/principles.md", "docs/reference/fading.md", "docs/reference/nurture.md",
+               "docs/updating.md"}
 READ = re.compile(r"\blinks?\b|\bvault|\bplugin\b|\baddress\b", re.I)
 # What a skill has to know to leave an open vault and the user's old links alone, word for word, and the one phrase of the setup
 # skill that is a public name (tests/public_surface.json), so a user who says it is still answered.
@@ -623,7 +624,7 @@ class NoOtherAppTest(unittest.TestCase):
         for line in ("Browse in Obsidian.", "a `.obsidian/` folder", "obsidian://open?file=x"):
             self.assertEqual([line], names_another_app("docs/map.md", line))
             self.assertTrue(names_another_app("template/System/skills/setup/SKILL.md", line))
-        self.assertEqual(["Obsidian is nice."], names_another_app("docs/commands.md", "Obsidian is nice."))
+        self.assertEqual(["Obsidian is nice."], names_another_app("docs/reference/fading.md", "Obsidian is nice."))
 
     def test_its_page_is_gone_and_the_guide_leaves_out_the_copy_an_update_keeps(self):
         self.assertEqual([], [p.name for p in (REPO / "docs").rglob("*") if OTHER_APP.search(p.name)])
@@ -683,7 +684,7 @@ class RetiredWallModelsTest(unittest.TestCase):
         self.assertEqual([], found)
 
     def test_the_read_guard_page_names_the_entry_points_that_call_decide_and_those_that_call_may_flow(self):
-        text = " ".join((REPO / "docs" / "enforced.md").read_text(encoding="utf-8").split())
+        text = " ".join((REPO / "docs" / "reference" / "read-guard-rules.md").read_text(encoding="utf-8").split())
         self.assertNotIn("the same `decide()` as every other enforcement point", text)
         self.assertIn("The commit hook (`check.py`), Recall and Nurture call `may_flow()` directly", text)
         # and the code says the same: check.py, recall.py and nurture.py call may_flow(); the read guard and the todo skill call decide()
@@ -734,10 +735,10 @@ class WrapAsACommandTest(unittest.TestCase):
         self.assertEqual([], found)
 
     def test_the_commands_page_and_concepts_say_one_command_carries_the_steps(self):
-        for page in ("docs/commands.md", "docs/concepts.md"):
+        for page in ("docs/reference/wrap.md", "docs/concepts.md"):
             flat = " ".join((REPO / page).read_text(encoding="utf-8").split())
             self.assertIn("System/tools/wrap.py", flat, page)
-        commands = " ".join((REPO / "docs" / "commands.md").read_text(encoding="utf-8").split())
+        commands = " ".join((REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8").split())
         self.assertIn("The steps did not change; only who carries them out.", commands)
         for word in ("*saved*", "*refused*", "*conflict*", "*failed*"):
             self.assertIn(word, commands)
@@ -757,7 +758,7 @@ class WrapWordsAfterReviewTest(unittest.TestCase):
         self.assertIn("the wrap's step %s" % steps[-1], " ".join(todo.split()))
 
     def test_resume_trim_auto_is_described_as_the_assistant_writing_the_shorter_block_before_the_call(self):
-        flat = " ".join((REPO / "docs" / "commands.md").read_text(encoding="utf-8").split())
+        flat = " ".join((REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8").split())
         self.assertIn("With `auto` your assistant writes the shorter block, 75% of the limit (300 words at 400), before it makes the call", flat)
         self.assertNotIn("with `auto` it trims the block", flat)
         self.assertNotIn("in the commit message", flat.split("`resume-trim`", 1)[1][:700])
@@ -768,6 +769,6 @@ class WrapWordsAfterReviewTest(unittest.TestCase):
         self.assertNotRegex(text, r"(?<!e\.g)(?<!i\.e)\. [a-z][a-z]+ (wrap tool|\(`System)")
 
     def test_a_project_in_system_is_said_not_to_be_wrapped_by_the_tool(self):
-        flat = " ".join((REPO / "docs" / "commands.md").read_text(encoding="utf-8").split())
+        flat = " ".join((REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8").split())
         self.assertIn("A project that lives in `System/` is not wrapped by the command", flat)
         self.assertIn("move it into a zone", flat)

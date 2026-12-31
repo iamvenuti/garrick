@@ -108,7 +108,7 @@ class Base(unittest.TestCase):
         build(self.root)
         tools = self.root / "System" / "tools"
         tools.mkdir(parents=True, exist_ok=True)
-        for name in ("check.py", "garrick_lib.py", "wrap.py", "wrap_lock.py", "history.py", "work.py"):
+        for name in ("check.py", "garrick_lib.py", "wrap.py", "wrap_lock.py", "history.py", "work.py", "next_step.py"):
             shutil.copy2(TOOLS / name, tools / name)
         shutil.copytree(str(REPO / "template" / "System" / "skills" / "todo"), str(self.root / "System" / "skills" / "todo"))
         for zone, (project, thread, party) in CASES.items():

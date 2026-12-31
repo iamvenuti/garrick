@@ -65,7 +65,7 @@ class OutboxCase(unittest.TestCase):
         self.addCleanup(patch.stop)
         build_workspace(self.root)
         (self.root / "System" / "tools").mkdir(parents=True, exist_ok=True)
-        for tool in ("scaffold.py", "garrick_lib.py", "operations.py", "machine.py", "work.py"):
+        for tool in ("scaffold.py", "garrick_lib.py", "operations.py", "machine.py", "work.py", "next_step.py"):
             shutil.copy2(REPO / "template" / "System" / "tools" / tool, self.root / "System" / "tools" / tool)
         self.work = self.root / "Zones" / "Work"
         self.personal = self.root / "Zones" / "Personal"
@@ -182,7 +182,7 @@ class Queue(OutboxCase):
             self.assertIn("only a tick", out["say"], verb)
         self.assertEqual(1, self.commits(self.work))
         self.assertIn("outbox", self.ops.CALLERS)
-        self.assertEqual(("todo-done", "todo-undo", "todo-edit", "todo-add"), self.ops.OUTBOX_VERBS)
+        self.assertEqual(("todo-done", "todo-undo", "todo-edit", "todo-add", "todo-next", "todo-not-next"), self.ops.OUTBOX_VERBS)
 
 
 class HandTicks(OutboxCase):

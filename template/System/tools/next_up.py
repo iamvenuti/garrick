@@ -193,11 +193,6 @@ def said(todo, line: str, meetings: set) -> str:
     return todo.plain(line[:start] + body)
 
 
-def label_of(line: str) -> Optional[str]:
-    m = re.match(r"^- \[ \] \[\[([^\]|#]+)", line)
-    return m.group(1).rsplit("/", 1)[-1].strip() if m else None
-
-
 # ---- the rules ------------------------------------------------------------------
 
 def pick(rule: str, say: str, zone: Optional[str], note: Optional[str] = None, project: Optional[str] = None,
@@ -236,12 +231,12 @@ def from_todo(root: Path, today: datetime.date, notes: List[dict]) -> Dict[str, 
             found = todo.classify(todo.read(zone), today)
         except (OSError, ValueError):
             continue
-        place = [r for r in notes if r["zone"] == zone.name]
+        place = {r["note"]: r for r in notes if r["zone"] == zone.name}
+        owners = gl.work.Owners(root, zone)
 
         def where(line):
-            name = label_of(line)
-            hit = [r for r in place if name and (r["thread"] or r["project"]).casefold() == name.casefold()]
-            r = hit[0] if len(hit) == 1 else None
+            note = owners.of_line(line)
+            r = place.get(note.relative_to(root).as_posix()) if note else None
             return {"note": r["note"] if r else "Zones/%s/Todo.md" % zone.name,
                     "project": r["project"] if r else None, "thread": r["thread"] if r else None}
 

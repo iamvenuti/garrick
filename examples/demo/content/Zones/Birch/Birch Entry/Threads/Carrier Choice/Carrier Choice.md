@@ -26,7 +26,7 @@ Theo Marsh, at the [[Meetings/wiki/sources/260916-birch-market-sizing-review|siz
 |---|---|
 | Live artifact | `Deliverables/260923 - Carrier shortlist.md`, the two carriers side by side |
 | Rebuild with | Cobalt's terms from the northern lane call; Fernway from its public announcement in the Knowledge wiki |
-| Next action | Put the six-month volume forecast together and send it to Marta; Sam's, once Iris confirms the numbers |
+| Next action | To-do: Volume forecast to Marta at Cobalt, once Iris confirms. Start: put the six months together |
 | Waiting on | Iris Bell, pallet volumes by 30 September |
 | Deadline | 2 October; without the forecast Cobalt will not hold March space |
 

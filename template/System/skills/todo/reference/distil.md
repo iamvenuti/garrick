@@ -33,6 +33,15 @@ questions, in this order.
   November call", not three preparation lines.
 - **The same commitment** is the test the sweep's fold uses too: the same
   thread, the same person, the same deliverable, whatever the wording.
+- **A thread's next step is a line only when it is the user's to remember.**
+  The test: if they never reopened this thread, would they still need a
+  reminder? Yes: it is one of the thread's lines, marked `#next`, and the
+  note's Next action row says the same words, `To-do: <the line's words>`,
+  then `Start: <a small first step>` where that helps. No, or it is the
+  assistant's or another person's: it stays in the row, in plain words, and
+  is on no list. One marked line per thread, never one that is waited on.
+  Only a tool writes the mark: the wrap's `next`, *Mark as next* in the app,
+  or `python3 System/skills/todo/todo.py next` (`--help` says how).
 - **A task of a few minutes gets a line only when someone waits on it and a
   date is set.** Otherwise it folds into a larger line, or stays on the
   meeting page.

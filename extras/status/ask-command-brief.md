@@ -170,7 +170,8 @@ Rules:
   owes someone or what they are waiting on is a find with route
   "actions": "what's next?", "what's most urgent tomorrow?", "what do I owe
   Dana?", "what's due this week?", "what am I waiting on?". Garrick reads
-  the Todo lists and the threads' next actions itself and answers; you are
+  the Todo lists, and the threads' next actions when the question names
+  them ("what are my next actions?"), itself and answers; you are
   never told the items. Add "until": "YYYY-MM-DD", the last day of the
   period the question names, counted from `<today>` ("tomorrow" is
   tomorrow's date, "this week" this week's Sunday), and leave it out when

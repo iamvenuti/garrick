@@ -191,7 +191,7 @@ TAKEN = re.compile(r"\.wrap-[A-Za-z0-9]{8,32}-taken-\d+\.json")    # the name it
 FORM = re.compile(r"\.wrap-[A-Za-z0-9-]{1,64}\.json")               # any name of the kind, a short or a printed one too
 SERIES = ("01234567890123456789", "abcdefghijklmnopqrstuvwxyz", "a1b2c3d4e5f6g7h8i9", "1a2b3c4d5e6f7g8h9i")
 # Every key that wrap.py (ALLOWED) or a checkpoint (operations.py) takes: a test holds the three alike.
-REQUEST_KEYS = frozenset(("zone", "project", "thread", "resume", "entry", "message", "todo", "checkpoint", "memory", "lock",
+REQUEST_KEYS = frozenset(("zone", "project", "thread", "resume", "entry", "message", "todo", "next", "checkpoint", "memory", "lock",
                           "verb", "base", "prev", "items", "drop", "read"))
 NOT_SAVED = ", so nothing was saved: write a new one and run the command again with it"
 OLD_REQUEST = "the request file is more than ten minutes old, so it may be an earlier one" + NOT_SAVED

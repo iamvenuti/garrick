@@ -462,6 +462,7 @@ class Reads:
             args["party"] = party
         if waiting:
             args["waiting"] = True
+        kind = kind or ("both" if waiting else "todos")          # no kind is the to-dos (#1082)
         lines, total, words, more = [], 0, None, 0
         for z in self.reach_zones():
             text, bad = self.conv_call(z, "owed", args)

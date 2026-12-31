@@ -26,7 +26,7 @@ Leo Brandt, for the dealers: "Give them one email they can forward to their own 
 |---|---|
 | Live artifact | `Quillfield Shared/Marketing/Kestle chair launch/Launch email draft.txt`, the email as far as it got. The drive is read, never written, so the finished draft goes in this project's `Deliverables/` |
 | Rebuild with | The launch brief, `Quillfield Shared/Marketing/Kestle chair launch/Kestle chair launch brief.docx`, and Ines's photo selects beside it |
-| Next action | Finish the launch email: the pricing section and the dealer offer, with a placeholder for the prices until Nadia signs them off; Robin's |
+| Next action | To-do: Launch email draft to Leo and Ines. Start: write the pricing section and the dealer offer, with a placeholder for the prices until Nadia signs them off |
 | Keep in mind | Leo wants durability first and price last. The dealer offer in the brief is 10 percent off a first order of 20 chairs or more, if Nadia's margins allow it |
 | Waiting on | Nobody |
 | Deadline | The draft to Leo and Ines by {email_due_short}; the chair ships on {ship_short} |

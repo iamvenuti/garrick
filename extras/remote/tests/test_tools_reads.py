@@ -75,7 +75,7 @@ class TestOwedByKind(support.ToolsCase):
         self.assertTrue(all(ln.endswith(", next)") for ln in nexts), nexts)
         self.assertFalse(any(", next)" in ln for ln in todos), todos)
         self.assertEqual(len(both), len(todos) + len(nexts))
-        self.assertEqual(plain("\n".join(self.given())), plain("\n".join(both)))           # no kind: both, as before
+        self.assertEqual(plain("\n".join(self.given())), plain("\n".join(todos)))          # no kind: the to-dos (#1082)
         self.assertRegex(self.owed(kind="todos")["text"], r"^2 items\.")
 
     def test_an_unknown_kind_names_the_three(self):
@@ -96,7 +96,19 @@ class TestOwedByKind(support.ToolsCase):
         self.assertTrue(text.startswith("40 items."), text[:80])
         self.assertTrue(text.endswith("\n5 more not listed."), text[-80:])
         self.assertTrue(self.given(kind="next_actions"), "to-do lines pushed the next actions out")
-        self.assertNotIn("more not listed", self.owed()["text"])
+        self.assertTrue(self.owed()["text"].endswith("\n5 more not listed."))
+
+    def test_a_marked_line_is_the_threads_step_once_and_can_be_ticked(self):
+        """#1082: the line wins over the row, `both` never says it twice, and thread_state says it beside the note's own row."""
+        self.put(["[[Pricing]]: Send KINDMARK terms #next 📅 2026-12-01", "[[Pricing]]: Book KINDMARK room"])
+        nexts, both = self.given(kind="next_actions"), self.given(kind="both")
+        self.assertEqual(["Send KINDMARK terms"], [self.words(ln) for ln in nexts if "Pricing" in ln])
+        self.assertFalse(any("NEXTMARK" in ln for ln in nexts + both))
+        self.assertEqual(1, sum("KINDMARK terms" in ln for ln in both))
+        self.assertTrue(any(ln.endswith(", next)") for ln in self.given()), "a to-do says that it is next")
+        self.assertIn("Next step, from the to-do list: Send KINDMARK terms", reads.Reads(self.session()).thread_state("Pricing")["text"])
+        self.put(["[[Pricing]]: Book KINDMARK room"])
+        self.assertNotIn("from the to-do list", reads.Reads(self.session()).thread_state("Pricing")["text"])
 
     def test_every_todo_line_given_is_ticked_by_the_words_given(self):
         from tools import writes

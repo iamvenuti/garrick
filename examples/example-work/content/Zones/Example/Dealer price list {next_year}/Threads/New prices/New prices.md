@@ -26,7 +26,7 @@ Nadia Fenn, finance: the draft list by {dealer_dm}, so she can set the margins b
 |---|---|
 | Live artifact | `Quillfield Shared/Finance/Dealer price list/Dealer price list {next_year} draft.csv`, Robin's draft list |
 | Rebuild with | The {year} list and Nadia's margin sheet, beside the draft in the drive |
-| Next action | Once Nadia signs off, put the new prices into the Kestle chair launch email and the Ellisford pitch; Robin's |
+| Next action | To-do: Put the new prices into the Kestle chair launch email and the Ellisford pitch, once Nadia signs off |
 | Keep in mind | The Kestle chair's launch email stops at its pricing section until these prices are signed off |
 | Waiting on | Nadia Fenn, to sign off the dealer margins |
 | Deadline | Nadia said by {nadia_by_short}; the launch email needs the prices before the chair ships on {ship_short} |

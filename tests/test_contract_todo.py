@@ -33,17 +33,17 @@ import view  # noqa: E402
 import view_todo  # noqa: E402
 
 FROZEN = {
-    "tab": ("api", "today", "zones"),
+    "tab": ("api", "today", "marks", "zones"),
     "zone": ("zone", "file", "groups", "done", "open", "late", "undated", "follow_ups", "chase_days"),
     "group": ("name", "rows"),
     "row": ("file", "section", "line", "key", "text", "thread", "target", "unsure", "src", "also", "due", "scheduled", "priority",
-            "tags", "waiting", "note", "label", "project", "tname", "when", "field", "late", "done"),
+            "tags", "waiting", "note", "label", "project", "tname", "belongs", "marked", "markable", "when", "field", "late", "done"),
     "follow_up": ("key", "record", "source"),
 }
 ROW_TYPES = {"file": str, "section": (str, type(None)), "line": str, "key": str, "text": str, "thread": (str, type(None)),
              "target": (str, type(None)), "unsure": bool, "src": (str, type(None)), "also": list, "due": (str, type(None)),
              "scheduled": (str, type(None)), "priority": (str, type(None)), "tags": list, "waiting": bool,
-             "note": (str, type(None)), "label": (str, type(None)), "project": str, "tname": str, "when": (str, type(None)),
+             "note": (str, type(None)), "label": (str, type(None)), "project": str, "tname": str, "belongs": (str, type(None)), "marked": bool, "markable": bool, "when": (str, type(None)),
              "field": str, "late": bool, "done": bool}
 
 

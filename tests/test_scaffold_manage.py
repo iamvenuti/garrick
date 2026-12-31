@@ -866,12 +866,15 @@ class TestWhatCannotBeBroughtBack(ManageCase):
         r = self.scaffold("project", "--zone", "Work", "--name", "Birch", "--party", "birch", "--thread", "Pricing")
         self.assertEqual(0, r.returncode, r.stderr)
         todo = self.work / "Todo.md"
-        todo.write_text(todo.read_text().replace("## Inbox\n", "## Inbox\n\n- [ ] [[Birch/Threads/Pricing/Pricing|Pricing]]: Birch's\n", 1))
+        self.assertIn("[[Acme/Threads/Pricing/Pricing|Pricing]]: call Dana", todo.read_text())      # the first owner's line, in full since then (#1082)
+        todo.write_text(todo.read_text().replace("## Inbox\n", "## Inbox\n\n- [ ] [[Birch/Threads/Pricing/Pricing|Pricing]]: Birch's\n"
+                                                 "- [ ] [[Pricing]]: ring Theo\n", 1))
         self.commit("Birch")
         r = self.scaffold("delete", "--zone", "Work", "--project", "Acme", "--thread", "Pricing", "--confirm", "Pricing")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("Birch's", todo.read_text())                              # another thread's line stays
-        self.assertIn("[[Pricing]]: call Dana", todo.read_text())               # ambiguous now: left, not guessed
+        self.assertNotIn("call Dana", todo.read_text())                         # its own line goes with it
+        self.assertIn("[[Pricing]]: ring Theo", todo.read_text())               # ambiguous: left, not guessed
 
     def test_renaming_a_project_leaves_a_thread_that_shares_its_name(self):
         for project in ("Pallets", "Ledger"):

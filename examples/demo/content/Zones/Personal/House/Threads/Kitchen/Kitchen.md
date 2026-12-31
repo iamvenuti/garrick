@@ -26,7 +26,7 @@ Mine. The old kitchen goes this autumn, before the heating season.
 |---|---|
 | Live artifact | `Deliverables/260912 - Kitchen quotes.md`, the two quotes side by side |
 | Rebuild with | The two written quotes, in the email from each builder |
-| Next action | Choose the worktop, oak or composite, and tell Ray; mine |
+| Next action | To-do: Choose the worktop, oak or composite, and tell Ray |
 | Waiting on | Nobody |
 | Deadline | 1 October; after that Ray loses the supplier slot and the start date moves |
 

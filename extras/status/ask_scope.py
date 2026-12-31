@@ -1063,25 +1063,11 @@ def said_day(day, today) -> str:
     return "%d %s%s" % (day.day, MONTHS[day.month - 1], "" if day.year == today.year else " %d" % day.year)
 
 
-def _place_of(link: str, zone: str, names: Dict[str, Dict[str, dict]]) -> Optional[Tuple[str, Optional[str]]]:
-    """The project and thread a Todo line's link names inside its zone, or None
-    when it names none, or two."""
-    parts = [p for p in link.strip().split("/") if p]
-    projects = names.get(zone, {})
-    if "Threads" in parts:
-        at = parts.index("Threads")
-        project = parts[at - 1] if at >= 1 else None
-        thread = parts[at + 1] if at + 1 < len(parts) else None
-        if project in projects and thread in projects[project]["threads"]:
-            return project, thread
-        return None
-    name = parts[-1] if parts else ""
-    hits = [(p, name) for p, r in projects.items() if name in r["threads"]]
-    if len(hits) == 1:
-        return hits[0]
-    if not hits and name in projects:
-        return name, None
-    return None
+def _place_of(line: str, folder: Path, owners) -> Optional[Tuple[str, Optional[str]]]:
+    """The project and thread of its zone that a Todo line belongs to, or None when its link leads to none, or to two (work.py's
+    `Owners`, the one answer, #1082). A line of a project in System/ is of no project here."""
+    note = owners.of_line(line)
+    return owners.places[note] if note is not None and folder in note.parents else None
 
 
 def _named(text: str, forms: List[Tuple[str, bool, Entry]]) -> Set[str]:
@@ -1098,7 +1084,37 @@ def _named(text: str, forms: List[Tuple[str, bool, Entry]]) -> Set[str]:
     return out
 
 
-def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, lib_, today) -> List[dict]:
+ACTION_KINDS = ("todos", "next_actions", "both")
+_NEXT_ASKED = re.compile(r"(?i)\bnext[- ](?:actions?|steps?|moves?)\b")
+_TODO_ASKED = re.compile(r"(?i)\bto-?dos?\b|\b(?:owe|owed|overdue|due)\b")
+
+
+def kinds_asked(request: str) -> str:
+    """What a question about actions asks for (#1082): to-dos, unless it names next actions; both when it names both."""
+    if not _NEXT_ASKED.search(request or ""):
+        return "todos"
+    return "both" if _TODO_ASKED.search(request) else "next_actions"
+
+
+def next_steps(ws: Path, zone: str):
+    """A reader of one zone's next steps (#1082): (a note, its Next action row) gives next_step.py's step, and `line_note(line)` the
+    note a line of the zone's list belongs to. (None, None) with tools older than the mark: the row is then the step, as before."""
+    todo = todo_lib(ws)
+    folder = Path(ws) / "Zones" / zone
+    try:
+        steps, owners = todo.steps_tool(), todo.thread_index(folder)
+        lines = todo.read(folder) if (folder / "Todo.md").is_file() else []
+        by_note: Dict[Path, List[str]] = {}
+        for i, line in enumerate(lines):
+            if steps.is_open(line) and steps.tagged(line) and not steps.waiting(lines, i):
+                by_note.setdefault(owners.of_line(line), []).append(line)
+    except (AttributeError, SystemExit, OSError, ValueError):
+        return None, None
+    look = owners.of_line
+    return (lambda note, row: steps.step(row, by_note.get(owners.of_file(Path(note).relative_to(folder).as_posix()), []))), look
+
+
+def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, lib_, today, kinds: str = "todos") -> List[dict]:
     """What the user owes, or waits on, inside an actions scope (#316), in
     the digest's order: the open Todo lines, read through todo.py's own
     reading, and each live thread's Next action, Waiting on and Deadline
@@ -1112,6 +1128,10 @@ def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, l
     then the lines with no date, and the Next actions with no deadline.
     Waited on (`waiting`): chases that have come due, the waiting lines by
     chase date, then each thread's Waiting on row.
+
+    `kinds` (#1082) says which: "todos", the lines of the list alone; "next_actions", one step for each live thread, the marked line or
+    else its plain row, and none where no step is chosen; "both". A marked line that the list holds here already is not said again as a
+    step: its item says `next` instead. What is waited on is the lines and the rows together, unless one kind of them is asked for.
 
     Each item: {"zone", "project", "thread", "text", "date", "kind", "note",
     "parties"}, `note` the thread's note, the project's hub or the zone's
@@ -1144,18 +1164,19 @@ def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, l
                              "note": note_of(zone, project, thread), "parties": sorted(parties)}))
 
     in_period = (lambda d: until is None or d <= until)
-    for zone in zones:
+    for zone in zones if kinds != "next_actions" else ():
         folder = ws / "Zones" / zone
         if todo is None or not (folder / "Todo.md").is_file():
             continue
         try:
             found = todo.classify(todo.read(folder), today)
+            owners = todo.thread_index(folder)
         except (OSError, ValueError):
             continue
 
         def place(line):
             link = todo.link_of(line)
-            where = _place_of(link, zone, names) if link else None
+            where = _place_of(line, folder, owners)
             project, thread = where if where else (None, None)
             parties = set(_named(line, forms))
             if project is not None:
@@ -1208,7 +1229,9 @@ def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, l
                 add((4, ""), line, None, "open")
 
     # Each live thread's own rows: a project with no thread is its own one.
-    for zone in zones:
+    listed = {(i["zone"], (i.get("line") or "").rstrip()): i for _, i in first}
+    for zone in zones if kinds != "todos" or not sc.waiting else ():
+        step_of, _ = (None, None) if sc.waiting else next_steps(ws, zone)
         for project, r in names.get(zone, {}).items():
             if r["status"] != "active":
                 continue
@@ -1223,14 +1246,32 @@ def actions(ws: Path, sc: Scope, names: Dict[str, Dict[str, dict]], ctx: dict, l
                     if who.casefold() not in NOBODY and not re.match(r"(?i)^(nobody|no one|none)\b", who):
                         item((3, ""), zone, project, thread, who, None, "waits", parties)
                     continue
-                step = _LINK.sub(r"\1", rows.get("Next action", "")).strip()
+                step, chosen = _LINK.sub(r"\1", rows.get("Next action", "")).strip(), {}
+                deadline = _day(rows.get("Deadline", ""))
+                if step_of is not None:
+                    chosen = step_of(ws / note_of(zone, project, thread), rows.get("Next action", ""))
+                    step = "" if chosen["kind"] == "none" else _LINK.sub(r"\1", chosen["said"]).strip()
                 if not step:
                     continue
-                deadline = _day(rows.get("Deadline", ""))
+                line = chosen.get("line") or ""
+                if line:
+                    same = listed.get((zone, line))
+                    if same is not None:
+                        same.update(next=True, start=chosen["start"])
+                        continue
+                if kinds == "todos":
+                    continue
+                if line:
+                    due = todo.DUE.search(line)
+                    deadline = (_day(due.group(1)) if due else None) or deadline
                 if deadline is not None and in_period(deadline):
                     item((3, deadline.isoformat()), zone, project, thread, step, deadline, "next", parties)
                 elif deadline is None and until is None:
                     item((5, ""), zone, project, thread, step, None, "next", parties)
+                else:
+                    continue
+                if line:
+                    first[-1][1].update(line=line, next=True, start=chosen["start"])
     first.sort(key=lambda t: (t[0], t[1]["zone"], t[1]["note"], t[1]["text"]))
     return [i for _, i in first]
 

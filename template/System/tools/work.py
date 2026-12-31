@@ -39,6 +39,14 @@ page's view model builds on them.
   point beside its threads. `keeps_resume`: the hub holds a `### Resume here` block (always
   true for `beside`, never for a heading); a thread's is False.
 
+Which note a Todo line belongs to (#1082). A line of a zone's `Todo.md` opens with a link, `[[Pricing]]: `, and
+`Owners` is the one answer to whose line it is: `belongs(root, zone, link)` gives the one note, or None. A line belongs to
+a thread's note, to a project's hub, or to a note of a project kept in System/; to no other note, and never to a note of
+another zone. The link is read as a path from its end, so `Pricing`, `Acme/Threads/Pricing/Pricing`, the thread's folder,
+and the same from the zone or the workspace all lead to one note, whatever the capitals, the way an accent is stored, a
+`.md`, an `#anchor` or an `|alias`. `Acme/Pricing` names a thread by its project. A name that fits two notes belongs to neither, and a path that leads nowhere
+is not tried again by its name.
+
 Walls. A zone folder that is a link is no zone. `pieces(root)` returns each record with its zone; `pieces(root, zone="Work")`
 returns that zone's alone. Nothing inside a zone is followed out of it: a link to a
 folder that resolves outside the zone is left out. Nothing here adds two zones into
@@ -47,9 +55,10 @@ one figure.
 import importlib.util
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 RESUME_HEADING = "### Resume here"
 # Folders of a zone that are not projects.
@@ -207,3 +216,146 @@ def own_needs_type(records: List[Work]) -> List[Work]:
     """A display filter, kept from the status page: a hub is a row of the page, as its project's single thread,
     only when it says `type: project`. Every other reader counts a hub with no `type:` as a piece of work."""
     return [r for r in records if not (r.own and not r.typed)]
+
+
+# --------------------------------------------------------------------------- which note a Todo line belongs to
+
+# The link a task line opens with, open or ticked. The colon after it is the list's form; a line without one is about the note all the same.
+OPENING = re.compile(r"^- \[[ xX]\] \[\[([^\]\n]+)\]\]")
+ONE, TWO, NONE = "one", "two", "none"            # what a link leads to: one note, a name that two notes share, no note of the zone's work
+
+
+def fold(name: str) -> str:
+    """A name as two spellings of it compare: one Unicode form, no case."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", str(name)).casefold())
+
+
+def link_parts(link: str) -> Tuple[str, ...]:
+    """What a link leads to, as path parts to compare: no brackets, alias, anchor, `.md` or leading `./`."""
+    text = re.sub(r"^\[\[|\]\]:?$", "", str(link or "").strip()).replace("\\|", "|")
+    text = fold(text.split("|", 1)[0].split("#", 1)[0].strip())
+    if text.endswith(".md"):
+        text = text[:-3]
+    return tuple(p.strip() for p in text.split("/") if p.strip() not in ("", "."))
+
+
+class Owners:
+    """The notes a zone's Todo lines can belong to, read once: `find(link)`, `of_line(line)`, `of_file(rel)`, and `link_for(note)`,
+    the link to write. Reads names, never a note's text, but for the hubs in System/, whose `type:` says they are projects."""
+
+    def __init__(self, root: Path, zone: Path):
+        self.root, self.zone = Path(root), Path(zone)
+        self.notes: Dict[Tuple[str, ...], Path] = {}               # the note's path from the workspace, folded and without `.md` -> the note
+        self.places: Dict[Path, Tuple[str, Optional[str]]] = {}    # the note -> its project and thread
+        inside = self.zone.resolve()
+        for project in _dirs(self.zone, inside):
+            if project.name not in NOT_PROJECTS:
+                self._take(project, inside, ("zones", fold(self.zone.name)))
+        system = self.root / "System"
+        for project in _dirs(system, system.resolve()):
+            hub = project / (project.name + ".md")
+            if hub.is_file() and _text(_lib().parse_frontmatter(hub).get("type")) == "project":
+                self._take(project, system.resolve(), ("system",))
+
+    def _take(self, project: Path, inside: Path, top: Tuple[str, ...]) -> None:
+        at = top + (fold(project.name),)
+        hub = project / (project.name + ".md")
+        if _note(hub, inside):
+            self._add(at + (fold(project.name),), hub, project.name, None)
+        for thread in _dirs(project / "Threads", inside) if _within(project / "Threads", inside) else []:
+            note = thread / (thread.name + ".md")
+            if _note(note, inside):
+                self._add(at + ("threads", fold(thread.name), fold(thread.name)), note, project.name, thread.name)
+
+    def _add(self, parts: Tuple[str, ...], note: Path, project: str, thread: Optional[str]) -> None:
+        while parts in self.notes:                                 # two folders that differ in capitals alone: two notes, so the name fits both
+            parts = ("",) + parts
+        self.notes[parts] = note
+        self.places[note] = (project, thread)
+
+    def look(self, link: str) -> Tuple[str, Optional[Path]]:
+        """(ONE, the note), (TWO, None) or (NONE, None)."""
+        want = link_parts(link)
+        if not want or ".." in want:
+            return NONE, None
+        for top in (("zones", fold(self.zone.name)), ()):          # the whole path, from the zone or from the workspace, is no other note's
+            note = self.notes.get(top + want)
+            if note is not None and ("",) + top + want not in self.notes:
+                return ONE, note
+        hits = [n for parts, n in self.notes.items() if parts[-len(want):] == want]
+        if not hits and len(want) >= 2 and want[-2] == "threads":  # the thread's folder
+            hits = [n for parts, n in self.notes.items() if parts[:-1][-len(want):] == want]
+        if not hits and len(want) == 2:                            # `Acme/Pricing`, the project and the thread as people say them
+            hits = [n for n, (project, thread) in self.places.items() if thread and (fold(project), fold(thread)) == want]
+        return (ONE, hits[0]) if len(hits) == 1 else (TWO if hits else NONE, None)
+
+    def find(self, link: str) -> Optional[Path]:
+        return self.look(link)[1]
+
+    def look_line(self, line: str) -> Tuple[str, Optional[Path]]:
+        """What the link a task line opens with leads to; ("", None) for a line that opens with none."""
+        m = OPENING.match(line)
+        return self.look(m.group(1)) if m else ("", None)
+
+    def of_line(self, line: str) -> Optional[Path]:
+        return self.look_line(line)[1]
+
+    def fits(self, link: str) -> List[Path]:
+        """The notes a name fits, when it fits more than one."""
+        want = link_parts(link)
+        return sorted(n for parts, n in self.notes.items() if want and parts[-len(want):] == want) if self.look(link)[0] == TWO else []
+
+    def of_file(self, rel: str) -> Optional[Path]:
+        """The note that a file of the zone lies under, its path given from the zone: the thread's for a file in a thread's folder, the hub
+        for any other file of a project."""
+        parts = Path(rel).parts
+        for project, thread in ([(parts[0], parts[2])] if len(parts) >= 4 and parts[1] == "Threads" else []) + \
+                ([(parts[0], None)] if len(parts) >= 2 else []):
+            for note, place in self.places.items():
+                if place == (project, thread) and self.zone in note.parents:
+                    return note
+            if thread:
+                return None
+        return None
+
+    def name(self, note: Path) -> str:
+        """The note as a person names it: the project, or "Project, Thread"."""
+        project, thread = self.places[note]
+        return "%s, %s" % (project, thread) if thread else project
+
+    def link_for(self, note: Path) -> str:
+        """What goes between the brackets of a line for `note`: its name, or its whole path where the name fits another note as well."""
+        if self.find(note.stem) == note:
+            return note.stem
+        base = self.zone if self.zone in note.parents else self.root
+        return "%s|%s" % (note.relative_to(base).with_suffix("").as_posix(), note.stem)
+
+
+    def in_full(self, text: str, coming: List[Path]) -> Tuple[str, int]:
+        """The zone's list, with each line's short link that a note about to be made, or renamed, would fit as well written in full: the line
+        stays the thread's it was. `coming` holds those notes, by the path they will have. (The text, how many lines changed.)"""
+        new = [("zones", fold(self.zone.name)) + tuple(fold(p) for p in n.relative_to(self.zone).with_suffix("").parts) for n in coming]
+        count = 0
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            m = OPENING.match(line)
+            want = link_parts(m.group(1)) if m else ()
+            note = self.find(m.group(1)) if want else None
+            if note is None or not any(want in (parts[-len(want):], parts[:-1][-len(want):]) for parts in new):
+                continue
+            base = self.zone if self.zone in note.parents else self.root
+            alias = m.group(1).split("|", 1)[1].strip() if "|" in m.group(1) else note.stem
+            link = "%s|%s" % (note.relative_to(base).with_suffix("").as_posix(), alias)
+            if link_parts(link) != want:
+                lines[i] = line[:m.start(1)] + link + line[m.end(1):]
+                count += 1
+        return "\n".join(lines), count
+
+
+def owners(root: Path, zone: Path) -> Owners:
+    return Owners(root, zone)
+
+
+def belongs(root: Path, zone: Path, link: str) -> Optional[Path]:
+    """The one note a Todo line of `zone` belongs to, by its link, or None: none, or a name that fits two."""
+    return Owners(root, zone).find(link)

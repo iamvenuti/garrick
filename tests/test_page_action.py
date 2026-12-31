@@ -86,7 +86,7 @@ class ActionCase(unittest.TestCase):
         # for to know they are in one. Nothing here uses the thread template.
         (self.root / "System" / "templates").mkdir(parents=True, exist_ok=True)
         (self.root / "System" / "tools").mkdir(parents=True, exist_ok=True)
-        for tool in ("scaffold.py", "garrick_lib.py", "operations.py", "work.py"):
+        for tool in ("scaffold.py", "garrick_lib.py", "operations.py", "work.py", "next_step.py"):
             shutil.copy2(REPO / "template" / "System" / "tools" / tool, self.root / "System" / "tools" / tool)
         self.work = self.root / "Zones" / "Work"
         shutil.rmtree(self.work / ".git")                 # a real repository for Work, with no hook
@@ -417,6 +417,8 @@ class TestDistilVerbs(ActionCase):
         skill = self.root / "System" / "skills" / "todo"
         skill.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
+        for name in ("work.py", "next_step.py"):
+            shutil.copy2(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         write(self.work / "Todo.md", "# Work: open actions\n\n## Inbox\n\n"
               "- [ ] [[Pricing]]: Send the revised terms · [Call with Dana](../../Wikis/Meetings/wiki/sources/dana.md) 📅 2026-10-09\n"
               "- [ ] Acme Corp: Invoice for September\n- [ ] [[Pricing]]: Book the room\n\n## Done\n")
@@ -842,7 +844,8 @@ class TestNoWaitSettings(ActionCase):
 
     def test_a_pick_ticks_through_todo_done(self):
         shutil.copy2(REPO / "template" / "System" / "tools" / "next_up.py", self.root / "System" / "tools" / "next_up.py")
-        shutil.copy2(REPO / "template" / "System" / "tools" / "work.py", self.root / "System" / "tools" / "work.py")
+        for name in ("work.py", "next_step.py"):
+            shutil.copy2(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         (self.root / "System" / "skills" / "todo").mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / "template" / "System" / "skills" / "todo" / "todo.py", self.root / "System" / "skills" / "todo" / "todo.py")
         spec = importlib.util.spec_from_file_location("garrick_next_up_pa", str(self.root / "System" / "tools" / "next_up.py"))
@@ -1636,7 +1639,7 @@ class TestJournal(ActionCase):
         self.wait_for(mark)
         reply = self.run_script({"verb": "operations"})
         self.assertEqual((True, True), (reply["ok"], reply["durable"]))
-        self.assertEqual(["note-add", "park", "todo-add", "todo-date", "todo-done", "todo-edit", "todo-retire", "todo-undo", "wake"], reply["verbs"])
+        self.assertEqual(["note-add", "park", "todo-add", "todo-date", "todo-done", "todo-edit", "todo-next", "todo-not-next", "todo-retire", "todo-undo", "wake"], reply["verbs"])
         (running,) = reply["ops"]
         self.assertEqual(("a19f3c80", "running", "checking", "todo-add", "Work", None),
                          (running["op"], running["state"], running["phase"], running["verb"], running["zone"], running["outcome"]))

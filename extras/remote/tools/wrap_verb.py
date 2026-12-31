@@ -21,7 +21,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 ROWS = ("Live artifact", "Rebuild with", "Next action", "Keep in mind", "Waiting on", "Deadline")
-TAKES = ("project", "thread", "resume", "entry", "message", "todo", "checkpoint")
+TAKES = ("project", "thread", "resume", "entry", "message", "todo", "checkpoint", "next")
 MUST = ("project", "resume", "entry", "message")
 NEVER = {
     "memory": "A wrap from here does not write a memory pointer: that file is outside the workspace, on the Mac. Leave memory out.",
@@ -66,11 +66,18 @@ def shape(fields) -> str:
     resume = fields.get("resume")
     if not isinstance(resume, dict) or set(resume) != {"stands", "rows"} or not isinstance(resume["rows"], dict):
         return "resume must hold stands and rows, and nothing else."
-    if set(resume["rows"]) != set(ROWS):
+    chosen, rows = fields.get("next"), dict(resume["rows"])
+    if chosen is not None:                                    # the tool writes that row from the line (#1082), so it may be left out or empty
+        why = one_line(chosen, "next", MOST_LINE)
+        if why:
+            return why
+        if not str(rows.get("Next action") or "").strip():
+            rows["Next action"] = "To-do"
+    if set(rows) != set(ROWS):
         return "resume rows must be exactly: %s." % ", ".join(ROWS)
     why = prose(resume["stands"], "resume stands")
     for row in ROWS:
-        why = why or one_line(resume["rows"][row], "the %s row" % row, MOST_LINE)
+        why = why or one_line(rows[row], "the %s row" % row, MOST_LINE)
     why = why or prose(fields.get("entry"), "entry") or one_line(fields.get("message"), "message", MOST_MESSAGE)
     if why:
         return why

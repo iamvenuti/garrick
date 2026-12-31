@@ -130,7 +130,7 @@ focus, as under *No name given*). Then:
      come from the checkpoint of 14:32;
    - **Considering** items go to Keep in mind, as "leaning towards …, not
      decided". Nothing promotes one: a decision carries its own words;
-   - the **Next action** becomes the row's, unless the user has since said
+   - the **Next action** becomes the row's, or `next` (step 6), unless the user has since said
      otherwise;
    - **Incomplete** goes to Keep in mind, never to Where it stands as though
      it were finished;
@@ -161,7 +161,7 @@ focus, as under *No name given*). Then:
    |---|---|
    | Live artifact | the path, relative to the project, and what it is |
    | Rebuild with | how to make it again, and from what |
-   | Next action | the single next thing, small enough to start in two minutes, and whose it is |
+   | Next action | the single next thing, small enough to start in two minutes, and whose it is; empty or `Start: <first step>` with `next`, below |
    | Keep in mind | what is only in your head: a decision half made and why, a doubt; or `nothing` |
    | Waiting on | who, or `nobody` |
    | Deadline | the date and what breaks if it slips; `none`; or `not given` |
@@ -171,7 +171,12 @@ focus, as under *No name given*). Then:
    nobody has dated. "None" claims there is no deadline, and nobody said
    that. The next action is one action: "draft the pricing section" fails,
    "open the pricing sheet and fill in the tier-two volume" passes. Anything
-   more goes to `Todo.md` (step 8). **Keep in mind** holds what no file can
+   more goes to `Todo.md` (step 8). **When it is the user's to remember**, by
+   the test in the `todo` skill's *One line, one commitment*, send `next`: the
+   words of an open line of this thread, from its start, or of one `todo.add` adds. The tool
+   marks that line and writes the row. Otherwise leave `next` out and write
+   the step in plain words: no line of the thread is then marked, and each
+   stays on the list. **Keep in mind** holds what no file can
    tell a cold resume: the decision half made and which way you were leaning
    and why, a doubt about a figure, a thing noticed and not yet acted on.
    Write it from what was said in this session and from what the user said
@@ -191,7 +196,7 @@ focus, as under *No name given*). Then:
    it, as a wrap of its own. The rules for a trim: *Where it stands* says now,
    *Keep in mind* loses what is settled or has shipped, a durable fact moves
    to a working note with a link left in its place, the one Next action stays
-   word for word, and every boundary, confidence, trap and do-not-rebuild
+   word for word (with its `next`), and every boundary, confidence, trap and do-not-rebuild
    warning stays, shortened if it must be. Under `GARRICK_HEADLESS=1` it is
    always `"ask"`, and a shrink is never run overnight.
 7. **Write the dated entry**, as `entry`, without its date: the tool puts
@@ -311,12 +316,13 @@ focus, as under *No name given*). Then:
      "resume": {"stands": "The second draft is out; Dana's volumes are the only gap.",
                 "rows": {"Live artifact": "`Deliverables/260927 - Price sheet.xlsx`, the price sheet",
                          "Rebuild with": "the sizing memo for the numbers",
-                         "Next action": "open the price sheet and fill in the tier-two volume",
+                         "Next action": "Start: open the price sheet",
                          "Keep in mind": "leaning towards the lower tier; not decided",
                          "Waiting on": "Dana, for the volumes",
                          "Deadline": "2026-10-09; the quote lapses"}},
      "entry": "Sent the second draft to Dana. She owes the volumes; the tier-two rate stands as drafted.",
      "todo": {"add": ["[[Pricing]]: fill in the tier-two volume 📅 2026-09-30"], "tick": ["send the second draft"]},
+     "next": "fill in the tier-two volume",
      "checkpoint": "folded",
      "memory": {"path": "<the entry file in your memory folder>"},
      "message": "Acme, Pricing: second draft sent; waiting on Dana's volumes"}
@@ -326,7 +332,7 @@ focus, as under *No name given*). Then:
     python3 System/tools/wrap.py < Zones/Work/Acme/Threads/Pricing/.wrap-<eight random letters and digits>.json
     ```
     `thread` is left out for a project that keeps its resume point in its hub;
-    `todo`, `checkpoint`, `memory` and `lock` are left out when there is
+    `todo`, `next`, `checkpoint`, `memory` and `lock` are left out when there is
     nothing to say. A key it does not know, or a row missing, fails the wrap
     with nothing written. Add `--json` for the receipt as an object.
 

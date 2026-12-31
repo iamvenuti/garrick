@@ -265,9 +265,12 @@ something needs it.
    `## State of play`, and the `### Resume here` table filled in as the
    `threads` skill's *Wrap* fills it, with the filed page linked as the
    citation and the one thing due as the Next action. That action is a line
-   in the zone's `Todo.md` as well, in the one shape every skill writes:
+   in the zone's `Todo.md` as well when the user owes it (the `todo` skill's
+   *One line, one commitment*), in the one shape every skill writes:
    `- [ ] [[<Thread>]]: <action> · [<short title>](../../Wikis/Meetings/wiki/sources/<slug>.md) 📅 <YYYY-MM-DD>`,
-   its source as step 8 says. A file in
+   its source as step 8 says; then `python3 System/skills/todo/todo.py next --zone <Zone>
+   --thread "<Thread>" --line "<action>"` marks it and writes the Next action
+   row. A step that is not the user's goes in the row alone. A file in
    `Deliverables/` is offered rather than written: step 10 ends on *Prep*'s
    save offer, and a yes saves it as *Prep* step 7 does, with this thread
    in focus.

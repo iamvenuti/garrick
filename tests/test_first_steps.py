@@ -349,6 +349,16 @@ class TheWords(unittest.TestCase):
         self.assertEqual(("with your own notes; Copy takes this sentence with sample notes after it", "Press Resume on the row of the work you saved."),
                          (self.steps[1][2], self.steps[4][2]))
 
+    def test_the_setup_row_is_no_sixth_step_and_its_words_and_buttons_can_be_told_apart(self):
+        """The design review of 0.115.0: no circle, no secondary grey on the words, and Copy a link beside an Open button and the button where it is alone."""
+        swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
+        row = swift.split("\tvar setupRow: some View {", 1)[1].split("\n\tfunc row(", 1)[0]
+        self.assertNotIn("Image(", row)
+        self.assertNotIn("Not done", row)
+        self.assertNotIn(".secondary", row)
+        self.assertIn('.accessibilityElement(children: .contain).accessibilityLabel("Before the steps")', row)
+        self.assertIn("if o.setupWays.isEmpty { copy } else { copy.buttonStyle(.link) }", row)
+
     def test_the_first_day_page_says_the_cards_words_and_holds_its_sample_notes(self):
         for _, say, _, _ in self.steps:
             if say != "nil":

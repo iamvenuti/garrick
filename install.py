@@ -632,7 +632,7 @@ def read_json_file(path, what):
         data = json.loads(text) if text.strip() else {}
     except ValueError as exc:
         raise InstallError(f"{what} is not JSON Garrick can add to ({exc}). It is left as it is; "
-                           "allow the commands yourself, as the first-steps page describes.") from None
+                           "allow the commands yourself, as docs/approvals.md describes.") from None
     if not isinstance(data, dict):
         raise InstallError(f"{what} does not hold a JSON object, so Garrick cannot add to it.")
     return data

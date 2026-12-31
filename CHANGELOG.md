@@ -4,6 +4,27 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.115.0] - 2026-12-31
+
+You can now install Garrick by pasting one line into Terminal. It checks for git and Python, downloads the newest release and starts the installer. When the app opens, *Start here* begins with a button that starts the setup in Claude or Codex. The README and the first pages of the documentation are shorter.
+
+**What to do once, after the update.** Nothing. The one-line command is for a new install; to update, say "update Garrick" as before.
+
+### Added
+
+- One command installs Garrick (#1065). It says what it will do and waits for Return. If Apple's command line tools are missing, it opens Apple's window for them and waits. It never uses `sudo`, and it leaves a folder that already holds something as it is. The ZIP still works. See [Desktop first steps](docs/first-steps.md).
+- *Start here* in the app opens with **Set up Garrick** until the setup is done (#1065). The button starts a new session in your Garrick folder, in Claude or Codex, with the words typed in, and you press Enter to send them. *Copy* is beside it for an assistant in Terminal. With neither app on your Mac, the line links to both downloads.
+- [The commands it asks to approve](docs/approvals.md) has a page of its own.
+
+### Changed
+
+- The README is about 40% shorter, and the picture of the app stands above *Why Garrick* (#1062, #1066). The documentation has a [front page](docs/README.md) in the same order as the Guide in the app. The demo, the worked example, the wall exercise and the guided session are together in [Other ways in](docs/other-ways.md). What each extra needs, costs and sends is on that extra's page. Old links to the pages that moved still work.
+- Garrick no longer presents Obsidian as part of it (#1063). Setup doesn't ask about it, and its page is gone from the documentation. Your notes are still plain Markdown files, so a vault you open on them keeps working, and an update leaves its settings alone.
+
+### Fixed
+
+- When you start a session on a file from Finder and its cmux tab can't take the file, Garrick's window now comes to the front with the reason (#1064). Before, the window stayed behind cmux.
+
 ## [0.114.0] - 2026-12-30
 
 Garrick's menu in Finder now shows on files, so you can right-click a PDF in a project and start a session on it. The Status tab says when Garrick runs no backup and no nightly check. If you keep Garrick on two computers, the second one brings its band up to date after an update on the first.

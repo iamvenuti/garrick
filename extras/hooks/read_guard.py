@@ -692,10 +692,11 @@ class Ordinary:
 
     def run(self, command, cwd):
         """`where` is every folder the next part may run in, and `seen` every one a part of this list may have been in: after
-        `;` or `||` a `cd` before it may not have run. A folder is (as the shell writes it, as it really is)."""
+        `;` or `||` a `cd` before it may not have run, and after a `||` a `cd` may be skipped and the line still go on (`a || cd b
+        && c`). A folder is (as the shell writes it, as it really is)."""
         parts = command if isinstance(command, list) else shell_parts(command)
         start = (os.path.abspath(cwd), os.path.realpath(cwd))
-        where, seen = {start}, {start}
+        where, seen, either = {start}, {start}, False
         for i, part in enumerate(parts):
             piped = part.before == "|"
             in_pipe = piped or (i + 1 < len(parts) and parts[i + 1].before == "|")
@@ -704,11 +705,13 @@ class Ordinary:
                 if part.before != "||":
                     seen = set(where)
             first = part.before in ("", ";", "\n")
+            either = part.before == "||" or (either and not first)
             if part.words[0] == "cd":
                 if in_pipe or part.inputs:
                     raise NotOrdinary()
-                where = {self.cd(part.words, folder) for folder in where}
-                seen = set(where) if first else seen | where
+                led = {self.cd(part.words, folder) for folder in where}
+                seen = set(led) if first else seen | led
+                where = set(seen) if either else led
                 continue
             for folder in where:
                 try:

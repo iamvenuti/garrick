@@ -214,6 +214,9 @@ TABLE = [
     ("cd {r} && false && cd Zones/Work/Acme; grep -rn x .", DENY, DENY, ""),
     ("cd {r} && git status && cd Zones/Work/Acme; grep -rn x .", DENY, DENY, ""),
     ("cd {r}; true || cd Zones/Work/Acme; grep -rn x .", DENY, DENY, ""),
+    ("cd {r} || true || cd System && cat Zones/Personal/Birch/Birch.md", DENY, DENY, ""),
+    ("cd {r}; true || cd Zones/Work/Acme && grep -rn x .", DENY, DENY, ""),
+    ("cd {r}; true || cd Zones/Work/Acme && true && grep -rn x .", DENY, DENY, ""),
     ("cd {r} && cd Zones/Work/Nowhere; ls -l; grep -rn x .", DENY, DENY, ""),
     ("cd {r} && cd Zones/Work/Acme | true; grep -rn x .", DENY, DENY, ""),
     ("for d in Zones Wikis; do cd {r}/$d; ls; done", ALLOW, ALLOW, ""),      # unread, as every word with a variable is

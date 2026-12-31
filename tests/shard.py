@@ -210,6 +210,10 @@ TOUCH_MAP["tests/test_read_guard_list.py"] = ["test_read_guard_list"]
 for _key in ("template/System/tools/known_services.py", "template/System/tools/check.py", "extras/status/settings_guard.py", "extras/status/page_action.py",
              "extras/status/app/AppSettingsViews.swift", "tests/test_known_services.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_known_services"]
+# #1072: Settings saves one row and says which value differs from Garrick's default.
+for _key in ("template/System/tools/view_settings.py", "template/System/tools/fade.py", "template/System/tools/notifications.py", "extras/status/prefs.py",
+             "extras/status/page_action.py", "extras/status/channels.py", "tests/test_settings_rows.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_rows"]
 # fixes-0800 (#685): the guard hooks check, and its fourth copy of the hook path reader.
 for _key in ("template/System/tools/check.py", "extras/status/settings_guard.py", "extras/hooks/zone_guard.py",
              "extras/hooks/read_guard.py", "tests/test_guard_hooks_check.py", "update.py"):

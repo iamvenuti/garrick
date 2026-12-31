@@ -914,7 +914,7 @@ struct NotifySettingsView: View {
 					SRow("nt-" + e, label, hint: unset ? "Not set up yet. Ask your assistant to set up notifications." : off ? "Turn on Check for updates, in About." : "", help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
 						// The box is first, in the one column of boxes; what a row adds comes after it.
 						HStack(spacing: 8) {
-							Check(id: "nt-" + e, label: label, on: m.notify(e), disabled: off) { m.setNotify(e, $0) }
+							Check(id: "nt-" + e, label: label, on: m.notify(e), disabled: off) { m.setNotify([e], $0) }
 							if e == "finished" {
 								Text("after").font(PageMeasure.font(PageMeasure.meta))
 								EntryField(id: "n-after", text: String(m.int(["notifications", "settings", "after"], 2)), width: 48, label: "Minutes a task must run", typing: { m.typing = $0 }) {
@@ -1003,7 +1003,7 @@ struct MemorySettingsView: View {
 		if m.part("memory", "settings")["wikis"] != nil {
 			VStack(alignment: .leading, spacing: 0) {
 				SRow("mem-wiki-" + w, "\(w): let old pages become dormant", strong: true) {
-					Check(id: "mem-wiki-" + w, label: "\(w): let old pages become dormant", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWiki(w, $0) }
+					Check(id: "mem-wiki-" + w, label: "\(w): let old pages become dormant", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWikis([w], $0) }
 				}
 				ForEach(kinds, id: \.self) { kind in
 					let never = m.value(["memory", "settings", "kinds", kind, "archived"]) is NSNull || m.value(["memory", "settings", "kinds", kind, "archived"]) == nil

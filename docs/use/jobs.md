@@ -25,6 +25,6 @@ What the jobs may spend in a day has a limit.
 
 ## If the Mac is asleep
 
-A missed job runs when it wakes.
+A missed job runs when the Mac wakes.
 
 More: [scheduled jobs](../extras/scheduled-jobs.md).

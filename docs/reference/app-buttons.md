@@ -33,4 +33,4 @@ A button that changes something writes in one zone, makes one commit through tha
 
 ## How do I take it back?
 
-*Undo* stands for a minute after a rename, a move, a delete, a split, a join and *Commit them*. After that, ask your assistant to undo the commit: the zone's history holds it. A new project or thread has no *Undo*; delete it.
+*Undo* stands for a minute after a rename, a move, a delete, a split, a join and *Commit them*, while that change is the last commit in the zone. After that, ask your assistant to undo the commit: the zone's history holds it. A new project or thread has no *Undo*; delete it.

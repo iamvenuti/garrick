@@ -24,6 +24,7 @@
 ## When does something get through?
 
 - **On Watch**, always: it logs and lets each call pass. That is how it starts.
+- **A program that opens a file by itself.** The guard reads the call before it runs, so a script the assistant starts is not seen inside.
 - **An error in a read check** lets the read through, and the log says so. An error on a mail result, when **On**, takes the result out.
 - **A scheduled job** is logged and never refused.
 - **Codex cannot replace a tool's output**, so its mail and calendar results are kept apart by the instructions only. Codex cannot ask either: it refuses once, and lets the same read through on a second try.

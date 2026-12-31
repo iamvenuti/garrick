@@ -144,7 +144,44 @@ def seed(fx, **over):
     doc["walls"]["flags"] = {"Work": True, "Personal": True, "Example": False}
     for k, v in over.items():
         doc[k] = v
+    return with_values(doc)
+
+
+# Where the document keeps a value of the settings file, as the app reads it (SettingsModel.place in AppSettings.swift).
+PLACES = {"release-notice": ("release", "notice_on"), "release-notice-every": ("release", "notice_every"), "usage-counts": ("usage_counts",),
+          "graph-place": ("graph_place",), "desk-agent": ("desk_agent",), "open-with": ("open_with",), "resume-in": ("resume_in",)}
+
+
+def with_values(doc):
+    """`values` of the document (#1072) as the helper would say it of what the case changed in it: what differs from Garrick's default is stored and differs."""
+    for key, row in doc["values"]["of"].items():
+        path = key.split(".")
+        at = PLACES.get(key) or ((path[0], "settings") + tuple(path[1:]) if path[0] in ("memory", "notifications", "channels") else tuple(path))
+        now = doc
+        for k in at:
+            now = now.get(k) if isinstance(now, dict) else None
+        if now is None and not key.endswith(".archived"):
+            continue
+        row["value"] = now
+        if key != "resume-in":
+            row["stored"] = row["differs"] = now != row["default"]
+    for kind, colour in (doc.get("graph") or {}).items():
+        doc["values"]["of"]["graph." + kind] = {"default": "", "value": colour, "stored": True, "differs": True}
     return doc
+
+
+def older(doc):
+    """The document of a helper from before 0.116.0: it saves a whole section and says nothing of the defaults."""
+    doc = copy.deepcopy(doc)
+    doc.pop("values", None)
+    return doc
+
+
+def change(path, value):
+    """The request of one row: {"verb": "settings", "change": …} with this value at this place and nothing else."""
+    for k in reversed(path.split(".")):
+        value = {k: value}
+    return {"verb": "settings", "change": value}
 
 
 def remote_view(status="on", **over):
@@ -304,8 +341,17 @@ def fold(d, name, inside):
     return ax_wait(d, inside)
 
 
+def more(d, name, inside=None):
+    """*More choices* of a section, open whatever state it was left in, by a press on its own control."""
+    ident = "set-fold-" + (name if name.startswith("graph") else "more-" + name)
+    if val(ax_wait(d, ident), ident) != "1":
+        press(d, ident)
+    return ax_wait(d, inside) if inside else ax(d)
+
+
 def clean(d):
     try:
+        d.ask("settingsfeed", frozen=True, folds=[])
         d.ask("settingsact", do="close")
         d.ask("settingsfeed", frozen=False, forced=False, off=True, clear=True)
         d.ask("bridge", clear=True)
@@ -380,65 +426,77 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
 
         def check(items):
             assert val(items, "set-heading") == "Opening work", val(items, "set-heading")
+            assert val(items, "set-open-with") == "finder", "Open with says %s" % val(items, "set-open-with")       # the one default of before 0.99.0, in its own half
+            assert val(items, "set-resume-in") == "" and txt(items["set-hint-resume-in"]) == "None of cmux, Codex and Claude is on this computer.", items.get("set-hint-resume-in")
+            assert val(items, "set-menu-show") in ("0", "1")
+            assert "set-menu-hotkey" in items and "set-menu-login" in items
+            if "set-launch-note" not in items:                 # More choices is shut: its line says what in it is not the default
+                assert txt(items["set-note-more-says-launchers"]) == "Not Garrick's default: Apps in the menus, Assistant in a new cmux tab.", items.get("set-note-more-says-launchers")
+                return
             for k, want in (("note", True), ("preview", False), ("finder", True), ("cmux", False), ("codex", False), ("claude", True)):
                 assert on(items, "set-launch-" + k) == want, "the box of %s says %s, the document says %s" % (k, on(items, "set-launch-" + k), want)
-            assert val(items, "set-open-with") == "finder", "Open with says %s" % val(items, "set-open-with")       # the one default of before 0.99.0, in its own half
-            assert val(items, "set-resume-in") == "" and "set-hint-resume-in" in items, "Resume in, with no app here, says %s" % val(items, "set-resume-in")
-            assert not [k for k in items if k.startswith("set-default-")], "a Default is still drawn"
             for k in ("cmux", "codex", "claude"):
                 assert "set-hint-launch-" + k in items and txt(items["set-hint-launch-" + k]) == "Not installed on this computer", "no reason on %s: %s" % (k, items.get("set-hint-launch-" + k))
                 assert not items["set-launch-" + k]["enabled"], "the box of %s is not greyed out" % k
-            assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is off"
-            assert val(items, "set-menu-show") in ("0", "1")
-            assert "set-menu-hotkey" in items and "set-menu-login" in items
+            assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is not here"
         each_view(d, "launchers", check, shot="Opening work")
+        more(d, "launchers", "set-launch-note")
+        each_view(d, "launchers", check, shot="Opening work, More choices")
         items = ax(d)
         sent(d)
         press(d, "set-launch-preview")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder", "open-with": "finder"}
-        assert got == [want], "the request is %s, not %s" % (got, want)
+        assert got == [change("launchers.preview", True)], "the box sent %s" % got
         pick(d, "open-with", "The note")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note", "open-with": "note"}
-        assert got == [want], "the request is %s, not %s" % (got, want)
+        assert got == [change("open-with", "note")], "Open with sent %s" % got
         items = ax(d)
         assert on(items, "set-launch-preview") and val(items, "set-open-with") == "note", "the window did not follow the change"
-        # M3: unticking the way Open runs moves Open to the other one, and the section says so
+        # M3: unticking the way Open runs moves Open to the other one, and the section says so; what the person chose stays in the file
         pick(d, "open-with", "Finder")
         sent(d)
         press(d, "set-launch-finder")
-        got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note", "open-with": "note"}
-        assert got == [want], "unticking the default sent %s, not %s" % (got, want)
+        assert sent(d) == [change("launchers.finder", False)]
         items = ax(d)
         assert val(items, "set-open-with") == "note", "a way that is off is still what Open runs"
         assert "Open now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
-        # the assistant of a new cmux tab shows only while cmux is installed and ticked, and is chosen through its menu
+        # apps here, none of them ticked: each can be chosen, and the choice ticks it. No row sends the person to another row first (#1072).
         apps = fx.base / "some-apps"
         apps.mkdir(exist_ok=True)
         fake_apps(apps, "cmux", "claude")
         d.ask("launcherfolders", folders=[str(apps)])
+        none = seed(fx, launchers={k: False for k in ("note", "preview", "finder", "cmux", "codex", "claude")}, default=None, resume_in=None, open_with=None)
+        feed(d, none)
         view(d, "launchers")
-        items = ax(d)
-        assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is not ticked"
+        items = ax_wait(d, "set-resume-in")
+        assert not any("below first" in txt(i) for i in items.values()), "a row sends the person to another row"
+        pick(d, "resume-in", "Claude")
+        assert sent(d) == [{"verb": "settings", "change": {"default": "claude", "launchers": {"claude": True}}}], sent(d, clear=False)
+        pick(d, "open-with", "Finder")
+        assert sent(d) == [{"verb": "settings", "change": {"open-with": "finder", "launchers": {"finder": True}}}]
+        # the assistant of a new cmux tab is chosen through its menu
+        feed(d, seed(fx))
+        view(d, "launchers")
+        ax_wait(d, "set-desk-agent")
         press(d, "set-launch-cmux")
-        sent(d)
-        items = ax_wait(d, "set-desk-agent")
+        assert sent(d) == [change("launchers.cmux", True)]
         pick(d, "desk-agent", "Claude Code")
-        assert sent(d) == [{"verb": "settings", "desk-agent": "claude"}]
+        assert sent(d) == [change("desk-agent", "claude")]
         pick(d, "resume-in", "cmux")
-        got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "cmux", "claude"], "default": "cmux", "open-with": "note"}
-        assert got == [want], "Resume in sent %s, not %s" % (got, want)
-        # unticking the app Resume runs moves it to the next one that is on, and Open keeps its own
+        assert sent(d) == [change("default", "cmux")]
+        # unticking the app Resume runs moves it to the next one that is on; Resume in keeps the choice in the file and says what opens until it is ticked again
         press(d, "set-launch-cmux")
-        got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "claude", "open-with": "note"}
-        assert got == [want], "unticking cmux sent %s, not %s" % (got, want)
-        assert "Resume now opens Claude." in txt(ax(d)["set-note-launch"]), "the section does not say Resume moved"
+        assert sent(d) == [change("launchers.cmux", False)]
+        items = ax(d)
+        assert "Resume now opens Claude." in txt(items["set-note-launch"]), "the section does not say Resume moved"
+        assert txt(items["set-hint-resume-in"]) == "cmux is not ticked, so Resume opens Claude." and val(items, "set-resume-in") == "claude", items.get("set-hint-resume-in")
         # the files of before 0.99.0 know one default and refuse a request that names *Open with*: it is never sent to them, by no change and not by the second one either
-        old = seed(fx, default="cmux")
+        # (and one from before 0.116.0 takes the whole section)
+        whole = older(seed(fx))
+        feed(d, whole)
+        press(d, "set-launch-preview")
+        assert sent(d) == [{"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder", "open-with": "finder"}]
+        old = older(seed(fx, default="cmux"))
         del old["resume_in"], old["open_with"]
         feed(d, old)
         sent(d)
@@ -476,6 +534,7 @@ def case_settings_click_shortcuts(d, fx, base):
         ):
             view(d, section)
             if field == "set-menu-dictkey":
+                more(d, "ask", "set-menu-dictation")
                 pick(d, "menu-dictation", "My dictation app")
             ax_wait(d, field)
             assert state(d)["app"]["recording"] is False, field
@@ -568,6 +627,7 @@ def case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_
         d.ask("settingsact", do="keyevent", ident="set-menu-hotkey", code="KeyK", mods=[])
         time.sleep(0.3)
         assert "Use \u2318, \u2303 or \u2325 with the key." in txt(ax(d)["set-hint-menu-hotkey"]), txt(ax(d)["set-hint-menu-hotkey"])
+        more(d, "launchers")
         # the Finder button hands the pane to the app, which opens none under --drive
         assert "set-menu-finder" in ax(d), "Opening work draws no Finder button (M6: a window without it must not pass)"
         press(d, "set-menu-finder")
@@ -597,29 +657,29 @@ def case_settings_ask_reads_the_document_and_sends_the_pages_request(d, fx, base
 
         def check(items):
             assert val(items, "set-heading") == "Ask"
-            assert on(items, "set-ch-ask-fuller") and not on(items, "set-ch-ask-faster"), "Ask's Answers is not Fuller"
-            assert on(items, "set-ch-telegram-faster") and not on(items, "set-ch-telegram-fuller"), "Telegram's Answers is not Faster"
+            assert val(items, "set-ch-ask-answers") == "fuller", "Ask's Answers is not Fuller"
+            assert val(items, "set-ch-telegram-answers") == "faster", "Telegram's Answers is not Faster"
             assert val(items, "set-ch-ask-autonomy") == "full" and val(items, "set-ch-telegram-autonomy") == "read"
             assert "set-note-held" in items and txt(items["set-note-held"]) == "Nothing runs until you say so:"
         each_view(d, "ask", check, shot="Ask")
         items = ax(d)
         sent(d)
-        press(d, "set-ch-ask-faster")
-        press(d, "set-ch-telegram-fuller")
+        pick(d, "ch-ask-answers", "Faster")
+        pick(d, "ch-telegram-answers", "Fuller")
         pick(d, "ch-telegram-autonomy", "Act")
         pick(d, "ch-ask-autonomy", "Read")
         press(d, "set-menu-ask")
         got = sent(d)
         want = [{"verb": "channel-answers", "channel": "ask", "answers": "faster"}, {"verb": "channel-answers", "channel": "telegram", "answers": "fuller"},
-                {"verb": "settings", "channels": {"telegram": {"autonomy": "act"}}}, {"verb": "settings", "channels": {"ask": {"autonomy": "read"}}},
-                {"verb": "settings", "ask": False}]
+                change("channels.telegram.autonomy", "act"), change("channels.ask.autonomy", "read"), change("ask", False)]
         assert got == want, "the requests are %s, not %s" % (got, want)
-        # Telegram is not set up: its choices are greyed out and the button hands the words to the assistant
+        # Telegram is not set up: one line, no choice, and the button hands the words to the assistant
         doc = seed(fx)
         doc["channels"]["telegram"] = {"state": "off", "said": "", "last": ""}
         feed(d, doc)
         items = ax_wait(d, "set-telegram-setup")
-        assert not items["set-ch-telegram-faster"]["enabled"], "Telegram's Answers is not greyed out while it is not set up"
+        assert "set-ch-telegram-answers" not in items and "set-ch-telegram-autonomy" not in items, "Telegram's settings are drawn while no chat is connected"
+        assert txt(items["set-note-telegram-service"]) == "Telegram is not connected."
         press(d, "set-telegram-setup")
         assert state(d)["handed"][-1:] == ["set up Telegram"], state(d)["handed"]
     finally:
@@ -645,34 +705,52 @@ def case_settings_notifications_read_the_document_and_send_the_pages_request(d, 
 
         def check(items):
             assert val(items, "set-heading") == "Notifications"
-            for e in ("needs-you", "finished", "todo-summary", "context-summary", "job-failed", "release"):
+            assert "set-nt-release" not in items, "the notice of a newer Garrick is not beside Check for updates"
+            for e in ("needs-you", "finished", "todo-summary", "context-summary", "job-failed"):
                 assert on(items, "set-nt-" + e) == tell[e], "the switch %s says %s, the document %s" % (e, on(items, "set-nt-" + e), tell[e])
-            assert val(items, "set-n-after") == "7" and val(items, "set-n-from") == "21:30" and val(items, "set-n-to") == "06:45"
-            assert on(items, "set-n-quiet") and val(items, "set-n-morning") == "each"
+            assert "set-n-after" not in items and val(items, "set-n-from") == "21:30" and val(items, "set-n-to") == "06:45"
+            assert on(items, "set-n-quiet")
+            if "set-n-morning" in items:
+                assert val(items, "set-n-morning") == "each"
+            else:
+                assert txt(items["set-note-more-says-notify"]) == "Not Garrick's default: Morning summary.", items.get("set-note-more-says-notify")
         each_view(d, "notify", check, shot="Notifications")
+        more(d, "notify", "set-n-morning")
+        each_view(d, "notify", check, shot="Notifications, More choices")
         items = ax(d)
         # the hint "Not set up yet" is the document's own answer: shown while notifications are not set up for an assistant here, gone when they are
         assert doc["notifications"]["notify_set_up"] is False
-        assert txt(items["set-hint-nt-finished"]) == "Not set up yet. Ask your assistant to set up notifications." == txt(items["set-hint-nt-needs-you"])
+        unset = "Not set up yet. Ask your assistant to set up notifications."
+        assert txt(items["set-hint-nt-needs-you"]) == unset and txt(items["set-hint-nt-finished"]) == unset + " A task that ran 7 minutes or more.", items["set-hint-nt-finished"]
         done = copy.deepcopy(doc)
         done["notifications"]["notify_set_up"] = True
         feed(d, done)
         items = ax_wait(d, "set-nt-finished")
-        assert "set-hint-nt-finished" not in items and "set-hint-nt-needs-you" not in items, "the hint stays after notifications are set up"
+        assert txt(items["set-hint-nt-finished"]) == "A task that ran 7 minutes or more." and "set-hint-nt-needs-you" not in items, "the hint stays after notifications are set up"
         feed(d, doc)
         ax_wait(d, "set-hint-nt-finished")
         sent(d)
         press(d, "set-nt-finished")
-        typed(d, "n-after", 12)
         press(d, "set-n-quiet")
         typed(d, "n-from", "20:00")
         typed(d, "n-to", "08:15")
         pick(d, "n-morning", "One for all zones")
         got = sent(d)
-        assert len(got) == 6, got
-        want_tell = dict(tell, finished=False)
-        want = page_notify_request(d, want_tell, 12, {"on": False, "from": "20:00", "to": "08:15"}, "all")
-        assert got[-1] == {"verb": "settings", "notifications": want}, "the request is %s, the page's is %s" % (got[-1], want)
+        want = [change("notifications.tell.finished", False), change("notifications.quiet.on", False), change("notifications.quiet.from", "20:00"),
+                change("notifications.quiet.to", "08:15"), change("notifications.morning", "all")]
+        assert got == want, "the requests are %s, not %s" % (got, want)
+        # the two summaries are one box once they agree, which a press on either makes them do; one box changes both
+        press(d, "set-nt-todo-summary")
+        assert sent(d) == [change("notifications.tell.todo-summary", True)]
+        items = ax(d)
+        assert "set-nt-context-summary" not in items and txt(items["set-label-nt-todo-summary"]) == "the morning summary is ready", sorted(i for i in items if "summary" in i)
+        press(d, "set-nt-todo-summary")
+        assert sent(d) == [{"verb": "settings", "change": {"notifications": {"tell": {"todo-summary": False, "context-summary": False}}}}]
+        # a helper from before 0.116.0 takes the page's whole section
+        feed(d, older(doc))
+        press(d, "set-nt-finished")
+        want = page_notify_request(d, dict(tell, finished=False), 7, {"on": True, "from": "21:30", "to": "06:45"}, "each")
+        assert sent(d) == [{"verb": "settings", "notifications": want}]
         # a time the page would refuse is said and not sent
         typed(d, "n-from", "25:99")
         assert sent(d) == [] and "notify" in state(d)["bad"], "a time that is no time was sent"
@@ -708,19 +786,23 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
 
         def check(items):
             assert val(items, "set-heading") == "Older pages"
-            assert not on(items, "set-mem-wiki-Meetings") and on(items, "set-mem-wiki-Knowledge")
+            assert not on(items, "set-mem-wiki-Meetings") and on(items, "set-mem-wiki-Knowledge") and "set-mem-old" not in items, "two wikis that differ are not two boxes"
+            assert txt(items["set-mem-ready"]) == "2 pages are ready.", items.get("set-mem-ready")
+            if "set-mem-pin-todo" not in items:
+                assert "set-mem-meetings-dormant" not in items and "Months" in txt(items["set-note-more-says-memory"]), items.get("set-note-more-says-memory")
+                return
             assert val(items, "set-mem-meetings-dormant") == "5" and val(items, "set-mem-meetings-archived") == "14"
             assert on(items, "set-mem-reports-never") and not on(items, "set-mem-meetings-never")
             assert val(items, "set-mem-reports-dormant") == "20"
             assert "set-memory-count-Knowledge" in items and txt(items["set-memory-count-Knowledge"]) == "Knowledge: 12 working · 3 dormant. 2 pages would move.", items.get("set-memory-count-Knowledge")
         each_view(d, "memory", check, shot="Older pages")
         # the closed fold is opened for the pins, as a person opens it
-        fold(d, "memory-more", "set-mem-pin-todo")
+        fold(d, "more-memory", "set-mem-pin-todo")
+        each_view(d, "memory", check, shot="Older pages, More choices")
         items = ax(d)
         assert items["set-mem-reports-archived"]["enabled"] is False, "Archived after takes a number while Never archive is ticked"
         assert items["set-mem-meetings-archived"]["enabled"] is True
         sent(d)
-        press(d, "set-mem-wiki-Meetings")
         press(d, "set-mem-reports-never")
         typed(d, "mem-meetings-dormant", 9)
         typed(d, "mem-meetings-archived", 16)
@@ -730,41 +812,37 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
         press(d, "set-m-night")
         typed(d, "m-min", 30)
         got = sent(d)
-        assert len(got) == 9, got
-        cfg2 = copy.deepcopy(cfg)
-        cfg2["wikis"]["Meetings"] = True
-        cfg2["kinds"]["reports"]["archived"] = max(cfg2["kinds"]["reports"]["dormant"], 12)
-        cfg2["kinds"]["meetings"].update({"dormant": 9, "archived": 16})
-        cfg2["pins"]["todo"] = True
-        cfg2["wake"], cfg2["reach"], cfg2["nightly"] = True, "dormant", {"on": True, "min": 30}
-        want = page_memory_request(d, cfg2)
-        assert got[-1] == {"verb": "settings", "memory": want}, "the request is %s, the page's is %s" % (got[-1], want)
-        press(d, "set-mem-review-Knowledge")
+        months = max(cfg["kinds"]["reports"]["dormant"], 12)
+        want = [change("memory.kinds.reports.archived", months), change("memory.kinds.meetings.dormant", 9), change("memory.kinds.meetings.archived", 16),
+                change("memory.pins.todo", True), change("memory.wake", True), change("memory.reach", "dormant"), change("memory.nightly.on", True), change("memory.nightly.min", 30)]
+        assert got == want, "the requests are %s, not %s" % (got, want)
+        typed(d, "mem-meetings-dormant", 20)                  # later than its archived: both go, so that a page is never archived before it is dormant
+        assert sent(d) == [{"verb": "settings", "change": {"memory": {"kinds": {"meetings": {"dormant": 20, "archived": 20}}}}}]
+        press(d, "set-mem-meetings-never")
+        assert sent(d) == [change("memory.kinds.meetings.never", True)]
+        press(d, "set-mem-review")
         assert state(d)["handed"][-1:] == ["what would fade in Knowledge"], state(d)["handed"]
+        press(d, "set-mem-wiki-Meetings")
+        assert sent(d) == [change("memory.wikis.Meetings", True)]
+        press(ax_wait(d, "set-mem-old") and d, "set-mem-old")          # they agree now: one box, which changes both
+        assert sent(d) == [{"verb": "settings", "change": {"memory": {"wikis": {"Meetings": False, "Knowledge": False}}}}]
+        # a helper from before 0.116.0 takes the page's whole section
+        feed(d, older(doc))
+        press(d, "set-mem-pin-todo")
+        cfg2 = copy.deepcopy(cfg)
+        cfg2["pins"]["todo"] = True
+        assert sent(d) == [{"verb": "settings", "memory": page_memory_request(d, cfg2)}]
     finally:
         clean(d)
 
 
 def open_more(d):
-    """More choices open, whatever state the fold was left in (a fold the last view kept open is not pressed shut and open again)."""
-    items = ax_wait(d, "set-fold-memory-more")
-    if val(items, "set-fold-memory-more") != "1":
-        press(d, "set-fold-memory-more")
-    return ax_wait(d, "set-m-related")
-
-
-def shut_more(d):
-    """The fold shut again, so the cases after this one find it as a section opens."""
-    try:
-        items = ax(d)
-        if items.get("set-fold-memory-more") is not None and val(items, "set-fold-memory-more") == "1":
-            press(d, "set-fold-memory-more")
-    except Exception:
-        pass
+    """Opening work's More choices, where the related notes are since 0.116.0."""
+    return more(d, "launchers", "set-m-related")
 
 
 def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request(d, fx, base):
-    """Older pages, More choices: *Suggest related notes when I open a thread* is on when the document says true, off for any other value, and a press sends the memory
+    """Opening work, More choices: *Suggest related notes when I open a thread* is on when the document says true, off for any other value, and a press sends the memory
     request through the settings verb with `related` set the other way. A document with no such key (an older helper, which refuses it) draws the switch disabled with one
     line, a press sends nothing, and a change to another memory choice never carries `related`. L2 (#871)."""
     need_screen()
@@ -776,7 +854,7 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
             if stored is not None:
                 cfg["related"] = stored
             feed(d, doc)
-            view(d, "memory")
+            view(d, "launchers")
             items = open_more(d)
             assert "Suggest related notes when I open a thread" in " ".join(txt(i) for i in items.values()), "the row is not drawn"
             assert on(items, "set-m-related") is shows, "related %r shows %s" % (stored, not shows)
@@ -787,6 +865,9 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
                 got = d.ask("settingspress", ident="set-m-related")          # a disabled switch takes no press; whatever it answers, nothing is sent
                 time.sleep(0.3)
                 assert sent(d) == [], "a press on the switch of a document without the key sent a request"
+                feed(d, older(doc))                       # a helper with no such choice takes the whole section, and another choice never carries this one
+                view(d, "memory")
+                more(d, "memory", "set-m-wake")
                 press(d, "set-m-wake")
                 got = sent(d)
                 assert len(got) == 1 and got[0]["verb"] == "settings" and "related" not in got[0]["memory"], "another memory choice carried related: %s" % got
@@ -794,18 +875,16 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
                 continue
             press(d, "set-m-related")
             got = sent(d)
-            assert len(got) == 1 and got[0]["verb"] == "settings" and set(got[0]) == {"verb", "memory"}, got
-            assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
-            assert got[0]["memory"] == page_memory_request(d, dict(cfg, related=then)), got[0]
+            assert got == [change("memory.related", then)], "pressed from %r, sent %s" % (stored, got)
         # P1: a settings file the helper cannot read: it says so, under the switch, and the switch is off and sends nothing
         broken = seed(fx)
         broken["memory"]["settings"].pop("related", None)
         broken["memory"]["unreadable"] = True
-        older = seed(fx)
-        older["memory"]["settings"].pop("related", None)
-        for doc, ident, words in ((broken, "set-m-related-unreadable", "Garrick cannot read your settings file."), (older, "set-m-related-old", "Update this workspace to change this.")):
+        before = seed(fx)
+        before["memory"]["settings"].pop("related", None)
+        for doc, ident, words in ((broken, "set-m-related-unreadable", "Garrick cannot read your settings file."), (before, "set-m-related-old", "Update this workspace to change this.")):
             feed(d, doc)
-            view(d, "memory")
+            view(d, "launchers")
             items = open_more(d)
             assert ident in items and txt(items[ident]) == words, "no %r: %s" % (words, sorted(i for i in items if i.startswith("set-m-related")))
             assert items[ident]["y"] >= items["set-m-related"]["y"] + items["set-m-related"]["h"] - 1, "the reason is beside the switch, not under it: %s %s" % (items["set-m-related"], items[ident])
@@ -820,18 +899,17 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
             feed(d, seed(fx))
             for width in SIZES:
                 for dark in (False, True):
-                    view(d, "memory", width, 1500, dark)          # tall, so the row under More choices is in the picture
+                    view(d, "launchers", width, 1500, dark)          # tall, so the row under More choices is in the picture
                     open_more(d)
                     shoot(d, "L2 related notes", dark, width)
-            for doc, name in ((broken, "P1 related notes unreadable"), (older, "P1 related notes older helper")):
+            for doc, name in ((broken, "P1 related notes unreadable"), (before, "P1 related notes older helper")):
                 feed(d, doc)
                 for width in SIZES:
                     for dark in (False, True):
-                        view(d, "memory", width, 1500, dark)
+                        view(d, "launchers", width, 1500, dark)
                         open_more(d)
                         shoot(d, name, dark, width)
     finally:
-        shut_more(d)
         clean(d)
 
 
@@ -851,16 +929,16 @@ def case_settings_tidy_switch_reads_the_document_and_sends_one_choice(d, fx, bas
             sent(d)
             press(d, "set-m-tidy")
             got = sent(d)
-            assert got == [{"verb": "settings", "tidy": then}], "pressed from %s, sent %s" % (value, got)
+            assert got == [change("tidy", then)], "pressed from %s, sent %s" % (value, got)
         if SHOTS["dir"]:
             feed(d, seed(fx, tidy="auto"))
             for width in SIZES:
                 for dark in (False, True):
                     view(d, "memory", width, 900, dark)
                     shoot(d, "X2 tidy switch", dark, width)
-        older = seed(fx)
-        older.pop("tidy", None)
-        feed(d, older)
+        before = seed(fx)
+        before.pop("tidy", None)
+        feed(d, before)
         view(d, "memory")
         items = ax_wait(d, "set-heading")
         assert "set-m-tidy" not in items and "set-m-tidy-limit" not in items, "an older helper's document has the row"
@@ -870,88 +948,130 @@ def case_settings_tidy_switch_reads_the_document_and_sends_one_choice(d, fx, bas
 
 # ---- Walls --------------------------------------------------------------------------------------------------------------
 
+def guard_doc(fx, mode, **st):
+    """The document with the check on reads as `mode` has it, and what the helper says beside it."""
+    doc = seed(fx)
+    state_ = doc["read_guard"]["state"]
+    state_.update({"mode": mode, "cross": "deny", "fault": "", "unreadable": False, "problem": "", "timed_out": 0, "waiting": [], "answered": [],
+                   "stopped": {"files": 0, "messages": 0, "asked": 0, "rows": []}, "codex_too": False}, **st)
+    doc["read_guard"]["codex"] = False
+    return doc
+
+
+STOPPED = {"files": 2, "messages": 1, "asked": 0, "rows": [{"when": "2026-12-10T09:05:00", "zone": "Work", "what": "held back from Gmail"},
+                                                           {"when": "2026-12-10T09:00:00", "zone": "Work", "what": "a file"}]}
+WAITING = [{"name": "Birch Recorder", "known": False}, {"name": "Acme Notes", "known": False}]
+GUARD_ROWS = ("set-rg-ask", "set-rg-question", "set-rg-stopped", "set-fold-rg-answers", "set-rg-codex")
+
+
 def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, base):
-    """Walls: each zone's flag and Change…, the read guard's three choices, Across a wall under On, the connected services under Watch and On; each request is the page's."""
+    """Walls (#1070): each zone's flag and Change…, and one switch for the check on reads. Off shows the switch alone; On adds the tick box and what was stopped."""
     need_screen()
     try:
-        feed(d, seed(fx))
+        feed(d, guard_doc(fx, "off", waiting=WAITING))
 
         def check(items):
             assert val(items, "set-heading") == "Walls"
             assert val(items, "set-wall-state-Work") == "Walled" and val(items, "set-wall-state-Example") == "Open"
-            assert on(items, "set-rg-mode-warn") and not on(items, "set-rg-mode-off") and not on(items, "set-rg-mode-enforce")
-            assert "set-rg-cross-ask" not in items, "Across a wall is drawn under Watch"
-            assert "set-rg-seen" in items and "it would have stopped 2 reads in Work sessions." in txt(items["set-rg-seen"]), items.get("set-rg-seen")
-        each_view(d, "walls", check, shot="Walls")
-        items = ax(d)
-        # Show: the list behind it, a time, the tool and the decision, for each zone
-        assert not any(i.startswith("set-rg-seen") and "mcp__Mail__search" in txt(items[i]) for i in items)
-        press(d, "set-rg-show")
-        end = time.time() + 5
-        listed = ""
-        while time.time() < end and "mcp__Mail__search" not in listed:
-            time.sleep(0.3)
-            listed = " ".join(txt(it) for it in ax(d).values())
-        assert "Work sessions" in listed and "10 Dec 09:05, mcp__Mail__search, would ask you" in listed, "Show did not list what the log holds: %s" % listed[-400:]
-        press(d, "set-rg-show")
+            assert not on(items, "set-rg-on"), "the switch is on in a document that says off"
+            assert not [i for i in GUARD_ROWS if i in items], "Off shows more than the switch"
+            said = " ".join(txt(i) for i in items.values()).lower()
+            assert not [w for w in ("read guard", "connected service", "not decided") if w in said], said
+        each_view(d, "walls", check, shot="Walls, Off")
         sent(d)
         press(d, "set-wall-change-Work")
         assert state(d)["handed"][-1:] == ["Make Work open"], state(d)["handed"]
-        press(d, "set-rg-mode-enforce")
-        items = ax_wait(d, "set-rg-cross-deny")
-        assert on(items, "set-rg-cross-ask"), "Across a wall does not show what the document keeps"
-        press(d, "set-rg-cross-deny")
+        press(d, "set-rg-on")
+        items = ax_wait(d, "set-rg-ask")
+        assert on(items, "set-rg-on") and not on(items, "set-rg-ask")
+        press(d, "set-rg-ask")
+        press(d, "set-rg-on")
         got = sent(d)
-        want = [{"verb": "read-guard", "mode": "enforce"}, {"verb": "read-guard", "cross": "deny"}]
-        assert got == want, "the requests are %s, not %s" % (got, want)
-        # a connected service: Leave it sends the page's request for it
-        fold(d, "rg-services", "set-svc-Gmail-leave")
-        press(d, "set-svc-Gmail-leave")
-        press(d, "set-svc-Acme Calendar-check")
-        typed(d, "rg-add-name", "Birch Mail")
-        press(d, "set-rg-add")
-        assert sent(d) == [{"verb": "connected-service", "service": "Gmail", "choice": "leave"}, {"verb": "connected-service", "service": "Acme Calendar", "choice": "check"},
-                           {"verb": "connected-service", "service": "Birch Mail", "choice": "check", "add": True}]
-        # the walls change what is saved outside the workspace: the app asks for the document again once the reply says it saved
+        assert got == [{"verb": "read-guard", "mode": "enforce"}, {"verb": "read-guard", "cross": "ask"}, {"verb": "read-guard", "mode": "off"}], got
+        feed(d, guard_doc(fx, "enforce", stopped=STOPPED))
+        view(d, "walls")
+        items = ax_wait(d, "set-rg-stopped")
+        assert txt(items["set-rg-stopped"]) == "Stopped in the last 7 days: 2 files and 1 mail or calendar result.", txt(items["set-rg-stopped"])
+        items = fold(d, "rg-list", "set-rg-row-0")
+        assert txt(items["set-rg-row-0"]) == "10 Dec 09:05, held back from Gmail, in a Work session", txt(items["set-rg-row-0"])
         d.ask("reply", request={"verb": "read-guard", "mode": "enforce"}, said={"ok": True, "say": "Saved."})
         time.sleep(0.2)
-        assert rereads(d), "no `reread` for settings after a read guard change"
+        assert rereads(d), "no `reread` for settings after a change of the check"
+    finally:
+        clean(d)
+
+
+def case_settings_walls_asks_about_a_service_only_under_on(d, fx, base):
+    """#1070: one question at a time, under On, with the sentence that says what a Yes can cost; the answer is sent and can be changed. On trial: two buttons and no question."""
+    need_screen()
+    try:
+        feed(d, guard_doc(fx, "warn", waiting=WAITING))
+
+        def trial(items):
+            assert "set-rg-turn-on" in items and "set-rg-turn-off" in items and not [i for i in GUARD_ROWS if i in items]
+            assert "Trying it out: nothing is stopped yet." in " ".join(txt(i) for i in items.values())
+        each_view(d, "walls", trial, shot="Walls, on trial")
+        sent(d)
+        press(d, "set-rg-turn-on")
+        assert sent(d) == [{"verb": "read-guard", "mode": "enforce"}]
+        feed(d, guard_doc(fx, "enforce", waiting=WAITING))
+
+        def asked(items):
+            assert txt(items["set-rg-question"]) == "Does Birch Recorder hold your mail, calendar or messages?"
+            assert txt(items["set-rg-unchecked"]) == "Until you answer, Birch Recorder is not checked."
+            assert txt(items["set-rg-no-address"]) == "Garrick checks by email address. If this service shows none, your assistant will get nothing from it in a project."
+            assert items["set-rg-no-address"]["y"] < items["set-rg-yes"]["y"], "the sentence is not before the Yes"
+            assert txt(items["set-rg-more"]) == "Also not checked yet: Acme Notes."
+        each_view(d, "walls", asked, shot="Walls, On with an unknown service")
+        press(d, "set-rg-yes")
+        assert txt(ax_wait(d, "set-rg-question")["set-rg-question"]) == "Does Acme Notes hold your mail, calendar or messages?"
+        press(d, "set-rg-no")
+        items = fold(d, "rg-answers", "set-svc-change-Birch Recorder")
+        assert "set-rg-question" not in items
+        press(d, "set-svc-change-Birch Recorder")
+        svc = {"verb": "connected-service", "service": "Birch Recorder"}
+        assert sent(d) == [dict(svc, choice="check"), {"verb": "connected-service", "service": "Acme Notes", "choice": "leave"}, dict(svc, choice="leave")]
+    finally:
+        clean(d)
+
+
+def case_settings_walls_keeps_the_faults_in_front(d, fx, base):
+    """#1070: what stops the check from working is never in a fold: no hook, another version, a settings file or a Parties table that cannot be read, a laptop copy, Codex."""
+    need_screen()
+    try:
+        for mode, st, ident, words in (("off", {"fault": "unregistered"}, "set-note-rg-unregistered", "Nothing is stopped now."),
+                                       ("off", {"fault": "version"}, "set-note-rg-version", "another version of Garrick"),
+                                       ("enforce", {"unreadable": True}, "set-note-rg-unreadable", "cannot read your settings file"),
+                                       ("enforce", {"problem": "parties"}, "set-note-rg-cannot", "held back until this is repaired"),
+                                       ("enforce", {"codex_too": True}, "set-note-rg-codex", "In Codex, mail and calendar results are not checked.")):
+            feed(d, guard_doc(fx, mode, **st))
+            view(d, "walls", 690)
+            items = ax_wait(d, ident)
+            assert words in txt(items[ident]), txt(items[ident])
+        doc = guard_doc(fx, "enforce", waiting=WAITING)
+        doc["machine"]["role"] = "roaming"
+        feed(d, doc)
+        view(d, "walls")
+        items = ax_wait(d, "set-heading")
+        assert "This is set on the home server." in " ".join(txt(i) for i in items.values()) and not [i for i in GUARD_ROWS if i in items]
     finally:
         clean(d)
 
 
 def case_settings_walls_counts_the_reads_the_guard_gave_up_on(d, fx, base):
-    """K3 (#919): under Watch and under On, one line says how many reads the guard let through because it was slow, only when the helper's document
-    counts them (`read_guard.state.timed_out`) and the count is above zero."""
+    """K3 (#919): on trial and under On, one line says how many checks were given up because they were slow, only when the helper's document counts them and the count is above zero."""
     need_screen()
     try:
-        for count, mode, line in ((3, "warn", "gave up on 3 calls"), (1, "warn", "gave up on 1 call "), (0, "warn", None), (None, "warn", None),
-                                  (3, "enforce", "gave up on 3 calls"), (0, "enforce", None), (3, "off", None)):
-            doc = seed(fx)
-            st = doc["read_guard"]["state"]
-            st["mode"] = mode
-            st.pop("timed_out", None)
-            if count is not None:
-                st["timed_out"] = count
-            feed(d, doc)
+        for count, mode, line in ((3, "warn", "gave up on 3 checks"), (1, "warn", "gave up on 1 check "), (0, "warn", None),
+                                  (3, "enforce", "gave up on 3 checks"), (0, "enforce", None), (3, "off", None)):
+            feed(d, guard_doc(fx, mode, timed_out=count))
             view(d, "walls")
-            items = ax_wait(d, "set-rg-mode-" + mode)
+            items = ax_wait(d, "set-rg-turn-on" if mode == "warn" else "set-rg-on")
             if line is None:
                 assert "set-rg-slow" not in items, "count %r under %s draws a line: %s" % (count, mode, items.get("set-rg-slow"))
                 continue
-            assert "set-rg-slow" in items, "count %r under %s draws no line" % (count, mode)
-            text = txt(items["set-rg-slow"])
-            assert text.startswith("In the last 7 days the guard ") and line in text and text.endswith("because it was slow."), text
-        if SHOTS["dir"]:                  # the picture seeds: the section with and without the line, at the least width and at 1280, light and dark
-            for count, mode, name in ((3, "warn", "K3 watch with timeouts"), (3, "enforce", "K3 on with timeouts"), (0, "warn", "K3 watch without")):
-                doc = seed(fx)
-                doc["read_guard"]["state"].update(mode=mode, timed_out=count)
-                feed(d, doc)
-                for width in SIZES:
-                    for dark in (False, True):
-                        view(d, "walls", width, 800, dark)
-                        ax_wait(d, "set-rg-mode-" + mode)
-                        shoot(d, name, dark, width)
+            text = txt(ax_wait(d, "set-rg-slow")["set-rg-slow"])
+            assert text.startswith("In the last 7 days Garrick ") and line in text and text.endswith("because it was slow."), text
     finally:
         clean(d)
 
@@ -975,11 +1095,11 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
             assert val(items, "set-heading") == "Remote access" and val(items, "set-remote-state").lower() == "on"
             assert not [i for i in items if "preview" in str(val(items, i)).lower()] and "set-hint-remote-pill" not in items, "the pane still says Preview (#968)"
             assert "https://relay.acme.example/mcp" == val(items, "set-remote-address")
-            assert "set-remote-pair" in items and "set-remote-pause" in items and "set-remote-off" in items and "set-remote-enable" not in items
+            assert "set-remote-pause" not in items, "Pause is still drawn"
+            assert "set-remote-pair" in items and "set-remote-off" in items and "set-remote-enable" not in items
             assert "set-remote-revoke-g1" in items and "set-remote-request-r1" in items
         each_view(d, "remote", check, shot="Remote access")
         sent(d)
-        press(d, "set-remote-pause")
         press(d, "set-remote-off")
         press(d, "set-remote-revoke-g1")
         ax_wait(d, "set-remote-revoke-yes")                     # Revoke asks first (#897)
@@ -987,9 +1107,9 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
         press(d, "set-remote-request-r2")
         press(d, "set-remote-pair")
         got = sent(d)
-        want = [{"verb": "remote", "action": "pause"}, {"verb": "remote", "action": "off"}, {"verb": "remote", "action": "revoke", "grant": "g1"},
+        want = [{"verb": "remote", "action": "off"}, {"verb": "remote", "action": "revoke", "grant": "g1"},
                 {"verb": "remote", "action": "pair", "request": "r2"}]
-        assert got[:3] == want[:3] and got[-1] == want[3], "the requests are %s" % got
+        assert got[:2] == want[:2] and got[-1] == want[2], "the requests are %s" % got
         # turning a walled zone on shows its notice first and sends nothing until the yes; turning it off goes at once
         fold(d, "reach-g1", "set-remote-g1-Work-read")
         press(d, "set-remote-g1-Work-read")
@@ -1012,11 +1132,12 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
         press(d, "set-remote-g1-Work-read")
         assert sent(d) == [{"verb": "remote", "action": "zone", "grant": "g1", "zone": "Work", "read": False, "write": False, "acknowledged": False}]
         feed(d, seed(fx, remote=remote_view("on")))
-        ax_wait(d, "set-remote-recheck")
+        more(d, "remote", "set-remote-recheck")
         press(d, "set-remote-recheck")
         assert sent(d) == [{"verb": "remote", "action": "enable", "adapter": "relay"}], "Check the address again did not send the saved way"
         feed(d, seed(fx, remote=remote_view("paused")))
-        ax_wait(d, "set-remote-resume")
+        items = ax_wait(d, "set-remote-resume")
+        assert "set-remote-pair" not in items and "set-remote-off" in items and txt(items["set-note-remote-paused"]) == "Nothing gets in until you choose Resume."
         press(d, "set-remote-resume")
         assert sent(d) == [{"verb": "remote", "action": "resume"}]
         feed(d, seed(fx, remote=remote_view("off")))
@@ -1039,8 +1160,13 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
             assert val(items, "set-heading") == "Look"
             assert val(items, "set-zone-color-Work") == "Teal" and val(items, "set-zone-icon-Work") == "briefcase"
             assert val(items, "set-zone-color-Personal") == "Rose" and val(items, "set-zone-color-Example") == ""
-            assert val(items, "set-graph-place") == "window"
+            if "set-graph-place" in items:
+                assert val(items, "set-graph-place") == "window"
+            else:
+                assert txt(items["set-note-more-says-look"]) == "Not Garrick's default: The graph, Graph colours.", items.get("set-note-more-says-look")
         each_view(d, "look", check, shot="Look")
+        more(d, "look", "set-graph-place")
+        each_view(d, "look", check, shot="Look, More choices")
         items = ax(d)
         sent(d)
         pick(d, "zone-color-Example", "Blue")
@@ -1050,11 +1176,8 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
         pick(d, "graph-color-meeting", "Green")
         press(d, "set-graph-reset")
         got = sent(d)
-        want = [{"verb": "settings", "zones": {"Example": {"color": "Blue"}, "Personal": {"color": "Rose"}, "Work": {"color": "Teal", "icon": "briefcase"}}},
-                {"verb": "settings", "zones": {"Example": {"color": "Blue"}, "Personal": {"color": "Rose"}, "Work": {"color": "Teal", "icon": "rocket"}}},
-                {"verb": "settings", "graph-place": "overview"},
-                {"verb": "settings", "graph": {"project": "Teal", "thread": "Indigo", "meeting": "Green"}},
-                {"verb": "settings", "graph": {}}]
+        want = [change("zones.Example.color", "Blue"), change("zones.Work.icon", "rocket"), change("graph-place", "overview"), change("graph.meeting", "Green"),
+                {"verb": "settings", "change": {"graph": {"project": None, "thread": None, "meeting": None}}}]
         assert got == want, "the requests are %s, not %s" % (got, want)
         # the two that were the page's (0.95.0, P2): the app's own setting and views (there is no page control to leave alone since 0.97.0)
         was = state(d)["follows"]
@@ -1076,26 +1199,33 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
 # ---- About and This computer --------------------------------------------------------------------------------------------
 
 def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, base):
-    """About: the release, Check for updates and how often, the count of cards, This computer with its role, the links and the preview features."""
+    """About: the release, Check for updates and how often, the count of cards, This computer with its role, and the links."""
     need_screen()
     try:
         feed(d, seed(fx))
 
         def check(items):
             assert val(items, "set-heading") == "About" and val(items, "set-version") == "Garrick 0.93.0"
-            assert on(items, "set-rel-on") and val(items, "set-rel-every") == "7" and not on(items, "set-usage-on")
+            assert on(items, "set-rel-on") and val(items, "set-rel-every") == "7" and on(items, "set-nt-release")
+            if "set-usage-on" in items:
+                assert not on(items, "set-usage-on")
+            else:
+                assert txt(items["set-note-more-says-about"]) == "Not Garrick's default: Count which cards I open.", items.get("set-note-more-says-about")
             assert val(items, "set-machine-role-said") == "One computer"
         each_view(d, "about", check, shot="About")
+        more(d, "about", "set-usage-on")
+        each_view(d, "about", check, shot="About, More choices")
         items = ax(d)
         sent(d)
         pick(d, "rel-every", "Daily")
+        press(d, "set-nt-release")
         press(d, "set-rel-on")
-        assert not ax(d)["set-rel-every"]["enabled"], "How often is open while Check for updates is off"
+        items = ax(d)
+        assert not items["set-rel-every"]["enabled"] and "set-nt-release" not in items, "How often, or the notice, is open while Check for updates is off"
         press(d, "set-usage-on")
         press(d, "set-rel-check")
         got = sent(d)
-        want = [{"verb": "settings", "release-notice": True, "release-notice-every": 1}, {"verb": "settings", "release-notice": False, "release-notice-every": 1},
-                {"verb": "settings", "usage-counts": True}, {"verb": "release-check"}]
+        want = [change("release-notice-every", 1), change("notifications.tell.release", False), change("release-notice", False), change("usage-counts", True), {"verb": "release-check"}]
         assert got == want, "the requests are %s, not %s" % (got, want)
         press(d, "set-link-Report a bug")
         assert state(d)["opened"][-1].startswith("https://github.com/iamvenuti/garrick/issues/new?template=bug.yml"), state(d)["opened"]
@@ -1115,16 +1245,7 @@ def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, ba
         ax_wait(d, "set-role-no")
         press(d, "set-role-no")
         assert sent(d) == [] and "set-role-yes" not in ax(d), "Cancel left the choices or sent a request"
-        for flags, want in (({}, "off"), ({"effort": False}, "off"), ({"effort": True}, "on")):
-            feed(d, seed(fx, flags=flags))
-            view(d, "about", 1280, 1300, False)
-            if val(ax_wait(d, "set-fold-preview"), "set-fold-preview") == "0":
-                press(d, "set-fold-preview")
-            items = ax_wait(d, "set-preview-effort-state")
-            assert val(items, "set-preview-effort-state") == want, items
-            assert val(items, "set-preview-effort-said").startswith("When on,")
-        press(d, "set-fold-preview")
-
+        assert "set-fold-preview" not in ax(d), "the preview features are still drawn: a person can change nothing there"
     finally:
         clean(d)
 
@@ -1183,7 +1304,7 @@ def case_settings_the_app_keeps_its_own_choices_in_its_own_domain(d, fx, base):
     try:
         feed(d, seed(fx))
         view(d, "launchers")
-        ax_wait(d, "set-menu-style")
+        more(d, "launchers", "set-menu-style")
         sent(d)
         pick(d, "menu-style", "Panel from the left")
         press(d, "set-menu-login")
@@ -1191,7 +1312,7 @@ def case_settings_the_app_keeps_its_own_choices_in_its_own_domain(d, fx, base):
         assert scratch_default("menuStyle") == "left", "the style was not kept in the scratch domain: %s" % scratch_default("menuStyle")
         assert state(d)["app"]["style"] == "left" and state(d)["app"]["login"] in (True, 1), state(d)["app"]
         view(d, "ask")
-        ax_wait(d, "set-menu-askclose-click")
+        more(d, "ask", "set-menu-askclose-click")
         press(d, "set-menu-askclose-click")
         pick(d, "menu-dictation", "My dictation app")
         time.sleep(0.5)
@@ -1211,27 +1332,33 @@ def case_settings_the_app_keeps_its_own_choices_in_its_own_domain(d, fx, base):
         assert sent(d) == [], "a choice of the app's own was sent to page_action.py: %s" % sent(d, clear=False)
         items = ax(d)
         assert on(items, "set-menu-askclose-esc") and on(items, "set-menu-askclose-click"), "the window does not show both close keys"
+        # each says that it is not Garrick's default, and puts it back in the app's own domain
+        press(d, "set-default-askclose")
+        press(d, "set-default-dictation")
+        time.sleep(0.4)
+        items = ax(d)
+        assert state(d)["app"]["askclose"] == "escape" and state(d)["app"]["dictation"] == "off" and "set-default-askclose" not in items, state(d)["app"]
     finally:
         subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
         clean(d)
 
 
 def case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed(d, fx, base):
-    """A number typed in a field is kept when the window is closed with the keyboard still in the field, as the page's dialog kept it when it closed: the request is
+    """A time typed in a field is kept when the window is closed with the keyboard still in the field, as the page's dialog kept it when it closed: the request is
     sent once, with the typed value, and no field is left holding the keyboard."""
     need_screen()
     try:
         feed(d, seed(fx))
         view(d, "notify")
-        ax_wait(d, "set-n-after")
+        ax_wait(d, "set-n-from")
         sent(d)
-        got = d.ask("settingsact", do="type", ident="set-n-after", text="9")
+        got = d.ask("settingsact", do="type", ident="set-n-from", text="20:15")
         assert got.get("editing"), "the field was not being typed in: %s" % got
         assert sent(d, clear=False) == [], "a request was sent before the field ended"
         d.ask("settingsact", do="close")
         time.sleep(0.4)
         got = sent(d)
-        assert len(got) == 1 and got[0]["verb"] == "settings" and got[0]["notifications"]["after"] == 9, "closing did not keep the typed number: %s" % got
+        assert len(got) == 1 and got[0] == change("notifications.quiet.from", "20:15"), "closing did not keep the typed time: %s" % got
         st = state(d)
         assert not st["open"] and not st["typing"], st
     finally:
@@ -1277,9 +1404,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
                                         "uncommitted": [{"path": "System/rules.md", "repo": "."}, {"path": "AGENTS.md", "repo": "Zones/Work"}]}}
         d.ask("reply", request={"verb": "release-update"}, said=held)
 
-        items = ax_wait(d, "set-rel-commit")
-        assert "set-rep-files-0" not in items and "System/rules.md" not in shown(items), "a path is shown before Details is opened (#955)"
-        press(d, "set-fold-update-details")
+        ax_wait(d, "set-rel-commit")
 
         def check(items):
             assert txt(items["set-rep-line"]) == "2 Garrick files have changes not committed. Nothing was updated yet."
@@ -1289,7 +1414,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
                 assert ident in items, "the answer %s is not drawn: %s" % (ident, sorted(i for i in items if "rel" in i or "rep" in i))
         each_view(d, "about", check, shot="About, update held")
         corpus = " ".join(txt(i) for i in ax(d).values())
-        for phrase in ("These files, by repository:", "Commit these and update", "Update the rest"):
+        for phrase in ("Commit these and update saves these files first, by repository:", "Commit these and update", "Update the rest"):
             assert phrase in corpus, "the words %r are not in the window" % phrase
         press(d, "set-rel-rest")
         assert sent(d) == [{"verb": "release-update", "held": "rest"}], "Update the rest sent %s" % sent(d, clear=False)
@@ -1299,25 +1424,24 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
                                         "then": ["Say merge the update"], "problems": ["one check warned"]}}
         d.ask("reply", request={"verb": "release-update", "held": "rest"}, said=done)
         items = ax_wait(d, "set-rep-need-0")
-        assert "set-rep-counts" not in items, "the Details of the last report stayed open for the next one"
-        press(d, "set-fold-update-details")
-        items = ax_wait(d, "set-rep-counts")
-        assert txt(items["set-rep-counts"]) == "12 files replaced, 3 added."
-        corpus = " ".join(txt(i) for i in items.values())
-        for phrase in ("System/rules.md.new", "AGENTS.md", "System/old.md: not a Garrick file", "Say \u201cmerge the update\u201d to your assistant.", "After the files:", "The check found:",
+        assert "System/" not in shown(items) and items["set-rep-ask-0"]["enabled"], "a file is named on the page, or its line has no button"
+        press(d, "set-rep-ask-0")
+        assert "merge the update" in " ".join(state(d)["handed"]), state(d)["handed"]
+        corpus = copied(d)
+        assert "12 files replaced, 3 added." in corpus
+        for phrase in ("System/rules.md.new", "AGENTS.md", "System/old.md: not a Garrick file", "say \u201cmerge the update\u201d to your assistant.", "After the files:", "The check found:",
                        "one check warned", "Updated to 0.94.0 from 0.93.0."):
             assert phrase in corpus, "%r is not in the report: %s" % (phrase, corpus[-500:])
         own = (ROOT / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")      # the report's words are the app's own now
         for phrase in ("Written as .new beside the file you changed. Merge each, then remove the .new.", "Instruction files you changed, left as they are (Split):", "Skipped:",
-                       "After the files:", "The check found:", "merge the update"):
+                       "After the files:", "The check found:"):
             assert phrase in own, "the app's Settings do not say %r" % phrase
         # an update that waits shows the text of the wall step; Commit these and update sends the other answer
         d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": {"state": "waits", "line": "A step waits for your yes.", "was": "A step waits for your yes.",
                                                                                        "needs": [{"say": "Say \u201cfinish the update\u201d to your assistant.", "act": ""}],
                                                                                        "text": "The wall step: nothing installed."}})
         ax_wait(d, "set-rep-need-0")
-        press(d, "set-fold-update-details")
-        items = ax_wait(d, "set-rep-text")
+        items = ax_wait(d, "set-rep-text")                    # in front: a yes to it is about zones
         assert txt(items["set-rep-text"]) == "The wall step: nothing installed."
         d.ask("reply", request={"verb": "release-update"}, said=held)
         ax_wait(d, "set-rel-commit")
@@ -1351,12 +1475,24 @@ def updated(d, needs, **more):
 
 
 def report_lines(items):
-    """What the report shows, from its first line to the fold, by identifier."""
-    return {k: txt(v) for k, v in items.items() if k.startswith("set-rep-")}
+    """What the report shows, by identifier, but the button that copies the whole of it and its warning, which are always there."""
+    assert txt(items["set-rep-copy-warning"]) == COPY_WARNING, items.get("set-rep-copy-warning")
+    return {k: txt(v) for k, v in items.items() if k.startswith("set-rep-") and not k.startswith("set-rep-copy")}
+
+
+COPY_WARNING = "It holds the names of your files. Read it before you send it to anybody."
+
+
+def copied(d, button="set-rep-copy"):
+    """The report as the button copies it: under --drive on a pasteboard of the scratch app's own."""
+    press(d, button)
+    got = [h for h in state(d)["handed"] if h.startswith("copy:")]
+    assert got, "the button copied nothing: %s" % state(d)["handed"]
+    return got[-1][5:]
 
 
 def case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_more(d, fx, base):
-    """#955: the line and "All good."; the SDK, the restart, the path of the app and the commits are in Details, closed."""
+    """#955: the line and "All good."; the SDK, the restart, the path of the app and the commits are in the report that the button copies, and not on the page."""
     need_screen()
     try:
         feed(d, seed(fx))
@@ -1365,9 +1501,8 @@ def case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_mo
 
         def check(items):
             assert report_lines(items) == {"set-rep-line": "Garrick is now 0.94.0.", "set-rep-good": "All good."}, report_lines(items)
-            assert items["set-fold-update-details"]["value"] != "1", "Details is open"
             for word in ("SDK", "/Users", "restarted", "abc1234"):
-                assert word not in shown(items), "%r is shown outside Details" % word
+                assert word not in shown(items), "%r is on the page" % word
         each_view(d, "about", check, shot="About, update all good", shots=SIZES)
         # a failed update never says All good
         d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "say": "x", "release": dict(
@@ -1380,7 +1515,7 @@ def case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_mo
 
 def case_settings_an_update_with_one_thing_to_do_shows_one_line_and_its_button(d, fx, base):
     """#955: the kept hooks' line has a button that sends its request, with no path in it, through the bridge; the answer takes the line away, and what was
-    done is under Details. A refused one says so in place and keeps the line. A restart is one line with its button, and no second line about the build shows."""
+    done is in the copied report. A refused one says so in place and keeps the line. A restart is one line with its button, and no second line about the build shows."""
     need_screen()
     try:
         feed(d, seed(fx))
@@ -1400,8 +1535,7 @@ def case_settings_an_update_with_one_thing_to_do_shows_one_line_and_its_button(d
         d.ask("reply", request={"verb": "hooks-refresh"}, said={"ok": True, "say": "The guard hooks are up to date.", "detail": "Kept hooks: ~/kept now holds this Garrick's."})
         items = ax_wait(d, "set-rep-good")
         assert "set-rep-need-0" not in items and "~/kept" not in shown(items), report_lines(items)
-        press(d, "set-fold-update-details")
-        assert "Kept hooks: ~/kept now holds this Garrick's." in shown(ax_wait(d, "set-rep-counts"))
+        assert "Kept hooks: ~/kept now holds this Garrick's." in copied(d)
         items = updated(d, [RESTART_NEED])
         items = ax_wait(d, "set-rep-need-0")
         said = [txt(v) for v in items.values() if "open it again" in txt(v) or "estart" in txt(v)]
@@ -1424,28 +1558,27 @@ KEPT = ("Garrick is now 0.94.0.\nAll good.\n\nUpdated 12 files.\nRefreshed the w
 
 def case_settings_the_full_report_of_the_last_update_is_there_after_a_restart(d, fx, base):
     """R1 of the 0.105.0 review: About has the report as the update kept it, every line, with no reply of an update in the window: what a window opened after
-    Restart has. It is closed until opened, and a workspace no update has left a report in has no such fold."""
+    Restart has. The button copies it, with the warning beside it, and no line of it is on the page; a workspace no update has left a report in has no such row."""
     need_screen()
     try:
         feed(d, seed(fx, release=dict(seed(fx)["release"], report=KEPT)))
         view(d, "about")
-        items = ax_wait(d, "set-fold-update-kept")
-        assert "set-rep-line" not in items and "set-update-kept" not in items and "allow rules" not in shown(items), sorted(items)
-        press(d, "set-fold-update-kept")
+        items = more(d, "about", "set-update-kept")
 
         def check(items):
-            for line in KEPT.splitlines():
-                assert line in shown(items), "%r is not in the report" % line
+            assert "set-rep-line" not in items and "allow rules" not in shown(items) and "settings.json" not in shown(items), sorted(items)
+            assert txt(items["set-hint-update-kept"]) == COPY_WARNING, items["set-hint-update-kept"]
         each_view(d, "about", check, shot="About, update full report", shots=SIZES)
+        assert copied(d, "set-update-kept") == KEPT
         feed(d, seed(fx, release=dict(seed(fx)["release"], report="")))
         time.sleep(0.5)
-        assert "set-fold-update-kept" not in ax(d), "a fold with nothing in it"
+        assert "set-update-kept" not in ax(d), "a row with nothing in it"
     finally:
         clean(d)
 
 
 def case_settings_an_updates_details_hold_every_line_of_the_report(d, fx, base):
-    """#955, decision 7: opened, Details holds what the report said before: counts, .new files, split files, skipped ones, each step, what the check found, the commits."""
+    """#955, decision 7, and #1072: *Copy the report* holds what the report said before: counts, .new files, split files, skipped ones, each step, what the check found, the commits."""
     need_screen()
     try:
         feed(d, seed(fx))
@@ -1454,17 +1587,16 @@ def case_settings_an_updates_details_hold_every_line_of_the_report(d, fx, base):
                 merged=[["System/skills/todo/SKILL.md", "1 line added"]], undo=["def5678 in the workspace"],
                 waits=[["System/status/status.py", "you and Garrick changed the same lines"]],
                 skipped=[["System/old.md", "a symbolic link stands on the way to it"]], problems=["System/x.md: a line"])
-        press(d, "set-fold-update-details")
+        seen = copied(d)
+        for line in (FULL["was"], "12 files replaced, 3 added.", "System/status/status.py.new", "AGENTS.md", "System/skills/todo/SKILL.md: 1 line added",
+                     "def5678 in the workspace", "System/status/status.py: you and Garrick changed the same lines", "System/old.md: a symbolic link stands on the way to it",
+                     FULL["then"][0], FULL["then"][1], "System/x.md: a line", "abc1234 in the workspace"):
+            assert line in seen, "%r is not in the copied report: %s" % (line, seen[-900:])
 
         def check(items):
-            seen = shown(items)
-            for line in (FULL["was"], "12 files replaced, 3 added.", "System/status/status.py.new", "AGENTS.md", "System/skills/todo/SKILL.md: 1 line added",
-                         "def5678 in the workspace", "System/status/status.py: you and Garrick changed the same lines", "System/old.md: a symbolic link stands on the way to it",
-                         FULL["then"][0], FULL["then"][1], "System/x.md: a line", "abc1234 in the workspace"):
-                assert line in seen, "%r is not under Details: %s" % (line, seen[-900:])
-        each_view(d, "about", check, shot="About, update details", shots=SIZES)
-        press(d, "set-fold-update-details")
-        assert "set-rep-counts" not in ax(d), "Details does not close"
+            for word in ("System/", "/Users", "abc1234", "def5678", "Skipped"):
+                assert word not in shown(items), "%r is on the page" % word
+        each_view(d, "about", check, shot="About, update with much to say", shots=SIZES)
     finally:
         clean(d)
 
@@ -1484,7 +1616,8 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
         time.sleep(0.5)
         feed(d, seed(fx, remote=own_view("off")))
         view(d, "remote")
-        items = ax_wait(d, "set-remote-enable")
+        ax_wait(d, "set-remote-enable")
+        items = more(d, "remote", "set-remote-adapter")
         assert val(items, "set-remote-adapter") == "own", "the menu does not show the saved way: %r" % val(items, "set-remote-adapter")
         assert val(items, "set-remote-url") == "https://mcp.birch.example", "the field does not show the saved address: %r" % val(items, "set-remote-url")
         sent(d)
@@ -1523,7 +1656,7 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
 # ---- one request at a time (M2) --------------------------------------------------------------------------------------------
 
 def case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change(d, fx, base):
-    """M2: a second change made while the first is in flight waits for the reply, and a third change to the same section replaces the second (each carries the whole section).
+    """M2: a second change made while the first is in flight waits for the reply; a change of another row waits behind it, and a newer change of the same row replaces the one that waits.
     A refusal of the one in flight puts back the document as it was before that change, drops what waited, and a refusal never restores another request's older copy."""
     need_screen()
     try:
@@ -1534,24 +1667,25 @@ def case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own
         ax_wait(d, "set-nt-finished")
         press(d, "set-nt-finished")
         press(d, "set-nt-needs-you")
-        typed(d, "n-after", 12)
+        typed(d, "n-from", "20:00")
+        typed(d, "n-from", "20:30")
         st = state(d)
         assert len(sent(d, clear=False)) == 1, "a second request left while the first was in flight: %s" % sent(d, clear=False)
         first = sent(d, clear=False)[0]
-        assert st["inFlight"] == first and len(st["waiting"]) == 1, "the second and third changes are not one waiting request: %s" % st["waiting"]
-        queued = st["waiting"][0]["notifications"]
-        assert queued["tell"]["needs-you"] is True and queued["after"] == 12 and queued["tell"]["finished"] is False, "the waiting request is not the newest whole section: %s" % queued
+        assert st["inFlight"] == first == change("notifications.tell.finished", False), st["inFlight"]
+        queued = st["waiting"]
+        assert queued == [change("notifications.tell.needs-you", True), change("notifications.quiet.from", "20:30")], "each row does not wait once, with its newest value: %s" % queued
         d.ask("reply", request=first, said={"ok": True, "say": "Saved."})
         time.sleep(0.4)
         got = sent(d, clear=False)
-        assert len(got) == 2 and got[1]["notifications"] == queued, "the waiting request did not leave once the first was answered: %s" % got
-        assert state(d)["waiting"] == []
+        assert got == [first, queued[0]], "the waiting request did not leave once the first was answered: %s" % got
+        assert state(d)["waiting"] == queued[1:]
         # the second is refused: the document goes back to what it was before that change (the first change stays), and nothing else is restored
         d.ask("reply", request=got[1], said={"ok": False, "say": "That did not work."})
         time.sleep(0.4)
         items = ax_wait(d, "set-nt-finished")
         assert not on(items, "set-nt-finished"), "the first change, which was saved, was undone"
-        assert val(items, "set-n-after") == "7", "the refused change stayed: %s" % val(items, "set-n-after")
+        assert val(items, "set-n-from") == "21:30", "a change that was dropped stayed: %s" % val(items, "set-n-from")
         assert not on(items, "set-nt-needs-you"), "the refused change stayed"
         assert state(d)["inFlight"] is None or state(d)["inFlight"] == {}, state(d)["inFlight"]
         # a change after a refusal leaves at once (nothing is left in flight)
@@ -1566,7 +1700,7 @@ def case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own
 # ---- the window's own lifecycle (L1, L4, L6) ------------------------------------------------------------------------------
 
 def case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes(d, fx, base):
-    """L1: opening the window asks for the document again, so a file changed outside the app (a role set from a shell) shows. L6: a number typed in a field when the helper goes (the
+    """L1: opening the window asks for the document again, so a file changed outside the app (a role set from a shell) shows. L6: a time typed in a field when the helper goes (the
     window closes unasked) is kept and sent, not lost. L4: a shortcut field that has the keyboard hands the app's hot keys back when the window stops being the key window."""
     need_screen()
     try:
@@ -1576,13 +1710,13 @@ def case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_fiel
         d.ask("settingsact", do="open", text="notify")
         time.sleep(0.4)
         assert rereads(d), "opening the window did not ask for the document again"
-        ax_wait(d, "set-n-after")
-        got = d.ask("settingsact", do="type", ident="set-n-after", text="11")
+        ax_wait(d, "set-n-from")
+        got = d.ask("settingsact", do="type", ident="set-n-from", text="20:15")
         assert got.get("editing"), got
         d.ask("settingsfeed", off=True)
         time.sleep(0.5)
         sends = [r for r in state(d)["sent"] if r.get("verb") == "settings"]
-        assert sends and sends[-1]["notifications"]["after"] == 11, "the typed number was lost when the window closed unasked: %s" % state(d)["sent"]
+        assert sends and sends[-1] == change("notifications.quiet.from", "20:15"), "the typed time was lost when the window closed unasked: %s" % state(d)["sent"]
         assert not state(d)["open"]
         feed(d, seed(fx))
         view(d, "launchers")
@@ -1618,12 +1752,12 @@ def case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_an
         time.sleep(0.5)
         st = state(d)
         got = sent(d, clear=False)
-        assert [r for r in got if r.get("ask") is False] == [{"verb": "settings", "ask": False}], "the change of another section did not leave: %s" % got
-        assert not [r for r in got[1:] if "notifications" in r], "a change of the refused section was sent after the refusal: %s" % got
+        assert [r for r in got if "ask" in r.get("change", {})] == [change("ask", False)], "the change of another section did not leave: %s" % got
+        assert not [r for r in got[1:] if "notifications" in r.get("change", {})], "a change of the refused section was sent after the refusal: %s" % got
         assert "The changes after it were not sent." in st["said"].get("save", ""), "the line does not say that changes were dropped: %r" % st["said"].get("save")
         assert st["waiting"] == [], st["waiting"]
         before = len(rereads(d))                 # the refusal's own reread is already in
-        d.ask("reply", request={"verb": "settings", "ask": False}, said={"ok": True, "say": "Settings saved"})
+        d.ask("reply", request=change("ask", False), said={"ok": True, "say": "Settings saved"})
         time.sleep(0.4)
         assert len(rereads(d)) == before + 1, "the refusal put the whole window back and no document was asked for once the saves that waited were done: %d rereads before the reply, %d after" % (before, len(rereads(d)))   # L9
         view(d, "notify")
@@ -1661,20 +1795,20 @@ def case_settings_a_shortcut_field_stops_recording_when_the_window_stops_being_k
 
 
 def case_settings_a_click_on_another_section_ends_a_field_being_typed_in(d, fx, base):
-    """L6: a number typed in a field and not yet ended is kept and sent when a row of the sidebar is pressed, and the section changes."""
+    """L6: a time typed in a field and not yet ended is kept and sent when a row of the sidebar is pressed, and the section changes."""
     need_screen()
     try:
         feed(d, seed(fx))
         view(d, "notify")
-        ax_wait(d, "set-n-after")
+        ax_wait(d, "set-n-from")
         sent(d)
-        got = d.ask("settingsact", do="type", ident="set-n-after", text="11")
+        got = d.ask("settingsact", do="type", ident="set-n-from", text="20:15")
         assert got.get("editing"), "the field is not being typed in: %s" % got
         assert sent(d, clear=False) == [], "the request left before the field ended"
         press(d, "set-nav-look")
         time.sleep(0.5)
         sends = [r for r in sent(d) if r.get("verb") == "settings"]
-        assert sends and sends[-1]["notifications"]["after"] == 11, "the typed number was lost on the click: %s" % sends
+        assert sends and sends[-1] == change("notifications.quiet.from", "20:15"), "the typed time was lost on the click: %s" % sends
         assert state(d)["section"] == "look", state(d)["section"]
     finally:
         clean(d)
@@ -1715,20 +1849,23 @@ def case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_fa
             return xs.pop()
 
         def check_notify(items):
-            switches = ["set-nt-needs-you", "set-nt-finished", "set-nt-todo-summary", "set-nt-context-summary", "set-nt-job-failed", "set-nt-release", "set-n-quiet"]
+            switches = ["set-nt-needs-you", "set-nt-finished", "set-nt-todo-summary", "set-nt-context-summary", "set-nt-job-failed", "set-n-quiet"]
             x = column(items, switches, "the switches of Notifications")
-            assert items["set-n-after"]["x"] > x + 16, "the field after the switch is not after it: %s, %s" % (items["set-n-after"]["x"], x)
             assert items["set-n-from"]["x"] > x + 16, "the quiet hours' field is not after its switch"
             assert abs(items["set-n-morning"]["x"] - x) < 2, "the morning pop-up is not at the switches' column: %s, %s" % (items["set-n-morning"]["x"], x)
             helps = [i for i in items if i.startswith("set-help-") and not i.startswith("set-help-text") and items[i]["w"] > 0 and "section" not in i]
             hx = {round(items[i]["x"]) for i in helps}
             assert len(hx) == 1 and min(hx) > x + 200, "the help buttons are not at one x at the far right: %s (the column is at %s)" % (sorted(hx), x)
+        view(d, "notify")
+        more(d, "notify", "set-n-morning")
         each_view(d, "notify", check_notify)
 
         def check_memory(items):
             fields = [i for i in items if i.startswith("set-mem-") and (i.endswith("-dormant") or i.endswith("-archived") or i.endswith("-never")) and items[i]["w"] > 0]
             assert fields, "no month fields in Older pages: %s" % sorted(items)[:20]
-            column(items, fields + [i for i in items if i.startswith("set-mem-wiki-")], "the months' fields and the boxes of Older pages")
+            column(items, fields, "the months' fields of Older pages")
+        view(d, "memory")
+        more(d, "memory", "set-mem-meetings-dormant")
         each_view(d, "memory", check_memory)
     finally:
         clean(d)
@@ -1742,7 +1879,7 @@ def case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_li
         doc["memory"]["full_list"] = {"Meetings": "System/generated/fade/Meetings.md", "Knowledge": "../outside.md"}
         feed(d, doc)
         view(d, "memory")
-        items = ax_wait(d, "set-mem-full-Meetings")
+        items = more(d, "memory", "set-mem-full-Meetings")
         assert "set-mem-full-Knowledge" in items, "Full list is missing for a wiki that has a list"
         d.ask("settingsfeed", clear=True, frozen=True)
         press(d, "set-mem-full-Meetings")
@@ -1761,26 +1898,23 @@ def case_settings_remote_access_text_holds_in_a_region_that_groups_digits(d, fx,
     d2 = None
     try:
         d2 = A.Drive(d.app, fx, d.log.name + ".region")
-        before = "The service runs the software from before the update. Choose Pause, then Resume."
-        steps = [{"key": "service", "done": True, "text": "The service starts when you log in", "note": before}]
-        feed(d2, seed(fx, remote=remote_view("on", port=8781, requests=[], steps=steps)))
+        before = "The service runs the software from before the update. Choose Turn off, then Turn on."
+        steps = [{"key": "service", "done": True, "text": "The service starts when you log in", "note": before}, {"key": "assistant", "done": False, "text": "An assistant is connected"}]
+        feed(d2, seed(fx, remote=remote_view("on", port=8781, requests=[], steps=steps, grants=[], address={"adapter": "own", "url": "https://mcp.birch.example"})))
 
         def check(items):
-            assert val(items, "set-remote-step-service") == "The service starts when you log in", "the step is not alone in its element: %r" % val(items, "set-remote-step-service")
             assert val(items, "set-remote-step-note-service") == before, "the update note is not a line of its own: %r" % val(items, "set-remote-step-note-service")
-            assert items["set-remote-step-note-service"]["y"] > items["set-remote-step-service"]["y"], "the update note is not below its step"
-            said = val(items, "set-note-remote-norequests")
-            assert said.endswith("then choose Show a code."), "the message is cut: %r" % said
-            line = items["set-remote-step-service"]["h"]
-            if WINDOW.get("w", 1280) < 800:
-                assert items["set-note-remote-norequests"]["h"] > line * 1.5, "the message is on one line at the least width, so it is cut: %s" % items["set-note-remote-norequests"]
+            assert "set-remote-step-service" not in items, "a step that is done is listed"
+            said = val(items, "set-remote-step-assistant")
+            assert said == "Next: Give your assistant the address. When its sign-in page opens, choose Show a code here.", "the next step is cut: %r" % said
         each_view(d2, "remote", check)
-        press_fold = ax_wait(d2, "set-fold-remote-details")
-        assert press_fold
-        press(d2, "set-fold-remote-details")
-        items = ax_wait(d2, "set-remote-port")
-        said = val(items, "set-remote-port")
-        assert "on port 8781." in said and "8.781" not in said, "the port is not written 8781: %r" % said
+        sent(d2)
+        press(d2, "set-remote-again")                        # the button that repairs it: off, then on the way it was
+        assert sent(d2) == [{"verb": "remote", "action": "off"}, {"verb": "remote", "action": "enable", "adapter": "own", "address": "https://mcp.birch.example"}], sent(d2, clear=False)
+        items = more(d2, "remote", "set-note-remote-port")
+        assert "8781" not in shown(items) and "8.781" not in shown(items), "the port is on the page"
+        press(d2, "set-remote-port-ask")
+        assert "how my own address must reach" in state(d2)["handed"][-1], state(d2)["handed"]
     finally:
         if d2 is not None:
             d2.close()
@@ -1804,6 +1938,8 @@ CASES = [
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
     ("K1: clicking each shortcut field starts recording and saves the next keys", case_settings_click_shortcuts),
     ("K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero", case_settings_walls_counts_the_reads_the_guard_gave_up_on),
+    ("Settings, Walls, asks about a service only under On", case_settings_walls_asks_about_a_service_only_under_on),
+    ("Settings, Walls, keeps the faults in front", case_settings_walls_keeps_the_faults_in_front),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, an update with nothing left to do says All good and nothing more", case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_more),
@@ -1873,7 +2009,7 @@ def case_settings_remote_access_is_spaced_as_the_other_sections(d, fx, base):
     need_screen()
     try:
         shut_folds(d)
-        feed(d, seed(fx, remote=remote_view("on", requests=[])))
+        feed(d, seed(fx, remote=remote_view("on", requests=[], steps=[{"key": "service", "done": False, "text": "The service starts when you log in"}])))
         for width in SIZES:
             for dark in (False, True):
                 view(d, "remote", width, 800, dark)
@@ -1884,8 +2020,8 @@ def case_settings_remote_access_is_spaced_as_the_other_sections(d, fx, base):
                 _, py, _, ph = frame(items, "set-remote-state")
                 if abs((py + ph / 2) - (ly + lh / 2)) > 2:
                     wrong.append("the pill's mid-line (%.1f) is not level with the name's (%.1f)" % (py + ph / 2, ly + lh / 2))
-                pairs = (("set-remote-state", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
-                         ("set-note-remote-waiting", "set-remote-steps"), ("set-remote-steps", "set-remote-grant-g1"))
+                pairs = (("set-remote-state", "set-remote-address"), ("set-remote-step-service", "set-remote-pair"),
+                         ("set-note-remote-waiting", "set-remote-shared"))
                 for a, b in pairs:
                     if a not in items or b not in items:
                         wrong.append("no %s to measure from" % (a if a not in items else b))
@@ -1974,7 +2110,7 @@ def case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain
         shut_folds(d)
         feed(d, seed(fx))
         view(d, "ask")
-        items = ax_wait(d, "set-menu-askclose-esc")
+        items = more(d, "ask", "set-menu-askclose-esc")
         assert on(items, "set-menu-askclose-esc") and not items["set-menu-askclose-esc"]["enabled"], "with Escape alone the box is not on and held"
         sent(d)
         press(d, "set-menu-askclose-click")
@@ -2041,6 +2177,9 @@ def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, 
         doc["extras"] = rows
         feed(d, doc)
         sent(d)
+        view(d, "about")
+        assert txt(ax_wait(d, "set-note-more-wrong-about")["set-note-more-wrong-about"]) == "Not working: %s." % rows[1]["title"], "a fault in the fold is not said in front"
+        more(d, "about", "set-extras")
         for width in SIZES:
             for dark in (False, True):
                 view(d, "about", width, EXTRAS_HEIGHT, dark)
@@ -2075,7 +2214,7 @@ def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, 
 
 
 def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates(d, fx, base):
-    """#898: the band's warning is one line, with what to do under it and its path and commits under the "?"; a document with no stale band draws no such row.
+    """#898: the band's warning is one line, with what to do under it, and no path or commit anywhere (#1072); a document with no stale band draws no such row.
     *Check for updates* is one row: the schedule, *Check now*, and the last answer in small text, which the answer to a press replaces. Read from the tree; the one
     request, the check itself, is recorded and answered by the case."""
     need_screen()
@@ -2102,18 +2241,15 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
             assert "set-rel-check" in items and "set-rel-every" in items
         ax_wait(d, "set-label-band")
         each_view(d, "about", check, shot="About, an older band")
-        band_info = stale.split(" Run `python3 update.py`")[0]
-        press(d, "set-help-band")
-        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == band_info, "the ? does not hold the path and the commits"
-        press(d, "set-help-band")
-        # Update the band (0.100.0, U4): one request with nothing in it, one plain sentence under the line, and the tool's own words only under the "?".
+        assert "set-help-band" not in ax(d), "a ? with nothing to say"
+        # Update the band (0.100.0, U4): one request with nothing in it, one plain sentence under the line, and the tool's own words, without a folder, only under the "?".
         press(d, "set-band-update")
         assert sent(d) == [{"verb": "band-update"}], "Update the band sent %s" % sent(d, clear=False)
         assert not ax(d)["set-band-update"]["enabled"], "Update the band is open while its answer is awaited"
         d.ask("reply", request={"verb": "band-update"}, said={"ok": False, "say": "the band was not updated: offline", "plain": {"band": BAND_DOWNLOAD}})
         assert val(ax_wait(d, "set-band-update"), "set-hint-band") == BAND_DOWNLOAD
         press(d, "set-help-band")
-        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == "Reason: offline\n\n" + band_info, "the ? does not hold the reason"
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == "Reason: offline", "the ? does not hold the reason"
         press(d, "set-help-band")
         sent(d)
         press(d, "set-band-update")
@@ -2125,7 +2261,7 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
         assert (val(items, "set-label-band"), val(items, "set-hint-band")) == ("The Garrick band", said), "the step's answer went with the warning"
         assert "set-band-update" not in items and "/Users/dana" not in " ".join(txt(i) for i in items.values()), "a folder is in the row"
         press(d, "set-help-band")
-        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == steps, "the ? does not hold the step's own answer"
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == "The Garrick kept at a folder on this Mac is now from this Garrick.", "the ? does not hold the step's own answer without its folder"
         press(d, "set-help-band")
         sent(d)
         press(d, "set-rel-check")
@@ -2159,7 +2295,7 @@ def case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_op
                         d.ask("dictation", shot=str(folder / ("Ask, permission %s - %s - %d.png" % (version, "dark" if dark else "light", width))), width=width, dark=dark)
                         feed(d, seed(fx))
                         view(d, "ask", width, 800, dark)
-                        ax_wait(d, "set-dictation-pane")
+                        more(d, "ask", "set-dictation-pane")
                         shoot(d, "A10 dictation row %s" % version, dark, width)
             d.ask("dictation", version="27.3", missing=True)
         got = d.ask("dictation", press=True)
@@ -2168,7 +2304,7 @@ def case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_op
         feed(d, S)
         for width in SIZES:               # the button is in the row's control column, under the Dictation menu: it takes no line of its own
             view(d, "ask", width)
-            items = ax_wait(d, "set-dictation-pane")
+            items = more(d, "ask", "set-dictation-pane")
             menu, button = items["set-menu-dictation"], items["set-dictation-pane"]
             assert abs(button["x"] - menu["x"]) <= 8, "%d: the button's left edge is at %s, the menu's at %s" % (width, button["x"], menu["x"])
             assert -4 <= button["y"] - (menu["y"] + menu["h"]) <= 16, "%d: the button is not directly under the menu: %s, %s" % (width, button, menu)
@@ -2236,7 +2372,7 @@ def named_view(**over):
 
 def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d, fx, base):
     """R2 (#897): two connections of one client show the owner's names with the client's own beside them, where the sign-in returns to, the times and the short id; one from
-    before shows the client's name and the days only. Each card says that every device using the sign-in shares it. A name typed in sends `rename` with the card's id. Revoke
+    before shows the client's name and the days only. One line above the cards says that every device using the sign-in shares it. A name typed in sends `rename` with the card's id. Revoke
     asks first, with the name and the short id: Cancel sends nothing, the yes sends that card's id. A name that is Markdown or markup is drawn as it was typed."""
     need_screen()
     shared = "A connection is one sign-in. Every device that uses this sign-in shares it."
@@ -2253,7 +2389,7 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
                                                          "Connection b81c04de."), val(items, "set-remote-facts-g2")
             assert val(items, "set-remote-name-shown-g3") == "Birch tablet" and "set-remote-client-g3" not in items, "a connection from before has two names"
             assert val(items, "set-remote-facts-g3") == "Can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
-            assert all(val(items, "set-remote-shared-g%d" % n) == shared for n in (1, 2, 3)), "a card does not say who shares the connection"
+            assert val(items, "set-remote-shared") == shared, "the cards do not say who shares a connection"
         for width in SIZES:
             for dark in (False, True):
                 view(d, "remote", width, 1100, dark)
@@ -2499,11 +2635,28 @@ def case_settings_remote_access_has_the_same_row_for_every_zone(d, fx, base):
         clean(d)
 
 
+def items_label(items, ident):
+    assert ident in items, ident
+    return items[ident]["label"] or items[ident]["value"]
+
+
+def turned_on(d, ident, warning, request):
+    """A tick sends nothing: the whole warning stands under the box with Turn on and Cancel. Cancel leaves it off; Turn on sends that the warning was read (#1072)."""
+    for answer in ("no", "yes"):
+        press(d, "set-" + ident)
+        items = ax_wait(d, "set-%s-warning" % ident)
+        assert val(items, "set-%s-warning" % ident) == warning, val(items, "set-%s-warning" % ident)
+        assert sent(d) == [] and not on(items, "set-" + ident), "a tick turned it on before the warning was read"
+        press(d, "set-%s-%s" % (ident, answer))
+        assert sent(d) == ([] if answer == "no" else [dict(request, on=True, acknowledged=True)]), "%s sent %s" % (answer, sent(d, clear=False))
+        assert "set-%s-warning" % ident not in ax(d), "the warning stays after its answer"
+
+
 def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx, base):
-    """#1014: each switch the extra lists has a box, with what it gives away above it; the box sends its key. A connection that only reads has the rows, and the
+    """#1014: each switch the extra lists has a box, with what it gives away in short under its title; a tick shows all of it, and only *Turn on* sends its key. A connection that only reads has the rows, and the
     reason a switch is not for it."""
     need_screen()
-    row = lambda on_, cannot="": {"key": "seeded", "title": "It may do the seeded thing", "detail": "What it gives away.", "on": on_, "cannot": cannot}
+    row = lambda on_, cannot="": {"key": "seeded", "title": "Do the seeded thing", "says": "In short.", "detail": "What it gives away.", "on": on_, "cannot": cannot}
     try:
         shut_folds(d)
         for name, kind, was, cannot in (("switch off", "", False, ""), ("switch on", "", True, ""), ("reader", "reader", False, "This is not for a connection that only reads.")):
@@ -2525,16 +2678,22 @@ def case_settings_remote_access_shows_a_connections_switches_and_a_reader(d, fx,
                     assert [items[b]["enabled"] for b in boxes] == [True, not kind], (name, [items[b]["enabled"] for b in boxes])
                     grounds = [middle(d, items, b) for b in boxes]
                     assert (grounds[0] == grounds[1]) == (not kind), "%s: the Write box looks as the Read box does: %s" % (name, grounds)
-                    assert val(items, "set-remote-switch-detail-g1-files") == FILES[kind]["detail"], name
+                    assert val(items, "set-remote-switch-g1-files-says") == FILES[kind]["detail"], name          # an extra with no short sentence: all of it in the open
                     assert items["set-remote-switch-g1-files"]["label"] == FILES[kind]["title"], name
-                    assert val(items, "set-remote-switch-detail-g1-seeded") == (cannot or "What it gives away."), val(items, "set-remote-switch-detail-g1-seeded")
+                    assert val(items, "set-remote-switch-g1-seeded-says") == (cannot or "In short."), val(items, "set-remote-switch-g1-seeded-says")
                     assert val(items, "set-remote-reach-advice-g1").startswith("A zone is off" if kind else "Use a separate chat for each zone."), name
                     if SHOTS["dir"]:
                         shoot(d, "V4 card, " + name, dark, width)
             sent(d)
             if not kind:
-                press(d, "set-remote-switch-g1-seeded")
-                assert sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "seeded", "on": not was}]
+                if not was:
+                    turned_on(d, "remote-switch-g1-seeded", "What it gives away.", {"verb": "remote", "action": "switch", "grant": "g1", "name": "seeded"})
+                else:
+                    press(d, "set-help-remote-switch-g1-seeded")
+                    assert val(ax_wait(d, "set-remote-switch-g1-seeded-full"), "set-remote-switch-g1-seeded-full") == "What it gives away."
+                    press(d, "set-help-remote-switch-g1-seeded")
+                    press(d, "set-remote-switch-g1-seeded")
+                    assert sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "seeded", "on": False}], "turning it off asked something"
     finally:
         shut_folds(d)
         clean(d)
@@ -2587,7 +2746,8 @@ def phone_doc(fx, paired, on):
 
 PHONE_WHAT = "When a session needs you and this computer is locked or not in use: one Telegram message that names the thread, with a link to Claude."
 SESSIONS_WARNING = ("A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. "
-                    "What your Claude Code settings allow runs without asking.")
+                    "What your Claude Code settings allow runs without asking.\n\nTurning this off ends no session that is open.")
+SESSIONS_SAYS = "It can start one without asking you. A session can change files and run programs on this Mac, also outside its zone."
 
 
 def seen(d, items, idents):
@@ -2635,7 +2795,7 @@ def greyed(d, items, shut, free):
 
 
 def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb(d, fx, base):
-    """B4 (#966): with no chat paired the box is off, greyed out, and says what to do; paired it is off until pressed, and a press sends the app's own
+    """B4 (#966): with no chat paired there is no row (#1072); paired it is off until pressed, and a press sends the app's own
     verb and nothing with the other notices; on it is on; a chat gone since leaves it open to be turned off, and an older helper draws no row."""
     need_screen()
     try:
@@ -2643,14 +2803,8 @@ def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_
             assert txt(items.get("set-nt-phone-what", {"value": "", "label": ""})) == PHONE_WHAT, "the row does not say what is sent and when"
             assert frame(items, "set-nt-phone-what")[3] <= 40, "the line under the row takes %.0f points" % frame(items, "set-nt-phone-what")[3]
         feed(d, phone_doc(fx, False, False))
-
-        def none(items):
-            assert not on(items, "set-nt-phone") and not items["set-nt-phone"]["enabled"], "the box is open with no chat paired"
-            assert txt(items["set-hint-nt-phone"]) == "Connect a Telegram chat first. Ask your assistant to set it up.", txt(items["set-hint-nt-phone"])
-            says(items)
-            reads_well(d, items, ["set-hint-nt-phone", "set-nt-phone-what"])
-            greyed(d, items, "set-nt-phone", "set-nt-needs-you")
-        each_view(d, "notify", none, shot="Notifications, phone not paired", shots=SIZES)
+        view(d, "notify")
+        assert not [i for i in ax_wait(d, "set-nt-needs-you") if "nt-phone" in i], "the row is drawn with no chat to send to"
         feed(d, phone_doc(fx, True, False))
 
         def off(items):
@@ -2663,17 +2817,19 @@ def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_
         assert on(ax(d), "set-nt-phone")
         press(d, "set-nt-finished")
         got = sent(d)
-        assert len(got) == 1 and got[0]["verb"] == "settings" and "phone" not in got[0]["notifications"], got
+        assert len(got) == 1 and got[0]["verb"] == "settings" and got[0]["change"] == {"notifications": {"tell": {"finished": False}}}, got
         each_view(d, "notify", lambda items: on(items, "set-nt-phone") or (_ for _ in ()).throw(AssertionError("the box is not on")),
                   shot="Notifications, phone on", shots=SIZES)
         feed(d, phone_doc(fx, False, True))
         time.sleep(0.5)
-        assert ax(d)["set-nt-phone"]["enabled"], "a chat gone since holds the box on"
+        items = ax(d)
+        assert items["set-nt-phone"]["enabled"], "a chat gone since holds the box on"
+        assert txt(items["set-hint-nt-phone"]) == "No Telegram chat is connected, so nothing is sent.", items.get("set-hint-nt-phone")
         press(d, "set-nt-phone")
         assert sent(d) == [{"verb": "channel-answers", "channel": "telegram", "away": False}]
-        older = phone_doc(fx, True, False)
-        del older["notifications"]["settings"]["phone"]
-        feed(d, older)
+        before = phone_doc(fx, True, False)
+        del before["notifications"]["settings"]["phone"]
+        feed(d, before)
         time.sleep(0.5)
         assert "set-nt-phone" not in ax(d), "an older helper's document draws the row"
     finally:
@@ -2703,15 +2859,14 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         def check(items):
             assert not on(items, "set-remote-sessions-g1") and items["set-remote-sessions-g1"]["enabled"], "the switch is not off and open"
             assert on(items, "set-remote-sessions-g2"), "a switch that is on is drawn off"
-            for g in ("g1", "g2"):          # what it gives away is read before the box, what turning it off does after it
-                assert val(items, "set-remote-sessions-warning-" + g) == SESSIONS_WARNING, val(items, "set-remote-sessions-warning-" + g)
-                assert gap(items, "set-remote-sessions-warning-" + g, "set-remote-sessions-" + g) >= 0, "the warning does not stand above the box"
-                assert val(items, "set-remote-sessions-hint-" + g) == "Turning this off ends no session that is open."
-                assert gap(items, "set-remote-sessions-" + g, "set-remote-sessions-hint-" + g) >= -4, "what turning it off does is not under the box"
+            for g in ("g1", "g2"):          # what it gives away is in the open, on or off, in short
+                assert val(items, "set-remote-sessions-%s-says" % g) == SESSIONS_SAYS, val(items, "set-remote-sessions-%s-says" % g)
+                assert items["set-remote-sessions-" + g]["label"] == "Open a Claude Code session that you continue in the Claude app", items["set-remote-sessions-" + g]
+                assert "set-remote-sessions-%s-warning" % g not in items, "the whole warning is there with nobody asking"
             assert val(items, "set-remote-sessions-open-g2") == "2 sessions are open." and "set-remote-sessions-open-g1" not in items, "the open sessions are not counted"
             assert not on(items, "set-remote-sessions-g3") and not items["set-remote-sessions-g3"]["enabled"], "one that cannot be turned on is open"
-            assert val(items, "set-remote-sessions-hint-g3") == "This connection only reads, so it cannot start a session."
-            assert "set-remote-sessions-warning-g3" not in items, "a switch that cannot be turned on has the warning"
+            assert val(items, "set-remote-sessions-g3-says") == "This connection only reads, so it cannot start a session."
+            assert "set-help-remote-sessions-g3" not in items, "a switch that cannot be turned on has a ?"
             assert "set-remote-sessions-g4" not in items, "an older extra's card has the switch"
         for width in SIZES:
             for dark in (False, True):
@@ -2728,7 +2883,7 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
             for dark in (False, True):
                 view(d, "remote", width, 1500, dark)
                 items = ax_wait(d, "set-remote-sessions-g3")
-                reads_well(d, items, ["set-remote-sessions-hint-g3", "set-remote-sessions-warning-g1", "set-remote-sessions-hint-g1"])
+                reads_well(d, items, ["set-remote-sessions-g3-says", "set-remote-sessions-g1-says"])
                 greyed(d, items, "set-remote-sessions-g3", "set-remote-sessions-g1")
                 if SHOTS["dir"]:
                     shoot(d, "Remote access, a session that cannot be turned on at %d" % width, dark)
@@ -2736,10 +2891,10 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         view(d, "remote", 1280, 1500, False)
         ax_wait(d, "set-remote-sessions-g1")
         sent(d)
-        press(d, "set-remote-sessions-g1")
-        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g1", "on": True}]
+        turned_on(d, "remote-sessions-g1", SESSIONS_WARNING, {"verb": "remote", "action": "sessions", "grant": "g1"})
         press(d, "set-remote-sessions-g2")
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
+        assert items_label(ax(d), "set-remote-sessions-end-g2") == "End its sessions"
         press(d, "set-remote-sessions-end-g2")
         assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}]
         gone = sessions_view()
@@ -2765,7 +2920,7 @@ CASES.append(("Settings, Remote access lets a connection start a session only wh
 # A second app of the same build in each state. Where Ask does not answer, the rows under its switch are dimmed and take no press, the box still
 # shows the owner's choice, and the stored choices are as they were.
 
-ASK_ROWS = ("set-menu-askkey", "set-menu-askclose-click", "set-menu-dictation", "set-ch-ask-faster", "set-ch-ask-autonomy")
+ASK_ROWS = ("set-menu-askkey", "set-menu-askclose-click", "set-menu-dictation", "set-ch-ask-answers", "set-ch-ask-autonomy")
 
 
 def ask_state(d, fx, claude, shot, check, after=None):
@@ -2775,8 +2930,8 @@ def ask_state(d, fx, claude, shot, check, after=None):
         two = A.ask_app(d, fx, claude)
         feed(two, seed(fx))
         view(two, "ask", 840, 800)
-        items = ax_wait(two, "set-menu-ask")
-        check(items)
+        ax_wait(two, "set-menu-ask")
+        check(more(two, "ask", "set-menu-dictation"))
         if SHOTS["dir"]:
             for dark in (False, True):
                 view(two, "ask", 840, 800, dark)
@@ -2803,7 +2958,7 @@ def case_settings_ask_with_no_assistant_dims_its_rows_and_says_why(d, fx, base):
     def no(two):                              # a no before an assistant is there: taken, sent, and nothing says any more that Ask comes on
         sent(two)
         press(two, "set-menu-ask")
-        assert sent(two) == [{"verb": "settings", "ask": False}], "the no was not sent"
+        assert sent(two) == [change("ask", False)], "the no was not sent"
         items = ax_wait(two, "set-menu-ask")
         assert not on(items, "set-menu-ask"), "the box did not take the no"
         assert "comes on" not in txt(items["set-hint-menu-ask"]), "it still says that Ask comes on"
@@ -2817,7 +2972,8 @@ def case_settings_ask_with_no_deny_list_dims_its_rows_and_says_why(d, fx, base):
     assert kept, "the fixture has no deny list to take away"
 
     def check(items):
-        assert "headless-settings.json" in txt(items["set-hint-menu-ask"]), txt(items["set-hint-menu-ask"])
+        said = txt(items["set-hint-menu-ask"])
+        assert said and ".json" not in said and "a file of Garrick's" in said, said
         assert on(items, "set-menu-ask") and items["set-menu-ask"]["enabled"], items["set-menu-ask"]
         dimmed(items)
     try:

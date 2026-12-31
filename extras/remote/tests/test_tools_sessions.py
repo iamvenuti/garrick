@@ -903,7 +903,7 @@ class TestTheSwitch(Case):
         ss.allow("grant-one", False)
 
     def do(self, **req):
-        return self.actions.run(self.root, dict({"action": "sessions"}, **req))
+        return self.actions.run(self.root, dict({"action": "sessions", "acknowledged": True}, **req))
 
     def test_off_on_and_off_again_and_the_tool_follows(self):
         self.assertEqual({"on": False, "cannot": "", "open": 0}, self.state.session_switch(self.rows[0]))
@@ -916,6 +916,15 @@ class TestTheSwitch(Case):
         self.assertTrue(ss.alive(got["session"]), "turning it off ended a session that is open")
         self.assertFalse(ss.allowed("grant-one"))
         self.assertEqual({}, json.loads((ss.folder() / "allowed.json").read_text()))
+
+    def test_it_is_not_turned_on_by_a_request_that_does_not_say_the_warning_was_read(self):                             # #1072: an app from before 0.116.0
+        for given in ({}, {"acknowledged": False}, {"acknowledged": "no"}):
+            got = self.actions.run(self.root, dict(given, action="sessions", grant="grant-one", on=True))
+            self.assertEqual({"ok": False, "say": self.actions.READ_FIRST}, got)
+            self.assertFalse(ss.allowed("grant-one"))
+        self.do(grant="grant-one", on=True)
+        self.assertTrue(self.actions.run(self.root, {"action": "sessions", "grant": "grant-one", "on": True})["ok"], "it was on already")
+        self.assertTrue(self.actions.run(self.root, {"action": "sessions", "grant": "grant-one", "on": False})["ok"], "off needs no warning")
 
     def test_settings_counts_the_open_ones_and_ends_them_with_remote_access_off_too(self):
         self.do(grant="grant-one", on=True)

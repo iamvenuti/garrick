@@ -43,7 +43,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(50, len(self.cases.CASES))                    # 0.113.0 (#1042): three, Ask that cannot run; voice-01100 (#1014): three; context-01070 (#970): one; away-01060 (#966, #952): two; update-01050 (#955): three, and one for R1 of the review; remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one; remote-0990 (R1, R2): two; app-0990 (T5): one; remote-01000 (#908): one; app-01020 (#921): one; app-01020 (L2): one; app-01040 (#946): one; app-01040 (K3): one
+        self.assertEqual(52, len(self.cases.CASES))                    # 0.116.0 (#1070): two, Walls; 0.113.0 (#1042): three, Ask that cannot run; voice-01100 (#1014): three; context-01070 (#970): one; away-01060 (#966, #952): two; update-01050 (#955): three, and one for R1 of the review; remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one; remote-0990 (R1, R2): two; app-0990 (T5): one; remote-01000 (#908): one; app-01020 (#921): one; app-01020 (L2): one; app-01040 (#946): one; app-01040 (K3): one
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -181,18 +181,16 @@ DESIGN_PINS = [
     ("AppSettingsViews.swift", 'SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {\n\t\t\t\t\tVStack(alignment: .leading, spacing: 6)'),
     ("AppSettingsViews.swift", 'Act(id: "remote-add", title: "Ask my assistant to add it", whole: true)'),
     ("AppSettingsViews.swift", ".lineLimit(whole ? 1 : nil).fixedSize(horizontal: whole, vertical: false)"),
-    # walls: Walled in the light theme's dark green and the dark theme's light green (--good); the read guard's count line apart, with Show after it on its line
+    # walls: Walled in the light theme's dark green and the dark theme's light green (--good)
     ("AppSettingsViews.swift", "foregroundColor(walled ? PageMeasure.walled : PageMeasure.muted)"),
     ("AppSettingsViews.swift", "a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(red: 0.435, green: 0.812, blue: 0.541, alpha: 1)"),
-    ("AppSettingsViews.swift", "HStack(alignment: .firstTextBaseline, spacing: 12) { countLine; showButton }"),
-    ("AppSettingsViews.swift", "}.padding(.top, PageMeasure.groupGap - 6)"),
     # opening work: the ring of a disabled radio in the muted ink, the disabled pop-up's choice in the muted ink
     ("AppSettingsViews.swift", "on ? Color.accentColor : disabled ? PageMeasure.muted : Color(NSColor.tertiaryLabelColor)"),
     ("AppSettingsViews.swift", "item.attributedTitle = disabled && item === p.selectedItem"),
     # the small ones
     ("AppSettingsViews.swift", ".padding(.horizontal, SettingsMeasure.sectionX).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)\n\t\t\t\t\t.accessibilityIdentifier(\"set-foot\")"),
     ("AppSettingsViews.swift", 'Act(id: "mem-full-" + w, title: "Full list")'),
-    ("AppSettingsViews.swift", 'Act(id: "mem-review-" + w, title: "Review them")'),
+    ("AppSettingsViews.swift", 'Act(id: "mem-review", title: n == 1 ? "Review it" : "Review them", whole: true)'),
     ("AppSettingsViews.swift", 'Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.primary)'),
     ("AppSettingsViews.swift", "symbol: look?.symbol, slot: true)"),
     ("AppSettingsViews.swift", "image.isTemplate = !coloured"),
@@ -226,9 +224,9 @@ def missing_in(ref: str) -> list:
 
 # #849: the remote access section's three text faults, held in the source; `missing_in(ref)` style as above.
 REMOTE_TEXT_PINS = [
-    ("AppSettingsViews.swift", 'on port " + String((v["port"] as? NSNumber)?.intValue ?? 0) + ". The relay'),
+    ("AppSettingsViews.swift", '"Your address must lead to the service on this computer. Your assistant can say how to set that up."'),
     ("AppSettingsViews.swift", '.accessibilityIdentifier("set-remote-step-note-" + key)'),
-    ("AppSettingsViews.swift", '.lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)'),
+    ("AppSettingsViews.swift", 'Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done || key == "service" ? .red : PageMeasure.soft).fixedSize(horizontal: false, vertical: true)'),
 ]
 
 
@@ -237,6 +235,7 @@ class TestTheRemoteText(unittest.TestCase):
         text = (APP / "AppSettingsViews.swift").read_text(encoding="utf-8")
         for name, pin in REMOTE_TEXT_PINS:
             self.assertIn(pin, text, pin[:80])
+        self.assertNotIn('v["port"]', text)                             # no port on the page (#1072), so none is grouped by the region
         self.assertNotIn('on port \\((v["port"]', text)                 # a number in a Text takes the region's grouping
         self.assertNotIn('(s["note"] as? String).map { " " + $0 }', text)    # the note was joined to its step with a space
 

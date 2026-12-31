@@ -218,6 +218,8 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
         return _no(ctx.READS_ONLY % zone["zone"])
     if turning_on and zone["walled"] and not _flag(req.get("acknowledged")):   # an open zone has no notice of its own
         return _no("Read the notice first. Nothing was changed.")
+    if turning_on and zone["walled"] and not _sib("state").notice_for(str(grant.get("kind") or ""), bool(set(held) - {zone["zone"]})):
+        return _no("Garrick cannot read what this gives away, so it was not turned on. Update Garrick.")
     if write and "write" not in grant["classes"]:
         return _no("This connection was not allowed to write, so it cannot write in %s." % zone["zone"])
     if (read or write) and not marker:
@@ -252,6 +254,10 @@ def _revoke(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "say": "That connection is revoked. Its next call is refused."}
 
 
+# A switch is turned on after its whole warning was in the open, as a walled zone is (#1072). An app from before 0.116.0 does not say so, and is refused.
+READ_FIRST = "Read first what this gives away. If the window shows no Turn on button for it, update the Garrick app. Nothing was changed."
+
+
 def _sessions(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     """May this connection start a Claude Code session on this Mac (#952)? Off until the owner says so here; turning it off ends none that is open."""
     state, start = _sib("state"), _sib("tools/session_start")
@@ -264,6 +270,8 @@ def _sessions(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
         why = state.host_refusal(ws) or start.cannot(str(row.get("kind") or ""), row.get("classes") or [])
         if why:
             return _no(why)
+        if not _flag(req.get("acknowledged")) and not start.allowed(row["id"], state.home()):
+            return _no(READ_FIRST)
     start.allow(row["id"], req["on"], state.home())
     return {"ok": True, "say": "This connection can now start a Claude Code session on this Mac, in a zone it can write." if req["on"]
             else "This connection can no longer start a session. One that is open goes on until it is ended."}
@@ -281,6 +289,8 @@ def _switch(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
         return _no("Remote access has no such switch.")
     if req["on"] and switches.kind_of(grant) not in line["kinds"]:
         return _no(switches.not_for(line))
+    if req["on"] and not _flag(req.get("acknowledged")) and not switches.on(grant["id"], line["key"]):
+        return _no(READ_FIRST)
     if not switches.put(grant["id"], line["key"], req["on"]):
         return _no("That could not be changed. Try again in a moment.")
     return {"ok": True, "say": "That is on for this connection now." if req["on"] else "That is off for this connection now."}

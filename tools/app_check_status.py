@@ -10,7 +10,7 @@ Every case runs at the window's least width and at 1280, light and dark. With AP
 "Status - <theme> - 1280.png" there.
 
 A press is made through the control's own accessibility action, so a run needs accessibility trust for the scratch app: without it the cases that press say so and fail, and the cases that only
-read where a view is drawn (the icons, the tiles, the order, the words of a check that did not run, the switch kept) run as they are.
+read where a view is drawn (the icons, the tiles, the order, the words of a check that did not run) run as they are.
 """
 import json
 import os
@@ -138,6 +138,18 @@ def doc(failed=1, check=None, repos=None, wikis=None, jobs=None, drift=None, **o
                                                        "reveal": {"zone": "Work", "project": "Acme Review", "thread": "", "file": "261007 - Business case.xlsx"}},
                                                       {"text": "Acme Review, Pricing: Rates.csv is missing", "reveal": None}],
             "left": ["release notice"]}
+    body.update(over)
+    return body
+
+
+def quiet(lines=(), failed=0, **over):
+    """A workspace with nothing wrong, as the helper of 0.116.0 sends it: every row fine, and `look`, which says when Garrick looked and what it cannot tell."""
+    fine = {"present": True, "state": "clear", "errors": 0, "warnings": 0, "meta": "", "kept": "", "words": "", "findings": []}
+    used = dict(calls(), meters=[dict(m, kind="") for m in calls()["meters"]], rows=[dict(r, ok=True) for r in calls()["rows"]])
+    body = doc(failed=failed, check=fine, drift=[], jobs=[job("birch-sync", schedule="hourly")],
+               repos=[dict(r, ok=True, pill="good", word="Fine", said="all committed", dirty=0, groups=[]) for r in doc()["repos"]],
+               wikis=[dict(w, ok=True) for w in doc()["wikis"]], calls=used)
+    body["look"] = {"at": NOW, "lines": [{"id": i, "text": t} for i, t in lines]}
     body.update(over)
     return body
 
@@ -304,16 +316,6 @@ def case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request(d, fx, 
         assert controls(d)["status-job-acme-export"]["value"] in ("1", "true"), "the name does not say its panel is open"
         press(d, "status-job-acme-export")
         assert state(d)["open"] == []
-        # the attention switch: the jobs that are fine go, the one that failed stays, and the switch put back brings them again
-        press(d, "status-only")
-        assert state(d)["attention"] is True, "a press on the switch did not turn it on"
-        time.sleep(0.5)
-        m, got = marks(d)
-        assert "job-acme-export" in m and "job-brief" not in m and "job-digest" not in m, "the fine jobs are still drawn beside the switch: %s" % sorted(k for k in m if k.startswith("job-") and "-" not in k[4:])
-        press(d, "status-only")
-        assert state(d)["attention"] is False
-        time.sleep(0.5)
-        assert "job-brief" in marks(d)[0], "the fine jobs did not come back"
     finally:
         clean(d)
 
@@ -828,31 +830,126 @@ def case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_reposito
         d.ask("size", width=1280, height=800, dark=False)
 
 
-def case_status_the_attention_switch_is_kept_across_a_start(d, fx, base):
-    """"Only what needs attention" is still on after the app is started again, as the page keeps it, and its key is taken away when it is turned off (the scratch app's settings are left as found)."""
+def case_status_a_healthy_workspace_shows_one_line(d, fx, base):
+    """#1074: with nothing wrong the tab says "All good." and when Garrick looked, the document's own time, with *Show everything* under it and no card. A press on the switch
+    draws every card and row as before, and the line stays; a second press takes them away again. A helper that sends no `look` draws every card and has no switch."""
     need_screen()
+    try:
+        feed(d, quiet(), context_tab=False, badge="")
+
+        def check(m, got):
+            assert m["allgood"]["text"] == "All good." and m["looked"]["text"] == "Garrick last looked on 5 Dec at 10:00.", {k: v["text"] for k, v in m.items()}
+            assert not [k for k in m if k.startswith(("card-", "look-", "elsewhere"))], "more than the line is drawn: %s" % sorted(m)
+            assert m["allgood"]["top"] < m["looked"]["top"] < m["everything"]["top"], "the switch is not under the line"
+        at_each_size(d, check)
+        press(d, "status-everything")
+        st = state(d)
+        assert st["everything"] is True and st["drawn"] == page_order(), st
+        m = marks(d)[0]
+        for ident in ("allgood", "card-jobs", "card-calls", "card-checks", "card-repos", "card-wikis", "job-brief", "job-birch-sync", "calls-job-brief"):          # the tiles are drawn as they are scrolled to
+            assert ident in m, "%s is not drawn with Show everything on: %s" % (ident, sorted(m))
+        press(d, "status-everything")
+        assert state(d)["drawn"] == [] and state(d)["everything"] is False, state(d)
+        older = quiet()
+        del older["look"]
+        d.ask("statusfeed", frozen=True, doc=older)
+        st, c = state(d), controls(d)
+        assert st["drawn"] == page_order() and not st["allGood"] and "status-everything" not in c, "an older helper's document: %s" % st
+    finally:
+        clean(d)
+
+
+def case_status_what_is_wrong_shows_with_show_everything_off(d, fx, base):
+    """#1074: a failed job, one that never ran, an old uncommitted change, a wiki log that does not read, a call that failed, the text on no backup, a check that did not run, a
+    laptop copy, a disk without locks and a number that counts something no card draws: each is on the tab with the switch off, alone, and none is "All good."."""
+    need_screen()
+    never = job("acme-export", state="none", word="Waiting", pill="wait", say="not run yet", last="never")
+    failed = job("acme-export", ok=False, word="Act now", pill="act", say="failed (exit 1)")
+    fine = quiet()
+    pending = {"present": True, "state": "failed", "errors": 0, "warnings": 0, "meta": "did not run", "kept": "", "findings": [],
+               "words": "The check did not run. Run python3 System/tools/check.py to see why."}
+    laptop = "This computer is a laptop copy. The scheduled jobs run on the home server, so Garrick cannot tell from here how they went."
+    jobs = lambda row, **kw: dict(fine["jobs"], yours=[job("birch-sync"), row], **kw)  # noqa: E731
+    seen = [
+        ("a failed job", quiet(failed=1, jobs=jobs(failed, failed=1)), ["jobs"], "job-acme-export", "job-birch-sync"),
+        ("a job that never ran", quiet(jobs=jobs(never)), ["jobs"], "job-acme-export", "job-birch-sync"),
+        ("an old uncommitted change", quiet(repos=[doc()["repos"][0], fine["repos"][1]]), ["repos"], "repo-Work", "repo-Personal"),
+        ("a repository that does not read", quiet(repos=[dict(fine["repos"][0], ok=False, pill="look", word="Look soon", said="could not be read"), fine["repos"][1]]), ["repos"], "repo-Work", "repo-Personal"),
+        ("a published file that differs", quiet(drift=doc()["drift"]), ["repos"], "drift-0", "repo-Work"),
+        ("a wiki log that does not read", quiet(wikis=[dict(fine["wikis"][0], ok=False, newest="log not read"), fine["wikis"][1]]), ["wikis"], "card-wikis", "job-brief"),
+        ("a call that failed", quiet(calls=dict(fine["calls"], rows=calls()["rows"])), ["calls"], "calls-job-acme-export", "calls-job-brief"),
+        ("no backup", quiet(jobs=dict(fine["jobs"], note="Garrick runs no backup on this Mac.", offer=True, empty="")), ["jobs"], "jobs-note", "job-brief"),
+        ("a check that did not run", quiet(check=pending, lines=[("check", pending["words"])]), ["checks"], "card-checks", "look-check"),
+        ("a laptop copy", quiet(lines=[("laptop", laptop)]), [], "look-laptop", "card-jobs"),
+    ]
+    try:
+        for name, body, cards, there, gone in seen:
+            feed(d, body, context_tab=False, badge="")
+            time.sleep(0.4)
+            st, m = state(d), marks(d)[0]
+            assert not st["allGood"] and "allgood" not in m, "%s is called good: %s" % (name, st)
+            assert st["drawn"] == cards and there in m and gone not in m, "%s: %s is drawn, with %s" % (name, st["drawn"], sorted(m))
+        # beside a Context tab there is no Checks card: the tab says it itself
+        feed(d, quiet(check=pending, lines=[("check", pending["words"])]), context_tab=True, badge="")
+        time.sleep(0.4)
+        assert marks(d)[0]["look-check"]["text"] == pending["words"] and not state(d)["allGood"], state(d)
+        feed(d, quiet(), context_tab=True, badge="", duties={"check": {"ran": True, "kept": False}})
+        assert not state(d)["allGood"], "a check that kept no result is called good"
+        d.ask("statusfeed", clear=True)
+        feed(d, quiet(), context_tab=True, badge="", duties={"check": {"no-lock": True}})
+        assert not state(d)["allGood"], "a disk without locks is called good"
+        d.ask("statusfeed", clear=True)
+        feed(d, quiet(), context_tab=True, badge="1 thing needs attention")
+        time.sleep(0.4)
+        assert marks(d)[0]["elsewhere"]["text"] == "1 thing needs attention. The Overview says what." and not state(d)["allGood"], state(d)
+    finally:
+        clean(d)
+
+
+def case_status_a_link_shows_a_card_that_is_left_out(d, fx, base):
+    """#1074: a row elsewhere that leads to a card of this tab draws the card whole, with *Show everything* off, and the tab goes to it. When the tab is left the card goes again."""
+    need_screen()
+    try:
+        feed(d, quiet(), context_tab=False, badge="")
+        assert state(d)["drawn"] == [], state(d)
+        d.ask("statusact", do="lead", text="repos")
+        time.sleep(0.8)
+        st, m = state(d), marks(d)[0]
+        assert st["drawn"] == ["repos"] and "repo-Work" in m and "repo-Personal" in m and st["everything"] is False, st
+        assert st["scrolledTo"][-1:] == ["repos"], st["scrolledTo"]
+        d.ask("statusact", do="leave")
+        d.ask("statusact", do="tab")
+        assert state(d)["drawn"] == [], "the card stays after the tab was left"
+    finally:
+        clean(d)
+
+
+def case_status_show_everything_is_kept_across_a_start(d, fx, base):
+    """*Show everything* is still on after the app is started again, and its key is taken away when it is turned off. The key of the switch it replaces is not read: a person who had
+    "Only what needs attention" on, and one who never touched it, both open on what needs attention (the scratch app's settings are left as found)."""
+    need_screen()
+    import subprocess
     d2 = None
     try:
-        feed(d, doc(), context_tab=False)
-        d.ask("statusfeed", attention=True)
-        assert state(d)["attention"] is True
+        feed(d, quiet(), context_tab=False, badge="")
+        press(d, "status-everything")
+        assert state(d)["everything"] is True
         d.close()
-        d2 = A.Drive(d.app, fx, fx.base / "app-status-only-restart.log")
+        d2 = A.Drive(d.app, fx, fx.base / "app-status-everything-restart.log")
         A.native_ready(d2)
-        d2.ask("statusfeed", frozen=True, forced=False, doc=doc(), contextTab=False)
-        assert d2.ask("status")["attention"] is True, "the switch is not kept across a start"
-        d2.ask("statusfeed", attention=False)
-        assert d2.ask("status")["attention"] is False
+        assert d2.ask("status")["everything"] is True, "the switch is not kept across a start"
+        d2.ask("statusfeed", everything=False)
         d2.close()
-        d2 = A.Drive(d.app, fx, fx.base / "app-status-only-restart2.log")
+        subprocess.run(["defaults", "write", "local.garrick.status.scratch", "status.only", "-bool", "true"], capture_output=True)
+        d2 = A.Drive(d.app, fx, fx.base / "app-status-everything-restart2.log")
         A.native_ready(d2)
-        assert d2.ask("status")["attention"] is False, "the switch comes back on after it was turned off: its key is still kept"
+        assert d2.ask("status")["everything"] is False, "the switch comes back on after it was turned off, or the old key is read as a choice"
     finally:
         clean(d)
         if d2:
             d2.close()
-        import subprocess
-        subprocess.run(["defaults", "delete", "local.garrick.status.scratch", "status.only"], capture_output=True)
+        for key in ("status.everything", "status.only"):
+            subprocess.run(["defaults", "delete", "local.garrick.status.scratch", key], capture_output=True)
 
 
 def titled_jobs():
@@ -964,7 +1061,10 @@ CASES = [
     ("Status, a check that did not run is said in the page's words", case_status_a_check_that_did_not_run_is_said_in_the_pages_words),
     ("Status, a disk without locks is said in the helper's words", case_status_a_disk_without_locks_is_said_in_the_helpers_words),
     ("Status, a job panel opens its log, a wiki its log and page, and a repository copies its folder", case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_repository_copies_its_folder),
-    ("Status, the attention switch is kept across a start", case_status_the_attention_switch_is_kept_across_a_start),
+    ("Status, a healthy workspace shows one line", case_status_a_healthy_workspace_shows_one_line),
+    ("Status, what is wrong shows with Show everything off", case_status_what_is_wrong_shows_with_show_everything_off),
+    ("Status, a link shows a card that is left out", case_status_a_link_shows_a_card_that_is_left_out),
+    ("Status, Show everything is kept across a start", case_status_show_everything_is_kept_across_a_start),
     ("Status, the list of jobs shows titles and keeps the technical name under them", case_status_the_list_of_jobs_shows_titles),
     ("Status, a missing backup or nightly job is said, with Not now", case_status_the_text_on_no_backup_has_not_now_and_older_helpers_draw_as_before),
 ]

@@ -259,7 +259,7 @@ def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
     subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
     try:
         S.feed(d, S.seed(fx))
-        d.ask("settingsact", do="open", text="look")
+        d.ask("settingsact", do="open", text="reset-view")               # a row of More choices: the link opens it
         d.wait(lambda: S.state(d).get("follows") is True, 10, "the graph to follow the zone, as built")
         S.press(d, "set-graph-follow")
         d.wait(lambda: S.state(d).get("follows") is False, 5, "the box to turn off")
@@ -1010,8 +1010,7 @@ def case_closing_start_here_is_kept_in_the_workspace(d, fx, base):
     keep_steps(fx, closed=True)
     steps_become(d, "the record of the close", closed=True)
     d.wait(lambda: d.ask("settings").get("readable"), 60, "Settings' document")
-    d.ask("settingsact", do="open", text="about")
-    d.ask("settingsact", do="section", text="about")
+    d.ask("settingsact", do="open", text="start-back")
     pressed = lambda: d.ask("settingspress", ident="set-start-back").get("pressed") == 0      # Settings' own button, through accessibility
     d.wait(pressed, 30, "Settings' line that brings the card back")
     d.ask("settingsact", do="close")

@@ -206,6 +206,14 @@ for _key in ("extras/status/status.py", "extras/status/settings_help.py", "extra
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
 TOUCH_MAP["tests/test_read_guard_list.py"] = ["test_read_guard_list"]
+# app-01160 (#1070): the services Garrick knows by name, and the one question about one it does not.
+for _key in ("template/System/tools/known_services.py", "template/System/tools/check.py", "extras/status/settings_guard.py", "extras/status/page_action.py",
+             "extras/status/app/AppSettingsViews.swift", "tests/test_known_services.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_known_services"]
+# #1072: Settings saves one row and says which value differs from Garrick's default.
+for _key in ("template/System/tools/view_settings.py", "template/System/tools/fade.py", "template/System/tools/notifications.py", "extras/status/prefs.py",
+             "extras/status/page_action.py", "extras/status/channels.py", "tests/test_settings_rows.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_rows"]
 # guard-01160: ordinary work under On.
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py", "template/System/skills/recall/SKILL.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_ordinary"]
@@ -288,6 +296,7 @@ for _key in ("template/System/tools/correct.py", "template/System/tools/check.py
              "template/System/skills/threads/reference/correct.md", "tests/test_changed_fact.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_changed_fact"]
 TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
+TOUCH_MAP["tools/app_check_less.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):

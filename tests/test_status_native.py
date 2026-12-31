@@ -46,7 +46,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(18, len(self.cases.CASES))
+        self.assertEqual(21, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("failed job", "old check result", "Fix", "calls card", "from the document", "Show both", "Context tab"):      # 0.97.0: the page's own tab is gone
@@ -68,7 +68,7 @@ class TestTheCases(unittest.TestCase):
 
     def test_the_buttons_and_the_switch_are_pressed_through_the_control_not_the_model(self):          # M8
         src = read(REPO / "tools" / "app_check_status.py")
-        for ident in ("status-run-acme-export", "status-fix-0", "status-job-acme-export", "status-only", "status-showboth-0"):
+        for ident in ("status-run-acme-export", "status-fix-0", "status-job-acme-export", "status-everything", "status-showboth-0"):
             self.assertIn('press(d, "%s")' % ident, src, ident)
         self.assertNotIn('do="open"', src)
         self.assertNotIn('do="only"', src)
@@ -79,7 +79,8 @@ class TestTheCases(unittest.TestCase):
     def test_a_case_leaves_nothing_of_its_own_in_the_scratch_app(self):
         src = read(REPO / "tools" / "app_check_status.py")
         self.assertEqual(src.count("    finally:\n        clean(d)"), len(self.cases.CASES), "each case cleans up in its finally")
-        self.assertNotIn("defaults write", src)
+        self.assertEqual(1, src.count('"defaults", "write"'), "one case writes the key an older app kept, and takes it away")
+        self.assertIn('for key in ("status.everything", "status.only")', src)
 
 
 class TestTheApp(unittest.TestCase):
@@ -133,10 +134,10 @@ class TestTheApp(unittest.TestCase):
         code = re.sub(r"//.*", "", read(APP / "AppStatus.swift") + drive.replace("write(to: URL(fileURLWithPath: path))", ""))
         for word in ("FileManager", "write(to", "createFile", "UserDefaults"):
             self.assertNotIn(word, code)
-        # The one thing kept is the switch "Only what needs attention", in the app's own settings under one key, as the page keeps it in its own storage (0.94.0, L8): never a note.
+        # The one thing kept is the switch "Show everything", in the app's own settings under one key (#1074): never a note. The key of the switch it replaced is not read.
         uses = re.findall(r"defaults\.\w+\([^)]*\)", code)
-        self.assertTrue(uses and all('"status.only"' in u for u in uses), uses)
-        self.assertIn('defaults.removeObject(forKey: "status.only")', code, "the key is there only while the switch is on")
+        self.assertTrue(uses and all('"status.everything"' in u for u in uses), uses)
+        self.assertIn('defaults.removeObject(forKey: "status.everything")', code, "the key is there only while the switch is on")
         # Another name for the store is refused too (0.95.0, L10): every mention of `defaults` is one of the calls above, never a copy of it under
         # another name, and SwiftUI's and Core Foundation's own ways into the same settings are not used here at all.
         self.assertEqual(len(uses), len(re.findall(r"\bdefaults\b", code)), "the defaults object is named some other way: %r" % re.findall(r".*\bdefaults\b.*", code))
@@ -167,10 +168,16 @@ class TestTheApp(unittest.TestCase):
         """The card titles, the toggle and the empty lines are the page's own, character for character: the page's as v0.97.0 drew them, since no
         build draws the page any more (0.98.0, P7j)."""
         model = read(APP / "AppStatus.swift")
-        for words in ("Scheduled jobs", "Assistant calls", "Repositories", "Wikis", "Only what needs attention", "No git repositories found.", "No wiki logs found.", "No calls yet.",
+        for words in ("Scheduled jobs", "Assistant calls", "Repositories", "Wikis", "All good.", "Show everything", "No git repositories found.", "No wiki logs found.", "No calls yet.",
                       "Run now", "Steps, last run", "Last runs", "Log"):
             self.assertIn(words, model, words)
         self.assertIn("with changes", model)
+
+    def test_a_link_to_a_card_draws_it_even_when_it_is_left_out(self):          # 1074
+        for name, n in (("AppWork.swift", 2), ("AppTodo.swift", 1)):
+            code = read(APP / name)
+            self.assertEqual(n, code.count("nativeStatus.model.lead("), name)
+            self.assertNotIn("nativeStatus.model.scrollTarget =", code, "a link that only scrolls leads to a card that may not be drawn")
 
     def test_the_helper_does_not_watch_what_status_reads_so_the_app_asks_again(self):
         model = read(APP / "AppStatus.swift")

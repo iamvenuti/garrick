@@ -1940,8 +1940,8 @@ NEED_OPEN = "Open Garrick again."
 NEED_SETTINGS = "Garrick's settings file cannot be read. Ask your assistant to mend it."
 NEED_SAVE = "One of your settings could not be saved. Ask your assistant to look at it."
 NEED_FINDER = "The Finder menu is off. To turn it on, open System Settings, Login Items & Extensions, and switch Garrick on."
-NEED_REMOTE = "Remote access did not restart. If you use it, open Settings › Remote access, choose Pause, then Resume."
-NEED_REMOTE_MERGE = "Remote access still runs the older software. After that choice, open Settings › Remote access, choose Pause, then Resume."
+NEED_REMOTE = "Remote access did not restart. If you use it, open Settings › Remote access, choose Turn off, then Turn on."
+NEED_REMOTE_MERGE = "Remote access still runs the older software. After that choice, open Settings › Remote access, choose Turn off, then Turn on."
 NEED_REMOTE_OFF = "Remote access is not running. Settings › Remote access shows where it stands."
 NEED_PLUGIN = "The old Obsidian plugin could not be removed. Ask your assistant to remove it."
 NEED_DESK = "The desk command still runs an older Garrick. Ask your assistant to link it again."
@@ -3497,7 +3497,7 @@ def restart_app(app):
 
 REMOTE_FOLDER = "System/remote/"
 REMOTE_WAIT = 240                   # seconds the restart may take: launchd gives the old service time to stop, then the new one loads
-REMOTE_BY_HAND = "In Garrick, open Settings › Remote access, choose Pause, then Resume"
+REMOTE_BY_HAND = "In Garrick, open Settings › Remote access, choose Turn off, then Turn on"
 # Run in a Python of its own, with the workspace's own remote access files as the update left them: `look` says whether a service of this
 # workspace runs, and `restart` starts it again the way Resume does (settings_actions.py). Nothing of it is kept here but the order.
 REMOTE_PROGRAM = r"""
@@ -3580,7 +3580,7 @@ def remote_steps(root, p, written):
              if path.startswith(REMOTE_FOLDER) and path not in written]
     if waits:
         return [(said_with("Remote access: the service still runs the software from before the update, because not every file of it is new "
-                           "yet (%s). Merge or commit %s first. Then, in Garrick, open Settings › Remote access, choose Pause, then Resume" % (
+                           "yet (%s). Merge or commit %s first. Then, in Garrick, open Settings › Remote access, choose Turn off, then Turn on" % (
                                ", ".join(waits), "it" if len(waits) == 1 else "them"), NEED_REMOTE_MERGE), None)]
     return [("Restart the remote access service, which is running, so that it uses the new files. If it needs new service software, that is "
              "set up first, in the background", lambda: remote_restart(root))]

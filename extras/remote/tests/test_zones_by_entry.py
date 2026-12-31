@@ -719,12 +719,22 @@ class Switches(Entries):
     def test_it_is_off_until_the_owner_turns_it_on_and_counts_at_the_next_look(self):
         with self.seeded():
             self.assertFalse(self.sw.on(self.gid, "seeded"))
-            self.assertEqual([dict({k: self.ROW[k] for k in ("key", "title", "detail")}, on=False, cannot="")], self.card(self.gid)["switches"])
-            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": "seeded", "on": True})["ok"])
+            self.assertEqual([dict({k: self.ROW[k] for k in ("key", "title", "detail")}, says=self.ROW["detail"], on=False, cannot="")], self.card(self.gid)["switches"])
+            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": "seeded", "on": True, "acknowledged": True})["ok"])
             self.assertTrue(self.sw.on(self.gid, "seeded"))
             self.assertTrue(self.card(self.gid)["switches"][0]["on"])
             self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": "seeded", "on": False})["ok"])
             self.assertFalse(self.sw.on(self.gid, "seeded"))
+
+    def test_a_request_that_does_not_say_the_warning_was_read_turns_nothing_on(self):                                   # #1072: an app from before 0.116.0
+        got = self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": "files", "on": True})
+        self.assertEqual({"ok": False, "say": self.act.READ_FIRST}, got)
+        self.assertFalse(self.sw.on(self.gid, "files"))
+        for line in self.sw.ROWS:                                                    # each says in one short sentence what it gives away, and all of it before it is on
+            self.assertTrue(line["says"] and len(line["says"]) < 240 and len(line["detail"]) > len(line["says"]), line["key"])
+            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": line["key"], "on": True, "acknowledged": True})["ok"])
+            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": line["key"], "on": True})["ok"], "it was on already")
+            self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": line["key"], "on": False})["ok"])
 
     def test_it_is_off_for_what_cannot_be_read_a_revoked_one_a_wrong_kind_and_a_key_that_is_not_there(self):
         reader = self.fresh("Reader", "reader", ("read",))
@@ -749,10 +759,10 @@ class Switches(Entries):
     def test_the_switch_for_files_says_of_each_kind_what_it_gives_it_and_no_more(self):
         looks, reader = self.fresh("Looks", classes=("read",)), self.fresh("Reader", "reader", ("read",))
         rows = {gid: next(r for r in self.card(gid)["switches"] if r["key"] == "files") for gid in (self.gid, looks, reader)}
-        self.assertEqual("May save whole files, and give links to files", rows[self.gid]["title"])
+        self.assertEqual("Save whole files, and give links to files", rows[self.gid]["title"])
         self.assertIn("save a file it made", rows[self.gid]["detail"])
         for gid in (looks, reader):
-            self.assertEqual(("May give links to files", ""), (rows[gid]["title"], rows[gid]["cannot"]))
+            self.assertEqual(("Give links to files", ""), (rows[gid]["title"], rows[gid]["cannot"]))
             for word in ("save", "write", "send"):
                 self.assertNotIn(word, rows[gid]["detail"])
         for r in rows.values():

@@ -418,7 +418,7 @@ def agent():
 
 # The sentences of where Ask cannot run; the app's askCannot() says the same ones.
 NO_FILES = "Ask is off: some of its files are missing from this workspace. Ask your assistant to update Garrick."
-NO_LIST = ("Ask is off: the list of what it must never do (headless-settings.json) is missing or was changed. "
+NO_LIST = ("Ask is off: the list of what it must never do, a file of Garrick's, is missing or was changed. "
            "Ask your assistant to put it back.")
 NO_ASSISTANT = "Ask is off: %s was not found on this Mac. Install it, and Ask comes on within two minutes."
 

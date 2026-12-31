@@ -217,7 +217,7 @@ class TestARunningServiceRestarts(Case):
         result = self.apply()
         [said] = self.remote_said(result)
         self.assertIn("the service did not restart", said)
-        self.assertIn("choose Pause, then Resume", said)
+        self.assertIn("choose Turn off, then Turn on", said)
         self.assertNotIn("off and on again", said)        # one instruction, not two that differ
         self.assertTrue(result["stamped"])
         self.assertEqual([], result["problems"])

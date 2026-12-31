@@ -29,7 +29,7 @@ explain (`check_card`), the assistant's calls from the effort ledger (`calls_car
 imported here. Nothing is written.
 
     document(root, folder, now, agents, ...) -> {"api": 1, "readable": true, "now": ISO, "warning": WARNING, "jobs": JOBS, "calls": CALLS | null,
-                                                "check": CHECK | null, "repos": [REPO, ...], "wikis": [WIKI, ...], "left": [...]}
+                                                "check": CHECK | null, "repos": [REPO, ...], "wikis": [WIKI, ...], "look": LOOK, "left": [...]}
 """
 from __future__ import annotations
 
@@ -821,12 +821,13 @@ def wiki_rows(model: Optional[dict], plain: Optional[Callable] = None) -> List[d
     """The Wikis card's rows from the view model's `wikis` part: each wiki's name and its newest entry in words.
 
         WIKI  {"name": "Meetings", "newest": "12 Nov 2026 \u00b7 Weekly review" | "nothing logged yet" | "log not read", "when": ISO | null, "title": "Weekly review",
-               "log": "Wikis/Meetings/wiki/log.md" | "", "page": "Wikis/Meetings/wiki/sources/review.md" | ""}     # the two links the page's card has, as paths in the workspace"""
+               "log": "Wikis/Meetings/wiki/log.md" | "", "page": "Wikis/Meetings/wiki/sources/review.md" | "", "ok": false where the log does not read}     # the two links the page's card has, as paths in the workspace"""
     out = []
     for w in (model or {}).get("wikis", []):
         log = str(w.get("log") or "")
         if not w.get("when"):
-            out.append({"name": w["name"], "newest": "log not read" if w.get("unread") else "nothing logged yet", "when": None, "title": "", "log": log, "page": ""})
+            out.append({"name": w["name"], "newest": "log not read" if w.get("unread") else "nothing logged yet", "when": None, "title": "", "log": log, "page": "",
+                        "ok": not w.get("unread")})
             continue
         title = (plain(w["title"]) if plain is not None and w.get("markdown") else w["title"])
         title = title[:100] + ("\u2026" if len(title) > 100 else "")
@@ -836,8 +837,69 @@ def wiki_rows(model: Optional[dict], plain: Optional[Callable] = None) -> List[d
             day = None
         said = ("%d %s %d" % (day.day, day.strftime("%b"), day.year)) if day else ""
         page = "/".join(str(x) for x in (w.get("folder"), w.get("page")) if x) if w.get("page") else ""        # the page's own: folder and page, from the workspace
-        out.append({"name": w["name"], "newest": "%s \u00b7 %s" % (said, title), "when": day.isoformat() if day else None, "title": title, "log": log, "page": page})
+        out.append({"name": w["name"], "newest": "%s \u00b7 %s" % (said, title), "when": day.isoformat() if day else None, "title": title, "log": log, "page": page, "ok": True})
     return out
+
+
+# What stops the tab from saying "All good." beside the cards (#1074): what Garrick could not read, or cannot know from this computer.
+CHECK_OLD = dt.timedelta(hours=26)      # the app runs the check each hour and the nightly job each night: an older result is no word on today
+LOOK_LAPTOP = "This computer is a laptop copy. The scheduled jobs run on the home server, so Garrick cannot tell from here how they went."
+LOOK_ROLE = "Garrick could not read this computer's role, so it cannot tell where the scheduled jobs run."
+
+
+def _unread_jobs(folder: Path, agents: Path) -> int:
+    """How many job records and schedules are there and do not read: the reader of the rows passes over each of them, so no row says it."""
+    import plistlib
+    n = 0
+    for place, pattern in ((Path(folder), "*.heartbeat.json"), (Path(agents), "*.plist")):
+        try:
+            files = sorted(place.glob(pattern)) if place.is_dir() else []
+        except OSError:
+            n += 1
+            continue
+        for f in files:
+            if pattern == "*.plist" and not f.name.startswith(GARRICK_LABELS):
+                continue                                    # another program's own schedule is not Garrick's to read
+            try:
+                got = plistlib.loads(f.read_bytes()) if pattern == "*.plist" else json.loads(f.read_text(encoding="utf-8"))
+                n += 0 if isinstance(got, dict) else 1
+            except Exception:
+                n += 1
+    return n
+
+
+def look(root: Path, folder: Path, now: dt.datetime, agents: Path, check: Optional[dict], errors: bool, model: Optional[dict]) -> dict:
+    """What the tab needs before it may say "All good." (#1074): when Garrick looked, and a line for each thing it cannot tell.
+
+        LOOK  {"at": ISO, "lines": [{"id": "laptop" | "role" | "records" | "repos" | "wikis" | "check" | "check-old" | "check-errors", "text": "..."}, ...]}
+
+    The rows that need attention are on their cards and in no line. A `check` line is for a tab with no Checks card. The app says "All good." only
+    beside a LOOK with no line, so a document without one (an older core's) never does."""
+    lines = []
+
+    def say(key, text):
+        lines.append({"id": key, "text": text})
+    try:
+        if _sibling("machine.py", "garrick_view_machine").role() == "roaming":
+            say("laptop", LOOK_LAPTOP)
+    except Exception:
+        say("role", LOOK_ROLE)
+    unread = _unread_jobs(folder, agents)
+    if unread:
+        say("records", "Garrick could not read the record of %s, so it cannot tell how %s went." % (_counted(unread, "job"), "it" if unread == 1 else "they"))
+    for part, name in (("repos", "repositories"), ("wikis", "wikis")):
+        if not isinstance((model or {}).get(part), list):
+            say(part, "Garrick could not read the %s." % name)
+    if check is None:
+        say("check", "This workspace has no check, so Garrick cannot tell if something in it is wrong.")
+    elif check["state"] in ("pending", "failed"):
+        say("check", check["words"])
+    else:
+        if errors:
+            say("check-errors", "The check found errors. They are on the Context tab.")
+        if check.get("at") is not None and now - dt.datetime.fromtimestamp(check["at"]) > CHECK_OLD:
+            say("check-old", "The check last ran %s, so Garrick cannot tell what changed since." % age(dt.datetime.fromtimestamp(check["at"]), now))
+    return {"at": now.isoformat(timespec="seconds"), "lines": lines}
 
 
 def drift_rows(found: Optional[List[dict]]) -> List[dict]:
@@ -885,7 +947,8 @@ def _document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: 
     rows = job_rows(folder, now, sched, lambda lock, at: lock_held(lock, at, holder))
     check = check_card(root, now, explain)
     refused = refused_today(folder, now) if (agent is not None if ledger is None else ledger) else 0
+    warn = warning(rows, yours(root, check_facts(root, now)), refused)
     return {"api": API, "readable": True, "now": now.isoformat(timespec="seconds"),
-            "warning": warning(rows, yours(root, check_facts(root, now)), refused), "jobs": dict(jobs_card(rows), **jobs_note(root, sched)),
+            "warning": warn, "look": look(root, folder, now, agents, check, "check-errors" in warn["why"], model), "jobs": dict(jobs_card(rows), **jobs_note(root, sched)),
             "calls": calls_card(agent, folder, now, sched) if agent is not None else None, "check": check,
             "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "drift": drift_rows(drifted), "left": list(LEFT)}

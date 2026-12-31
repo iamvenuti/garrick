@@ -156,6 +156,20 @@ def save_tidy(ws: Path, value: str) -> str:
     return value
 
 
+def save_rows(ws: Path, new: dict, drop=()) -> None:
+    """Keep the keys of `new` and take the keys of `drop` away (#1072): a choice put back on Garrick's default is not stored, so that a
+    later default reaches it. The rest of the file stays as it is. A file that cannot be read is never written over."""
+    found = lib(ws)
+    if found is None:
+        raise NoAccessor("cannot find System/tools/garrick_lib.py, which keeps the settings")
+    found.migrate_shared_settings(ws)
+    saved = found.read_settings(ws)
+    saved.update(new)
+    for key in drop:
+        saved.pop(key, None)
+    found._write_settings(Path(ws), saved)
+
+
 def migrate(ws: Path) -> List[str]:
     """Copy anything a Garrick before 0.25.0 left in
     System/generated/status-settings.json into the committed settings file,

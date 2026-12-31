@@ -365,7 +365,7 @@ class View(Case):
         self.started_at(newest - 3600)
         step = self.service_step()
         self.assertTrue(step["done"])
-        self.assertEqual(step["note"], "The service runs the software from before the update. Choose Pause, then Resume.")
+        self.assertEqual(step["note"], "The service runs the software from before the update. Choose Turn off, then Turn on.")
         self.started_at(newest + 3600)                                                  # started after the files: no note
         self.assertNotIn("note", self.service_step())
 

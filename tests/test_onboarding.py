@@ -198,7 +198,8 @@ class JourneysTest(unittest.TestCase):
         self.assertIn(flat(APART), asked)
         for needle in ('Say "together" to put it in Work, where what one tells you can be used for the other.', "**Where that zone is open, or already holds",
                        'any answer that is not clearly "together", is the zone of its own', "met only through the job that the zone is for is not",
-                       "When you cannot tell, keep them apart"):
+                       "When you cannot tell, keep them apart",
+                       "where the zone holds another party, open it with who is there"):
             self.assertIn(needle, asked, needle)
         self.assertIn('scaffold.py zone --name "<Zone>" --holds "<Party>" --walled', steps()[6])
         self.assertIn("put a new party beside another outside party without saying so", flat(route()))

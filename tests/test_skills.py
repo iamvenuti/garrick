@@ -205,7 +205,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("Where it does not say, a project is one job", yes)
         self.assertIn("a row the user said nothing about stays empty", yes)
         self.assertIn("only those the proposal named", yes)
-        self.assertIn("the second with `--also`", yes)
+        self.assertIn("a party that gets a zone of its own beside the one it shares, is two rows: the second with `--also`", yes)
         self.assertNotIn("reads any words under", yes)
         self.assertIn("Never run it for a zone that is already here", yes)
         self.assertIn("Do not offer it here", yes)

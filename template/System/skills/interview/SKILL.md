@@ -225,8 +225,9 @@ changes of its own in any repository.
    each party with its zone, through `python3 System/tools/scaffold.py party`,
    and People and Aliases in the second file (in `System/context.md` until
    the update has moved them), only those the proposal named. One employer in
-   two zones is two rows: the second with `--also`, and each project takes the
-   tag of its own zone's row. Commit them alone in the workspace root's
+   two zones, and a party that gets a zone of its own beside the one it shares,
+   is two rows: the second with `--also`, and each project takes the tag of its
+   own zone's row. Commit them alone in the workspace root's
    repository:
    ```sh
    git add -- System/context.md System/names.md

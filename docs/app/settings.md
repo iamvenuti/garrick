@@ -8,7 +8,9 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 
 - **Each change is saved as you make it**, and saves its own row and nothing beside it. A number or a time you type is kept when you press Return, leave the field or close the window. A change that Garrick refuses goes back, and the reason stands beside it.
 - **What people change most stands in front.** The rest of each section, but for *Walls*, is one press away under *More choices*. Shut, that line names what in it is not Garrick's default, or what is not working.
-- **"This differs from Garrick's default."** stands under a row you changed, with *Put back the default*.
+- **"This differs from Garrick's default."** stands under a row whose saved value is another one, with *Put back the default*. Two kinds of row do not have it:
+  - **A row where the default lets Garrick do or spend more than your choice**: the *Ask box* or *Count which cards I open* when you switched it off, *Tidy small things by itself* and *A search also reads dormant pages* when off, and *Answers* and *How far it may go* when yours is lower. Change the row itself.
+  - **A row that Garrick compares with no default**: *Resume in*, *Show the menu*, *Open at login*, the shortcuts, your phone, *Walls*, *Remote access*, the colours and icons, and this computer's role.
 - **"?"** beside a row says more about it.
 
 | Section | In front | Under *More choices* |
@@ -18,7 +20,7 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 | *Notifications* | *Tell me when*, *Quiet hours*, your phone | *Morning summary* |
 | *Older pages* | Whether old pages leave everyday answers, what is ready to review, *Tidy small things by itself* | After how many months, what keeps a page, waking, the search, the morning line |
 | *Walls* | Each zone, walled or open; *Keep zones apart when reading* | It has none |
-| *Remote access* | One next step, the address, each connection | The kind of address, *Check the address again* |
+| *Remote access* | One next step, the address, each connection | Which way your assistant reaches this Mac, *Check the address again* |
 | *Look* | Each zone's colour and icon | The graph, its colours, *Reset view* |
 | *About* | The version, updates, this computer's role, the links | The count of cards, the report of the last update, the extras |
 
@@ -35,7 +37,7 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 
 ### Ask
 
-The rows of the [Ask box](ask.md#the-ask-box) come first, then those of a [Telegram chat](../extras/telegram.md), when one is connected. *Answers* is *Faster* or *Fuller*. *How far it may go* starts at *Read*. *Waiting for your yes* shows only when something waits.
+The rows of the [Ask box](ask.md#the-ask-box) come first, then those of a [Telegram chat](../extras/telegram.md), when one is connected. While the *Ask box* is on, Garrick keeps an assistant ready, which uses some of your allowance. *Answers* is *Faster*, *Balanced* or *Fuller*. *How far it may go* is *Read*, *Act* or *Full*, and [Channels](../extras/channels.md) says what each may do. With no Telegram chat connected, there is one line, with *Set up Telegram*. *Waiting for your yes* shows only when something waits.
 
 ### Older pages
 
@@ -48,9 +50,11 @@ Old pages leave everyday answers when you approve it. Nothing is deleted. [Fadin
 
 ### Walls
 
-Each zone stands with *Walled* or *Open*. *Change…* hands the switch to your assistant, which asks you before it makes it. *Keep zones apart when reading* is [the read guard](../read-guard.md).
+Each zone stands with *Walled* or *Open*. *Change…* hands the switch to your assistant, which asks you before it makes it. *Keep zones apart when reading* is [the read guard](../read-guard.md): off, on, or on trial in a workspace that chose *Watch* before.
 
 ### Remote access
+
+A card says "Reaches Acme and Work.", with the zones that are on, or "It reaches no zone yet." with *Choose its zones*. Each of the [four switches](../reference/remote-reach.md#what-else-can-i-let-it-do) on it has one short sentence, and the whole text under "?".
 
 [Set up remote access and sign in](../reference/remote-setup.md) has the steps, and [What a connection may reach](../reference/remote-reach.md) the zones.
 

@@ -10,10 +10,10 @@ It is optional and off until you turn it on: in Garrick.app, open Settings, then
 
 | In Settings, Walls | What happens |
 |---|---|
-| **Off** | Nothing runs. This is how Garrick ships |
-| **On** | A read across a wall is stopped |
+| **Off**: "When this is on, your assistant can't open notes or mail from another walled zone." | Nothing runs. This is how Garrick ships |
+| **On**: "Your assistant can't open notes or mail from another walled zone." | A read across a wall is stopped, with [the limits below](#what-it-does-not-cover) |
 | **On**, with *Ask me first, so I can allow one* | Your assistant asks you before each read across a wall. A yes counts for one session |
-| On trial: "Trying it out: nothing is stopped yet." | Only in a workspace that chose *Watch* before 0.116.0. Every read goes through. Press **Turn on** or **Turn off**; there is no way back to a trial from the page |
+| On trial: "Trying it out: nothing is stopped yet. When this is on, your assistant can't open notes or mail from another walled zone." | Only in a workspace that chose *Watch* before 0.116.0. Every read goes through. Press **Turn on** or **Turn off**; there is no way back to a trial from the page |
 
 A laptop copy says "This is set on the home server."
 

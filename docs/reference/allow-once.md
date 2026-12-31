@@ -17,7 +17,7 @@ For that one refusal, in that one file, while the file stays as it is. Edit the 
 
 ## How do I take it back?
 
-Press *Remove* in Settings, *Walls*, or run `python3 System/tools/check.py allow --remove <path> <id>`.
+In the app, open the *Context* tab, then *Kept by you*, and press *Remove*. Or run `python3 System/tools/check.py allow --remove <path> <id>`.
 
 ## Where is it kept?
 

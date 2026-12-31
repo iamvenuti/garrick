@@ -6,7 +6,7 @@ You do this at the Mac, in Garrick.app, in Settings, *Remote access*. It takes a
 
 1. **Install it.** When the row says *Not installed*, press *Ask my assistant to add it*. By hand: copy `extras/remote` of your Garrick download to `System/remote`, and delete `System/remote/tests`. That turns nothing on.
 2. **Choose the address**, under *More choices*: *Through a relay*, or *Through an address I already have*.
-3. **Press *Turn on*.** The first time, Garrick fetches the service's software; that takes a few minutes and needs the internet. Settings shows one next step at a time.
+3. **Press *Turn on*.** With an address of your own, Settings shows it beside the button: "Your assistant will use your address: https://..." The first time, Garrick fetches the service's software; that takes a few minutes and needs the internet. Settings shows one next step at a time.
 4. **Copy the address** with *Copy*. It ends in `/mcp`. In your assistant, add a connector with it, and sign in.
 5. **Pick the sign-in you started.** Settings lists the ones that wait, each with a number, and the sign-in page shows the same number. Then press *Show a code*.
 6. **Type the six digits** on the sign-in page within five minutes. Leave *Save notes and actions in them* off for an assistant that need not write.

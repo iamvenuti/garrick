@@ -184,7 +184,9 @@ something needs it.
    who is in the zone. Kept apart are two clients or partners of the user's
    own, and a job, a board seat or a business from any other. A supplier or a
    customer met only through the job that the zone is for is not: ask the
-   question above. When you cannot tell, keep them apart. Still one question,
+   question above, and where the zone holds another party, open it with who is
+   there: "Acme Corp isn't in your workspace yet, and Work already holds
+   Birch." When you cannot tell, keep them apart. Still one question,
    and its yes covers the zone too:
 
    > Acme Corp isn't in your workspace yet, and Work already holds Birch.

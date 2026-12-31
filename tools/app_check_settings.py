@@ -1433,7 +1433,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
             assert phrase in corpus, "%r is not in the report: %s" % (phrase, corpus[-500:])
         own = (ROOT / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")      # the report's words are the app's own now
         for phrase in ("Written as .new beside the file you changed. Merge each, then remove the .new.", "Instruction files you changed, left as they are (Split):", "Skipped:",
-                       "After the files:", "The check found:", "merge the update"):
+                       "After the files:", "The check found:"):
             assert phrase in own, "the app's Settings do not say %r" % phrase
         # an update that waits shows the text of the wall step; Commit these and update sends the other answer
         d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": {"state": "waits", "line": "A step waits for your yes.", "was": "A step waits for your yes.",

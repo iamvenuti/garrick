@@ -28,7 +28,7 @@ def attach(names):
 
 def untouched(fx):
     """The document of a person who changed nothing: every value the helper gives a default for stands on it."""
-    doc = S.seed(fx)
+    doc = S.seed(fx, graph={})
     for key, row in doc["values"]["of"].items():
         path = key.split(".")
         at = S.PLACES.get(key) or ((path[0], "settings") + tuple(path[1:]) if path[0] in ("memory", "notifications", "channels") else tuple(path))
@@ -124,7 +124,7 @@ def case_no_section_shows_a_path_a_command_a_port_or_a_key(d, fx, base):
 
 LINKS = (("launch-cmux", "launchers", "set-launch-note"), ("menu-dictation", "ask", "set-menu-dictation"), ("n-morning", "notify", "set-n-morning"), ("m-wake", "memory", "set-m-wake"),
          ("graph-place", "look", "set-graph-place"), ("graph-meeting", "look", "set-graph-color-meeting"), ("usage-on", "about", "set-usage-on"), ("nt-release", "about", "set-nt-release"),
-         ("m-related", "launchers", "set-m-related"), ("rg-on", "walls", "set-rg-on"))
+         ("m-related", "launchers", "set-m-related"), ("rg-on", "walls", "set-label-rg-on"))
 
 
 def case_a_link_to_a_row_opens_the_fold_it_stands_in(d, fx, base):

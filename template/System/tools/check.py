@@ -3353,12 +3353,14 @@ def todo_next_findings(ws: Workspace, zone: Path, text: str, r: str, owners) -> 
     marked = [i for i, l in enumerate(lines) if steps.is_open(l) and steps.tagged(l)]
     waits = [i for i in marked if steps.waiting(lines, i)]
     by_note: Dict[Path, int] = {}
-    lost = 0
+    lost = system = 0
     for i in marked:
         if i in waits:
             continue
         note = owners.of_line(lines[i])
-        if note is None:
+        if note is not None and zone not in note.parents:
+            system += 1
+        elif note is None:
             lost += 1
         else:
             by_note[note] = by_note.get(note, 0) + 1
@@ -3374,6 +3376,11 @@ def todo_next_findings(ws: Workspace, zone: Path, text: str, r: str, owners) -> 
                            "%d action%s waited on and marked #next; what somebody else does is never your next step, so take the mark off"
                            % (len(waits), " is" if len(waits) == 1 else "s are"),
                            "An action you wait on in %s is marked as your next step" % zone.name))
+    if system:
+        out.append(Finding(WARNING, "todo", r,
+                           "%d action%s marked #next for work kept in System/, whose next step stays in its own note; take the mark off"
+                           % (system, " is" if system == 1 else "s are"),
+                           "A next step in the %s list is for work kept in System" % zone.name))
     if lost:
         out.append(Finding(WARNING, "todo", r,
                            "%d action%s marked #next and Garrick cannot tell the thread; open the line with its thread's link, in full where two "

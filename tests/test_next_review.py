@@ -41,10 +41,12 @@ Jo Example. Independent advisor.
 
 LISTED = ("Ring the depot", "Send Dana the price sheet", "Read the draft. Then send it to Theo", "Call [[People/Dana|Dana]] about the volumes", "Jo: ring the depot",
           "you: ring the depot", "Jo Example: ring the depot", "To-do: Send the plan", "Budget: agree the ceiling with the board", "Ask Theo when he signs",
-          "when the sheet is ready, send it", "Claude's draft needs a read", "Book the Birch & Co room")
+          "when the sheet is ready, send it", "when Dana replies, send the sheet", "after Theo signs, book it", "If Dana agrees, send the contract",
+          "Once Theo signs, I file the order", "Wait for Dana, then pay the invoice by Friday", "Dana to confirm; then send the order",
+          "Garrick: update to the new release", "Agent: ring the broker", "Todo: pay the invoice", "TO-DO: call the bank today", "Claude's draft needs a read", "Book the Birch & Co room")
 NOT_LISTED = ("", "none", "None.", "not given", "Nothing", "<the single next thing>", "the assistant: draft the memo", "Assistant: draft the memo", "Claude: draft it",
-              "Codex to run the tests", "the assistant drafts the memo", "Dana: send the volumes", "Dana Whitlock: send the volumes", "Birch & Co: sign", "when Dana replies, send the sheet",
-              "after Theo signs, book it", "waiting for Dana", "Theo sends the numbers", "[[People/Dana|Dana]]: send the volumes")
+              "Codex to run the tests", "the assistant drafts the memo", "Dana: send the volumes", "Dana Whitlock: send the volumes", "Birch & Co: sign", "when Dana replies",
+              "after Theo signs", "waiting for Dana", "Theo sends the numbers", "[[People/Dana|Dana]]: send the volumes")
 
 
 class Review(Base):

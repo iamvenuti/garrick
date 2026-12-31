@@ -20,20 +20,34 @@ The row
 The record of keys
 - A tool finds a line by a hash of its text (`key()`), so a line whose tag comes or goes has a new one. `record()` writes the old and the
   new one to the zone's `.todo-seen.json`, under `moved`, for an open line and for a ticked one, and `follow()` leads from one to the other,
-  until the line is archived. A tag that leaves an open line starts the line's expiry period on that day.
+  until the line is archived or its words change: an act on the old words is never done to the new ones. A tag that leaves an open line
+  starts the line's expiry period on that day, and one that leaves a ticked line starts it when the line is open again.
 
-Pure text, but for `read_ledger()`, `write_ledger()` and `record()`. Standard library only, Python 3.9.
+Writing
+- `put_all()` writes the list, the note and the ledger together: each is checked against what was read, and a failure puts all back.
+- `zone_lock()` is the lock that the page's executor takes, for a tool that a session runs beside it.
+
+Pure text, but for those two, `read_ledger()`, `write_ledger()` and `record()`. Standard library only, Python 3.9.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
 import os
 import re
+import shutil
+import sys
+import time
 import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
+
+try:
+    import fcntl
+except ImportError:                                  # no such lock on this system: the check of what was read is what is left
+    fcntl = None
 
 # The one form that counts. garrick_lib.py, todo.py and extras/status/todo_lines.py hold the same expression, and tests/test_next_step.py
 # holds the copies equal.
@@ -47,9 +61,9 @@ SOURCE = re.compile(r"\s*·\s*\[[^\]]*\]\([^)\s]*\)")
 MDLINK = re.compile(r"!?\[([^\]]*)\]\([^)\s]*\)")
 TAGS = re.compile(r"(?<!\S)#(?!\d+(?![\w/-]))[^\s#]+")
 WAITS = re.compile(r"(?<!\S)#waiting")
-TODO_ROW = re.compile(r"^\s*to-?do:\s*", re.I)
+TODO_ROW = re.compile(r"^To-do: \s*")                 # as the tools write it; `Todo:` and `TO-DO:` are the user's own words
 START = re.compile(r"(?:^|(?<=\s))Start:\s*")
-NOTHING = frozenset({"", "none", "nothing", "not given", "n/a", "no", "-", "–", "—"})
+NOTHING = frozenset({"", "none", "nothing", "not given", "not yet", "n/a", "no", "-", "–", "—"})
 PLACEHOLDER = re.compile(r"^<[^>]*>$")
 LEDGER = ".todo-seen.json"
 MOVED = "moved"
@@ -210,10 +224,14 @@ def read_ledger(zone: Path) -> dict:
     return found if isinstance(found, dict) else {}
 
 
+def _ledger_bytes(seen: dict) -> bytes:
+    return (json.dumps(dict(sorted(seen.items())), indent=0) + "\n").encode("utf-8")
+
+
 def write_ledger(zone: Path, seen: dict) -> None:
     path = Path(zone) / LEDGER
     tmp = path.with_name(LEDGER + ".new")
-    tmp.write_text(json.dumps(dict(sorted(seen.items())), indent=0) + "\n", encoding="utf-8")
+    tmp.write_bytes(_ledger_bytes(seen))
     os.replace(tmp, path)
 
 
@@ -239,9 +257,16 @@ def kept_moves(moved: Dict[str, str], lines: Iterable[str]) -> Dict[str, str]:
     return {a: b for a, b in moved.items() if follow(moved, b, have.__contains__)}
 
 
+def dead_ways(moved: Dict[str, str], k: str) -> Dict[str, str]:
+    """The entries without those that lead to `k`, whose words are no longer what they were."""
+    gone = {a for a in moved if follow(moved, a, lambda x: x == k)}
+    return {a: b for a, b in moved.items() if a not in gone}
+
+
 def moved_on(seen: dict, changed: Iterable[Tuple[str, str]], today: dt.date) -> dict:
-    """The ledger after these lines were changed, (before, after) each: the old key leads to the new one. An open line that lost its tag
-    was first seen today; any other keeps its day."""
+    """The ledger after these lines were changed, (before, after) each: the old key leads to the new one while the words are the same. An
+    open line that lost its tag was first seen today; a ticked one that lost it has no day, so its period starts when it is open again;
+    any other keeps its day."""
     seen = dict(seen)
     moved = moved_in(seen)
     for before, after in changed:
@@ -249,25 +274,38 @@ def moved_on(seen: dict, changed: Iterable[Tuple[str, str]], today: dt.date) -> 
         if a == b:
             continue
         moved.pop(b, None)
-        moved[a] = b
+        if same(words(before), words(after)):
+            moved[a] = b
+        else:
+            moved = dead_ways(moved, a)
+        if not is_open(after) and tagged(before) and not tagged(after):
+            seen.pop(a, None)
+            seen.pop(b, None)
         if is_open(after):
             first = seen.pop(a, None)
             if tagged(before) and not tagged(after):
                 seen[b] = today.isoformat()
             elif first is not None:
                 seen[b] = first
+    seen.pop(MOVED, None)
     if moved:
         seen[MOVED] = moved
     return seen
 
 
-def carried(seen: dict, a: str, b: str) -> dict:
-    """The ledger after a line's key went from `a` to `b` by a change that is not the tag's: its day goes along, and so does the way to
-    it from a key it had before."""
+def carried(seen: dict, before: str, after: str) -> dict:
+    """The ledger after a line was changed in a way that is not the tag's: its day goes along, and so does the way to it from a key it had
+    before, but only while its words are the same (a tick of the old words is not a tick of the new ones)."""
     seen, moved = dict(seen), moved_in(seen)
+    a, b = key(before), key(after)
     if a != b and a in seen:
         seen[b] = seen.pop(a)
-    if a != b and a in moved.values():
+    if a != b and a in moved.values() and not same(words(before), words(after)):
+        seen.pop(MOVED, None)
+        moved = dead_ways(moved, a)
+        if moved:
+            seen[MOVED] = moved
+    elif a != b and a in moved.values():
         moved.pop(b, None)
         moved[a] = b
         seen[MOVED] = moved
@@ -277,6 +315,100 @@ def carried(seen: dict, a: str, b: str) -> dict:
 def record(zone: Path, changed: List[Tuple[str, str]], today: Optional[dt.date] = None) -> None:
     if changed:
         write_ledger(zone, moved_on(read_ledger(zone), changed, today or dt.date.today()))
+
+
+def ledger_file(zone: Path, changed: List[Tuple[str, str]], today: Optional[dt.date] = None) -> List[tuple]:
+    """What `record()` would write, as a row for `put_all()`: [(the ledger, its bytes or None, the new bytes)], or [] for no change."""
+    if not changed:
+        return []
+    path = Path(zone) / LEDGER
+    return [(path, path.read_bytes() if path.is_file() else None,
+             _ledger_bytes(moved_on(read_ledger(zone), changed, today or dt.date.today())))]
+
+
+# ---- writing
+
+class Edited(OSError):
+    """A file no longer holds what was read: somebody saved it meanwhile, and nothing is written over that."""
+
+
+def _swap(path: Path, data: bytes) -> None:
+    real = Path(os.path.realpath(str(path)))
+    tmp = real.with_name(".%s.%d.new" % (real.name.lstrip("."), os.getpid()))
+    try:
+        tmp.write_bytes(data)
+        if real.exists():
+            shutil.copymode(str(real), str(tmp))
+        os.replace(str(tmp), str(real))
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+
+
+def put_all(files: Iterable[Tuple[Path, Optional[bytes], bytes]]) -> None:
+    """Write several files, or none: (the file, the bytes that were read from it or None for no file, the new bytes) each, through a file
+    beside it, so that none is ever half written. One that holds something else by now raises Edited. On any failure those already written
+    get back what they held, and the failure is raised."""
+    files, done = [f for f in files if f[1] != f[2]], []
+
+    def now(path):
+        return path.read_bytes() if path.is_file() else None
+    try:
+        if any(now(path) != had for path, had, _ in files):
+            raise Edited("a file was saved meanwhile")
+        for path, had, data in files:
+            if now(path) != had:
+                raise Edited("a file was saved meanwhile")
+            _swap(path, data)
+            done.append((path, had, data))
+    except BaseException:
+        for path, had, data in done:
+            with contextlib.suppress(OSError):
+                if now(path) == data:
+                    path.unlink() if had is None else _swap(path, had)
+        raise
+
+
+class Busy(Exception):
+    """Another action in the zone is still running."""
+
+
+@contextlib.contextmanager
+def zone_lock(zone: Path, wait: float = 45):
+    """The lock of extras/status/page_action.py's zone_lock(): one change to a zone at a time, from the reading to the writing."""
+    if fcntl is None:
+        yield
+        return
+    given = os.environ.get("GARRICK_JOBS_DIR")
+    folder = Path(given).expanduser() if given else \
+        Path.home() / ("Library/Logs/garrick-jobs" if sys.platform == "darwin" else ".local/state/garrick-jobs")
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(folder / ("page-action-%s.lock" % Path(zone).name)), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        until = time.time() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() >= until:
+                    raise Busy("another action in %s is still running" % Path(zone).name)
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(fd)
+
+
+def settle_said(lines: List[str], owners, note: Path, said: str, text: str) -> Tuple[str, List[Tuple[str, str]]]:
+    """A next step that came as words, from an answer or a filed note, and is in the row of `text` already: (the note, the lines changed).
+    Where the words are exactly those of one open line of the thread that nobody else is to act on, that line is marked and the row says
+    it. Otherwise the step is a plain one, and the thread's mark goes. No line is ever added for it."""
+    hit = [i for i, l in enumerate(lines) if is_open(l) and owners.of_line(l) == note and same(words(l), said) and not waiting(lines, i)]
+    if len(hit) == 1 and words(lines[hit[0]]):
+        now = with_row(text, row_for(words(lines[hit[0]])))
+        if now is not None:
+            return now, choose(lines, owners, note, hit[0])
+    return text, take_off(lines, owners, note)
 
 
 # ---- the row, in a note

@@ -348,7 +348,7 @@ PLAN = (
      "New project Kestle chair launch (quillfield), first thread Launch campaign"),
     ("dealer_start", "11:00", project("Dealer price list {next_year}", "New prices", "Draft {next_year} list"),
      "New project Dealer price list {next_year} (quillfield), first thread New prices"),
-    ("spring", "15:00", wrap("Spring trade show", done=["Book the stand"]),
+    ("spring", "15:00", wrap("Spring trade show", done=["Book the stand"], todo=["Brief Ines"]),
      "Spring trade show, Stand: stand booked; nothing more until the exhibitor pack"),
     ("onepager", "16:00", ticked("Dealer one-pager"),
      "Kestle chair launch, Launch campaign: dealer one-pager to Leo"),

@@ -343,14 +343,14 @@ def todo_ticks_after(text: str, job: dict, today: datetime.date) -> str:
 def settle(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) -> None:
     """The next step this wrap leaves, found and checked before anything is written (#1082): `job["next"]` becomes the words of the one
     line it names, among the thread's open lines after this wrap's ticks and the lines it adds, and the row says that line. A row that
-    says something else is refused, because the note and the list would then disagree. With no `next` the row is a plain step; one that an
-    older chat copied from the note, `To-do: <words of an open line>`, still means that line."""
+    says something else is refused, because the note and the list would then disagree. With no `next` the row is a plain step. One that an
+    older chat copied from the note, `To-do: <words>`, stays as it is and chooses nothing: the mark stays if it is on that very line, and
+    otherwise no next step is chosen, since the line was ticked, unmarked or passed over after the row was written."""
     todo_md = zone / "Todo.md"
     row = job["rows"][NEXT_ROW]
     if not todo_md.is_file():
         if job["next"]:
             raise failed("the %s zone has no Todo.md, so next names no line" % job["zone"])
-        job["rows"][NEXT_ROW] = ns.TODO_ROW.sub("", row, count=1) or "none"
         return
     lines = todo_ticks_after(todo_md.read_text(encoding="utf-8"), job, today).split("\n")
     owners = work.Owners(root, zone)
@@ -364,24 +364,28 @@ def settle(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) 
             mine.append(l)
 
     def named(words: str, among: List[str]) -> List[str]:
+        """The lines `words` name: the one that says exactly that, else each that starts with it."""
         words = ns.words(words if words.startswith("- [") else "- [ ] " + words)
-        return [ns.words(l) for l in among if ns.same(ns.words(l), words)][:1] or \
-            [ns.words(l) for l in among if words and words.casefold() in ns.words(l).casefold()]
+        flat = lambda t: re.sub(r"\s+", " ", t).strip().rstrip(" .!;,").casefold()      # noqa: E731
+        starts = re.compile(re.escape(flat(words)) + r"(?!\w)")
+        return [ns.words(l) for l in among if ns.same(ns.words(l), words)] or \
+            [ns.words(l) for l in among if flat(words) and starts.match(flat(ns.words(l)))]
     if not job["next"]:
         if ns.is_todo_row(row):
-            said = ns.TODO_ROW.sub("", row, count=1)
-            line = next((ns.words(l) for l in mine if ns.start_after(row, ns.words(l)) is not None), "")
-            if not line:
-                job["rows"][NEXT_ROW] = said or "none"                       # no line says it, so it is a plain step, and no words are lost
-                return
-            job["next"] = line
-        else:
+            line = next((ns.words(l) for l in mine if ns.tagged(l) and ns.start_after(row, ns.words(l)) is not None), "")
+            if line and len(ns.marked_lines(lines, owners, note)) == 1:
+                job["next"] = line
+        if not job["next"]:
             return
     want = job["next"]
     if any(gl.same_action("- [ ] " + ns.words(t)) == gl.same_action("- [ ] " + ns.words(want)) for t in job["tick"]):
         raise failed("next names a line this wrap ticks: %s. Name the line that comes after it, or leave next out" % want[:80])
     hit = named(want, mine)
     if not hit:
+        inside = [ns.words(l) for l in mine if ns.words("- [ ] " + want).casefold() in ns.words(l).casefold()]
+        if inside:
+            raise failed("next is only a part of an open line, which may say another thing: %s. Give the line's words from its start, or add "
+                         "a line of its own under todo" % inside[0][:80])
         if named(want, held):
             raise failed("next names a line you are waiting on: %s. What somebody else is to do is never your next step: name a line of yours, or "
                          "leave next out and write the step in the Next action row" % want[:80])
@@ -402,7 +406,8 @@ def settle(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) 
 def mark(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) -> List[str]:
     """The mark on the line `settle()` found, and off every other line of the thread, in Todo.md as this wrap has just written it."""
     path = zone / "Todo.md"
-    lines = path.read_text(encoding="utf-8").split("\n")
+    before = path.read_bytes()
+    lines = before.decode("utf-8").split("\n")
     owners = work.Owners(root, zone)
     if job["next"]:
         hit = [i for i, l in enumerate(lines) if ns.is_open(l) and owners.of_line(l) == note and not ns.waiting(lines, i)
@@ -413,12 +418,13 @@ def mark(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) ->
         changed = ns.choose(lines, owners, note, hit[0])
     else:
         changed = ns.take_off(lines, owners, note)
+    none = [] if job["next"] or not ns.is_todo_row(job["rows"][NEXT_ROW]) else \
+        ["The Next action row names a to-do that is not marked as next, so no next step is chosen."]
     if not changed:
-        return []
-    path.write_text("\n".join(lines), encoding="utf-8")
-    ns.record(zone, changed, today)
+        return none
+    ns.put_all([(path, before, "\n".join(lines).encode("utf-8"))] + ns.ledger_file(zone, changed, today))
     lost = [ns.words(b) for b, a in changed if ns.is_open(a) and ns.tagged(b) and not ns.tagged(a)]
-    return ["No longer marked as next, and still on the list: %s." % "; ".join(w[:80] for w in lost)] if lost else []
+    return ["No longer marked as next, and still on the list: %s." % "; ".join(w[:80] for w in lost)] + none if lost else none
 
 
 def full_links(root: Path, zone: Path, job: dict, note: Path) -> None:

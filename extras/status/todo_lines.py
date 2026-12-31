@@ -308,10 +308,12 @@ def _reopened(line):
     return re.sub(r" ✅️? *\d{4}-\d{2}-\d{2}", "", "- [ ] " + line[6:]).rstrip()
 
 
-def _rekey(zone_dir, old, new, day=None):
+def _rekey(zone_dir, old, new, day=None, same=True):
     """Carry a line's first-seen date to its new text, so an edit made from
     the page does not restart its 14 days in the Inbox. `day` starts them on
-    that day instead: the line lost its `#next`, which kept it from expiring."""
+    that day instead: the line lost its `#next`, which kept it from expiring.
+    With other words (`same` false) no older key leads to the line any more:
+    a tick of the old words is never a tick of the new ones."""
     ledger = os.path.join(zone_dir, LEDGER)
     try:
         with open(ledger) as f:
@@ -323,7 +325,16 @@ def _rekey(zone_dir, old, new, day=None):
         first = seen.pop(old, None)
         if day or first:
             seen[new] = day or first
-        if day or old in led.values():                  # the way from a key it had before the mark came or went goes on to the new one
+        if not same:
+            gone, more = {old}, True
+            while more:
+                more = {a for a, b in led.items() if b in gone} - gone
+                gone |= more
+            seen.pop(MOVED, None)
+            led = {a: b for a, b in led.items() if a not in gone}
+            if led:
+                seen[MOVED] = led
+        elif day or old in led.values():                # the way from a key it had before the mark came or went goes on to the new one
             seen[MOVED] = dict({a: b for a, b in led.items() if a != new}, **{old: new})
         with open(ledger + ".new", "w") as f:
             json.dump(dict(sorted(seen.items())), f, indent=0)
@@ -419,7 +430,8 @@ def reword(zone_dir, rel, k, text):
         raise ValueError("that line is already in the list")
     lines[i] = new
     _save(path, lines)
-    _rekey(zone_dir, k, key(new), dt.date.today().isoformat() if was_next and not NEXT.search(new) else None)
+    _rekey(zone_dir, k, key(new), dt.date.today().isoformat() if was_next and not NEXT.search(new) else None,
+           same=_same(old) == mine)
     return _shown(old), _shown(new), key(new)
 
 

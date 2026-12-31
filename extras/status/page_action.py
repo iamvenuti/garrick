@@ -1102,27 +1102,33 @@ def is_finished(note: Path) -> bool:
     return str(front(note).get("status") or "").strip().strip("\"'").lower() == "done"
 
 
-def take_marks(ws: Path, zone: Path, note: Path) -> list:
-    """Take the mark off every line of a piece of work, since its next step is now a plain one (#1082). Written, and not committed:
-    returns [(Todo.md, the bytes it held)] for the caller's one commit, and [] where nothing was marked."""
+def put_all(steps, files: list) -> None:
+    """next_step.put_all(), said as a refusal: the files are written together, or none is."""
+    try:
+        steps.put_all(files)
+    except steps.Edited:
+        raise Refused("a note was edited meanwhile, so nothing changed; try again")
+    except OSError as e:
+        raise Refused("a file could not be written, so nothing changed: %s" % type(e).__name__)
+
+
+def said_next(ws: Path, zone: Path, note: Path, said: str, text: str) -> tuple:
+    """The next step of a piece of work became `said`, which the row of `text` says already (#1082): (the note, what the list and the ledger
+    become as rows for put_all()). A line that says exactly that is marked, and any other loses the mark: next_step.settle_said()."""
     todo_md = zone / "Todo.md"
     if not todo_md.is_file():
-        return []
+        return text, []
     steps, before = steps_lib(zone), todo_md.read_bytes()
     lines = before.decode("utf-8").split("\n")
-    changed = steps.take_off(lines, work_reader(zone).Owners(ws, zone), note)
-    if not changed:
-        return []
-    todo_md.write_text("\n".join(lines), encoding="utf-8")
-    steps.record(zone, changed)
-    return [(todo_md, before)]
+    text, changed = steps.settle_said(lines, work_reader(zone).Owners(ws, zone), note, said, text)
+    return text, ([(todo_md, before, "\n".join(lines).encode("utf-8"))] + steps.ledger_file(zone, changed)) if changed else []
 
 
 def settle_reopened(ws: Path, zone: Path, note: Path, keys: list):
     """A ticked line that is open again, and was its thread's next step: it stays that only where no other line took the mark meanwhile
     and the thread is not finished. Returns the ledger as it was, where this changed it, for a commit that is refused."""
-    steps = steps_lib(zone)
-    lines = note.read_text(encoding="utf-8").split("\n")
+    steps, was = steps_lib(zone), note.read_bytes()
+    lines = was.decode("utf-8").split("\n")
     if not any(steps.tagged(l) for l in lines):
         return None
     owners, changed = work_reader(zone).Owners(ws, zone), []
@@ -1135,8 +1141,7 @@ def settle_reopened(ws: Path, zone: Path, note: Path, keys: list):
     if not changed:
         return None
     held = ledger_bytes(zone, steps)
-    note.write_text("\n".join(lines), encoding="utf-8")
-    steps.record(zone, changed)
+    put_all(steps, [(note, was, "\n".join(lines).encode("utf-8"))] + steps.ledger_file(zone, changed))
     return held
 
 
@@ -1188,17 +1193,8 @@ def todo_next(ws: Path, req: dict) -> str:
             if not files:
                 return "Already next: " + said_text(said)
         held = ledger_bytes(zone, steps)
-        try:
-            if changed:
-                todo_md.write_text("\n".join(lines), encoding="utf-8")
-                steps.record(zone, changed)
-            if on and now != text:
-                note.write_text(now, encoding="utf-8")
-        except OSError as e:
-            for path, data in files:
-                path.write_bytes(data)
-            put_ledger(zone, held)
-            raise Refused("a file could not be written, so nothing changed: %s" % type(e).__name__)
+        new = {todo_md: "\n".join(lines).encode("utf-8"), **({note: now.encode("utf-8")} if on else {})}
+        put_all(steps, [(path, had, new[path]) for path, had in files] + steps.ledger_file(zone, changed))
         try:
             commit_all(zone, files, ("%s: %s, %s" % (name or zone.name, "next" if on else "not next any more", said))[:200], wall=wall_refusal(ws))
         except Refused:
@@ -1253,7 +1249,7 @@ def todo_change(ws: Path, req: dict, today: dt.date) -> str:
             raise Refused("a run with nobody there changes only a line in the Inbox, so nothing was written")
         if not retire:
             try:
-                old, new, new_key = tl.reword(str(zone), rel, keys[0], text)
+                old, new, new_key = tl.reword(str(zone), rel, found, text)
             except ValueError as e:
                 raise Refused(str(e))
             except tl.NotFound:
@@ -1270,7 +1266,7 @@ def todo_change(ws: Path, req: dict, today: dt.date) -> str:
         archive = zone / "archive" / name
         archived = archive.read_bytes() if archive.is_file() else None
         try:
-            moved, said = tl.take(str(zone), rel, keys[0])
+            moved, said = tl.take(str(zone), rel, found)
         except tl.NotFound:
             note.write_bytes(before)
             raise Refused("that line has changed since the page was built")
@@ -3905,6 +3901,19 @@ def manage(ws: Path, req: dict) -> str:
         return manage_args(ws, zone, req, check=False)
 
 
+def list_held(zone: Path) -> tuple:
+    """(Todo.md, its bytes or None, whether it holds changes not committed), before scaffold.py makes work: where a name is taken a second
+    time it writes the list's short links to the first in full, and that goes in the same commit (#1082)."""
+    todo = zone / "Todo.md"
+    return todo, todo.read_bytes() if todo.is_file() else None, todo.is_file() and uncommitted(zone, todo)
+
+
+def list_written(listed: tuple) -> dict:
+    """{Todo.md: its bytes before} when scaffold.py wrote it and the commit may take it: never another session's edit (#183)."""
+    todo, was, held = listed
+    return {todo: was} if was is not None and not held and todo.read_bytes() != was else {}
+
+
 def manage_args(ws: Path, zone: Path, req: dict, check: bool) -> str:
     verb, z = req["verb"], zone.name
     flag = ["--check"] if check else []
@@ -3944,11 +3953,13 @@ def manage_args(ws: Path, zone: Path, req: dict, check: bool) -> str:
         elif not check:
             asks_how(ws, args)
         try:
+            listed = None if check else list_held(zone)
             said = scaffold(ws, *args, *flag)
             if not check:
-                commit_new(zone, [name], "New project %s%s%s" % (name, " (%s)" % party if party else "",
+                todo = list_written(listed)
+                commit_new(zone, [name] + [p.name for p in todo], "New project %s%s%s" % (name, " (%s)" % party if party else "",
                                                                   ", first thread %s" % thread if thread else ""),
-                           made, {}, wall=wall_refusal(ws))
+                           made, todo, wall=wall_refusal(ws))
                 return first_line(said)
         except Refused as e:
             if verb == "new-project-party" and not check:
@@ -3970,14 +3981,17 @@ def manage_args(ws: Path, zone: Path, req: dict, check: bool) -> str:
                 *(["--spoken", field(req, "spoken")] if req.get("spoken") is not None else [])]
         if not check:
             asks_how(ws, args)
+        listed = None if check else list_held(zone)
         said = scaffold(ws, *args, *flag, *([] if check else ["--touched"]))
         if check:
             return said
+        todo = list_written(listed)
+        before.update(todo)
         said, touched = touched_paths(said)
         if touched is None:                     # a scaffold.py that does not say: what it always writes
             touched = [(threads / name).relative_to(zone).as_posix(), hub.relative_to(zone).as_posix()]
         hub_rel = hub.relative_to(zone).as_posix()
-        paths = [t for t in touched if not (held and t == hub_rel)]
+        paths = [t for t in touched if not (held and t == hub_rel) and t != "Todo.md"] + [p.name for p in todo]
         commit_new(zone, paths, "%s: new thread %s" % (project, name), made, before, wall=wall_refusal(ws))
         said = first_line(said)
         if held and hub_rel in touched:
@@ -4696,14 +4710,15 @@ def answer_question(ws: Path, req: dict, today: dt.date) -> str:
         if chosen is None:
             raise Refused("that question has no answer called %r" % label)
         q_before, n_before = q.read_bytes(), note.read_bytes()
-        held = ledger_bytes(zone, steps_lib(zone))
+        steps = steps_lib(zone)
+        held = ledger_bytes(zone, steps)
         written = answered_note(n_before.decode("utf-8"), chosen[1], chosen[0], today, name)
-        note.write_text(written, encoding="utf-8")
-        q.write_text(set_front(text, {"status": "answered", "answer": quoted(chosen[0]), "answered": today.isoformat()},
-                               drop=("later",)), encoding="utf-8")
-        try:                                                   # the answer is the next step now, and it is on no list
-            commit_all(zone, [(note, n_before), (q, q_before)] + take_marks(ws, zone, note), ("%s: answered %s" % (name, chosen[0]))[:200],
-                       wall=wall_refusal(ws))
+        written, listed = said_next(ws, zone, note, chosen[1], written)              # the answer is the next step now
+        q_now = set_front(q_before.decode("utf-8"), {"status": "answered", "answer": quoted(chosen[0]), "answered": today.isoformat()}, drop=("later",))
+        put_all(steps, listed + [(note, n_before, written.encode("utf-8")), (q, q_before, q_now.encode("utf-8"))])
+        try:
+            commit_all(zone, [(note, n_before), (q, q_before)] + [(p, had) for p, had, _ in listed if p != held[0]],
+                       ("%s: answered %s" % (name, chosen[0]))[:200], wall=wall_refusal(ws))
         except Refused:
             put_ledger(zone, held)
             raise
@@ -6160,15 +6175,16 @@ def answer_suggestion(ws: Path, req: dict) -> str:
                 raise Refused(Y.OWNER_ASK)
             party = owner_party(ws, zone, Y.owner_name(owner))
         scaffold(ws, "project", "--zone", zone.name, "--name", name, "--party", party, "--thread", name, "--check")
-        made = [] if (zone / name).exists() else [zone / name]
+        made, listed = [] if (zone / name).exists() else [zone / name], list_held(zone)
         scaffold(ws, "project", "--zone", zone.name, "--name", name, "--party", party, "--thread", name)
+        todo = list_written(listed)
         hub = zone / name / (name + ".md")
         hub.write_text(set_front(hub.read_text(encoding="utf-8"), {"folder": quoted(Y.folder_value(path)),
                                                                      Y.DISCOVERED: p["id"]}), encoding="utf-8")
         # Edit denied in the folder from the start, in the project's own Claude settings, where every session on
         # the work starts: committed with the project, it moves with it, put away and brought back.
         read_only_rule(zone / name, Path(path))
-        commit_new(zone, [name], ("New work %s, from %s" % (name, os.path.basename(real)))[:200], made, {},
+        commit_new(zone, [name] + [p.name for p in todo], ("New work %s, from %s" % (name, os.path.basename(real)))[:200], made, todo,
                    wall=wall_refusal(ws))
     tool_json(ws, "discover.py", "answer", p["id"], *(("rename", name) if said_answer == "rename" else ("yes",)))
     return "Garrick will keep track of %s. %s is as it was" % (name, os.path.basename(real))

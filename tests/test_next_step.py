@@ -82,7 +82,7 @@ class TestTheRow(unittest.TestCase):
 
     def test_a_plain_row_is_the_step_and_an_empty_one_is_none(self):
         self.assertEqual(("plain", "Ring the depot", ""), self.kind("Ring the depot"))
-        for row in (None, "", "none", "None.", "Nothing", "not given", "<the small first step>", "—"):
+        for row in (None, "", "none", "None.", "Nothing", "not given", "Not yet", "<the small first step>", "—"):
             self.assertEqual(("none", "No next step chosen", ""), self.kind(row), row)
 
     def test_two_marked_lines_are_no_step(self):
@@ -176,15 +176,16 @@ class TestStates(Base):
         self.assertNotIn("#next", kept)
         self.assertEqual({}, ns.moved_in(ns.read_ledger(self.zone)))
 
-    def test_a_date_and_new_words_keep_the_mark_and_the_way_from_the_first_key(self):
+    def test_a_date_keeps_the_mark_and_the_way_from_the_first_key_and_new_words_keep_the_mark_alone(self):
         self.off()
         lines = self.text().split("\n")
         ns.record(self.zone, ns.choose(lines, self.owners(), self.fence, lines.index(self.A)), TODAY)
         own.write(self.zone / "Todo.md", "\n".join(lines))
         _, _, k = tl.set_date(str(self.zone), "Todo.md", ns.key(ns.tag_on(self.A)), dt.date(2026, 12, 1))
-        _, new, k = tl.reword(str(self.zone), "Todo.md", k, "Send the new plan")
-        self.assertIn("- [ ] [[Fence]]: Send the new plan #next 📅 2026-12-01", self.lines())
         self.assertEqual(k, ns.key(self.follow(self.A)))
+        tl.reword(str(self.zone), "Todo.md", k, "Send the new plan")
+        self.assertIn("- [ ] [[Fence]]: Send the new plan #next 📅 2026-12-01", self.lines())
+        self.assertIsNone(self.follow(self.A), "a tick of the old words is never a tick of the new ones")
 
     def test_new_words_cannot_bring_the_mark_and_a_waiting_line_loses_it(self):
         with self.assertRaises(ValueError):

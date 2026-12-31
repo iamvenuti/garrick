@@ -1413,12 +1413,6 @@ def _todo_module():
     return mod
 
 
-def _plain(line: str) -> str:
-    body = re.sub(r"\s*·\s*\[[^\]]*\]\([^)\s]*\)", "", line[6:] if line.startswith("- [") else line)
-    body = re.sub(r"\s*(?:📅|⏳|🛫)️?\s*\d{4}-\d{2}-\d{2}", "", body)
-    return re.sub(r"\s+", " ", body).strip().rstrip(".!").casefold()
-
-
 def add_todo(zone: Path, label: str, text: str, source: Tuple[str, str]) -> bool:
     """One open line at the top of the Todo list's Inbox, in the list's own shape, with the note as its source:
     `- [ ] [[Thread]]: text · [title](path)`. False when the list already holds the action."""
@@ -1427,8 +1421,8 @@ def add_todo(zone: Path, label: str, text: str, source: Tuple[str, str]) -> bool
     text = tl.steps_tool().untagged(text)             # what a note asks for is a line; only the user marks one as next
     line = "- [ ] [[%s]]: %s · [%s](%s)" % (label, text, source[0].replace("]", ")").replace("[", "("),
                                           source[1].replace(" ", "%20"))
-    mine = _plain(line)
-    if any(l.startswith("- [ ] ") and _plain(l) == mine for l in lines):
+    names = tl.thread_index(zone)                     # one shared comparison: a mark, a date or another form of the link is no difference
+    if any(l.startswith("- [ ] ") and tl.same_line(l, line, names) for l in lines):
         return False
     span = tl.sections(lines).get("Inbox")
     if span is None:

@@ -173,7 +173,7 @@ focus, as under *No name given*). Then:
    "open the pricing sheet and fill in the tier-two volume" passes. Anything
    more goes to `Todo.md` (step 8). **When it is the user's to remember**, by
    the test in the `todo` skill's *One line, one commitment*, send `next`: the
-   words of an open line of this thread, or of one `todo.add` adds. The tool
+   words of an open line of this thread, from its start, or of one `todo.add` adds. The tool
    marks that line and writes the row. Otherwise leave `next` out and write
    the step in plain words: no line of the thread is then marked, and each
    stays on the list. **Keep in mind** holds what no file can

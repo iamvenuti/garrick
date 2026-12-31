@@ -771,7 +771,7 @@ class Conversation:
         step_of, _ = sc.next_steps(self.ws, zone)
         row = sc.resume_rows(self.ws / note).get("Next action", "")
         step = step_of(self.ws / note, row) if step_of else {"kind": "plain"}
-        if step["kind"] in ("todo", "start") or (step["kind"] == "none" and re.match(r"(?i)\s*to-do:", row)):
+        if step["kind"] in ("todo", "start") or (step["kind"] == "none" and re.match(r"\s*To-do: ", row)):
             # the row is what the note says; the list says which line is next now, and wins (#1082)
             block += "\n\nNext step, from the to-do list: %s%s" % (step["said"], ". Start: " + step["start"] if step["start"] else "")
         return "%s\n\n%s" % (self.line(rid, d), self.part(inert(block), a))

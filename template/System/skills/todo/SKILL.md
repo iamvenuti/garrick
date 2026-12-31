@@ -56,7 +56,7 @@ nowhere else.
 | "sweep my actions", "sweep the todo list", "tidy my todo list", the morning summary | `reference/sweep.md` |
 | "tick X", "that's done", reopen, date or add one line | `reference/lines.md` |
 | "what am I waiting on", "what do I owe people" | `reference/followup.md` |
-| "review my next steps", or the check says some are on no list | `reference/lines.md`, *Review* |
+| "review my next steps", or the check says some are on no list (*Review*) | `reference/lines.md` |
 | Distil, after a wrap or a filed meeting (*One line, one commitment*), "apply the todo proposals" | `reference/distil.md` |
 
 A step that names a section of another reference, such as *Tick, reopen, date or add one line*, means: read that reference for it.

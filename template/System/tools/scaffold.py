@@ -827,6 +827,23 @@ def shape_hub(hub, root, heading, with_thread):
     hub.write_text(text, encoding="utf-8")
 
 
+def links_in_full(root, zone_dir, coming):
+    """Before a note is made whose name a short link of the zone's list fits already: that link, written in full, so the line stays with the
+    thread it is for (#1082). The full link is right before the note is made and after. Returns what to say of it, a list."""
+    todo = zone_dir / "Todo.md"
+    if not todo.is_file():
+        return []
+    import next_step
+    try:
+        had = todo.read_bytes()
+        text, count = todo_owners(root, zone_dir).in_full(had.decode("utf-8"), coming)
+        next_step.put_all([(todo, had, text.encode("utf-8"))])
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Refusal(f"{zone_dir.name}'s Todo.md could not be written, so nothing was made: {type(exc).__name__}")
+    return [f"{count} line{'' if count == 1 else 's'} in Todo.md now name{'s' if count == 1 else ''} the other work of that name in full; "
+            "commit Todo.md too."] if count else []
+
+
 def cmd_project(root, args, today):
     zone_dir = find_zone(root, args.zone)
     name = args.name.strip()
@@ -856,6 +873,7 @@ def cmd_project(root, args, today):
         if thread and not heading:                  # as it has always said it
             return "\n".join([f"{name} will do as a project in {zone_dir.name}, and {thread} as its first thread."] + asked)
         return "\n".join([f"{name} will do as a project in {zone_dir.name}, as {kind}{first}."] + asked)
+    asked = asked + links_in_full(root, zone_dir, [target / f"{name}.md"] + ([target / "Threads" / thread / f"{thread}.md"] if thread else []))
     copy_filled(root / "System" / "templates" / "project", target, values)
     hub = target / f"{name}.md"
     if spoken and hub.is_file():
@@ -896,13 +914,15 @@ def cmd_thread(root, args, today):
         if (threads / name).exists():
             raise Refusal(f"{(threads / name).relative_to(root)} already exists.")
         return "\n".join([f"{name} will do as a thread in {project_dir.name}." + keeps] + asked)
+    check_name(name, children(project_dir / "Threads"), "thread", project_dir.name, spoken=spoken, parent=project_dir / "Threads")
+    full = links_in_full(root, zone_dir, [project_dir / "Threads" / name / f"{name}.md"])
     target = make_thread(root, project_dir, name, party, today, spoken, papers=own)
     link_thread_in_hub(hub, name, today)
-    said = [f"Created thread {name} in {project_dir.name}." + keeps] + asked
+    said = [f"Created thread {name} in {project_dir.name}." + keeps] + asked + full
     if getattr(args, "touched", False):
         # What it wrote, from the zone, for a caller that commits it by name and nothing else (#183).
         said.append("Touched: " + json.dumps([target.relative_to(zone_dir).as_posix(),
-                                              hub.relative_to(zone_dir).as_posix()], ensure_ascii=False))
+                                              hub.relative_to(zone_dir).as_posix()] + (["Todo.md"] if full else []), ensure_ascii=False))
     return "\n".join(said)
 
 
@@ -1347,7 +1367,10 @@ def cmd_rename(root, args, today):
     prefixes = [(rel_old, rel_new)]
     heads = ("", f"{zone_dir.name}/", f"Zones/{zone_dir.name}/")
     moved = zone_dir / rel_new
+    import next_step
     names = todo_owners(root, zone_dir)                          # whose each line of the list is, before the folder moves
+    shared = shared_lines(root, zone_dir, folder, note) if new.lower() != old.lower() else []
+    unsure = {l for l, _ in shared}
     taken = any(n != note and n.stem.casefold() == new.casefold() for n in names.places)
     head = f"[[{rel_new}/{new}|{new}]]" if taken else f"[[{new}]]"
     touched = set()
@@ -1358,6 +1381,9 @@ def cmd_rename(root, args, today):
         """One note as the rename leaves it: `path` is where the note is once the folder has moved. The write below
         and the plan (--plan) both ask this, so what a plan lists is what the rename writes."""
         if path == zone_dir / "Todo.md":                     # a short link that is this work's follows it, in full where the new name fits two (#1082)
+            text = "\n".join(next_step.tag_off(l) if l in unsure else l for l in text.split("\n"))
+            if new.lower() != old.lower():                       # and another work's, that had the new name alone until now
+                text = names.in_full(text, [folder.parent / new / f"{new}.md"])[0]
             text = re.sub(r"(?m)^(\s*- \[[ xX]\] )(\[\[([^\]/]+)\]\])(?=:)",
                           lambda m: m.group(1) + (head if names.find(m.group(3)) == note else m.group(2)), text)
         changed = relink(text, swaps, prefixes, old, new, heads)
@@ -1435,6 +1461,7 @@ def cmd_rename(root, args, today):
         raise Refusal(f"The rename was not committed, so nothing changed: {' '.join(str(exc).split())}")
     said = [f"Renamed the {kind} {old} to {new} in {zone_dir.name}, and every link to it in the zone, in one commit."]
     said += asked
+    said += say_shared(shared, what)
     if others:
         said.append(f"Links written [[{old}]] were left alone: another note in {zone_dir.name} has that name too.")
     alias_file = False if getattr(args, "no_alias", False) else add_alias(root, old, new, today)
@@ -1926,7 +1953,7 @@ def resume_choices(zone_dir, project_dir):
     """The threads' Next actions, as (thread, text), most recently touched first: what a Join offers to open the hub's
     Resume here block with. The first is the one chosen when nothing else is said."""
     found = sorted(thread_dirs_of(project_dir), key=lambda t: touched_key(zone_dir, t), reverse=True)
-    return [(t.name, re.sub(r"(?i)^to-?do:\s*", "", next_action_of((t / f"{t.name}.md").read_text(encoding="utf-8", errors="replace")))) for t in found]
+    return [(t.name, re.sub(r"^To-do: \s*", "", next_action_of((t / f"{t.name}.md").read_text(encoding="utf-8", errors="replace")))) for t in found]
 
 
 def through_a_link(project_dir, path):
@@ -2260,6 +2287,32 @@ def open_lines(root, zone_dir, folder):
     return out
 
 
+def shared_lines(root, zone_dir, folder, note=None):
+    """The open lines whose link fits a note in `folder`, or `note` alone, and another one: nobody can say whose each is, so a deletion and
+    a rename name them. (The line, the works it would stand under when this one is gone from the name.)"""
+    todo = zone_dir / "Todo.md"
+    if not todo.is_file():
+        return []
+    names, out = todo_owners(root, zone_dir), []
+    for line in todo.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"- \[ \] \[\[([^\]\n]+)\]\]", line)
+        fits = names.fits(m.group(1)) if m else []
+        ours = [n for n in fits if (n == note if note else folder in n.parents)]
+        if ours:
+            out.append((line, [names.name(n) for n in fits if n not in ours]))
+    return out
+
+
+def say_shared(shared, what):
+    """What a deletion says of them, before it and after it."""
+    if not shared:
+        return []
+    return [f"{len(shared)} open line{'s' if len(shared) != 1 else ''} in Todo.md may be {what}'s or another's, since the name fits both, "
+            f"so {'they stay' if len(shared) != 1 else 'it stays'}, with no mark as a next step. "
+            "Tick, reword or give a full link to each that is not the other's:"] \
+        + [f"  {l.strip()}  (then under {' or '.join(left) if left else 'no work'})" for l, left in shared]
+
+
 def cmd_delete(root, args, today):
     zone_dir, project_dir, thread_dir, note = target_of(root, args)
     is_thread = thread_dir is not None
@@ -2268,7 +2321,7 @@ def cmd_delete(root, args, today):
     files = [Path(d) / f for d, _, fs in os.walk(folder) for f in fs if ".git" not in Path(d).parts]
     threads = children(project_dir / "Threads") if not is_thread else []
     rel = folder.relative_to(zone_dir).as_posix()
-    lines = open_lines(root, zone_dir, folder)
+    lines, shared = open_lines(root, zone_dir, folder), shared_lines(root, zone_dir, folder)
     hub = project_dir / f"{project_dir.name}.md"
     hub_line = None
     if is_thread and hub.is_file():
@@ -2280,6 +2333,7 @@ def cmd_delete(root, args, today):
             + (", its line in the hub" if hub_line else "")
             + (f", and {len(lines)} open line{'s' if len(lines) != 1 else ''} in Todo.md" if lines else "") + "."]
     plan += [f"  {l.strip()}" for l in lines]
+    plan += say_shared(shared, what)
     plan.append("Meetings pages stay, and the zone's history keeps it all: a revert brings it back. "
                 "To set it aside instead, park it; to close it with a record, finish it.")
     if args.confirm is None:
@@ -2295,35 +2349,37 @@ def cmd_delete(root, args, today):
     if mid_turn(root, folder):
         raise Refusal(f"A session is mid-turn in {name}. Let it finish, then delete.")
     clear_machine_made(zone_dir, folder, made)
-    git_ok(["rm", "-r", "-q", "--", rel], zone_dir)
-    if folder.exists():
-        remove_empty(folder)                                       # git took every file; only empty folders stay
-    touched = []
-    if hub_line:
-        text = hub.read_text(encoding="utf-8")
-        hub.write_text(text.replace(hub_line + "\n", "", 1), encoding="utf-8")
-        touched.append(hub)
-    if lines:
-        text = todo.read_text(encoding="utf-8").splitlines(keepends=True)
-        gone = set(lines)
-        todo.write_text("".join(l for l in text if l.rstrip("\n") not in gone), encoding="utf-8")
-        touched.append(todo)
-    if touched:
-        git_ok(["add", "--"] + [str(t.relative_to(zone_dir)) for t in touched], zone_dir)
     body = "\n".join(["Removed:"] + [f"- {rel}/ ({len(files)} files)"] + (["- the hub's line"] if hub_line else [])
                      + [f"- {l.strip()}" for l in lines])
+    import next_step
+    touched = []
     try:
+        git_ok(["rm", "-r", "-q", "--", rel], zone_dir)
+        if folder.exists():
+            remove_empty(folder)                                       # git took every file; only empty folders stay
+        if hub_line:
+            text = hub.read_text(encoding="utf-8")
+            touched.append(hub)
+            hub.write_text(text.replace(hub_line + "\n", "", 1), encoding="utf-8")
+        if lines or any(next_step.tagged(l) for l, _ in shared):
+            had = todo.read_bytes()
+            gone, unsure = set(lines), {l for l, _ in shared}
+            kept = [next_step.tag_off(l) if l in unsure else l for l in had.decode("utf-8").split("\n") if l not in gone]
+            touched.append(todo)
+            next_step.put_all([(todo, had, "\n".join(kept).encode("utf-8"))])
+        if touched:
+            git_ok(["add", "--"] + [str(t.relative_to(zone_dir)) for t in touched], zone_dir)
         problem = wall_hook_problem(zone_dir)
         if problem:
             raise Refusal(f"{problem}, so nothing was committed.")
         git(["commit", "-q", "-m", f"{what}: deleted\n\n{body}", *commit_trailers()], zone_dir)
-    except (GitError, Refusal) as exc:
+    except (GitError, Refusal, OSError) as exc:
         git_value(["reset", "-q"], zone_dir)
         git_value(["checkout", "HEAD", "--", rel] + [str(t.relative_to(zone_dir)) for t in touched], zone_dir)
         raise Refusal(f"The deletion was not committed, so nothing changed: {' '.join(str(exc).split())}")
     commit = git_value(["rev-parse", "--short", "HEAD"], zone_dir).strip()
     said = [f"Deleted {what} in commit {commit}."]
-    said += [f"  removed: {l.strip()}" for l in lines]
+    said += [f"  removed: {l.strip()}" for l in lines] + say_shared(shared, what)
     said.append(f"To bring it back: scaffold.py undo --zone {zone_dir.name} --commit {commit}. If your assistant "
                 "keeps a memory pointer to it, delete that too.")
     return "\n".join(said)

@@ -66,8 +66,9 @@ class TestNext(NextCase):
         resume["rows"]["Next action"] = row
         return resume
 
-    def test_a_part_of_the_line_that_is_the_only_one_is_enough(self):
-        self.assertEqual("saved", self.go("To-do: price sheet. Start: open the draft", "price sheet")["outcome"])
+    def test_the_start_of_the_one_line_is_enough_and_a_part_of_it_is_not(self):
+        self.untouched(self.go(None, "price sheet"), "only a part of an open line", "Send Dana the price sheet")
+        self.assertEqual("saved", self.go("To-do: Send Dana the price. Start: open the draft", "Send Dana the price")["outcome"])
         self.assertEqual("To-do: Send Dana the price sheet. Start: open the draft", self.row())
 
     def test_a_line_this_wrap_adds(self):
@@ -121,14 +122,15 @@ class TestNext(NextCase):
         self.assertEqual("open the sheet and fill in the tier-two volume", self.row())
         self.assertEqual(LINES, self.lines())
 
-    def test_an_older_chat_that_copies_the_to_do_row_means_that_line(self):
+    def test_an_older_chat_that_copies_the_to_do_row_keeps_the_mark_and_never_gives_one(self):
         self.go("Start: ring the hotel", "Book the room")
         got = self.go("To-do: Book the room. Start: ring the hotel")
         self.assertEqual("saved", got["outcome"], got)
         self.assertIn("- [ ] [[Pricing]]: Book the room #next", self.lines())
         self.assertEqual("To-do: Book the room. Start: ring the hotel", self.row())
         got = self.go("To-do: Ring the depot")
-        self.assertEqual("Ring the depot", self.row(), "a row no line says is a plain step, and its words are kept")
+        self.assertEqual("To-do: Ring the depot", self.row(), "a row no marked line says chooses nothing, and its words are kept")
+        self.assertIn("no next step is chosen", " ".join(got["notes"]))
         self.assertFalse(any("#next" in l for l in self.lines()[:4]))
 
     def test_a_failure_after_the_list_is_written_puts_both_back(self):

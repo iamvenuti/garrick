@@ -26,7 +26,7 @@ Robin's own: a bigger stand than last year's, with room for the Kestle chair.
 |---|---|
 | Live artifact | `Quillfield Shared/Marketing/Spring trade show/Booking confirmation.pdf`, the organisers' confirmation |
 | Rebuild with | Last year's stand photos, beside the confirmation in the drive |
-| Next action | Brief Ines on the stand graphics once the exhibitor pack arrives; Robin's |
+| Next action | To-do: Brief Ines on the stand graphics, once the exhibitor pack arrives |
 | Keep in mind | Last year's stand was too small for a chair display; this one has room for the Kestle chair |
 | Waiting on | Nobody |
 | Deadline | Not given; the exhibitor pack comes in {pack_month} |

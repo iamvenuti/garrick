@@ -33,6 +33,16 @@ class TestTheMarkIsTheUsers(Base):
         self.assertEqual([self.A, self.B + " #next"], self.after(self.A, self.B + " #next", meanwhile=[(self.A + " #next", self.A), (self.B, self.B + " #next")]))
         self.assertEqual([self.A, self.B], self.after(self.A, self.B, meanwhile=[(self.A + " #next", self.A)]))
 
+    def test_a_mark_that_was_moved_by_hand_meanwhile_stays_where_it_is(self):
+        self.assertEqual([self.A, self.B + " #next"], self.after(self.A, self.B + " #next"))
+
+    def test_a_mark_the_call_dropped_is_not_given_back_to_a_line_that_was_ticked(self):
+        self.list(self.A + " #next", self.B)
+        before = (self.zone / "Todo.md").read_bytes()
+        own.write(self.zone / "Todo.md", before.decode("utf-8").replace("- [ ] " + self.A + " #next", "- [x] " + self.A + " ✅ 2026-11-22"))
+        sweep.keep_marks(todo, self.zone, before)
+        self.assertNotIn("#next", (self.zone / "Todo.md").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,6 +35,8 @@ A rename and a move: the paths that move, the notes that would be rewritten, and
 
 A name is one folder name: a path, or a link that leads out of the zone, is refused.
 
+A connected assistant chooses the next step only in a `wrap`. To mark a line or take the mark off without one, use the app or a session at the Mac.
+
 ## Was it saved?
 
 Each change is a commit through the zone's wall check, as if you pressed the button at the Mac. A checkpoint is the exception: it is a line in the note, which the next wrap saves.

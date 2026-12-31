@@ -4,11 +4,11 @@ One line per action, starting with `- [ ]`. It then opens with the thread it is 
 
 ## Inbox
 
-- [ ] [[Kitchen]]: Choose the worktop, oak or composite, and tell Ray 📅 2026-10-01
+- [ ] [[Kitchen]]: Choose the worktop, oak or composite, and tell Ray #next 📅 2026-10-01
 - [ ] [[Kitchen]]: Pay Ray's deposit for the units, 3,680 euros 📅 2026-10-02
 - [ ] [[Kitchen]]: Clear the kitchen before Ray starts 📅 2026-10-04
 - [ ] Wrenfield Mutual: Tell Wrenfield the dates of the kitchen works, with Ray's insurance certificate 📅 2026-10-05
-- [ ] [[Roof Repair]]: Chase Ray for the roof quote 📅 2026-10-15
+- [ ] [[Roof Repair]]: Chase Ray for the roof quote #next 📅 2026-10-15
 - [ ] Wrenfield Mutual: Renew the home insurance 📅 2026-10-15
 
 ## Done

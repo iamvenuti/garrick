@@ -276,8 +276,8 @@ def without_moves(seen: dict, lines: List[str]) -> dict:
 
 
 def carry_seen(zone: Path, old: str, new: str) -> None:
-    """A line given new words keeps the day it was first seen (the keys are key()'s), so rewording it does not start
-    its expiry again. A ledger that does not hold the old line is left as it is."""
+    """A line given new words keeps the day it was first seen, so rewording it does not start its expiry again. A ledger that does not
+    hold the old line is left as it is."""
     seen = read_seen(zone)
     after = steps_tool().carried(seen, old, new)
     if after != seen:
@@ -296,6 +296,9 @@ def expire(root: Path, zone: Path, today: datetime.date, days: Optional[int] = N
     lines = read(zone)
     where = sections(lines)
     seen = read_seen(zone)
+    steps = steps_tool()
+    names = thread_index(zone) if any(steps.tagged(l) for l in lines) else None
+    counts = lambda i: steps.tagged(lines[i]) and not steps.waiting(lines, i) and names.of_line(lines[i]) is not None      # noqa: E731
     inbox = range(*where.get("Inbox", (0, 0)))
     waiting = range(*where.get("Waiting on", (0, 0)))
     watched = [(i, ANY_DATE) for i in inbox] + [(i, CHASE) for i in waiting]       # a line is safe once it carries this
@@ -308,11 +311,11 @@ def expire(root: Path, zone: Path, today: datetime.date, days: Optional[int] = N
             first = datetime.date.fromisoformat(seen[key(lines[i])])
         except ValueError:
             continue
-        if (today - first).days >= limit and not safe.search(lines[i]) and not steps_tool().tagged(lines[i]):
+        if (today - first).days >= limit and not safe.search(lines[i]) and not counts(i):          # a next step does not expire
             gone.append(i)
     if gone:
         gone = with_steps(lines, sorted(gone))
-        moved = [lines[i] for i in gone]                                    # none holds #next: a thread's next step does not expire
+        moved = [steps.tag_off(lines[i]) for i in gone]                     # a line put away is nobody's next step
         keep_out(zone, "Todo-expired-%d.md" % today.year, "%s: actions nobody triaged, %d" % (zone.name, today.year),
                  ["<!-- %s -->" % today.isoformat()] + moved)
         lines = [l for i, l in enumerate(lines) if i not in set(gone)]
@@ -464,7 +467,7 @@ def tidy(zone: Path, by: str = "first-seen") -> int:
         if line.startswith(("- [ ] ", "- [x] ")):
             new = fields_last(line)
             if new != line:
-                after = steps_tool().carried(seen, key(line), key(new))     # the move does not restart its days
+                after = steps_tool().carried(seen, line, new)     # the move does not restart its days
                 rekeyed, seen = rekeyed or after != seen, after
                 lines[i] = new
                 changed += 1
@@ -783,10 +786,12 @@ def find_line(lines: List[str], said: str, pool: List[int]) -> Tuple[Optional[in
 
 REVIEW = "next-review"                             # in System/garrick-settings.json: {"<Zone>": "done" | "declined"}
 RESULTS_KEPT = ("done", "declined")
-ASSISTANTS = ("assistant", "the assistant", "your assistant", "claude", "codex", "garrick", "the agent", "agent")
+ASSISTANTS = ("assistant", "the assistant", "your assistant", "claude", "codex", "the agent")
 MINE = ("you", "me", "i", "the user")
 HEAD = re.compile(r"^(?P<who>(?:the |your )?[^\W\d_][\w'’.-]*(?: (?:&|[^\W\d_][\w'’.-]*)){0,3})\s*:\s+(?P<rest>\S.*)$")
+START_OF_ROW = re.compile(r"\.\s+Start:\s.*$")       # what a row says after its line
 WAITS_FOR = re.compile(r"^(?:when|once|after|until|if|wait(?:ing)? (?:for|on)|as soon as)\s+(?P<rest>.+)$", re.I)
+MORE = re.compile(r"[;.]\s+\S|\bthen\b", re.I)        # after what somebody else does comes a step, which may be the user's
 ACTS = re.compile(r"^(?:to |will |should |must |is to |has to |sends?\b|repl(?:y|ies)\b|answers?\b|confirms?\b|signs?\b|decides?\b|reviews?\b|runs?\b|drafts?\b|writes?\b)", re.I)
 
 
@@ -802,13 +807,22 @@ def note_of(names, label: str) -> Path:
 
 
 def next_for(root: Path, zone: Path, label: str, said: Optional[str], today: datetime.date, start: str = "", add: bool = False) -> dict:
-    """`next`: the mark on one line of a thread, with the row that says it, or, with no words, off all of them. Everything is checked
-    first; then the list, the ledger and the note are written, and one failure puts all three back."""
+    """`next`: the mark on one line of a thread, with the row that says it, or, with no words, off all of them, under the zone's lock."""
+    steps = steps_tool()
+    try:
+        with steps.zone_lock(zone):
+            return _next_for(root, zone, label, said, today, start, add)
+    except steps.Busy as e:
+        raise SystemExit("todo: %s; try again in a moment" % e)
+
+
+def _next_for(root: Path, zone: Path, label: str, said: Optional[str], today: datetime.date, start: str, add: bool) -> dict:
+    """Everything is checked first; then the list, the ledger and the note are written, all or none, and only over what was read here.
+    `add` is for words that are a line of their own: they are the line that says exactly that, or a new one."""
     steps, names = steps_tool(), thread_index(zone)
     note = note_of(names, label)
-    lines, before = read(zone), (zone / "Todo.md").read_bytes()
-    had = read_seen(zone)
-    text = note.read_bytes()
+    before, text = (zone / "Todo.md").read_bytes(), note.read_bytes()
+    lines = before.decode("utf-8").split("\n")
     out = {"zone": zone.name, "thread": names.name(note), "added": False}
     if said is None:
         changed, now = steps.take_off(lines, names, note), None
@@ -820,11 +834,19 @@ def next_for(root: Path, zone: Path, label: str, said: Optional[str], today: dat
             raise SystemExit("todo: %s is finished, so it has no next step" % out["thread"])
         said = re.sub(r"\s+", " ", steps.untagged(said)).strip()
         pool = [i for i, l in enumerate(lines) if steps.is_open(l) and names.of_line(l) == note]
-        i, why = find_line(lines, said, pool)
-        if i is None and add and why.startswith("no open"):
+        if add:                                              # part of another line is another action: "Send the plan" is not "Do not send the plan"
+            hit = [i for i in pool if steps.same(steps.words(lines[i]), steps.words("- [ ] " + said))]
+            i, why = (hit[0], "") if len(hit) == 1 else (None, "several lines of the thread say that" if hit else "")
+        else:
+            i, why = find_line(lines, said, pool)
+        if i is None and add and not why:
             line = "- [ ] [[%s]]: %s" % (names.link_for(note), said)
             if steps.WAITS.search(line) or not steps.words(line):
                 raise SystemExit("todo: a line you are waiting on, or one with no words, is never the next step")
+            when = done_already(root, line, finished(zone, today), names)
+            if when:
+                raise SystemExit("todo: a line was done, expired or retired on %s and was not added again: %s. Say \"again after\" and the day in it "
+                                 "when it is to be done once more" % (when.isoformat(), said[:80]))
             lines = _insert_inbox(lines, [line])
             i, out["added"] = lines.index(line), True
         if i is None:
@@ -837,16 +859,14 @@ def next_for(root: Path, zone: Path, label: str, said: Optional[str], today: dat
             raise SystemExit("todo: %s has no Resume here block to write the next step in" % out["thread"])
         changed = steps.choose(lines, names, note, i)
         out["say"] = "Next for %s: %s." % (out["thread"], words_.rstrip("."))
+    files = [(zone / "Todo.md", before, "\n".join(lines).encode("utf-8"))] + steps.ledger_file(zone, changed, today)
+    if now is not None:
+        files.append((note, text, now.encode("utf-8")))
     try:
-        if changed:
-            write(zone, lines)
-            steps.record(zone, changed, today)
-        if now is not None and now.encode("utf-8") != text:
-            note.write_text(now, encoding="utf-8")
+        steps.put_all(files)
+    except steps.Edited:
+        raise SystemExit("todo: a file was saved meanwhile, so nothing changed: run it again")
     except OSError:
-        (zone / "Todo.md").write_bytes(before)
-        note.write_bytes(text)
-        write_seen(zone, had)
         raise SystemExit("todo: a file could not be written, so nothing changed")
     return out
 
@@ -869,7 +889,8 @@ def others_of(root: Path) -> Tuple[set, set]:
 
 def whose(step: str, others: set, mine: set) -> str:
     """Who a Next action row gives the step to: "" for the user, "assistant", or "other". A name after the verb, as in "Send Dana the
-    sheet", is whom the user owes, so the step is the user's. A row that waits for somebody else to act first is the other's."""
+    sheet", is whom the user owes, so the step is the user's. A row that only waits for somebody else is the other's; one that goes on
+    after it ("when Dana replies, send the sheet") is the user's. In doubt it is the user's: a row too many is a question, one too few is lost."""
     text = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", r"\1", step).strip()
     head = HEAD.match(text)
     if head:
@@ -886,31 +907,39 @@ def whose(step: str, others: set, mine: set) -> str:
             return "assistant"
     wait = WAITS_FOR.match(text)
     begins = lambda t: any(t.casefold().startswith(n) and not t[len(n):len(n) + 1].isalnum() for n in others)      # noqa: E731
-    if wait and begins(wait.group("rest")):
+    if wait and begins(wait.group("rest")) and not re.search(r",\s*\S", wait.group("rest")) and not MORE.search(wait.group("rest")):
         return "other"
-    if any(low.startswith(n + " ") and ACTS.match(text[len(n) + 1:]) for n in others):
+    if not MORE.search(text) and any(low.startswith(n + " ") and ACTS.match(text[len(n) + 1:]) for n in others):
         return "other"
     return ""
 
 
-def review_rows(root: Path, zone: Path) -> List[dict]:
+def review_rows(root: Path, zone: Path, left: Optional[List[dict]] = None) -> List[dict]:
     """The live threads of a zone whose Next action row is a step of the user's that no open line of the thread holds: each {"thread",
     "link", "note", "step", "lines"}, `lines` being what the thread has on the list, since a line may say the step in other words and only
-    the user can tell."""
+    the user can tell. `left` takes the rows that are left out, to be shown in a line each: {"thread", "link", "step", "why"}, `why` being
+    "assistant", "other", or the day the action was done, expired or retired lately."""
     steps, names, work = steps_tool(), thread_index(zone), tool("work", "Owners")
     lines = read(zone) if (zone / "Todo.md").is_file() else []
     others, mine = others_of(root)
+    done = finished(zone, datetime.date.today()) if (zone / "Todo.md").is_file() else []
     out = []
     for piece in work.pieces(root, zone.name):
         if piece.kind == "heading" or piece.status in ("done", "parked") or piece.hub_status in ("done", "parked"):
             continue
         row = steps.row_of(piece.note.read_text(encoding="utf-8", errors="replace"))
         said = steps.TODO_ROW.sub("", row or "", count=1).strip()
-        if steps.is_nothing(said) or whose(said, others, mine):
+        if steps.is_nothing(said):
             continue
         held = [l for l in lines if steps.is_open(l) and names.of_line(l) == piece.note]
         plain_said = steps.words("- [ ] " + said)
         if any(steps.start_after(said, steps.words(l)) is not None or steps.same(steps.words(l), plain_said) for l in held):
+            continue
+        when = done_already(root, "- [ ] [[%s]]: %s" % (names.link_for(piece.note), START_OF_ROW.sub("", said)), done, names)
+        why = when.isoformat() if when else whose(said, others, mine)
+        if why:
+            if left is not None:
+                left.append({"thread": names.name(piece.note), "link": names.link_for(piece.note), "step": said, "why": why})
             continue
         out.append({"thread": names.name(piece.note), "link": names.link_for(piece.note), "note": piece.note.relative_to(root).as_posix(),
                     "step": said, "lines": [steps.words(l) for l in held]})
@@ -931,18 +960,20 @@ def keep_review(root: Path, zone: str, result: str) -> None:
     """Write the result beside the other settings, and nothing else of the file; one that does not read is never written over."""
     path = root / "System" / "garrick-settings.json"
     data: dict = {}
-    if path.exists():
+    had = path.read_bytes() if path.is_file() else None
+    if had is not None:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            data = json.loads(had.decode("utf-8"))
+        except ValueError:
             data = None
         if not isinstance(data, dict):
             raise SystemExit("todo: System/garrick-settings.json does not read, so the result was not kept: mend it first")
     kept = data.get(REVIEW) if isinstance(data.get(REVIEW), dict) else {}
     data[REVIEW] = dict(kept, **{zone: result})
-    tmp = path.with_name(path.name + ".new")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        steps_tool().put_all([(path, had, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))])
+    except OSError:
+        raise SystemExit("todo: System/garrick-settings.json could not be written, or was saved meanwhile, so the result was not kept: run it again")
 
 
 def number(n: int, what: str) -> str:
@@ -1141,7 +1172,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
             if steps.tagged(before) and not steps.tagged(after):             # it became a Waiting on line, and lost the mark
                 steps.record(zone, [(before, after)], today)
             else:
-                carry_seen(zone, key(before), key(after))
+                carry_seen(zone, before, after)
     if proposals:
         have = {p["id"] for p in read_proposals(zone)}
         write_proposals(zone, read_proposals(zone) + [p for p in proposals if p["id"] not in have])
@@ -1603,12 +1634,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             keep_review(root, zone.name, a.result)
             print(json.dumps({"zone": zone.name, "result": a.result}) if a.json else "%s: the review is kept as %s." % (zone.name, a.result))
             return 0
-        found = review_rows(root, zone)
+        left: List[dict] = []
+        found = review_rows(root, zone, left)
         if a.json:
-            print(json.dumps({"zone": zone.name, "result": review_result(root, zone.name), "rows": found}, ensure_ascii=False))
+            print(json.dumps({"zone": zone.name, "result": review_result(root, zone.name), "rows": found, "left_out": left}, ensure_ascii=False))
         else:
             print("\n".join("%s: %s%s" % (r["thread"], r["step"], " [on the list: %s]" % "; ".join(r["lines"]) if r["lines"] else "") for r in found)
                   if found else "%s: every next step is on the list, or is not yours." % zone.name)
+            for r in left:
+                print("Left out, %s: %s: %s" % ({"assistant": "as the assistant's", "other": "as somebody else's"}.get(r["why"], "done, expired or retired on " + r["why"]),
+                                               r["thread"], r["step"]))
         return 0
     if a.command == "distil":
         if not a.changes:

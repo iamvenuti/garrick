@@ -414,7 +414,7 @@ def apply_changes(text: str, changes: List[dict], source: str, today: str) -> Op
                 return None
             said = c["text"].replace("|", "/")
             if c["kind"] == "next_action":                         # a plain step: only a marked line of the list is a to-do (#1082)
-                said = re.sub(r"(?i)^\s*to-?do:\s*", "", said) or said
+                said = re.sub(r"^\s*To-do: \s*", "", said) or said
             cell = "%s (%s)" % (said, source)
             lines[at] = "| %s | %s |" % (ROWS[c["kind"]], cell)
             entries.append("%s: %s" % (ROWS[c["kind"]], c["text"]))
@@ -444,15 +444,32 @@ def tick(zone: Path, keys: List[str], today: str) -> List[str]:
     return done
 
 
-def unmark(zone: Path, note: Path, today: str) -> bool:
-    """The thread's next step is the note's words now, so no line of its list is marked as next any more. Each stays on the list."""
+def settle_next(zone: Path, note: Path, said: str, today: str) -> bool:
+    """The thread's next step is the note's words now (#1082). Where one open line of the thread says exactly that, it is marked and the
+    row says the line; else no line of the thread is marked any more. No line is added or lost. Whether the list changed."""
     tl = intake._todo_module()
-    steps, lines = tl.steps_tool(), tl.read(zone)
-    changed = steps.take_off(lines, tl.thread_index(zone), note)
-    if changed:
-        tl.write(zone, lines)
-        steps.record(zone, changed, datetime.date.fromisoformat(today))
+    steps, todo = tl.steps_tool(), zone / "Todo.md"
+    before, text = todo.read_bytes(), note.read_bytes()
+    lines = before.decode("utf-8").split("\n")
+    now, changed = steps.settle_said(lines, tl.thread_index(zone), note, said, text.decode("utf-8"))
+    steps.put_all([(todo, before, "\n".join(lines).encode("utf-8"))] + steps.ledger_file(zone, changed, datetime.date.fromisoformat(today))
+                  + [(note, text, now.encode("utf-8"))])
     return bool(changed)
+
+
+def held_bytes(paths: List[Path]) -> Dict[Path, Optional[bytes]]:
+    return {p: p.read_bytes() if p.is_file() else None for p in paths}
+
+
+def put_back(held: Dict[Path, Optional[bytes]]) -> None:
+    for path, data in held.items():
+        try:
+            if data is None:
+                path.unlink()
+            elif not path.is_file() or path.read_bytes() != data:
+                path.write_bytes(data)
+        except OSError:
+            pass
 
 
 def commit(zone: Path, files: List[Path], message: str) -> Optional[str]:
@@ -500,43 +517,51 @@ def process_item(root: Path, state: dict, it: dict, judgment: dict, base: str, s
         cls = "conflict"                        # nowhere to write the change without guessing: kept for review
         judgment = dict(judgment, **{"class": "conflict", "changes": [], "tick": [], "todo": []})
     review = cls != "decision"
+    held = held_bytes([p for p in (target, todo_file, zone / intake._todo_module().steps_tool().LEDGER) if p is not None])
     try:
         done = intake.add_note(root, place, it["info"]["text"], it["info"]["title"], it["info"]["via"], it["info"]["date"], today,
                                review=review)
     except (intake.Refusal, OSError, FileExistsError) as e:
         rec.update({"state": "failed", "why": str(e)[:200], "fails": rec.get("fails", 0) + 1})
         return "failed"
-    files = [done["note"]] + ([todo_file] if done["todo_file"] is not None else [])
-    applied = []
-    if cls == "decision":
-        source = link_to(target, done["note"])
-        new = apply_changes(target.read_text(encoding="utf-8"), judgment["changes"], source, today) if judgment["changes"] else None
-        if judgment["changes"] and new is None:
-            # cannot be applied without guessing: the note is kept for review, the state left as it is
-            review, cls = True, "conflict"
-            text = done["note"].read_text(encoding="utf-8")
-            done["note"].write_text(text.replace("kind: note\n", "kind: note\nreview: pending\n", 1), encoding="utf-8")
-        elif new is not None:
-            target.write_text(new, encoding="utf-8")
-            files.append(target)
-            applied += [c["kind"] for c in judgment["changes"]]
+    try:
+        files = [done["note"]] + ([todo_file] if done["todo_file"] is not None else [])
+        applied = []
         if cls == "decision":
-            if judgment["tick"] and tick(zone, judgment["tick"], today):
-                applied.append("tick")
-                if todo_file not in files:
+            source = link_to(target, done["note"])
+            new = apply_changes(target.read_text(encoding="utf-8"), judgment["changes"], source, today) if judgment["changes"] else None
+            if judgment["changes"] and new is None:
+                # cannot be applied without guessing: the note is kept for review, the state left as it is
+                review, cls = True, "conflict"
+                text = done["note"].read_text(encoding="utf-8")
+                done["note"].write_text(text.replace("kind: note\n", "kind: note\nreview: pending\n", 1), encoding="utf-8")
+            elif new is not None:
+                target.write_text(new, encoding="utf-8")
+                files.append(target)
+                applied += [c["kind"] for c in judgment["changes"]]
+            if cls == "decision":
+                if judgment["tick"] and tick(zone, judgment["tick"], today):
+                    applied.append("tick")
+                    if todo_file not in files:
+                        files.append(todo_file)
+                added = []
+                label = intake._label_for(zone, place["project"], place["thread"]) if judgment["todo"] else ""
+                for line in judgment["todo"]:
+                    if intake.add_todo(zone, label, line, (done["note"].stem, done["note"].relative_to(zone).as_posix())):
+                        added.append(line)
+                if added:
+                    applied.append("todo")
+                    if todo_file not in files:
+                        files.append(todo_file)
+                # last: the keys to tick are those of the lines as the assistant saw them, mark and all
+                said = [c["text"] for c in judgment["changes"] if c["kind"] == "next_action"] if "next_action" in applied else []
+                if said and todo_file.is_file() and settle_next(zone, target, said[-1], today) and todo_file not in files:
                     files.append(todo_file)
-            added = []
-            label = intake._label_for(zone, place["project"], place["thread"]) if judgment["todo"] else ""
-            for line in judgment["todo"]:
-                if intake.add_todo(zone, label, line, (done["note"].stem, done["note"].relative_to(zone).as_posix())):
-                    added.append(line)
-            if added:
-                applied.append("todo")
-                if todo_file not in files:
-                    files.append(todo_file)
-            # last: the keys to tick are those of the lines as the assistant saw them, mark and all
-            if "next_action" in applied and todo_file.is_file() and unmark(zone, target, today) and todo_file not in files:
-                files.append(todo_file)
+    except (OSError, SystemExit) as e:           # none of it is written, or all of it: the item stays in the inbox and is tried again
+        held[done["note"]] = None
+        put_back(held)
+        rec.update({"state": "failed", "why": "a file could not be written: %s" % type(e).__name__, "fails": rec.get("fails", 0) + 1})
+        return "failed"
     rec.update({"state": "written", "zone": place["zone"], "place": place["said"], "class": cls, "applied": applied,
                 "note": done["note"].relative_to(root).as_posix(), "files": [f.relative_to(root).as_posix() for f in files],
                 "source": it["file"], "at": now_iso()})

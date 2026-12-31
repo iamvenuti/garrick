@@ -331,6 +331,27 @@ class Owners:
         return "%s|%s" % (note.relative_to(base).with_suffix("").as_posix(), note.stem)
 
 
+    def in_full(self, text: str, coming: List[Path]) -> Tuple[str, int]:
+        """The zone's list, with each line's short link that a note about to be made, or renamed, would fit as well written in full: the line
+        stays the thread's it was. `coming` holds those notes, by the path they will have. (The text, how many lines changed.)"""
+        new = [("zones", fold(self.zone.name)) + tuple(fold(p) for p in n.relative_to(self.zone).with_suffix("").parts) for n in coming]
+        count = 0
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            m = OPENING.match(line)
+            want = link_parts(m.group(1)) if m else ()
+            note = self.find(m.group(1)) if want else None
+            if note is None or not any(want in (parts[-len(want):], parts[:-1][-len(want):]) for parts in new):
+                continue
+            base = self.zone if self.zone in note.parents else self.root
+            alias = m.group(1).split("|", 1)[1].strip() if "|" in m.group(1) else note.stem
+            link = "%s|%s" % (note.relative_to(base).with_suffix("").as_posix(), alias)
+            if link_parts(link) != want:
+                lines[i] = line[:m.start(1)] + link + line[m.end(1):]
+                count += 1
+        return "\n".join(lines), count
+
+
 def owners(root: Path, zone: Path) -> Owners:
     return Owners(root, zone)
 

@@ -45,7 +45,7 @@ A wrap writes only the thread's note (or the hub), the zone's `Todo.md` and `arc
 | Is yours to remember | Marks one line of the list `#next`, and writes `To-do: <the line>` in the note |
 | Is for your assistant, for somebody else, or only matters when you open the thread | Writes it in the note in plain words. No line of the thread is marked, and each stays on the list |
 
-The list and the note are saved together or not at all. The wrap fails, with nothing written, when the words fit no open line or two, when you wait on somebody for that line, or when the same wrap ticks it. A wrap from an older chat, which knows nothing of the mark, still works: its step is a plain one.
+The list and the note are saved together or not at all. The wrap fails, with nothing written, when the words fit no open line or two, when you wait on somebody for that line, or when the same wrap ticks it. The words are the line's own, from its start. A wrap from an older chat, which knows nothing of the mark, still works: its step is a plain one. If it copies a `To-do:` row back, the row stays and nothing is marked that was not.
 
 ## When can I not wrap?
 

@@ -594,7 +594,6 @@ def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws:
             mine.sort(key=lambda a: (0 if a["late"] else 1, a["when"] or dt.date.max, a["alpha"]))
             here = r["note"].parent.relative_to(ws).as_posix() + "/"
             r["actions"] = mine
-            r["next"] = mine[0] if mine else None
             r["late"] = any(a["late"] for a in mine)
             r["checks"] = []
             hub_own = r["note"] == r.get("hub")           # a hub's own row leaves its threads' files to their rows

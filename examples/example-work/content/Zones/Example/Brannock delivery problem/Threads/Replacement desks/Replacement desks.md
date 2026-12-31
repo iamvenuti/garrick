@@ -26,7 +26,7 @@ Carla Mendes, facilities manager at Brannock Hotels, in her mail to Tom on {larc
 |---|---|
 | Live artifact | `Quillfield Shared/Customer service/Brannock delivery problem/Call with Carla Mendes {call}.txt`, the call's transcript |
 | Rebuild with | Tom's delivery report and the original order, beside the transcript in the drive |
-| Next action | Send Carla the replacement schedule in writing, once the date is settled; Robin's |
+| Next action | To-do: Replacement schedule to Carla, in writing. Start: settle the date |
 | Keep in mind | The conference at Riverside is on {conference_short}, so {robin_phrase} would be after it |
 | Waiting on | Nobody |
 | Deadline | The schedule to Carla by {schedule_due_short}; the conference is on {conference_short} |

@@ -543,25 +543,40 @@ def drop_done(mod, workspace: Path, zone: Path, before: bytes, done: list, pages
 
 
 def keep_marks(mod, zone: Path, before: bytes) -> None:
-    """The mark of a thread's next step, `#next`, is the user's (#1082): the call neither gives it nor takes it. A line the call marked
-    loses the mark, and a line that lost it, found by its words, gets it back. A mark that a tool changed meanwhile, as a press in the app
-    does, is in the zone's record of keys, and stays as the tool left it."""
+    """The mark of a thread's next step, `#next`, is the user's (#1082). A line that the call wrote never has one, and a thread whose mark
+    went with the call gets it back: on the same line, found by its words and still open, and only where the thread has no marked line now.
+    A mark that somebody moved or gave meanwhile, by hand or by a press in the app, stays where it is, and one that a tool took off, which
+    the zone's record of keys says, stays off."""
     if not callable(getattr(mod, "steps_tool", None)):          # a todo skill older than the mark
         return
-    steps, names, lines = mod.steps_tool(), mod.thread_index(zone), mod.read(zone)
-    had = [l for l in before.decode("utf-8", errors="replace").split("\n") if steps.tagged(l)]
-    moved = steps.moved_in(steps.read_ledger(zone))
-    now = list(lines)
-    for i, line in enumerate(lines):
-        if not steps.is_open(line):
+    steps, names = mod.steps_tool(), mod.thread_index(zone)
+    was = [l for l in before.decode("utf-8", errors="replace").split("\n") if steps.is_task(l)]
+    for _ in range(3):                                          # a list saved in between is read again
+        now = (zone / "Todo.md").read_bytes()
+        lines = now.decode("utf-8").split("\n")
+        for i, line in enumerate(lines):
+            if steps.tagged(line) and not any(mod.same_line(line, l, names) for l in was):
+                lines[i] = steps.tag_off(line)
+        moved = steps.moved_in(steps.read_ledger(zone))
+        for note in {names.of_line(l) for l in lines if steps.tagged(l)} - {None}:
+            marked = [i for i in steps.tagged_lines(lines, names, note) if steps.is_open(lines[i])]
+            stood = [i for i in marked if any(steps.tagged(l) and mod.same_line(lines[i], l, names) for l in was)]
+            if len(marked) > 1 and len(stood) == 1:             # the mark is where it was, so a second one is no choice of the user's
+                for i in marked:
+                    if i != stood[0]:
+                        lines[i] = steps.tag_off(lines[i])
+        for old in was:
+            note = names.of_line(old) if steps.is_open(old) and steps.tagged(old) else None
+            if note is None or steps.key(old) in moved or any(steps.is_open(lines[i]) for i in steps.tagged_lines(lines, names, note)):
+                continue
+            at = next((i for i, l in enumerate(lines) if steps.is_open(l) and mod.same_line(l, old, names) and not steps.waiting(lines, i)), None)
+            if at is not None:
+                lines[at] = steps.tag_on(lines[at])
+        try:
+            steps.put_all([(zone / "Todo.md", now, "\n".join(lines).encode("utf-8"))])
+            return
+        except steps.Edited:
             continue
-        was = next((l for l in had if mod.same_line(line, l, names)), None)
-        if steps.tagged(line) and was is None and steps.key(line) not in moved.values():
-            now[i] = steps.tag_off(line)
-        elif not steps.tagged(line) and was is not None and steps.key(steps.reopened(was)) not in moved and not steps.waiting(lines, i):
-            now[i] = steps.tag_on(line)
-    if now != lines:
-        mod.write(zone, now)
 
 
 def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int, int, str]:

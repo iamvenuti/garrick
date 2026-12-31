@@ -4,10 +4,11 @@ One line per action, starting with `- [ ]`. It then opens with the thread it is 
 
 ## Inbox
 
-- [ ] [[Pitch]]: Pitch deck to Leo, with the sustainability page 📅 {deck_due}
-- [ ] [[Replacement desks]]: Replacement schedule to Carla, in writing 📅 {schedule_due}
+- [ ] [[Pitch]]: Pitch deck to Leo, with the sustainability page #next 📅 {deck_due}
+- [ ] [[Replacement desks]]: Replacement schedule to Carla, in writing #next 📅 {schedule_due}
 - [ ] [[Replacement desks]]: Damage photos to Tom for the carrier claim
-- [ ] [[Launch campaign]]: Launch email draft to Leo and Ines 📅 {email_due}
+- [ ] [[Launch campaign]]: Launch email draft to Leo and Ines #next 📅 {email_due}
+- [ ] [[Stand]]: Brief Ines on the stand graphics, once the exhibitor pack arrives #next
 
 ## Done
 

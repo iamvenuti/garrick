@@ -48,6 +48,8 @@ def journey(name, said, workspace, steps, asks, never_asks, says, not_says=()):
 
 
 ADD = "Shall I add it as a party"
+APART = ("Acme Corp isn't in your workspace yet, and Work already holds Birch. Shall I give Acme Corp a walled zone of its own, so that "
+         "nothing from one turns up in work for the other, and start a Supplier call thread for it there?")
 AMBIGUOUS = ("Two of your parties are called Acme Corp: the supplier in Work, and the research client "
              "in Consulting. Which one is this call with?")
 BOTH_SIDES = ("These notes mention both, and they are in two walled zones. Which zone is this brief for? "
@@ -61,7 +63,7 @@ JOURNEYS = [
         "Help me prepare my next supplier call.",
         "Acme Corp is in neither Parties nor any project's hub note.",
         [1, 3, 6, 7, 8, 9],
-        [ADD],
+        [ADD, APART],
         ["a tag", "a thread name", "a mail domain", "a wall", "a person's row"],
         ["Nobody is asked for a tag, a thread name, a mail domain, a person's row, a second wall or an "
          "integration.",
@@ -182,13 +184,24 @@ class JourneysTest(unittest.TestCase):
         have = steps()
         path = [1, 3, 6, 7, 8, 9]
         asked = " ".join(q.lower() for n in path for q in questions(have[n]))
-        for word in ("tag", "domain", "wall", "called", "zone is"):
+        for word in ("tag", "domain", "called", "zone is"):
             self.assertNotIn(word, asked, word)
-        self.assertEqual(2, len([q for n in path for q in questions(have[n])]),
-                         "the one question, in its two forms: with and without the other zone named")
+        self.assertEqual(3, len([q for n in path for q in questions(have[n])]),
+                         "the one question, in its three forms: alone, with the other zone named, and where the zone holds somebody to keep apart")
         self.assertIn("isn't in your workspace yet", have[3])
         self.assertIn("which means its confidences are yours to keep", have[3])
         self.assertIn("start a Supplier call thread for it", have[3])
+
+    def test_a_party_never_joins_another_client_without_a_clear_word(self):
+        """#1073: the short way named the zone and not who is in it, so a yes put two clients in one."""
+        asked = steps()[3]
+        self.assertIn(flat(APART), asked)
+        for needle in ('Say "together" to put it in Work, where what one tells you can be used for the other.', "**Where that zone is open, or already holds",
+                       'any answer that is not clearly "together", is the zone of its own', "met only through the job that the zone is for is not",
+                       "When you cannot tell, keep them apart"):
+            self.assertIn(needle, asked, needle)
+        self.assertIn('scaffold.py zone --name "<Zone>" --holds "<Party>" --walled', steps()[6])
+        self.assertIn("put a new party beside another outside party without saying so", flat(route()))
 
     def test_the_ambiguous_questions_are_shipped_word_for_word(self):
         """The wording is the deliverable: these two sentences are what the user

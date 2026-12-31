@@ -166,6 +166,17 @@ class EachStep(WorkspaceCase):
         note.write_text("\n".join(lines), encoding="utf-8")
         self.assertTrue(self.steps()["wrapped"])
 
+    def test_resume_points_filled_in_with_a_row_left_empty_are_no_wrap(self):
+        """#1073: "fill in my resume points" adds an entry above the interview's and may leave a row empty; nobody has wrapped it."""
+        said = "Resume point filled in."
+        skill = (ROOT / "template" / "System" / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`**<today, as 8 January 2027>.** %s`" % said, " ".join(skill.split()))
+        note = self.interviewed()
+        text = note.read_text(encoding="utf-8").replace("| Waiting on | |", "| Waiting on | nobody |")
+        note.write_text(text.replace("---\n\n**5 October", "---\n\n**6 October 2026.** %s\n\n**5 October" % said, 1), encoding="utf-8")
+        self.assertIn(said, note.read_text(encoding="utf-8"))
+        self.assertEqual(dict(NOTHING, project=True), self.steps())
+
     def test_a_thread_wrapped_in_an_older_release_still_ticks_it(self):
         """A template note that v0.115.0's wrap filled in: wrap.py is that release's, and the interview's entry is nowhere."""
         note = self.scaffold()

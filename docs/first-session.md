@@ -40,6 +40,6 @@ Tomorrow, press *Resume* on that row in the app. Your assistant tells you where 
 
 ## If you prefer to set everything up first
 
-Say "interview me". Your assistant asks three questions about your work, then proposes how to arrange it. Nothing is made before your yes. Allow five minutes.
+Say "interview me". Your assistant asks three questions about your work, then proposes how to arrange it. It keeps a note of your answers, and sets nothing up before your yes. Allow five minutes.
 
 More: [how the steps tick themselves](app/overview.md#the-five-first-steps), and [an example](other-ways.md#the-example).

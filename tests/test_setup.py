@@ -122,7 +122,9 @@ class TestTheShortSetup(unittest.TestCase):
         said = " ".join(rest.split())
         for needle in ("**Answer in one message**", "Explain and ask about only what they picked", "each with its own yes",
                        "**Leave out remote access.**", "only when the user asks for it by name", "**What they did not pick is not a *no*.**",
-                       '"not asked"', "**For a user who is listening**", "say the first three that apply"):
+                       '"not asked"', "**For a user who is listening**", "say the first three that apply",
+                       "In Codex: the notice after a long turn, and nothing else", "whose `requires.extras` are installed",
+                       "All three are free, and nothing leaves this Mac", "Codex has no event for a session that waits"):
             self.assertIn(needle, said, needle)
         self.assertNotIn("one per turn", said)
         rows = [l.split("|") for l in rest.splitlines() if l.startswith("| ") and not l.startswith("| Where")]

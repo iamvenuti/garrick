@@ -152,7 +152,8 @@ own yes. Until that yes, write nothing.
    here and is not already on. One line each: what it does for the user, then
    what it costs and what it sends off this Mac, or "nothing leaves this Mac".
    After the table's own come the extras: each one the manifest lists, in its
-   order, that is not installed and whose tools the probe found, with its
+   order, that is not installed, whose `requires.extras` are installed, and
+   whose `requires.tools` the probe found, with its
    `setup_time`, its `cost` and what it `sends`. One they pick goes to
    *The extras offer*, below. The zone guard is one of them, so say it once. **Leave out remote access.** It is on this list only
    when the user asks for it by name.
@@ -164,7 +165,7 @@ own yes. Until that yes, write nothing.
 
 | Where | The line | On a yes |
 |---|---|---|
-| Claude Code or Codex, and the hooks line does not say "on" for it | Notices when a session needs you or has finished a long turn, and a checkpoint asked for after a long conversation is compacted. Nothing leaves this Mac | *Notices*, below |
+| Claude Code or Codex, and the hooks line does not say "on" for it | In Claude Code: notices when a session needs you or has finished a long turn, and a checkpoint asked for after a long conversation is compacted. In Codex: the notice after a long turn, and nothing else. Free, and nothing leaves this Mac | *Notices*, below |
 | Claude Code, and `~/.claude/settings.json` does not set `cleanupPeriodDays` | Keep Claude Code's transcripts for a year, not 30 days, so that Recall can still find an old session. Nothing leaves this Mac | *Transcripts*, below |
 | Claude Code or Codex, and the zone guard is not on | Stop and check with you before I change a file outside the project you opened me in. Nothing leaves this Mac | The zone guard in `extras/hooks/` of the Garrick download: say how, from its README, never change the settings for them |
 | Claude Code, and the probe found no commands allowed here | Run Garrick's own tools, and git's status, diff, log, add and commit, without asking you each time. None of them sends anything | *Commands*, below |
@@ -172,9 +173,11 @@ own yes. Until that yes, write nothing.
 | `System/garrick-settings.json` does not say | Tell me when a new Garrick is out. It asks GitHub once a day, and sends nothing about your workspace | The `update` skill's *Tell me when a new Garrick is out*, which writes `true` |
 
 **For a user who is listening**, no list: say the first three that apply, in
-one sentence, and offer the rest. "I can tell you when a session needs you,
-keep your old sessions for a year, and check with you before I touch another
-project. Want one of those, or the rest?"
+one sentence, then what they cost and what leaves this Mac, and offer the rest.
+"I can tell you when a session needs you, keep your old sessions for a year,
+and check with you before I touch another project. All three are free, and
+nothing leaves this Mac. Want one of those, or the rest?" Where one of the
+three costs or sends something, say which and what.
 
 **What they did not pick is not a *no*.** Ask nothing about it, write no
 setting for it, and where `System/setup.md` has a line for it, that line reads
@@ -183,9 +186,12 @@ the user says is written as one.
 
 **Notices.** Run `python3 System/tools/notifications.py hooks --install`,
 which adds Garrick's hooks to the assistant's own settings in your home folder
-and keeps every hook already there; `--uninstall` takes them out. For Codex,
-then say to run `/hooks` in Codex and trust them. Claude Code's hooks include
-the one that asks for the checkpoint. Where its line says "on" and does not
+and keeps every hook already there; `--uninstall` takes them out. It does so
+for each of the two that has a folder there, `~/.claude` and `~/.codex`: with
+both, say so before the yes. In Codex they tell only of a long turn that
+finished: Codex has no event for a session that waits, and none for a
+checkpoint. For Codex, then say to run `/hooks` in Codex and trust them. Claude
+Code's hooks include the one that asks for the checkpoint. Where its line says "on" and does not
 name `SessionStart`, that one is missing: list it alone, and the same command
 adds it. Notices go to this Mac, or to a session's own tab in cmux; with a
 Telegram chat paired, one message can also go to the user's phone when nobody
@@ -328,7 +334,9 @@ answer.
 3. **Write it in the note itself**, not with `wrap.py`, which takes no empty
    row: put the answers in the Resume here block, set `updated:` to today, add
    today's dated entry as the first one under the rule, and commit the note by
-   name in its zone. Never invent an answer the user didn't
+   name in its zone. The entry says exactly
+   `**<today, as 8 January 2027>.** Resume point filled in.`: it tells Garrick
+   that this was no wrap. Never invent an answer the user didn't
    give: write "none" or "nobody" where they said so. Where they skipped one,
    the row stays empty, and it is asked the next time they say this.
 4. After each one: "Next is <Thread>. Or stop here?" Stop whenever the user

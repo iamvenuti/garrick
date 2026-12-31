@@ -15,8 +15,8 @@ description: >
 
 Three questions, one question at a time, then a proposal of a few lines.
 Allow five minutes. With clear answers it takes at most five turns, the final
-yes included. This skill asks, writes down and proposes. It creates nothing
-until the user says yes.
+yes included. This skill asks, proposes, and keeps a record of the answers as it
+goes. Nothing else is written until the user says yes.
 
 The second question matters most: whose information must stay out of the
 user's other work. Two clients in one zone share their material, and a walled
@@ -70,15 +70,32 @@ Pass over a question that an earlier answer has already answered.
    employer, a business of your own."
 3. "What do you owe someone next, and by when?"
 
-**One more, by name, only where two outside parties would share a zone.** An
-outside party is a client, a partner or anyone else the user works for or
-with, not their employer and not a business of their own. When the first
-answer names two or more, and the second did not already say that they stay
-apart, ask before question 3: "You named Acme and Birch. May what one tells
-you be used in work for the other?" Name them all when there are more. A *no*,
-or an answer that leaves it open, gives each of them a walled zone of its own,
-also when the answer to question 2 was "nothing". Only a clear *yes* puts them
-in one zone.
+**Who has to be kept apart.** Two things, and neither is the other:
+
+- **A role** is a job, a board seat, an unpaid post, a business of the user's
+  own: anything with confidences of its own, paid or not. A second role gets a
+  walled zone of its own, and no question is asked about it. "I work for Acme
+  and sit on Birch's unpaid board" is two roles and two zones.
+- **An outside party** is a client or a partner that the user works for or with
+  inside one role, such as an adviser's clients. Two of them share a zone only
+  on a clear yes to the question below.
+
+The suppliers, customers and colleagues that somebody meets only through a job
+are neither. They belong in the job's zone, together, with no question, unless
+the user says that one must be kept apart. When you cannot tell which it is,
+take it as an outside party.
+
+**One more, by name, only where two outside parties would share a zone.** Ask
+it as soon as two or more have been named, in the first answer, in a later one
+or in the follow-up, unless the user already said that they stay apart: "You
+named Acme and Birch. If Acme tells you something, may I use it when I help you
+with Birch, and the other way round?" For three or more: "You named Acme, Birch
+and Cedar. Shall I keep each one's material to that one, or may I mix them?",
+where only "mix" joins them. A *no*, or an answer that leaves it open, gives
+each of them a walled zone of its own, also when the answer to question 2 was
+"nothing". So does a yes about the user's own experience ("I use what I
+learn"): that is no yes to sharing what one of them said. Only a clear *yes*
+puts them in one zone.
 
 **One follow-up at most in the whole interview**, and only where an answer is
 too vague to propose anything, with something specific to answer:
@@ -123,19 +140,36 @@ lines, in this order, and no part that has nothing in it:
 
 1. **Zones, and who belongs in each**, one line a zone: its name, new or
    already here, walled or open, and the parties in it. "Acme: new, walled.
-   Holds Acme and nobody else."
-   - Every new zone is walled, unless the user said in this interview that its
-     material may go anywhere. "Nothing" to question 2 opens no zone.
-   - A second paid activity always gets a walled zone of its own, whatever the
-     answer to question 2: a business beside a job, bookkeeping beside a post.
+   Holds Acme and nobody else." Two parties in one zone, or an open zone, say
+   what follows: "Work: holds Acme and Birch, so what one tells you can turn up
+   in work for the other." "Garden: open, so I can use anything in it for any
+   of your work."
+   - Every new zone is walled, unless the user named it in this interview and
+     said that it is open. A remark such as "none of it is secret", and
+     "Nothing" to question 2, open no zone. After such a remark add one line:
+     "All of them are walled. Name one if I may use its material anywhere."
+   - A second role always gets a walled zone of its own, paid or not, whatever
+     the answer to question 2: a business beside a job, a board seat beside a
+     post, bookkeeping beside either.
    - Two outside parties share a zone only on the clear *yes* above. One first
      named after that question gets a zone of its own, and the line says so.
    - Two projects of one employer that must stay apart go in separate walled
-     zones.
+     zones, and the employer is a party of each. Say so on both lines.
+   - **A zone's name has to say how it is said**, since no note carries a
+     spoken form for it: letters, no digit but a year, no full stop. For 3M
+     propose "Three M", and for H.J. Heinz "Heinz". The party keeps its own
+     name. No two zones may sound alike.
    - **A zone already here stays as it is**: its flag, its name and what is in
-     it. Where parties the user wants apart already share one, move nothing:
-     say so under *Still unknown*. Opening a zone already here releases what it
-     holds, so it is no part of this yes. It needs a yes of its own.
+     it. Opening one releases what it holds, so it is no part of this yes. It
+     needs a yes of its own.
+   - **Parties the user wants apart that already share a zone**: move nothing,
+     and say it in that zone's own line: "Work: already here. Holds Acme and
+     Birch, which you said must stay apart. They share it until you move one."
+     **Nothing new for either goes into that zone.** Offer new work a walled
+     zone of its own, as a line the user can take or leave: "New work for Acme
+     would go in a new walled zone, Acme. Shall I make it?" is asked by itself,
+     after the yes to the rest. Without that yes the action stays in the
+     record. The same holds for an open zone that has one of them in it.
 2. **Projects**, each with its zone and its party. Add a first thread only
    where an answer gives it a next action, and say that action. A project may
    have no thread. No two siblings may sound alike.
@@ -145,19 +179,25 @@ lines, in this order, and no part that has nothing in it:
    Propose the form. Do not ask for it.
 5. **A rule of the user's own**, only if one was said, such as "never send
    anything before I've read it twice".
-6. **Still unknown**: every gap, each in a few words. This is the part the user
+6. **What I'll write about you**, in one line, only what is new: the sentence
+   for *Me*, each person with their party, and each name that is heard another
+   way. "I'll note that you advise on purchasing, and that Dana Whitlock is at
+   Acme."
+7. **Still unknown**: every gap, each in a few words. This is the part the user
    most needs to read.
 
 End with one question: "Shall I set it up?" The yes covers what the lines say,
-the walls and the spoken names included.
+the walls, the spoken names and the people included, and nothing that no line
+says.
 
-Before you show it, read the zone lines once more: no zone may hold two outside
-parties without the user's clear yes, and no zone may be open that the user did
-not say is open.
+Before you show it, read the zone lines once more: no new work goes in a zone
+that holds two roles, or two outside parties without the user's clear yes, and
+no new zone may be open that the user did not name as open.
 
-Spoken: "Acme, Birch and Cedar each get a walled zone of their own, and
-nothing from one is used for another. The Acme comparison is due Friday. I
-don't know yet what you do for Cedar. Shall I set it up?"
+Spoken: "I'll keep Acme, Birch and Cedar in three separate places, so nothing
+from one turns up in work for another. The Acme comparison is due Friday. I'll
+note that Dana is at Acme. I don't know yet what you do for Cedar. Shall I set
+it up?"
 
 Written: the proposal as it stands in the record, and the record's path.
 
@@ -184,7 +224,9 @@ changes of its own in any repository.
    the user does, in a sentence, in *Me* where it does not say so yet. Add
    each party with its zone, through `python3 System/tools/scaffold.py party`,
    and People and Aliases in the second file (in `System/context.md` until
-   the update has moved them). Commit them alone in the workspace root's
+   the update has moved them), only those the proposal named. One employer in
+   two zones is two rows: the second with `--also`, and each project takes the
+   tag of its own zone's row. Commit them alone in the workspace root's
    repository:
    ```sh
    git add -- System/context.md System/names.md
@@ -233,9 +275,10 @@ to see them, or 'open' and a project's name to start."
 Fill each new note from the answers, and leave no `<...>` prompt in it. A line
 with nothing to say is taken out. In the Resume here block, of the thread or of
 a project that has no thread, every row stays, and **a row the user said
-nothing about stays empty**. Do not write "not given", "unknown" or "none" in
-it: Garrick reads any words under *Waiting on* as somebody the work waits on.
-"Nobody" and "none" are answers, and only the user gives them.
+nothing about stays empty**. Any words in it count as an answer: "fill in
+my resume points" passes over the row, so nobody is ever asked. And "not given"
+or "unknown" under *Waiting on* reads as the name of somebody the work waits
+on. "Nobody" and "none" are answers, and only the user gives them.
 
 ```markdown
 ### Resume here
@@ -262,13 +305,14 @@ when the user asks for it. Do not offer it here.
 
 ## What this skill does not do
 
-- **It creates nothing before a yes**, and only what the yes covered.
+- **It sets up nothing before a yes**, and only what the yes covered. Its own
+  record is the one thing it writes before.
 - **It asks one question at a time**, never a form, and never the same thing
   twice.
 - **It never records what a party said in confidence**, only who and what kind.
-- **It never guesses a flag.** A new zone is walled unless the user said it is
+- **It never guesses a flag.** A new zone is walled unless the user named it as
   open, and a zone already here keeps the flag it has.
-- **It never puts two outside parties in one zone on a guess.**
+- **It never puts two roles in one zone**, nor two outside parties on a guess.
 - **It makes a zone only through the `threads` skill's *New zone***, and
   only on a yes. It does not move, copy or connect the user's existing files
   and accounts.

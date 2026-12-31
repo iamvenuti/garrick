@@ -170,7 +170,11 @@ class SkillsTest(unittest.TestCase):
                           "What do you owe someone next, and by when?"],
                          [flat(q) for q in re.findall(r'(?ms)^\d\. "(.*?)"$', asks)])
         said = flat(asks)
-        self.assertIn('"You named Acme and Birch. May what one tells you be used in work for the other?"', said)
+        for needle in ('"You named Acme and Birch. If Acme tells you something, may I use it when I help you with Birch, and the other way round?"',
+                       "Shall I keep each one's material to that one, or may I mix them?", 'where only "mix" joins them',
+                       "in the first answer, in a later one or in the follow-up", "two roles and two zones", "paid or not",
+                       "They belong in the job's zone, together, with no question", "take it as an outside party"):
+            self.assertIn(needle, said, needle)
         self.assertIn("One follow-up at most in the whole interview", said)
         self.assertIn("Only a clear *yes* puts them in one zone", said)
         self.assertIn("at most five turns", flat(body))
@@ -183,11 +187,15 @@ class SkillsTest(unittest.TestCase):
         """The wall is a zone's, so a zone that is walled and holds two clients guards nothing between them (#1073)."""
         body = (SKILLS / "interview" / "SKILL.md").read_text(encoding="utf-8")
         proposal = flat(section(body, "## The proposal"))
-        for needle in ("**Zones, and who belongs in each**", "Every new zone is walled, unless the user said in this interview",
-                       '"Nothing" to question 2 opens no zone', "A second paid activity always gets a walled zone of its own",
+        for needle in ("**Zones, and who belongs in each**", "Every new zone is walled, unless the user named it in this interview and said that it is open",
+                       '"none of it is secret", and "Nothing" to question 2, open no zone', "A second role always gets a walled zone of its own, paid or not",
+                       "what one tells you can turn up in work for the other", "so I can use anything in it for any of your work",
+                       "Holds Acme and Birch, which you said must stay apart. They share it until you move one.", "**Nothing new for either goes into that zone.**",
+                       'For 3M propose "Three M"', "**What I'll write about you**", "nothing that no line says",
+                       "so nothing from one turns up in work for another",
                        "Two outside parties share a zone only on the clear *yes* above", "**A zone already here stays as it is**",
                        "It needs a yes of its own", "**How a hard name is said**", "Do not ask for it",
-                       "no zone may hold two outside parties without the user's clear yes"):
+                       "no new work goes in a zone that holds two roles, or two outside parties without the user's clear yes"):
             self.assertIn(needle, proposal, needle)
 
     def test_the_interview_asks_nothing_twice_and_leaves_empty_rows(self):
@@ -196,6 +204,9 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("**Ask nothing again**", yes)
         self.assertIn("Where it does not say, a project is one job", yes)
         self.assertIn("a row the user said nothing about stays empty", yes)
+        self.assertIn("only those the proposal named", yes)
+        self.assertIn("the second with `--also`", yes)
+        self.assertNotIn("reads any words under", yes)
         self.assertIn("Never run it for a zone that is already here", yes)
         self.assertIn("Do not offer it here", yes)
         block = body.split("### Resume here\n", 1)[1].split("```", 1)[0]

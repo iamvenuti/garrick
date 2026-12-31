@@ -35,7 +35,11 @@ When you ask for work with an organisation your workspace doesn't know ("Help me
 
 > Acme Corp isn't in your workspace yet. Shall I add it as a party in Work, which means its confidences are yours to keep, and start a Supplier call thread for it?
 
-One yes covers its row, its tag, the project and the first thread. You are never asked to invent a tag or a thread name. Two things it never decides for you:
+When that zone already holds another client of yours, the question says so, and offers Acme a walled zone of its own:
+
+> Acme Corp isn't in your workspace yet, and Work already holds Birch. Shall I give Acme Corp a walled zone of its own, so that nothing from one turns up in work for the other, and start a Supplier call thread for it there? Say "together" to put it in Work, where what one tells you can be used for the other.
+
+Only "together" puts the two in one zone. One yes covers its row, its tag, the zone where one is offered, the project and the first thread. You are never asked to invent a tag or a thread name. Two things it never decides for you:
 
 - **Two of your parties share a name**: "Two of your parties are called Acme Corp: the supplier in Work, and the research client in Consulting. Which one is this call with?"
 - **The same organisation in a second capacity.** It asks whether to keep the two apart. A yes puts each in a walled zone of its own, because only a zone holds material apart.

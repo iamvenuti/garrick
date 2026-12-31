@@ -41,6 +41,8 @@ A connection can hold several zones, and each chat works in one of them. A new c
 
 This helps against honest mistakes. It is not a barrier: a chat remembers what it read before the change, and the assistant can change without being asked. **Use a separate chat for each zone.**
 
+A chat holds its place with a handle that `places` gives and that lasts twelve hours. When the assistant sends none, Garrick answers "Call places first, in this chat, then send the handle it gives.", and it goes on in the same chat. After you change the connection's reach at the Mac, it must start a new chat.
+
 ## What does it say about a zone it may not reach?
 
 Nothing that tells you the zone is there. A zone outside the reach, and a name that is no zone, get the same words: "This connection holds no zone of that name." A project, a thread or an id of such a zone is answered as one that is not there. No count or title changes.

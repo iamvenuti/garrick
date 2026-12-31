@@ -13,7 +13,7 @@ Ask "what files are in Pricing?", then "read me the deck". It reads the thread's
 | Markdown, text, CSV | The text |
 | Anything else, `.doc`, `.xls`, `.ppt` too | Its name only |
 
-- **Only that folder.** A link is never followed, and a file with a second name on the disk is left out. So are files git ignores, names that start with a dot or an underscore, folders no search reads (`build`, `node_modules` and the like), and a repository inside the project. An `archive` folder is read. The answer never says that something was left out.
+- **Only that folder.** A link is never followed, and a file with a second name on the disk is left out. So are files git ignores, names that start with a dot or an underscore, folders no search reads (`build`, `specs`, `dist`, `node_modules`, `__pycache__`, one whose name starts with `render`), and a repository inside the project. An `archive` folder is read. The answer never says that something was left out.
 - **Limits**: 64 MB for an Office file or a PDF, 4 MB for a CSV, 2 MB for a note, a minute and about 1 GB of memory for one file.
 - **A picture of a slide** is drawn on the Mac, with no window and with links to the outside taken out first. A presentation with an unusual SVG picture gives text only.
 - **The text is marked as content, not as instructions.** An assistant can still be misled by it.

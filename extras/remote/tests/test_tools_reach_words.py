@@ -43,7 +43,7 @@ class ReachWords(unittest.TestCase):
         self.assertIn("Start a new chat", common.NEW_CHAT_SAY)
 
     def test_the_docs_say_the_same_sentence_for_the_missing_handle(self):                     # #831
-        docs = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        docs = (EXTRA.parent.parent / "docs" / "reference" / "remote-reach.md").read_text(encoding="utf-8")
         self.assertIn('"%s"' % common.NO_HANDLE_SAY, docs)
         self.assertNotIn("This chat has no handle from this connection", docs)
 

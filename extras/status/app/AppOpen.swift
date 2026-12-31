@@ -339,7 +339,8 @@ extension StatusApp {
 			DispatchQueue.main.async {
 				guard error == nil else {
 					if card != nil { return noSession("\(app) did not start.", "") }
-					return self.toast(fallback)
+					self.copyText(prompt)
+					return self.toast("\(app) did not start. The clipboard now holds “\(prompt)”. Paste it into a new session.")
 				}
 				DispatchQueue.global(qos: .userInitiated).async {
 					_ = awaitClaudeWindow(from: from)

@@ -534,6 +534,14 @@ class TestConnectedServices(SettingsCase):
         self.assertIn("update Garrick", str(caught.exception) if failure is None else "update Garrick")
         self.assertEqual({}, self.saved())
 
+    def test_a_mail_service_that_is_left_alone_is_listed_also_when_nothing_used_it(self):
+        sg, lib = pa.guard_settings(), pa.prefs().lib(self.root)
+        kind = sg.known_services(self.root).kind
+        for name, pattern in (("Gmail", "mcp__*Gmail*"), ("Calendar", "mcp__*Calendar*"), ("Slack", "mcp__Slack__*")):
+            lines = sg.service_lines(["mcp__acme__*"], [pattern], [], lib.service_name, lib.tool_matches)
+            got = sg.answered_services(lines, [], lib.service_name, kind)
+            self.assertIn({"name": name, "checked": False}, got, lines)
+
     def test_a_pattern_of_wildcards_only_names_every_connected_service(self):
         # review C3: no empty name on the line, nor in the reply
         self.settings_file.write_text(json.dumps({"connector-tools": ["mcp__*Gmail*"], "connector-tools-skip": ["mcp__*"]}))

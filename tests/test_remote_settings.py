@@ -268,5 +268,23 @@ class Document(Case):
         self.assertFalse(view_settings.remote(self.root)["installed"])
 
 
+class TestTheShortSentences(unittest.TestCase):
+    """What a switch says in the open holds what its whole text says a person must know before the tick (the outside review of 0.116.0)."""
+    MUST = {"files": ("sign-in", "picture"), "work": ("without asking", "wiki", "context file", "every zone", "web", "assistant's provider"),
+            "codex": ("without asking", "Knowledge", "context file", "every zone", "accounts", "apps", "network setup", "Codex's")}
+
+    def test_each_says_what_the_whole_text_says(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("short_switches", str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "switches.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(set(self.MUST), {r["key"] for r in mod.ROWS})
+        for row in mod.ROWS:
+            for word in self.MUST[row["key"]]:
+                self.assertIn(word.casefold(), row["says"].casefold(), row["key"])
+                self.assertIn(word.casefold(), row["detail"].casefold(), row["key"])
+            self.assertNotIn("Anything else waits for your yes", row["says"])
+
+
 if __name__ == "__main__":
     unittest.main()

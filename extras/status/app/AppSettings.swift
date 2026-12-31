@@ -40,6 +40,7 @@ final class SettingsModel: ObservableObject {
 	@Published var roleError = ""
 	@Published var folds: Set<String> = []            // the folds that are open
 	@Published var code = ""                          // remote access: the sign-in code on show
+	@Published var zoneAsked: [String: [String: Bool]] = [:]          // remote access: Read and Write of a zone as the last request asked for them, until the helper says how they are
 	@Published var zonePending: SetJSON?             // remote access: a walled zone's notice, waiting for its yes
 	@Published var release: SetJSON?                  // the answer to Check for updates
 	var overview: OverviewModel?                      // the Overview's, for About's row that brings the Start here card back (#959)
@@ -125,7 +126,8 @@ final class SettingsModel: ObservableObject {
 		unstick()
 		let f = Flight(request: request, back: back)
 		if flying == nil && waiting.isEmpty { return fly(f) }
-		if let key = section(request), let i = waiting.lastIndex(where: { section($0.request) == key }) {
+		// Only the newest waiting change that touches the same value gives way: one put in the place of an older one would be sent before a change that came first.
+		if let key = section(request), let i = waiting.lastIndex(where: { section($0.request) == key || touches($0.request, request) }), section(waiting[i].request) == key {
 			waiting[i] = Flight(request: request, back: waiting[i].back)
 		} else { waiting.append(f) }
 	}
@@ -137,8 +139,14 @@ final class SettingsModel: ObservableObject {
 		return keys == ["channels"] ? nil : keys.joined(separator: "|")
 	}
 
+	func touches(_ a: SetJSON, _ b: SetJSON) -> Bool {
+		guard let x = a["change"] as? SetJSON, let y = b["change"] as? SetJSON else { return false }
+		return !Set(leaves(x)).isDisjoint(with: leaves(y))
+	}
+
 	func leaves(_ d: SetJSON, _ at: String = "") -> [String] {
-		d.flatMap { k, v in (v as? SetJSON).map { $0.isEmpty ? [at + k] : leaves($0, at + k + ".") } ?? [at + k] }
+		if at.hasPrefix("memory.kinds."), d["never"] != nil { return [at + "archived"] }          // Never archive and its months are one value (#1072)
+		return d.flatMap { k, v in (v as? SetJSON).map { $0.isEmpty ? [at + k] : leaves($0, at + k + ".") } ?? [at + k] }
 	}
 
 	// MARK: one row at a time (#1072)
@@ -187,6 +195,25 @@ final class SettingsModel: ObservableObject {
 
 	// Whether the file holds a value of its own here, and not Garrick's default. An older helper does not say, and then nothing is said.
 	func differs(_ key: String) -> Bool { bool(["values", "of", key, "differs"]) }
+
+	// Whether Garrick's default lets it do or spend more than the value a person has: no button offers that way back (#1072). What costs or reaches more is chosen
+	// at the row itself, by its name.
+	func wider(_ key: String) -> Bool {
+		guard differs(key) else { return false }
+		let now = value(["values", "of", key, "value"]), then = defaultOf(key)
+		func rank(_ x: Any?, _ order: [String]) -> Int { order.firstIndex(of: x as? String ?? "") ?? -1 }
+		func less(_ order: [String]) -> Bool { rank(now, order) < rank(then, order) }
+		switch key {
+		case "ask", "usage-counts": return then as? Bool == true
+		case "tidy": return less(["ask", "auto"])
+		case "memory.reach": return less(["working", "dormant"])
+		default:
+			guard key.hasPrefix("channels.") else { return false }
+			if key.hasSuffix(".autonomy") { return less(["read", "act", "full"]) }
+			if key.hasSuffix(".tier") { return less(["haiku", "sonnet", "opus"]) }
+			return key.hasSuffix(".effort") && less(["low", "medium", "high"])
+		}
+	}
 	func defaultOf(_ key: String) -> Any? { value(["values", "of", key, "default"]) }
 
 	// Where the document keeps a value of the settings file.
@@ -314,10 +341,22 @@ final class SettingsModel: ObservableObject {
 			if let l = late { late = nil; doc = l }
 			if rereadAtIdle { rereadAtIdle = false; idle() }
 		}
+		forgetZones()
 		return dropped
 	}
 
-	func abandon() { flying = nil; waiting = []; late = nil; rereadAtIdle = false }
+	func abandon() { flying = nil; waiting = []; late = nil; rereadAtIdle = false; zoneAsked = [:] }
+
+	// What was asked of the zones goes once no request about one is on its way: the helper's own word, which came with the reply, holds again.
+	func forgetZones() {
+		let left = ([flying].compactMap { $0 } + waiting).contains { $0.request["action"] as? String == "zone" }
+		if !left && !zoneAsked.isEmpty { zoneAsked = [:] }
+	}
+
+	func setZone(_ grant: String, _ zone: String, read: Bool, write: Bool, acknowledged: Bool) {
+		zoneAsked[grant + "/" + zone] = ["read": read, "write": write]
+		remote("zone", ["grant": grant, "zone": zone, "read": read, "write": write, "acknowledged": acknowledged])
+	}
 
 	// A request with no reply after longer than the slowest commit the helper allows (five minutes) is given up: the next waiting one leaves, or the latest document is shown.
 	static let flightLimit: TimeInterval = 330
@@ -327,6 +366,7 @@ final class SettingsModel: ObservableObject {
 		flying = nil
 		if !waiting.isEmpty { fly(waiting.removeFirst()) }
 		else if let l = late { late = nil; doc = l }
+		forgetZones()
 	}
 
 	// MARK: Opening work

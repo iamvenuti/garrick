@@ -126,7 +126,12 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
-ADDED = ["Settings, the last release's app writes no default over a choice",      # 0.116.0 (#1072)
+ADDED = ["Settings, a second box of a zone never sends the first one's old value",      # 0.116.0, the outside review
+         "Settings, a warning that cannot be read turns nothing on",      # 0.116.0, the outside review
+         "Settings, quick changes of Never archive end on the last",      # 0.116.0, the outside review
+         "Settings, no button puts back a default that does or spends more",      # 0.116.0, the outside review
+         "Settings, the page says what is so and what it costs",      # 0.116.0, the outside review
+         "Settings, the last release's app writes no default over a choice",      # 0.116.0 (#1072)
          "Settings, each section has at most seven rows before More choices",      # 0.116.0 (#1072)
          "Settings, no section shows a path, a command, a port or a key",      # 0.116.0 (#1072)
          "Settings, a link to a row opens the fold it stands in",      # 0.116.0 (#1072)

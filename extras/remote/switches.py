@@ -33,12 +33,13 @@ _LINK = ("A link needs no sign-in, so whoever has it can use it while it works, 
          "or a picture.")
 
 ROWS: List[Dict[str, Any]] = [
-    {"key": "files", "title": "Save whole files, and give links to files", "says": "Whoever has a link can use it while it works, with no sign-in.",
+    {"key": "files", "title": "Save whole files, and give links to files", "says": "Whoever has a link can use it while it works, with no sign-in. Garrick does not check inside Office files or pictures.",
      "detail": "It may give you a link to a file it can read, and, where it may write too, save a file it made or give you a page to send one. " + _LINK,
      "only_reads": {"title": "Give links to files", "detail": "It may give you a link to a file it can read. " + _LINK},
      "kinds": ("write", "read", "reader")},
     {"key": "work", "title": "Give a Claude Code session work and read its answer here",
-     "says": "The session reads its zone and the wikis without asking, and what it says passes through the assistant's provider. Anything else waits for your yes.",
+     "says": "Without asking, it reads its zone, the wiki pages the walls allow and the names in your context file for every zone, and it searches the web. "
+             "Prompts and answers pass through the assistant's provider.",
      "detail": "A chat may open a session in a zone it may write in, send it prompts and read its answers. Without asking, the session reads its zone, the wiki pages the "
                "walls allow and Garrick's rules, skills and tools, and runs a short plain web search, whose words go to the search service. Anything else waits for your yes: in "
                "Telegram or at the Mac, in the chat only for a note that can be put back.\n\n"
@@ -47,7 +48,8 @@ ROWS: List[Dict[str, Any]] = [
      "cannot": "This connection only reads, so it cannot give work to a session.",
      "kinds": ("write",)},
     {"key": "codex", "title": "Give a Codex session work and read its answer here",
-     "says": "The session reads its zone and what this Mac says of itself without asking, and what it says passes through the assistant's provider and Codex's. Anything else waits for your yes.",
+     "says": "Without asking, it reads its zone, the Knowledge wiki, the names in your context file for every zone, and this Mac's name, accounts, apps and network setup. "
+             "Prompts and answers pass through both providers, the assistant's and Codex's.",
      "detail": "The switch for Claude Code does not cover Codex: with this one, a chat may open a Codex session in a zone it may write in, send it prompts and read its answers. Without "
                "asking, the session may read, also by a command or a script, its zone, the Knowledge wiki, Garrick's rules, skills and tools, and what this Mac says of itself: its "
                "settings files, name, serial number, network setup, accounts and apps. Every command that does more, and anything else, waits for your yes: in Telegram or at the Mac, "

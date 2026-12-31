@@ -192,7 +192,49 @@ class TestOneRow(RowCase):
     def test_a_settings_file_that_cannot_be_read_is_left_as_it_is(self):
         self.settings_file.write_text("{not json")
         self.refused({"ask": False}, "cannot be read")
-        self.assertEqual({}, view_settings.values(self.root, EXTRAS))
+        self.assertEqual({"row": True, "of": {}}, view_settings.values(self.root, EXTRAS), "the app would ask for a whole section")
+
+    def test_no_older_form_writes_over_a_settings_file_that_cannot_be_read(self):
+        tell = {k: True for k in ("needs-you", "finished", "todo-summary", "context-summary", "job-failed", "release")}
+        for req in ({"verb": "settings", "ask": False}, {"verb": "settings", "graph-place": "window"}, {"verb": "settings", "tidy": "ask"}, {"verb": "settings", "zones": {}},
+                    {"verb": "settings", "launchers": ["note"], "default": "note", "open-with": "note"},
+                    {"verb": "settings", "notifications": {"tell": tell, "after": 2, "quiet": {"on": True, "from": "22:00", "to": "07:00"}, "morning": "all"}},
+                    {"verb": "settings", "channels": {"ask": {"autonomy": "read"}}}, {"verb": "channel-answers", "channel": "ask", "answers": "faster"},
+                    {"verb": "channel-answers", "channel": "telegram", "away": False}, {"verb": "read-guard", "cross": "ask"},
+                    {"verb": "connected-service", "service": "Birch Recorder", "choice": "check"}):
+            for kept in ("{not json", '["read-guard"]'):
+                self.settings_file.write_text(kept)
+                out = self.go(req)
+                self.assertFalse(out["ok"], (req, out))
+                self.assertIn("your settings file cannot be read, so nothing was changed", out["say"])
+                self.assertEqual(kept, self.settings_file.read_text(), req)
+
+    def test_what_holds_after_put_back_is_the_default_the_page_shows(self):
+        """With a file of this Garrick, and with the older keys a value once stood under."""
+        for older in ({}, {"default": "finder"}, {"default": "note"}, {"notifications": {"events": {"finished": {"on": True, "after": 9}}}}):
+            for path in OWN:
+                self.settings_file.write_text(json.dumps(older))
+                if path == "default" or path.startswith(("zones.", "graph.")):
+                    continue
+                value = "finder" if path == "open-with" else OWN[path]
+                self.row(path, value)
+                shown = self.values()[path]["default"]
+                self.row(path, None)
+                now = self.values()[path]
+                self.assertEqual((shown, False), (now["value"], now["differs"]), (path, older))
+
+    def test_open_with_that_an_older_key_holds_goes_back_too(self):
+        self.settings_file.write_text(json.dumps({"default": "finder"}))
+        self.assertTrue(self.values()["open-with"]["differs"])
+        self.row("open-with", None)
+        self.assertEqual(("note", False), (self.values()["open-with"]["value"], self.values()["open-with"]["differs"]))
+
+    def test_the_minutes_go_back_and_a_notice_that_is_off_stays_off(self):
+        self.row("notifications.tell.finished", False)
+        self.row("notifications.after", 0)
+        self.row("notifications.after", None)
+        self.assertFalse(self.values()["notifications.tell.finished"]["value"])
+        self.assertEqual(2, self.values()["notifications.after"]["value"])
 
     def test_an_older_app_still_saves_a_whole_section(self):
         self.row("memory.related", False)

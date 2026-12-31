@@ -496,14 +496,14 @@ def values(root: Path, extras: Optional[Path] = None) -> dict:
     `default` is this Garrick's, `value` what holds now, `stored` whether the file has it, and `differs` whether it has it and it is not
     the default. It says that a value differs and never that somebody chose it: a Garrick before 0.116.0 saved a whole section at a time, so
     a stored value may be an older default. `row` is True: the helper beside this document saves one row at a time (`change`), which an
-    older one does not. {} where the settings cannot be read, so that nothing is said about a value nobody can see."""
+    older one does not, also where the settings cannot be read: nothing is said there of a value nobody can see, and no whole section is asked for."""
     lib = prefs_lib(root)
     try:
         if lib is None or not (callable(getattr(lib, "settings_readable", None)) and lib.settings_readable(root)):
-            return {}
+            return {"row": True, "of": {}}
         raw = dict(lib.read_settings(root), **lib.preferences(root))
     except Exception:
-        return {}
+        return {"row": True, "of": {}}
     out: Dict[str, dict] = {}
 
     def add(path, default, value=ABSENT):

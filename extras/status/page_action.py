@@ -2445,6 +2445,8 @@ def change_notifications(ws: Path, stored, change: dict) -> dict:
     except ValueError as e:
         raise Refused(str(e))
     out = laid(stored, change)
+    if "morning" in change and change["morning"] is None:
+        out["morning"] = getattr(notify, "MORNING_NEW", "all")       # a file with no such key reads "each", what it did before the choice was there
     tell = change.get("tell") if isinstance(change.get("tell"), dict) else {}
     if tell:
         kept = out.setdefault("tell", {})
@@ -2515,6 +2517,8 @@ def change_launchers(stored: dict, change: dict) -> dict:
             new["open-with"] = was                  # before 0.99.0 one key held both choices: this one keeps its place when the other takes the key
         new["default"] = default
     shows = change.get("open-with")
+    if "open-with" in change and shows is None and prefs().launchers_merged(None, stored.get("default"))[1] == "finder":
+        new["open-with"] = "note"                   # the one key of before 0.99.0 says Finder: taken out, this row would read it again
     if shows is not None:
         if shows not in ("note", "finder"):
             raise Refused("Open shows the note or the folder in Finder, not %r" % (shows,))
@@ -2537,8 +2541,6 @@ def save_change(ws: Path, req: dict) -> str:
     unknown = sorted(set(change) - set(ROW_KEYS))
     if unknown:
         raise Refused("there is no setting called %s" % ", ".join(repr(str(k)) for k in unknown))
-    if not settings_file_reads(ws):
-        raise Refused("your settings file cannot be read, so nothing was changed")
     keep = prefs()
     keep.migrate(ws)
     found = keep.lib(ws)
@@ -2590,6 +2592,7 @@ def save_change(ws: Path, req: dict) -> str:
         if agent not in DESK_AGENTS:
             raise Refused("a cmux tab starts %s, not %r" % (" or ".join(DESK_AGENTS), agent))
         run_desk(ws, "agent", agent, timeout=20)
+    drop = [k for k in drop if k not in new]
     if new or drop:
         try:
             keep.save_rows(ws, new, drop)
@@ -2626,6 +2629,8 @@ def save_settings(ws: Path, req: dict) -> str:
     {"desk-agent": "claude"} or "codex", which assistant a cmux tab starts,
     is the cmux extra's own setting: the desk writes it in System/desk.json
     (#279), and it is refused without the extra and cmux."""
+    if not settings_file_reads(ws):     # in every form, an older app's whole section too: a save would write over what may be mended by hand
+        raise Refused("your settings file cannot be read, so nothing was changed")
     if "change" in req:                 # one row of Settings, and nothing beside it (#1072)
         return save_change(ws, req)
     if "home" in req:                   # Settings has no Home choice any more (#503): the app opens on the full page, and a stored value is ignored
@@ -2635,8 +2640,6 @@ def save_settings(ws: Path, req: dict) -> str:
         raise Refused("nothing to save")
     if "tidy" in req and req["tidy"] not in prefs().TIDY_CHOICES:
         raise Refused("Garrick tidies by itself (auto) or asks (ask), not %r" % (req["tidy"],))
-    if "tidy" in req and not settings_file_reads(ws):
-        raise Refused("your settings file cannot be read, so nothing was changed")
     if "graph-place" in req and req["graph-place"] not in prefs().GRAPH_PLACES:
         raise Refused("the graph is on the Overview (overview) or in its own window (window), not %r" % (req["graph-place"],))
     if "desk-agent" in req and req["desk-agent"] not in DESK_AGENTS:
@@ -3024,6 +3027,8 @@ def set_read_guard(ws: Path, req: dict) -> dict:
         new["connector-tools-skip"] = clean_patterns(req["skip"], "the tools with nothing to check")
     if mode is None and not new:
         raise Refused("nothing to save")
+    if not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     keep = prefs()
     registered = None
     if mode is not None:
@@ -3106,6 +3111,8 @@ def set_connected_service(ws: Path, req: dict) -> dict:
         raise fails("guard-value", "add is true or false, not %r" % (add,))
     if not isinstance(req.get("service"), str) or len(req["service"]) > 100:
         raise fails("guard-value", "a connected service is given by its name")
+    if not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     keep = prefs()
     lib = keep.lib(ws)
 
@@ -3147,6 +3154,8 @@ def set_channel_answers(ws: Path, req: dict) -> str:
     `fuller`, saved as the tier and effort channels.ANSWERS gives it, through the same check and save as Settings' channels.
     The channel's autonomy stays as kept. Custom is no choice to send: it is only what another stored pair shows as.
     `away`, on or off and for `telegram` alone (#966), is Settings › Notifications › Tell my phone: see set_phone_notice()."""
+    if not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     if "away" in req:
         return set_phone_notice(ws, req)
     lib = channels_lib()

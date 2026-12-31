@@ -133,17 +133,20 @@ struct Differs: View {
 	@ObservedObject var m: SettingsModel
 	let id: String
 	let when: Bool
+	var says = "This differs from Garrick's default."
 	let back: () -> Void
-	init(_ m: SettingsModel, _ id: String, _ keys: [[String]], then: @escaping () -> Void = {}) {
-		self.m = m; self.id = id
-		when = keys.contains { m.differs($0.joined(separator: ".")) }
+	// Nothing is said, and no button is there, where the default lets Garrick do or spend more than the value it would replace.
+	init(_ m: SettingsModel, _ id: String, _ keys: [[String]], says: String = "This differs from Garrick's default.", then: @escaping () -> Void = {}) {
+		self.m = m; self.id = id; self.says = says
+		let names = keys.map { $0.joined(separator: ".") }
+		when = names.contains { m.differs($0) } && !names.contains { m.wider($0) }
 		back = { m.putBack(keys); then() }
 	}
 	init(_ m: SettingsModel, _ id: String, app when: Bool, back: @escaping () -> Void) { self.m = m; self.id = id; self.when = when; self.back = back }
 	var body: some View {
 		if when {
 			HStack(alignment: .firstTextBaseline, spacing: 8) {
-				Text("This differs from Garrick's default.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-differs-" + id)
+				Text(says).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-differs-" + id)
 				Act(id: "default-" + id, title: "Put back the default", small: true, whole: true, run: back)
 				Spacer(minLength: 0)
 			}.padding(.bottom, 4)
@@ -850,8 +853,8 @@ struct AskSettingsView: View {
 				// Where Ask cannot run, the box shows the owner's choice, dimmed: it is not at work. It still takes a no, before an assistant is there.
 				let ticked = m.appv["ask"] as? Bool != false
 				let why = ticked ? m.appStr("askwhy") : ""
-				SRow("menu-ask", "Ask box", hint: why.isEmpty ? "Answers from your workspace, from any app." : why,
-				     help: "On, Garrick keeps an assistant ready, and that uses some of your assistant's allowance. Off, the box opens your assistant instead.",
+				SRow("menu-ask", "Ask box", hint: why.isEmpty ? "Answers from your workspace, from any app. While it is on, Garrick keeps an assistant ready, which uses some of your allowance." : why,
+				     help: "Off, the box opens your assistant instead.",
 				     loud: !why.isEmpty) {
 					Check(id: "menu-ask", label: "Ask box", on: ticked) { m.setAsk($0) }
 						.opacity(why.isEmpty ? 1 : AskSettingsView.dim)
@@ -1008,6 +1011,7 @@ struct NotifySettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let labels = ["job-failed": "a nightly job fails or works again", "todo-summary": "the morning summary is ready"]
 	static let summaries = ["todo-summary", "context-summary"]
+	static func minutes(_ n: Int) -> String { n == 0 ? "Every task, however short." : "A task that ran \(n) minute\(n == 1 ? "" : "s") or more." }
 
 	// The rows of *Tell me when*: the two summaries are one box while they agree, and two while they differ (decision 8 of #1072). A newer Garrick is in About.
 	func rows(_ own: [String: Any]) -> [(events: [String], label: String)] {
@@ -1033,11 +1037,14 @@ struct NotifySettingsView: View {
 					let e = r.events[0]
 					let unset = ["needs-you", "finished"].contains(e) && !m.bool(["notifications", "notify_set_up"], true)
 					let after = m.int(["notifications", "settings", "after"], 2)
-					SRow("nt-" + e, r.label, hint: unset ? "Not set up yet. Ask your assistant to set up notifications." : e == "finished" && after > 0 ? "A task that ran \(after) minute\(after == 1 ? "" : "s") or more." : "",
+					SRow("nt-" + e, r.label, hint: [unset ? "Not set up yet. Ask your assistant to set up notifications." : "", e == "finished" && (!unset || m.bool(["values", "of", "notifications.after", "stored"])) ? NotifySettingsView.minutes(after) : ""]
+					         .filter { !$0.isEmpty }.joined(separator: " "),
 					     help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
 						Check(id: "nt-" + e, label: r.label, on: m.notify(e)) { m.setNotify(r.events, $0) }
 					}
-					Differs(m, "nt-" + e, r.events.map { ["notifications", "tell", $0] } + (e == "finished" ? [["notifications", "after"]] : []))
+					Differs(m, "nt-" + e, r.events.map { ["notifications", "tell", $0] })
+					// The minutes go back by themselves: a notice that is off stays off.
+					if e == "finished" { Differs(m, "n-after", [["notifications", "after"]], says: "The minutes differ from Garrick's default.") }
 				}
 				if !own.isEmpty { Note(id: "n-own", text: "The morning summaries are set by your assistant. Ask it to change them.") }
 				phone
@@ -1287,14 +1294,14 @@ struct WallsSettingsView: View {
 			if m.str(["machine", "role"], "solo") == "roaming" {
 				SRow("rg-on", WallsSettingsView.keep, hint: "This is set on the home server.", help: WallsSettingsView.limit, strong: true) { Text("") }
 			} else if mode == "warn" {
-				SRow("rg-on", WallsSettingsView.keep, hint: "Trying it out: nothing is stopped yet.", help: WallsSettingsView.limit, strong: true) {
+				SRow("rg-on", WallsSettingsView.keep, hint: "Trying it out: nothing is stopped yet. " + WallsSettingsView.whenOnSays, help: WallsSettingsView.limit, strong: true) {
 					HStack(spacing: 8) {
 						Act(id: "rg-turn-on", title: "Turn on") { m.setGuard("mode", "enforce") }
 						Act(id: "rg-turn-off", title: "Turn off") { m.setGuard("mode", "off") }
 					}
 				}
 			} else {
-				SRow("rg-on", WallsSettingsView.keep, hint: "Your assistant can't open notes or mail from another walled zone.", help: WallsSettingsView.limit, strong: true) {
+				SRow("rg-on", WallsSettingsView.keep, hint: mode == "enforce" ? "Your assistant can't open notes or mail from another walled zone." : WallsSettingsView.whenOnSays, help: WallsSettingsView.limit, strong: true) {
 					Check(id: "rg-on", label: WallsSettingsView.keep, on: mode == "enforce") { m.setGuard("mode", $0 ? "enforce" : "off") }
 				}
 			}
@@ -1329,12 +1336,14 @@ struct WallsSettingsView: View {
 		}
 	}
 
+	static let whenOnSays = "When this is on, your assistant can't open notes or mail from another walled zone."
+
 	@ViewBuilder func whenOn(_ st: SetJSON) -> some View {
-		SRow("rg-ask", "Ask me first, so I can allow one", help: "Your assistant asks you before each read across a wall. A yes counts for one session. Off, every such read is stopped.") {
-			Check(id: "rg-ask", label: "Ask me first, so I can allow one", on: st["cross"] as? String == "ask") { m.setGuard("cross", $0 ? "ask" : "deny") }
-		}
 		if m.bool(["read_guard", "codex"]) || st["codex_too"] as? Bool == true {
 			Note(id: "rg-codex", text: "In Codex, mail and calendar results are not checked. Codex runs the rest only after you trust it in Codex's own settings, and again after each change here.")
+		}
+		SRow("rg-ask", "Ask me first, so I can allow one", help: "Your assistant asks you before each read across a wall. A yes counts for one session. Off, every such read is stopped.") {
+			Check(id: "rg-ask", label: "Ask me first, so I can allow one", on: st["cross"] as? String == "ask") { m.setGuard("cross", $0 ? "ask" : "deny") }
 		}
 		if !m.bool(["read_guard", "codex"]) { question(st) }
 		let stopped = st["stopped"] as? SetJSON ?? [:]
@@ -1455,9 +1464,11 @@ struct PowerRow: View {
 					if open && !asks && !shut { whole(full).accessibilityIdentifier("set-" + ident + "-full") }
 					if asks {
 						VStack(alignment: .leading, spacing: 6) {
-							whole(full).accessibilityIdentifier("set-" + ident + "-warning")
+							let blank = full.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+							if blank { Text(RemoteSettingsView.unread).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-" + ident + "-unread") }
+							else { whole(full).accessibilityIdentifier("set-" + ident + "-warning") }
 							HStack(spacing: 8) {
-								Act(id: ident + "-yes", title: "Turn on") { m.powerPending = nil; send(true) }
+								if !blank { Act(id: ident + "-yes", title: "Turn on") { m.powerPending = nil; send(true) } }
 								Act(id: ident + "-no", title: "Cancel") { m.powerPending = nil }
 							}
 						}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
@@ -1529,6 +1540,12 @@ struct RemoteSettingsView: View {
 		}
 		if state == "paused" { Note(id: "remote-paused", text: "Nothing gets in until you choose Resume.") }
 		if state == "off" {
+			// An address of one's own is what Turn on uses, so it stands beside it.
+			let mine = m.remoteUrl ?? (addr["adapter"] as? String == "own" ? addr["url"] as? String ?? "" : "")
+			if (m.adapter ?? (own ? "own" : "relay")) == "own" && !mine.isEmpty {
+				Text(verbatim: "Your assistant will use your address: " + mine).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+					.padding(.top, 6).accessibilityIdentifier("set-remote-own-address")
+			}
 			Act(id: "remote-enable", title: "Turn on") { enable(v) }.padding(.top, 6)
 		} else {
 			// The address with its sign-ins, the one next step, the buttons with the code, and the connections are groups, each a group's gap from the next (#856).
@@ -1697,6 +1714,13 @@ struct RemoteSettingsView: View {
 					if revoking == id { revokeAsk(g, id) }
 					Text(verbatim: grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 						.accessibilityIdentifier("set-remote-facts-" + id)
+					if g["zones"] != nil {
+						let on = zoneRows(g).filter { $0["read"] as? Bool == true || $0["write"] as? Bool == true }.compactMap { $0["zone"] as? String }
+						if !on.isEmpty {
+							Text(verbatim: "Reaches " + (on.count == 1 ? on[0] : on.dropLast().joined(separator: ", ") + " and " + on.last!) + ".").font(PageMeasure.font(PageMeasure.meta))
+								.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-reaches-" + id)
+						}
+					}
 					if let label = g["label"] as? String {       // an extra from before keeps no name: no field for one
 						HStack(spacing: 8) {
 							Text("Your name for it").font(PageMeasure.font(PageMeasure.meta))
@@ -1762,9 +1786,11 @@ struct RemoteSettingsView: View {
 		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Signed in from " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
+	static let unread = "Garrick cannot read what this gives away, so it cannot be turned on. Update Garrick."
+
 	static let sessionsKey = "sessions"
 	static let sessionsTitle = "Open a Claude Code session that you continue in the Claude app"
-	static let sessionsSays = "It can start one without asking you. A session can change files and run programs on this Mac."
+	static let sessionsSays = "It can start one without asking you. A session can change files and run programs on this Mac, also outside its zone."
 	static let sessionsWarning = "A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. What your Claude Code settings allow runs without asking."
 	static let sessionsHint = "Turning this off ends no session that is open."
 
@@ -1845,11 +1871,18 @@ struct RemoteSettingsView: View {
 					}
 					if let p = m.zonePending, p["grant"] as? String == id, p["zone"] as? String == zone {
 						VStack(alignment: .leading, spacing: 4) {
-							Text(((z["notice"] as? String) ?? (g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").replacingOccurrences(of: "{zone}", with: zone)).font(PageMeasure.font(PageMeasure.meta))
-								.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-notice")
+							let notice = ((z["notice"] as? String) ?? (g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+							if notice.isEmpty {
+								Text(RemoteSettingsView.unread).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-unread")
+							} else {
+								Text(notice.replacingOccurrences(of: "{zone}", with: zone)).font(PageMeasure.font(PageMeasure.meta))
+									.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-notice")
+							}
 							HStack(spacing: 8) {
-								Act(id: "remote-confirm", title: "Turn on") {
-									m.remote("zone", ["grant": id, "zone": zone, "read": p["read"] as? Bool ?? false, "write": p["write"] as? Bool ?? false, "acknowledged": true])
+								if !notice.isEmpty {
+									Act(id: "remote-confirm", title: "Turn on") {
+										m.setZone(id, zone, read: p["read"] as? Bool ?? false, write: p["write"] as? Bool ?? false, acknowledged: true)
+									}
 								}
 								Act(id: "remote-cancel", title: "Cancel") { m.zonePending = nil }
 							}
@@ -1860,7 +1893,13 @@ struct RemoteSettingsView: View {
 		}
 	}
 
-	func zoneRows(_ g: SetJSON) -> [SetJSON] { (g["zones"] ?? g["reach"]) as? [SetJSON] ?? [] }
+	// Each zone's row, with Read and Write as the last request asked for them while its answer is on the way, so that a second box never sends the first one's old value.
+	func zoneRows(_ g: SetJSON) -> [SetJSON] {
+		((g["zones"] ?? g["reach"]) as? [SetJSON] ?? []).map { z in
+			guard let asked = m.zoneAsked[(g["id"] as? String ?? "") + "/" + (z["zone"] as? String ?? "")] else { return z }
+			return z.merging(asked) { $1 }
+		}
+	}
 
 	// Turning a zone off goes at once, and so does turning an open one on; a walled one shows the notice first and waits for the yes.
 	func zoneChange(_ g: SetJSON, _ zone: String, read: Bool, write: Bool) {
@@ -1868,7 +1907,7 @@ struct RemoteSettingsView: View {
 		let was = zoneRows(g).first { ($0["zone"] as? String) == zone }
 		let turnedOn = (read && was?["read"] as? Bool != true) || (write && was?["write"] as? Bool != true)
 		if turnedOn && was?["walled"] as? Bool != false { m.zonePending = ["grant": id, "zone": zone, "read": read, "write": write] }
-		else { m.zonePending = nil; m.remote("zone", ["grant": id, "zone": zone, "read": read, "write": write, "acknowledged": false]) }
+		else { m.zonePending = nil; m.setZone(id, zone, read: read, write: write, acknowledged: false) }
 	}
 }
 

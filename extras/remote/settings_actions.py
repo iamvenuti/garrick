@@ -218,6 +218,8 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
         return _no(ctx.READS_ONLY % zone["zone"])
     if turning_on and zone["walled"] and not _flag(req.get("acknowledged")):   # an open zone has no notice of its own
         return _no("Read the notice first. Nothing was changed.")
+    if turning_on and zone["walled"] and not _sib("state").notice_for(str(grant.get("kind") or ""), bool(set(held) - {zone["zone"]})):
+        return _no("Garrick cannot read what this gives away, so it was not turned on. Update Garrick.")
     if write and "write" not in grant["classes"]:
         return _no("This connection was not allowed to write, so it cannot write in %s." % zone["zone"])
     if (read or write) and not marker:

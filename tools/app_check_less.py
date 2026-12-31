@@ -190,6 +190,151 @@ def case_more_choices_says_what_differs_and_a_row_goes_back_to_its_default(d, fx
         S.clean(d)
 
 
+def case_a_second_box_of_a_zone_never_sends_the_first_ones_old_value(d, fx, base):
+    """The outside review of 0.116.0: Write taken away and then Read, both before the reply. The second request asks for neither; it put Write back. A refusal puts both back."""
+    S.need_screen()
+    try:
+        S.feed(d, S.seed(fx, remote=S.zones_view({"Home": (True, True)})), folds=["reach-g1"])
+        S.view(d, "remote", 1280, 1400)
+        S.ax_wait(d, "set-remote-g1-Home-write")
+        S.sent(d)
+        d.ask("settingsfeed", hold=True, frozen=True)
+        S.press(d, "set-remote-g1-Home-write")
+        S.press(d, "set-remote-g1-Home-read")
+        st = S.state(d)
+        zone = {"verb": "remote", "action": "zone", "grant": "g1", "zone": "Home", "acknowledged": False}
+        assert st["inFlight"] == dict(zone, read=True, write=False), st["inFlight"]
+        assert st["waiting"] == [dict(zone, read=False, write=False)], "the second request asks for %s" % st["waiting"]
+        items = S.ax(d)
+        assert not S.on(items, "set-remote-g1-Home-read") and not S.on(items, "set-remote-g1-Home-write")
+        d.ask("reply", request=st["inFlight"], said={"ok": False, "say": "Try again in a moment."})
+        items = S.ax(d)
+        assert S.on(items, "set-remote-g1-Home-read") and S.on(items, "set-remote-g1-Home-write") and not S.state(d)["waiting"], "a refusal leaves the boxes as asked"
+    finally:
+        d.ask("settingsfeed", hold=False, frozen=True)
+        S.clean(d)
+
+
+def case_a_warning_that_cannot_be_read_turns_nothing_on(d, fx, base):
+    """The outside review of 0.116.0: no text, no *Turn on*, for a zone and for a switch, and one line says why. It is never another notice in its place."""
+    S.need_screen()
+    why = "Garrick cannot read what this gives away, so it cannot be turned on. Update Garrick."
+    try:
+        v = S.zones_view({"Home": (True, True)}, "", [{"key": "seeded", "title": "Do the seeded thing", "says": "In short.", "detail": "", "on": False, "cannot": ""}])
+        for z in v["grants"][0]["zones"]:
+            if z["zone"] == "Work":
+                z["notice"] = ""
+        S.feed(d, S.seed(fx, remote=v), folds=["reach-g1"])
+        S.view(d, "remote", 1280, 1400)
+        S.ax_wait(d, "set-remote-g1-Work-read")
+        S.sent(d)
+        S.press(d, "set-remote-g1-Work-read")
+        items = S.ax_wait(d, "set-remote-cancel")
+        assert "set-remote-confirm" not in items and "set-remote-notice" not in items and S.txt(items["set-remote-unread"]) == why, sorted(i for i in items if "remote-" in i)
+        S.press(d, "set-remote-cancel")
+        S.press(d, "set-remote-switch-g1-seeded")
+        items = S.ax_wait(d, "set-remote-switch-g1-seeded-no")
+        assert "set-remote-switch-g1-seeded-yes" not in items and S.txt(items["set-remote-switch-g1-seeded-unread"]) == why, sorted(i for i in items if "seeded" in i)
+        S.press(d, "set-remote-switch-g1-seeded-no")
+        assert S.sent(d) == []
+    finally:
+        S.clean(d)
+
+
+def case_quick_changes_of_never_archive_end_on_the_last(d, fx, base):
+    """The outside review of 0.116.0: Never archive on, off, on before the first reply. `never` and `archived` are one value: one change waits, and it is the last."""
+    S.need_screen()
+    try:
+        S.feed(d, S.seed(fx), folds=["more-memory"])
+        S.view(d, "memory", 1280, 1400)
+        S.ax_wait(d, "set-mem-meetings-never")
+        S.sent(d)
+        d.ask("settingsfeed", hold=True, frozen=True)
+        S.press(d, "set-mem-pin-todo")               # in flight, so that the rest waits
+        for _ in range(3):
+            S.press(d, "set-mem-meetings-never")
+        st = S.state(d)
+        assert st["waiting"] == [S.change("memory.kinds.meetings.never", True)], st["waiting"]
+        S.press(d, "set-mem-meetings-never")
+        S.typed(d, "mem-meetings-dormant", 20)
+        S.press(d, "set-mem-meetings-never")
+        assert S.state(d)["waiting"][-1] == S.change("memory.kinds.meetings.never", True), "an older place in the queue was taken: %s" % S.state(d)["waiting"]
+    finally:
+        d.ask("settingsfeed", hold=False, frozen=True)
+        S.clean(d)
+
+
+# Where Garrick's default does or spends more than what a person has: (section, row, where, the person's value).
+WIDER = (("ask", "ask", ("ask",), False), ("ask", "ch-ask-autonomy", ("channels", "settings", "ask", "autonomy"), "read"), ("ask", "ch-ask-answers", ("channels", "settings", "ask", "tier"), "haiku"),
+         ("ask", "ch-telegram-autonomy", ("channels", "settings", "telegram", "autonomy"), "read"), ("memory", "m-tidy", ("tidy",), "ask"),
+         ("memory", "m-reach", ("memory", "settings", "reach"), "working"), ("about", "usage", ("usage_counts",), False))
+
+
+def case_no_button_puts_back_a_default_that_does_or_spends_more(d, fx, base):
+    """The outside review of 0.116.0: a value under the default says nothing of it and has no *Put back the default*; one that is over it has both. The closed fold names it still."""
+    S.need_screen()
+    try:
+        for section, row, where, value in WIDER:
+            doc = untouched(fx)
+            here = doc
+            for k in where[:-1]:
+                here = here[k]
+            here[where[-1]] = value
+            doc["channels"]["telegram"] = {"state": "running", "said": "", "last": ""}
+            S.with_values(doc)
+            assert sum(1 for r in doc["values"]["of"].values() if r["differs"]) == 1, (row, "the seed changed nothing")
+            S.feed(d, doc, folds=["more-" + section])
+            S.view(d, section, 1280, 1400)
+            items = S.ax_wait(d, "set-heading")
+            assert "set-default-" + row not in items and "set-differs-" + row not in items, "%s offers the way to more" % row
+        S.feed(d, doc, folds=[])
+        assert "Count which cards I open" in S.txt(S.ax_wait(d, "set-note-more-says-about")["set-note-more-says-about"])
+        doc = untouched(fx)
+        doc["channels"]["settings"]["ask"]["autonomy"] = "full"
+        S.feed(d, S.with_values(doc))
+        S.view(d, "ask", 1280, 1400)
+        S.ax_wait(d, "set-default-ch-ask-autonomy")
+    finally:
+        S.clean(d)
+
+
+def case_the_page_says_what_is_so_and_what_it_costs(d, fx, base):
+    """The outside review of 0.116.0: Walls promises nothing while it is off; the minutes of a finished task show at 0 and before notifications are set up, and go back alone; a
+    connection names the zones it reaches; an address of one's own stands beside Turn on; the Ask box says what it uses."""
+    S.need_screen()
+    try:
+        promise = "our assistant can't open notes or mail from another walled zone."
+        for mode, said in (("off", "When this is on, y" + promise), ("warn", "Trying it out: nothing is stopped yet. When this is on, y" + promise), ("enforce", "Y" + promise)):
+            S.feed(d, S.guard_doc(fx, mode, codex_too=True))
+            S.view(d, "walls", 1280, 1400)
+            items = S.ax_wait(d, "set-hint-rg-on")
+            assert S.txt(items["set-hint-rg-on"]) == said, (mode, S.txt(items["set-hint-rg-on"]))
+        assert items["set-hint-rg-on"]["y"] < items["set-note-rg-codex"]["y"] < items["set-rg-ask"]["y"], "Codex's line does not follow the sentence"
+        for after, up, said in ((0, True, "Every task, however short."), (7, False, "Not set up yet. Ask your assistant to set up notifications. A task that ran 7 minutes or more.")):
+            doc = untouched(fx)
+            doc["notifications"]["notify_set_up"] = up
+            doc["notifications"]["settings"]["after"] = after
+            doc["notifications"]["settings"]["tell"]["finished"] = False
+            S.feed(d, S.with_values(doc))
+            S.view(d, "notify", 1280, 1400)
+            items = S.ax_wait(d, "set-default-n-after")
+            assert S.txt(items["set-hint-nt-finished"]) == said, items["set-hint-nt-finished"]
+            S.sent(d)
+            S.press(d, "set-default-n-after")
+            assert S.sent(d) == [S.change("notifications.after", None)] and not S.on(S.ax(d), "set-nt-finished"), "the notice was turned on with its minutes"
+        S.feed(d, S.seed(fx, remote=S.zones_view({"Home": (True, False), "Work": (True, True)})), folds=[])
+        S.view(d, "remote", 1280, 1400)
+        assert S.txt(S.ax_wait(d, "set-remote-reaches-g1")["set-remote-reaches-g1"]) == "Reaches Home and Work."
+        S.feed(d, S.seed(fx, remote=S.own_view("off")), folds=[])
+        assert S.txt(S.ax_wait(d, "set-remote-own-address")["set-remote-own-address"]) == "Your assistant will use your address: https://mcp.birch.example"
+        S.feed(d, untouched(fx))
+        S.view(d, "ask", 1280, 1400)
+        said = S.txt(S.ax_wait(d, "set-hint-menu-ask")["set-hint-menu-ask"])
+        assert "uses some of your allowance" in said or "Ask is off" in said, said
+    finally:
+        S.clean(d)
+
+
 OWN = {"notifications": {"tell": {"needs-you": False, "job-failed": False}, "after": 7, "quiet": {"on": True, "from": "21:30", "to": "06:45"}, "morning": "each"},
        "memory": {"wake": False, "reach": "working", "related": False, "pins": {"todo": False}}, "ask": False, "tidy": "ask", "graph-place": "window"}
 
@@ -208,6 +353,8 @@ def case_the_last_releases_app_in_settings_writes_no_default_over_a_choice(d, fx
         with tempfile.TemporaryDirectory(dir=str(fx.base)) as made:
             ws = Path(made) / "ws"
             (ws / "System" / "tools").mkdir(parents=True)
+            (ws / "Zones").mkdir()
+            (ws / "System" / "rules.md").write_text("# Rules\n", encoding="utf-8")
             for f in (S.ROOT / "template" / "System" / "tools").glob("*.py"):
                 (ws / "System" / "tools" / f.name).write_bytes(f.read_bytes())
             (ws / "System" / "context.md").write_bytes((fx.ws / "System" / "context.md").read_bytes())
@@ -255,6 +402,11 @@ case_the_last_releases_app_in_settings_writes_no_default_over_a_choice.app_from 
 
 
 CASES = [
+    ("Settings, a second box of a zone never sends the first one's old value", case_a_second_box_of_a_zone_never_sends_the_first_ones_old_value),
+    ("Settings, a warning that cannot be read turns nothing on", case_a_warning_that_cannot_be_read_turns_nothing_on),
+    ("Settings, quick changes of Never archive end on the last", case_quick_changes_of_never_archive_end_on_the_last),
+    ("Settings, no button puts back a default that does or spends more", case_no_button_puts_back_a_default_that_does_or_spends_more),
+    ("Settings, the page says what is so and what it costs", case_the_page_says_what_is_so_and_what_it_costs),
     ("Settings, the last release's app writes no default over a choice", case_the_last_releases_app_in_settings_writes_no_default_over_a_choice),
     ("Settings, each section has at most seven rows before More choices", case_each_section_has_at_most_seven_rows_in_front),
     ("Settings, no section shows a path, a command, a port or a key", case_no_section_shows_a_path_a_command_a_port_or_a_key),

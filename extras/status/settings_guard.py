@@ -479,7 +479,8 @@ def answered_services(lines: List[dict], seen: List[str], name_of: Callable[[str
         own = kind(l["name"])
         if own == "leave" and l["choice"] == "leave":
             continue
-        if l["name"].casefold() in used or (own != l["choice"] and l["name"].casefold() not in ("gmail", "calendar")):
+        # A mail or calendar service that is not checked is always here, used or not: the check can be on beside it.
+        if l["name"].casefold() in used or l["choice"] == "leave" or (own != l["choice"] and l["name"].casefold() not in ("gmail", "calendar")):
             out.append({"name": l["name"], "checked": l["choice"] == "check"})
     return out
 

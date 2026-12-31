@@ -2746,7 +2746,7 @@ def phone_doc(fx, paired, on):
 PHONE_WHAT = "When a session needs you and this computer is locked or not in use: one Telegram message that names the thread, with a link to Claude."
 SESSIONS_WARNING = ("A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. "
                     "What your Claude Code settings allow runs without asking.\n\nTurning this off ends no session that is open.")
-SESSIONS_SAYS = "It can start one without asking you. A session can change files and run programs on this Mac."
+SESSIONS_SAYS = "It can start one without asking you. A session can change files and run programs on this Mac, also outside its zone."
 
 
 def seen(d, items, idents):

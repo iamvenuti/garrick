@@ -60,6 +60,22 @@ class TestNothingRunsTheInstallerUnguarded(unittest.TestCase):
             self.assertEqual(["tools/x.py"], [n for n, p in callers(Path(tmp)) if not SAYS.search(p.read_text())])
 
 
+class TestAPageIsNamedByItsTitle(unittest.TestCase):
+    def test_a_settings_file_that_does_not_read_sends_the_person_to_a_page_they_have(self):
+        """After the one-line install the folder with docs/ in it is gone: the page is in the workspace's own docs, by the same title."""
+        install = installer()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text("{ // mine\n}")
+            with self.assertRaises(install.InstallError) as said:
+                install.read_json_file(path, ".claude/settings.json")
+        words = str(said.exception)
+        self.assertNotIn("docs/", words)
+        self.assertIn('"The commands it asks to approve" in Garrick\'s documentation', words)
+        titles = [(REPO / "docs" / rel).read_text(encoding="utf-8").split("\n", 1)[0] for rel in install.docs_files() if rel.endswith(".md")]
+        self.assertIn("# The commands it asks to approve", titles)
+
+
 class Tty:
     def __init__(self, yes):
         self.yes = yes

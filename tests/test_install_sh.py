@@ -161,7 +161,7 @@ def small_zip(installer=INSTALLER):
 def released(data):
     """install.sh as a release publishes it for the zip `data` (tools/release_script.py makes the real one)."""
     text = case.SCRIPT.read_text(encoding="utf-8")
-    return text.replace("{{VERSION}}", "0.115.0").replace("{{SHA256}}", hashlib.sha256(data).hexdigest())
+    return text.replace("{{VERSION}}", "0.115.0").replace("{{SHA256}}", hashlib.sha256(data).hexdigest()).replace("{{MEGABYTES}}", "13")
 
 
 class Pasted(Mac):
@@ -211,6 +211,7 @@ class TestAnInstall(Pasted):
         self.assertEqual(0, run.end(), run.text)
         self.assertIn("INSTALLER ['--target', '%s', '--example'] True True %s" % (self.case.home / "Elsewhere", self.case.home), run.text)
         self.assertIn("workspace in ~/Elsewhere", run.text)
+        self.assertIn("github.com/iamvenuti/garrick, about 13 MB, into", run.text)
         self.assertNotIn("Apple's", run.text)
         self.assertEqual(["xcode-select -p"], self.case.calls("xcode-select"))
         (call,) = self.case.calls("curl")
@@ -332,7 +333,9 @@ class TestWhatStopsIt(Pasted):
         sha = hashlib.sha256(small_zip()).hexdigest()
         for old, new in ((sha, ""), (sha, sha[:-1]), (sha, sha + "0"), (sha, "g" + sha[1:]), ("version='0.115.0'", "version=''"),
                          ("version='0.115.0'", "version='0.115'"), ("version='0.115.0'", "version='0.115.0/../x'"),
-                         ("version='0.115.0'", "version='latest'")):
+                         ("version='0.115.0'", "version='latest'"),
+                         ("megabytes='13'", "megabytes=''"), ("megabytes='13'", "megabytes='13 MB'"), ("megabytes='13'", "megabytes='{{MEGABYTES}}'")):
+            self.assertIn(old, self.script())
             self.stopped("names no release", mac=self.mac(script=self.script().replace(old, new)))
 
     def test_root_and_another_system(self):

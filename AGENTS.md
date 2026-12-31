@@ -50,7 +50,7 @@ python3 update.py --release-hashes
 git add release-hashes.json
 git commit -m "Release hashes for 0.25.0"
 git archive --format=zip --prefix=garrick/ -o /tmp/garrick.zip v0.25.0
-python3 tools/release_script.py 0.25.0 /tmp/garrick.zip /tmp/install.sh     # the version and the zip's SHA-256, filled in
+python3 tools/release_script.py 0.25.0 /tmp/garrick.zip /tmp/install.sh     # the version, the zip's SHA-256 and its size, filled in
 python3 tests/acceptance/run.py --candidate /tmp/garrick.zip --script /tmp/install.sh --report /tmp/acceptance.md --strict   # stops on a failed or skipped step
 git push origin main v0.25.0
 gh release create v0.25.0 /tmp/garrick.zip /tmp/install.sh --title "Garrick 0.25.0" --notes-file <release-notes.md>
@@ -62,7 +62,7 @@ A release has two assets, `garrick.zip` and `install.sh`, and both go up in the 
 
 `install.sh` is what the install page has people paste, and it downloads the zip of its own release by the tag:
 
-- **Made by `tools/release_script.py`** from the copy inside the zip, never by hand. It fills in the version and the zip's SHA-256, and refuses a placeholder that is not there exactly once. `--check` says whether a script and a zip belong together.
+- **Made by `tools/release_script.py`** from the copy inside the zip, never by hand. It fills in the version, the zip's SHA-256 and its size in whole megabytes, and refuses a placeholder that is not there exactly once. `--check` says whether a script and a zip belong together.
 - **A zip made again needs an `install.sh` made again**: a zip with another SHA-256 beside the old script stops every install.
 - **The SHA-256 finds a damaged download.** It protects from nobody who can change the release, since both files come from the same place, and no page may claim more.
 

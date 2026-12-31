@@ -126,7 +126,12 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
-ADDED = ["Dock icon: the row and its choices in Settings",      # 0.117.0 (#1085)
+ADDED = ["Next: a line is marked as next from its menu",      # 0.117.0 (#1082)
+         "Next: Not next takes the mark off",      # 0.117.0 (#1082)
+         "Next: a mark that waits for the server shows as asked",      # 0.117.0 (#1082)
+         "Next: with older tools there is no mark",      # 0.117.0 (#1082)
+         "Next: a thread's row has its next step, or that none is chosen",      # 0.117.0 (#1082)
+         "Dock icon: the row and its choices in Settings",      # 0.117.0 (#1085)
          "Dock icon: the number is the total, or none",      # 0.117.0 (#1085)
          "Dock icon: a tick changes the number at once",      # 0.117.0 (#1085)
          "Dock icon: the day changes the number",      # 0.117.0 (#1085)

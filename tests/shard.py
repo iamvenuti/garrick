@@ -297,6 +297,8 @@ for _key in ("template/System/tools/correct.py", "template/System/tools/check.py
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_changed_fact"]
 TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["tools/app_check_less.py"] = ["test_app_check", "test_app_snapshot"]
+# app-01170 (#1082): a thread's next step in the app.
+TOUCH_MAP["tools/app_check_next.py"] = ["test_app_check", "test_app_snapshot"]
 # app-01170 (#1085): the number on the Dock icon.
 TOUCH_MAP["tools/app_check_badge.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["extras/status/app/AppBadge.swift"] = ["test_app_check", "test_app_snapshot", "test_settings_native"]

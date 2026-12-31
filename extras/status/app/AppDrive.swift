@@ -329,6 +329,10 @@ extension StatusApp {
 			said["id"] = id
 			if command["rows"] as? Bool == true { said["rows"] = nativeTodo?.todo.lines() ?? [] }
 			if command["doc"] as? Bool == true { said["doc"] = helper.docs["todo"] ?? NSNull() }
+			// Each line's place in its thread (#1082): whether it is drawn as next, and its menu's item, "" for none.
+			if command["next"] as? Bool == true, let t = nativeTodo?.todo {
+				said["next"] = Dictionary(t.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { ($0.key, [t.shownNext($0) ? "Next" : "", t.nextTitle($0) ?? ""]) }, uniquingKeysWith: { a, _ in a })
+			}
 			// Another of the helper's documents, by name, for a case that reads what the page used to hold (0.97.0, P7e). Read only.
 			if let name = command["docname"] as? String { said["doc"] = helper.docs[name] ?? NSNull() }
 			driveSay(said)
@@ -391,6 +395,7 @@ extension StatusApp {
 			switch command["do"] as? String ?? "" {
 			case "tick": if let row { n.todo.tick(row) }
 			case "date": if let row { n.todo.setDate(row, command["date"] as? String ?? "-") }
+			case "next": if let row { n.todo.setNext(row) }          // *Mark as next* or *Not next*, whichever the line's menu has (#1082)
 			case "open": if let row { n.todo.openNote(row) }
 			case "select": n.todo.selected = row?.id
 			case "type": n.todo.draft = command["text"] as? String ?? ""

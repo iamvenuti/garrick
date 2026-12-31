@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""
+The app cases of a thread's next step (0.117.0, #1082): *Mark as next* and *Not next* in a line's menu, the word *Next* on the marked line, and a thread's row with its next step or
+"No next step chosen". Each case feeds the app a document as the helper of 0.117.0 sends it (invented names only), and one as an older helper does.
+"""
+
+import copy
+import os
+import time
+from pathlib import Path
+
+import app_check_todo as T
+
+FENCE, HALL = "Zones/Work/Acme Rollout/Threads/Fence/Fence.md", "Zones/Work/Acme Rollout/Threads/Hall/Hall.md"
+
+
+def attach(names):
+    names["CASES"].extend(CASES)
+
+
+def key(n):
+    return "%016x" % n
+
+
+def rows(**over):
+    """Lines of two threads, one of them marked, and each line that can be no next step: one that waits, one in a note, one with no thread, one whose thread cannot be told."""
+    out = [T.line(1, "Send the plan", "Fence", marked=True, markable=True, belongs=FENCE, tags=["#next"]),
+           T.line(2, "Order the posts", "Fence", marked=False, markable=True, belongs=FENCE, tags=[]),
+           T.line(3, "Book the hall", "Hall", marked=False, markable=True, belongs=HALL, tags=[]),
+           T.line(4, "Chase Dana for the sheet", "Fence", section="Waiting on", marked=False, markable=False, belongs=FENCE, tags=["#waiting", "#next"]),
+           T.line(5, "Print the badges", "Fence", file="Acme Rollout/Threads/Fence/Fence.md", marked=False, markable=False, belongs=FENCE, tags=[]),
+           T.line(6, "Buy stamps", project="", marked=False, markable=False, belongs=None, tags=[]),
+           T.line(7, "Send the terms", project="", unsure=True, target="Pricing", marked=False, markable=False, belongs=None, tags=[])]
+    for n, values in over.items():
+        out[int(n[1:]) - 1].update(values)
+    return out
+
+
+def doc(lines, marks=True, done=()):
+    return dict(T.doc(lines, done=done), **({"marks": True} if marks else {}))
+
+
+def show(d, document):
+    d.ask("todofeed", doc=document)
+    return d.ask("todo", next=True)["next"]
+
+
+def requests(d):
+    got = [m["act"] for m in d.ask("bridge", clear=True)["messages"] if "act" in m]
+    return [{k: v for k, v in q.items() if k != "op"} for q in got if str(q.get("verb", "")).startswith("todo-")]
+
+
+def case_a_line_is_marked_as_next_from_its_menu(d, fx, base):
+    """The menu's item on each open line that can be a next step, *Not next* on the marked one, and none on a line that waits, stands in a note, has no thread, or whose thread cannot be
+    told; nor on a ticked one. The word *Next* is on the marked line alone. The press sends one request, with the line's one key, through the app's one owner of requests."""
+    try:
+        done = [T.line(8, "Sent the quote", "Fence", done=True, marked=False, markable=False, belongs=FENCE, tags=["#next"])]
+        T.open_tab(d, doc(rows(), done=done), "flat")
+        got = d.ask("todo", next=True).get("next")
+        assert got is not None, "the app says nothing of a thread's next step"
+        assert got == {key(1): ["Next", "Not next"], key(2): ["", "Mark as next"], key(3): ["", "Mark as next"], key(4): ["", ""], key(5): ["", ""], key(6): ["", ""], key(7): ["", ""],
+                       key(8): ["", ""]}, got
+        tree = T.wait_drawn(d, "todo-line-", 7, "the lines")
+        words = {n: tree["todo-line-" + key(n)]["text"].split("·") for n in (1, 2, 4, 7)}
+        assert "Next" in [w.strip() for w in words[1]] and not any("Next" in [w.strip() for w in words[n]] for n in (2, 4, 7)), words
+        assert any("thread?" in w for w in words[7]), words
+        shots = os.environ.get("NEXT_SHOTS")
+        if shots:
+            Path(shots).mkdir(parents=True, exist_ok=True)
+            for width in (T.A.WIDTH_LEAST, 1280):
+                for dark in (False, True):
+                    d.ask("size", width=width, height=800, dark=dark)
+                    time.sleep(1)
+                    assert d.ask("todoshot", path=str(Path(shots) / ("Todo, a marked line - %s - %d.png" % ("dark" if dark else "light", width)))).get("ok")
+        requests(d)
+        d.ask("todoact", do="next", key=key(4))
+        d.ask("todoact", do="next", key=key(6))
+        assert requests(d) == [], "a line that cannot be a next step was sent"
+        d.ask("todoact", do="next", key=key(3))
+        assert requests(d) == [{"verb": "todo-next", "zone": "Work", "file": "Todo.md", "key": key(3)}]
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
+        T.clean(d)
+
+
+def case_not_next_takes_the_mark_off(d, fx, base):
+    """*Not next* on the marked line sends its own verb, with the line's key. (A press of its own: the zone is busy after another's.)"""
+    d1 = T.A.Drive(d.app, fx, fx.base / "app-next.log")
+    try:
+        T.open_tab(d1, doc(rows()), "flat")
+        requests(d1)
+        d1.ask("todoact", do="next", key=key(1))
+        assert requests(d1) == [{"verb": "todo-not-next", "zone": "Work", "file": "Todo.md", "key": key(1)}]
+    finally:
+        T.clean(d1)
+        d1.close()
+
+
+def case_a_mark_that_waits_for_the_server_shows_as_asked(d, fx, base):
+    """A roaming Mac: a mark that waits is drawn at once, and the thread's other line loses its word meanwhile; another thread keeps its own. A mark whose taking off waits is not drawn.
+    One that is refused later comes back as it was. The grey words say that it waits."""
+    try:
+        T.open_tab(d, doc(rows()), "flat")
+        other = {"_3": {"marked": True}}
+        got = show(d, doc(rows(_2={"waitsNext": "todo-next"}, **other)))
+        assert [got[key(n)][0] for n in (1, 2, 3)] == ["", "Next", "Next"], got
+        assert got[key(1)][1] == "Mark as next" and got[key(2)][1] == "Not next", got
+        T.wait_drawn(d, "todo-line-", 7, "the lines")
+        time.sleep(0.5)
+        text = T.drawn(d)["todo-line-" + key(2)]["text"]
+        assert "marked, waits for the server" in text, text
+        got = show(d, doc(rows(_1={"waitsNext": "todo-not-next"}, **other)))
+        assert [got[key(n)][0] for n in (1, 2, 3)] == ["", "", "Next"], got
+        got = show(d, doc(rows(_1={"waitsNext": ""}, _2={"waitsNext": ""}, **other)))
+        assert [got[key(n)][0] for n in (1, 2, 3)] == ["Next", "", "Next"], got
+    finally:
+        T.clean(d)
+
+
+def case_with_older_tools_there_is_no_mark(d, fx, base):
+    """The tools beside the app are from before 0.117.0: no menu item, though a line has the tag, and the lines are drawn as they were."""
+    try:
+        older = [{k: v for k, v in r.items() if k not in ("marked", "markable", "belongs")} for r in rows()]
+        T.open_tab(d, doc(older, marks=False), "flat")
+        assert set(map(tuple, d.ask("todo", next=True)["next"].values())) == {("", "")}, d.ask("todo", next=True)["next"]
+        got = show(d, doc(rows(), marks=False))
+        assert all(v[1] == "" for v in got.values()), "a menu item with tools that do not mark: %s" % got
+    finally:
+        T.clean(d)
+
+
+STEPS = {"todo": ({"kind": "todo", "said": "Send the plan", "start": "", "key": key(1), "file": "Todo.md"}, "Send the plan"),
+         "start": ({"kind": "start", "said": "Send the plan", "start": "Open the draft", "key": key(1), "file": "Todo.md"}, "Send the plan. First: Open the draft"),
+         "plain": ({"kind": "plain", "said": "Compare the two offers", "start": "", "key": "", "file": ""}, "Compare the two offers"),
+         "none": ({"kind": "none", "said": "No next step chosen", "start": "", "key": "", "file": ""}, "No next step chosen")}
+
+
+def case_a_threads_row_has_its_next_step_or_that_none_is_chosen(d, fx, base):
+    """The row of Your work and the thread's card say the step the document has: the marked line, with a small first step where there is one, a plain step, or "No next step chosen". A
+    document from older tools has no `step`: the row then says what it said before."""
+    T.A.native_ready(d)
+    d.wait(lambda: d.ask("worklist").get("enabled"), 60, "the app to draw Your work")
+    held = d.ask("todo", docname="work")["doc"]
+    assert held and held.get("rows"), "the fixture has no work document"
+    st = d.ask("live")
+    gen = [10 ** 6 + int(time.time()) % 10 ** 5]
+
+    def feed(body):
+        gen[0] += 1
+        d.ask("livefeed", message={"type": "doc", "name": "work", "identity": st.get("identity"), "generation": gen[0], "body": body})
+        time.sleep(0.4)
+        return d.ask("worklist", rows=True)["rows"]
+    try:
+        for kind, (step, want) in STEPS.items():
+            body = copy.deepcopy(held)
+            row = body["rows"][0]
+            row.update(step=step, said=step["said"], next=None if kind == "none" else step["said"])
+            for z in body["zones"]:
+                for u in z["units"]:
+                    for t in u["threads"]:
+                        if t["note"] == row["note"]:
+                            t["step"] = step
+            out = feed(body)
+            assert any(" | %s | " % want in l for l in out), (kind, [l for l in out if l.startswith("  row")][:2])
+        for said, want in (("Send the plan", "Send the plan"), (None, "No next step written yet")):
+            body = copy.deepcopy(held)
+            body["rows"][0].pop("step", None)
+            body["rows"][0].update(said=said, next=said)
+            assert any(" | %s | " % want in l for l in feed(body)), want
+    finally:
+        feed(held)
+
+
+CASES = [
+    ("Next: a line is marked as next from its menu", case_a_line_is_marked_as_next_from_its_menu),
+    ("Next: Not next takes the mark off", case_not_next_takes_the_mark_off),
+    ("Next: a mark that waits for the server shows as asked", case_a_mark_that_waits_for_the_server_shows_as_asked),
+    ("Next: with older tools there is no mark", case_with_older_tools_there_is_no_mark),
+    ("Next: a thread's row has its next step, or that none is chosen", case_a_threads_row_has_its_next_step_or_that_none_is_chosen),
+]

@@ -258,7 +258,10 @@ zone's repository, as the skills would:
                 folder is. The reply carries the link the app opens ("url"),
                 built here from the folder the workspace holds and "open
                 <name>", the name the threads skill says; nothing in the
-                request is ever part of it. It only reads
+                request is ever part of it. It only reads. Or {"key", "do": "setup"},
+                the Start here card's *Set up Garrick* (#1065), with no folder and no
+                words: the link then opens the workspace's own top folder with "Set up
+                Garrick", both named here
                 Only the app's bridge sends it (PAGE_ONLY): a session is refused,
                 so it cannot ask whether another zone's project exists
 
@@ -3065,10 +3068,11 @@ def cmux_desk() -> Path:
     return desk
 
 
-def run_desk(ws: Path, *args, timeout: int = 60) -> str:
+def run_desk(ws: Path, *args, timeout: int = 60, env: Optional[dict] = None) -> str:
     try:
         done = subprocess.run([sys.executable, str(cmux_desk()), "--workspace", str(ws)] + list(args),
-                              capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+                              capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                              env=dict(os.environ, **env) if env else None)
     except subprocess.TimeoutExpired:
         raise Refused("cmux did not answer in time")
     out = (done.stdout if done.returncode == 0 else done.stderr or done.stdout).strip().splitlines()
@@ -3130,6 +3134,22 @@ def spoken_name(ws: Path, req: dict, long: str) -> str:
         return long
 
 
+SETUP_WORDS = "Set up Garrick"
+
+
+def setup_session(ws: Path, req: dict) -> tuple:
+    """The Start here card's *Set up Garrick* (#1065): the one case that opens the workspace's top folder. The request names the case and
+    nothing else, so the folder and the words are always these; by_folder() refuses the top folder for every other way in."""
+    if req["do"] != "setup" or "folder" in req or "prompt" in req:
+        raise Refused("a new session opens in a project or thread, or to set up Garrick, which takes no folder and no words")
+    folder = ws.resolve()
+    try:
+        place = "~/" + folder.relative_to(Path.home().resolve()).as_posix()
+    except (ValueError, OSError, RuntimeError):
+        place = str(folder)
+    return folder, SETUP_WORDS, " in " + place
+
+
 def session_url(ws: Path, req: dict) -> dict:
     """The link that opens a new session in the Claude or Codex desktop app, in the work's folder, with "open
     <name>" filled in and not sent. The page names a key and a folder and nothing else: a folder only finds the
@@ -3139,16 +3159,19 @@ def session_url(ws: Path, req: dict) -> dict:
     if key not in NEW_SESSION:
         raise Refused("not a way to open a new session")
     scheme, route, folder_key, prompt_key, app = NEW_SESSION[key]
-    work = dict(folder=req.get("folder"))
-    if by_folder(ws, work) is not None:
-        raise Refused("a new session opens only in a project or thread")
-    folder, long = cmux_folder(ws, work)
-    prompt = "open " + spoken_name(ws, work, long)
+    if "do" in req:
+        folder, prompt, place = setup_session(ws, req)
+    else:
+        work = dict(folder=req.get("folder"))
+        if by_folder(ws, work) is not None:
+            raise Refused("a new session opens only in a project or thread")
+        folder, long = cmux_folder(ws, work)
+        prompt, place = "open " + spoken_name(ws, work, long), ""
     url = "%s://%s?%s" % (scheme, route, urllib.parse.urlencode(
         [(folder_key, str(folder)), (prompt_key, prompt)], quote_via=urllib.parse.quote))
     return {"say": "Opening a new session in %s" % app, "url": url, "prompt": prompt, "app": app,
-            "fallback": "%s did not open a new session. Opened %s instead; the clipboard now holds “%s”. Paste it into a new session."
-                        % (app, app, prompt)}
+            "fallback": "%s did not open a new session. Opened %s instead; the clipboard now holds “%s”. Paste it into a new session%s."
+                        % (app, app, prompt, place)}
 
 
 def by_folder(ws: Path, req: dict) -> Optional[str]:
@@ -3323,7 +3346,9 @@ def cmux_act(ws: Path, req: dict) -> str:
             if len(words) > PROMPT_MAX:
                 raise Refused("the paths of those files are too long to start a session on")
         try:
-            said = run_desk(ws, "open", str(folder), "--prompt", words, "--front", *agent).splitlines()
+            # With files, cmux comes in front only once a tab took them: the app shows the reason of a refusal in its own window (#1064).
+            said = run_desk(ws, "open", str(folder), "--prompt", words, "--front", *agent,
+                            env={"GARRICK_DESK_FRONT": "sent"} if "files" in req else None).splitlines()
         except Refused as e:
             if "files" not in req or getattr(e, "reply", None):          # cmux let nobody in: its own row says so
                 raise

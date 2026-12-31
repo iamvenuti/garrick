@@ -9,10 +9,13 @@ is not here.
 """
 import json
 import os
+import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 A = None          # tools/app_check.py, as the run loaded it
 
@@ -917,7 +920,8 @@ def card_is_laid_out(d):
         copy, guide = got["start-copy-%d" % n], got["start-guide-%d" % n]
         assert copy["left"] + copy["width"] < card["left"] + card["width"] * 3 / 4, "Copy %d is not beside its words: %s in %s" % (n, copy, card)
         assert guide["left"] + guide["width"] > card["left"] + card["width"] - 30, "Guide %d is not at the far edge: %s in %s" % (n, guide, card)
-    assert card["height"] <= 330, "the card grew: %s" % card
+    line = got["start-setup"]["height"] + 8 if "start-setup" in got else 0          # *Set up Garrick* above the steps, while it is not done (#1065)
+    assert line <= 90 and card["height"] - line <= 330, "the card grew: %s, its first line %s" % (card, line)
 
 
 def steps_become(d, what, **want):
@@ -1041,6 +1045,170 @@ def case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here(d, fx, 
         d2.close()
 
 
+RECORD = "# How I work here\n\nChecked 5 October 2026 by the setup skill. Say \"check my setup\" after installing or removing a tool.\n\n- **Assistant**: Claude, in its desktop app.\n"
+SETUP_APPS = {"claude": ("Claude", "com.anthropic.claudefordesktop"), "codex": ("ChatGPT", "com.openai.codex")}
+
+
+def frames(d):
+    return {f["ident"]: f for f in d.ask("overview").get("frames", [])}
+
+
+def setup_card(d, setup=False):
+    d.wait(lambda: d.ask("overview").get("steps") is not None and d.ask("overview").get("setup") is setup, 60, "the setup line's value to be %s" % setup)
+    return d.ask("overview")
+
+
+def with_apps(d, fx, *keys):
+    """Stand-ins of the assistant apps, in a folder of the case's own: this Mac's are never looked at."""
+    apps = Path(fx.base) / "setup-apps"
+    shutil.rmtree(apps, ignore_errors=True)
+    apps.mkdir(parents=True)
+    for k in keys:
+        info = apps / (SETUP_APPS[k][0] + ".app") / "Contents"
+        info.mkdir(parents=True)
+        with (info / "Info.plist").open("wb") as f:
+            plistlib.dump({"CFBundleIdentifier": SETUP_APPS[k][1], "CFBundleURLTypes": [{"CFBundleURLSchemes": [k]}]}, f)
+    d.ask("launcherfolders", folders=[str(apps)])
+    d.wait(lambda: d.ask("overview")["setupWays"] == [k for k in SETUP_APPS if k in keys], 20, "a button for each of %s (now %s)" % (list(keys), d.ask("overview")["setupWays"]))
+
+
+def setup_shot(d, name):
+    """The window with the card, at the least width and at 1280, light and dark, only where a run asks for pictures (GARRICK_S1_SHOTS)."""
+    to = os.environ.get("GARRICK_S1_SHOTS")
+    if not to:
+        return
+    Path(to).mkdir(parents=True, exist_ok=True)
+    for width in (A.WIDTH_LEAST, 1280):
+        for dark in (False, True):
+            d.ask("size", width=width, height=900, dark=dark)
+            time.sleep(1)
+            assert d.ask("snapshot", path=str(Path(to) / ("%s-%d-%s.png" % (name, width, "dark" if dark else "light")))).get("ok"), "no picture of the window"
+
+
+@no_page
+def case_the_setup_line_stands_above_the_steps_until_it_is_done(d, fx, base):
+    """#1065: on a new workspace *Set up Garrick* stands above the five steps and is the one line marked as next; a record that cannot be read says
+    nothing; an empty one is none; the setup skill's record takes the line away and leaves the five steps as they were. Fails on v0.114.0, which has no line."""
+    forget_steps(d)
+    record = fx.ws / "System" / "setup.md"
+    d.wait(lambda: d.ask("overview").get("steps") is not None, 60, "the steps from the helper")
+    assert d.ask("overview").get("setup", "no line") is False, "no line for a workspace that is not set up"
+    d.wait(lambda: {"start-setup", "start-step-1"} <= set(frames(d)), 20, "the line's frame")
+    got = frames(d)
+    assert got["start-setup"]["top"] + got["start-setup"]["height"] <= got["start-step-1"]["top"], got
+    assert d.ask("overview")["next"] == "setup"
+    before = start_here(d)
+    try:
+        record.write_text(" \n", encoding="utf-8")
+        time.sleep(3)
+        assert setup_card(d, False)["next"] == "setup", "an empty file counted as the record"
+        record.write_text(RECORD, encoding="utf-8")
+        record.chmod(0)
+        setup_card(d, None)
+        assert d.ask("overview")["next"] == "1" and "start-setup" not in frames(d), "a record that cannot be read drew the line"
+        record.chmod(0o644)
+        setup_card(d, True)
+        d.wait(lambda: "start-setup" not in frames(d) and "start-step-1" in frames(d), 20, "the line to go")
+        assert d.ask("overview")["next"] == "1" and start_here(d) == before, (start_here(d), before)
+        setup_shot(d, "set-up")
+    finally:
+        if record.exists():
+            record.chmod(0o644)
+            record.unlink()
+
+
+@no_page
+def case_the_setup_line_offers_the_assistant_apps_this_mac_has(d, fx, base):
+    """#1065: a button for Claude, for Codex, for both, or for none, and Copy always; with none, where to get one; with one switched off in Settings, which."""
+    forget_steps(d)
+    setup_card(d)
+    try:
+        for keys in (("claude",), ("codex",), ("claude", "codex"), ()):
+            with_apps(d, fx, *keys)
+            want = {"start-setup-copy"} | {"start-setup-" + k for k in keys} | (set() if keys else {"start-get-claude", "start-get-codex"})
+            offered = {"start-setup-copy", "start-setup-claude", "start-setup-codex", "start-get-claude", "start-get-codex"}
+            d.wait(lambda: offered & set(frames(d)) == want, 20, "%s to be drawn (now %s)" % (sorted(want), sorted(offered & set(frames(d)))))
+            line = d.ask("overview")["setupLine"]
+            assert line.startswith("Opens a new session in this workspace" if keys else "You need Claude\u2019s desktop app, or Codex in the ChatGPT desktop app."), line
+            setup_shot(d, "-".join(("apps",) + (keys or ("none",))))
+        d.ask("overviewact", do="setupget", way="claude")
+        assert d.ask("overview")["sessions"][-1] == "session:get https://claude.com/download"
+        with_apps(d, fx, "claude")
+        A.set_launch(d, on={"note": True, "preview": True, "finder": True, "cmux": True, "codex": True, "claude": False})
+        d.wait(lambda: d.ask("overview")["setupWays"] == [], 20, "Claude switched off in Settings")
+        got = d.ask("overview")
+        assert got["setupLine"].startswith("Claude is switched off in Settings, under Opening work.") and got["setupGets"] == [], got["setupLine"]
+        d.ask("overviewact", do="setupcopy")
+        got = d.ask("overview")
+        assert got["copied"] == 1 and got["setupLine"].startswith("The clipboard now holds \u201cSet up Garrick\u201d. Paste it into a new session in "), got["setupLine"]
+    finally:
+        A.put_back_launch(d)
+        d.ask("launcherfolders", folders=None)
+
+
+@no_page
+def case_the_setup_lines_button_sends_the_case_alone_and_a_link_that_fails_leaves_the_words(d, fx, base):
+    """#1065: the button sends the key and the case, no folder and no words. The link the core made is opened; one the app does not take, one to another app
+    and a refusal each leave the words on the clipboard and say so in the line. The opener, the app and the clipboard are a recorder."""
+    forget_steps(d)
+    setup_card(d)
+    request = {"verb": "session-url", "key": "claude", "do": "setup"}
+    good = {"ok": True, "url": "claude://code/new?folder=%2FWs&q=Set%20up%20Garrick", "prompt": "Set up Garrick", "app": "Claude", "say": "Opening",
+            "fallback": "Claude did not open a new session. Opened Claude instead; the clipboard now holds \u201cSet up Garrick\u201d. Paste it into a new session in ~/Ws."}
+    d.bridge(clear=True)
+    d.ask("overviewact", do="setup", way="claude")
+    assert [m["act"] for m in d.bridge() if "act" in m] == [request], d.bridge()
+
+    def after(said, taken=True):
+        n = len(d.ask("overview")["sessions"])
+        d.ask("overviewact", do="linktaken", on=taken)
+        d.ask("reply", request=request, said=said)
+        o = d.ask("overview")
+        return o["sessions"][n:], o["setupLine"]
+    did, line = after(good)
+    assert did == ["session:open " + good["url"]] and line.startswith("Opened a new session in Claude with \u201cSet up Garrick\u201d typed in."), (did, line)
+    did, line = after(good, taken=False)
+    assert did == ["session:open " + good["url"], "session:copy Set up Garrick", "session:app Claude"] and line == good["fallback"], (did, line)
+    setup_shot(d, "link-not-taken")
+    for bad in (dict(good, url="codex://threads/new?path=%2FWs&prompt=x"), {"ok": False, "say": "session-url takes no do field"}):
+        copied = d.ask("overview")["copied"]
+        did, line = after(bad)
+        assert did == [] and d.ask("overview")["copied"] == copied + 1 and "The clipboard now holds \u201cSet up Garrick\u201d." in line, (did, line)
+
+
+@no_page
+def case_an_older_core_leaves_start_here_as_it_was(d, fx, base):
+    """#1065: a core whose view.py says nothing of the setup: no line, the five steps, and the first of them next."""
+    forget_steps(d)
+    setup_card(d)
+    view = fx.ws / "System" / "tools" / "view.py"
+    original = view.read_text(encoding="utf-8")
+    try:
+        assert original.count("def set_up(root)") == 1
+        view.write_text(original.replace("def set_up(root)", "def not_there(root)"), encoding="utf-8")
+        old = A.live(d)["identity"]
+        time.sleep(11)                       # a helper that ended sooner than this counts as a crash, and waits
+        d.ask("livekill")
+        d.wait(lambda: not A.live(d)["running"], 5, "the helper to end")
+        d.ask("liveopen")
+        d.wait(lambda: A.live(d)["running"] and A.live(d)["identity"] != old, 30, "a new helper, on the older core")
+        setup_card(d, None)
+        o = d.ask("overview")
+        assert "start" in o["visible"] and o["next"] == "1" and "start-setup" not in frames(d), o
+        setup_shot(d, "older-core")
+    finally:
+        view.write_text(original, encoding="utf-8")
+
+
+SETUP_CASES = [
+    ("Start here, set up: the line stands above the steps until it is done", case_the_setup_line_stands_above_the_steps_until_it_is_done),
+    ("Start here, set up: a button for each assistant app this Mac has", case_the_setup_line_offers_the_assistant_apps_this_mac_has),
+    ("Start here, set up: the button sends the case alone, and a link that fails leaves the words",
+     case_the_setup_lines_button_sends_the_case_alone_and_a_link_that_fails_leaves_the_words),
+    ("Start here, set up: an older core leaves the card as it was", case_an_older_core_leaves_start_here_as_it_was),
+]
+for _n, (_name, _case) in enumerate(SETUP_CASES):
+    _case.seed, _case.live = "new-setup%d" % _n, True
 case_start_here_ticks_each_step_and_goes_when_all_four_are_done.seed = "new-walk"
 case_closing_start_here_is_kept_in_the_workspace.seed = "new-close"
 case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here.seed = "new-established"
@@ -1049,7 +1217,7 @@ for _case in (case_start_here_ticks_each_step_and_goes_when_all_four_are_done, c
     _case.live = True
 
 
-CASES = [
+CASES = SETUP_CASES + [
     ("Start here ticks each step and goes when all four are done", case_start_here_ticks_each_step_and_goes_when_all_four_are_done),
     ("closing Start here is kept in the workspace", case_closing_start_here_is_kept_in_the_workspace),
     ("a workspace with a wrapped piece of work never shows Start here", case_a_workspace_with_a_wrapped_piece_of_work_never_shows_start_here),

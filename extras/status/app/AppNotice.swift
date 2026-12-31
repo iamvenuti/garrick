@@ -76,7 +76,7 @@ extension StatusApp {
 		switch op {
 		case "notice":
 			driveSay(["id": id, "code": noticeModel.code, "sentence": noticeModel.sentence, "height": Double(nativeTodo?.notice?.frame.height ?? 0),
-			          "shown": nativeTodo.map { !$0.notice.isHidden } ?? false, "reach": nativeSettings.model.reach ?? NSNull(), "asked": nativeSettings.reachAsked])
+			          "shown": nativeTodo.map { !$0.notice.isHidden } ?? false, "front": heard.filter { $0.hasPrefix("front:") }, "reach": nativeSettings.model.reach ?? NSNull(), "asked": nativeSettings.reachAsked])
 		case "noticeact":
 			if command["do"] as? String == "how" { noticeModel.how() } else { noticeModel.close() }
 			driveSay(["id": id, "ok": true])

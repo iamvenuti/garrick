@@ -669,14 +669,14 @@ NOT_READY = {"busy": "is mid-turn", "question": "is waiting on a question", "dra
              "?": "cannot be read, so desk cannot tell whether it is ready"}
 
 
-def hand_over(s: dict, text: str) -> str:
+def hand_over(s: dict, text: str, sent=None) -> str:
     """Give `text` to the idle session `s`: one cmux call that pastes it and submits it, and nothing more. Returns
     `accepted` when its transcript then holds a new user record with exactly this text, and `submitted` when cmux
     said it sent the submit key and no such record has shown up yet. Neither says the assistant's turn is done.
 
     The tab is read again just before the paste: its transcript and the assistant's own record, and cmux's live view
     of the prompt (a draft, a dialog, a turn running or waiting on a person). Any of them saying no, or not being
-    readable, sends nothing. A failure after the paste may have happened is reported as not confirmed and never
+    readable, sends nothing. `sent` is called as soon as cmux says it submitted the prompt, and for no refusal. A failure after the paste may have happened is reported as not confirmed and never
     retried, and so is a paste whose submit key was not sent: the text is then in the tab, and a second try would
     paste it twice."""
     name = tab_label(s)
@@ -705,6 +705,8 @@ def hand_over(s: dict, text: str) -> str:
     if answer.get("submitted") is not True:
         raise DeskError("the prompt is in %s but was not submitted. Desk did not send it again; "
                         "press Enter in the tab if the prompt is still waiting" % name, "unsent")
+    if sent is not None:
+        sent()
     want = text.strip()
     waited = 0.0
     while True:
@@ -787,6 +789,9 @@ def cmd_open(desk: Desk, a) -> None:
         raise DeskError("%s holds projects; it is not one. Say which project or thread."
                         % (r or "the workspace root"))
     agent = a.agent or desk.cfg["agent"]
+    # An open with files clicked in Finder (page_action.py, #1064): cmux comes in front only once a tab has taken the prompt, so
+    # a refusal leaves the app that asked in front, with its reason. A variable and not a flag: an older desk opens as it did.
+    once_sent = os.environ.pop("GARRICK_DESK_FRONT", "") == "sent"
     if a.prompt:
         text_is_utf8(a.prompt)
     if a.title:
@@ -826,11 +831,11 @@ def cmd_open(desk: Desk, a) -> None:
                 return
             if s.get("surface"):
                 cmux("rpc", "surface.focus", json.dumps({"surface_id": s["surface"]}), check=False)
-            if a.front:
+            if a.front and not once_sent:
                 bring_forward()
             if not idle:
                 raise DeskError("%s is mid-turn; brought it forward and sent nothing" % tab_label(s), "busy")
-            got = hand_over(s, a.prompt)
+            got = hand_over(s, a.prompt, bring_forward if a.front and once_sent else None)
             print("%s %s in %s: %s%s" % ("accepted by" if got == "accepted" else "submitted to", tab_label(s),
                                          s.get("workspace_name") or "?", said(a.prompt),
                                          "" if got == "accepted" else " (its transcript does not show it yet)"))

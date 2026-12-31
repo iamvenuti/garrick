@@ -112,7 +112,8 @@ class TestThePageRoute(RouteCase):
         self.assertIn("session-url", pa.PAGE_ONLY)
         folder = str(self.work / "Acme Review")
         for req in ({"verb": "session-url", "key": "claude", "folder": folder},
-                    {"verb": "session-url", "key": "claude", "folder": "/nowhere/Cedar"}):
+                    {"verb": "session-url", "key": "claude", "folder": "/nowhere/Cedar"},
+                    {"verb": "session-url", "key": "claude", "do": "setup"}):
             for via in ("session", "ask", "outbox"):
                 self.assertEqual(pa.PAGE_REFUSED, self.main(req, via=via)["say"], via)
         reply = self.main({"verb": "session-url", "key": "claude", "folder": folder})         # the app's own bridge

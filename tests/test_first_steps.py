@@ -161,6 +161,66 @@ class EachStep(WorkspaceCase):
         self.assertIsNone(self.steps()["meeting"])
 
 
+OLD_RECORD = """# How I work here
+
+Checked 5 October 2026 by the setup skill. Say "check my setup" after installing or removing a tool.
+
+- **Assistant**: Claude, in its desktop app.
+- **Replies**: typed.
+- **Notes in Obsidian**: yes, the workspace is a vault.
+"""
+
+
+class SetUp(WorkspaceCase):
+    """*Set up Garrick* (#1065): a value of its own beside the steps, never a sixth step."""
+
+    def said(self):
+        code = "import json, sys; sys.path.insert(0, sys.argv[1] + '/System/tools'); import view; print(json.dumps(view.set_up(sys.argv[1])))"
+        out = subprocess.run([sys.executable, "-B", "-c", code, str(self.ws)], capture_output=True, text=True, env=case_env(self.base))
+        self.assertEqual(0, out.returncode, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_a_new_install_ships_no_record_and_is_not_set_up(self):
+        self.assertIs(False, self.said())
+        self.assertEqual(NOTHING, self.steps(), "the five steps hold a sixth")
+
+    def test_the_record_of_this_release_or_of_an_older_one_counts_as_done(self):
+        record = self.ws / "System" / "setup.md"
+        for text in (OLD_RECORD, OLD_RECORD.replace("- **Notes in Obsidian**: yes, the workspace is a vault.\n", "- **Told of a new Garrick**: not asked.\n"),
+                     "# How I work here\n\nMostly by voice.\n"):
+            record.write_text(text, encoding="utf-8")
+            self.assertIs(True, self.said())
+        record.write_text(" \n", encoding="utf-8")
+        self.assertIs(False, self.said(), "an empty file is no record")
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "a file that cannot be read")
+    def test_a_record_that_cannot_be_read_is_unknown_and_never_not_done(self):
+        record = self.ws / "System" / "setup.md"
+        record.write_text(OLD_RECORD, encoding="utf-8")
+        record.chmod(0)
+        self.addCleanup(record.chmod, 0o644)
+        self.assertIsNone(self.said())
+        record.chmod(0o644)
+        record.unlink()
+        record.mkdir()
+        self.assertIsNone(self.said())
+
+    def test_the_helper_gives_it_beside_the_steps_and_an_older_core_gives_none(self):
+        work = ForTheApp.builder(self)
+        doc = work._work()
+        self.assertEqual((NOTHING, False), (doc["steps"], doc["setup"]))
+        view = work.readers.view
+        self.addCleanup(setattr, view, "set_up", view.set_up)
+        del view.set_up
+        doc = work._work()
+        self.assertEqual(NOTHING, doc["steps"])
+        self.assertNotIn("setup", doc)
+
+    def test_the_record_builds_the_work_document_again(self):
+        path = Path(os.path.realpath(str(self.ws))) / "System" / "setup.md"
+        self.assertIn("work", live.Classifier(self.ws, self.base / "jobs").kinds(str(path)))
+
+
 class Recorded(WorkspaceCase):
     def record(self, done):
         try:

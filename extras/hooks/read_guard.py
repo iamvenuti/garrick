@@ -75,7 +75,7 @@ import zone_guard as zg  # noqa: E402
 # The rules' wall sentence, word for word. Nothing else is said across a wall.
 WALL_REFUSAL = ("A wall holds some material back from this project, so I have not used it. "
                 "Nothing was written.")
-SEARCH_POINTER = ("To search the wikis, use recall.py search in System/tools: it keeps to what this project may read.")
+SEARCH_POINTER = ("To search the wikis, stay in the project's folder and run recall.py search by its path to System/tools, with no cd.")
 ASK_AGAIN = " Ask the user whether to read it; once they agree, read it again."
 
 READ_TOOLS = ("Read", "Grep", "Glob")
@@ -502,7 +502,8 @@ GIT_OPTIONS = {
     "pull": ("-q", "--quiet", "--ff-only", "--rebase", "--no-rebase"),
     "fetch": ("-q", "--quiet", "--all", "-p", "--prune", "--tags"),
 }
-REMOTE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+REMOTE = "origin"
+BRANCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 SEARCH_FLAGS = ("--sessions", "--archived", "--raw", "--json")
 SEARCH_VALUES = ("--scope", "--after", "--zone", "--wiki", "--limit", "--pack")
 
@@ -691,9 +692,10 @@ class Ordinary:
     # -- the line
 
     def run(self, command, cwd):
-        """`where` is every folder the next part may run in, and `seen` every one a part of this list may have been in: after
-        `;` or `||` a `cd` before it may not have run, and after a `||` a `cd` may be skipped and the line still go on (`a || cd b
-        && c`). A folder is (as the shell writes it, as it really is)."""
+        """`where` is every folder the next part may run in, and `seen` every one the line may have been in. Only `&&` says that
+        the `cd` before it worked: after `;`, a new line or `||` it may have failed or not have run, whatever it leads to, and
+        after a `||` a `cd` may be skipped and the line still go on (`a || cd b && c`). A folder is (as the shell writes it, as
+        it really is)."""
         parts = command if isinstance(command, list) else shell_parts(command)
         start = (os.path.abspath(cwd), os.path.realpath(cwd))
         where, seen, either = {start}, {start}, False
@@ -702,18 +704,17 @@ class Ordinary:
             in_pipe = piped or (i + 1 < len(parts) and parts[i + 1].before == "|")
             if part.before in (";", "\n", "||"):
                 where = set(seen)
-                if part.before != "||":
-                    seen = set(where)
-            first = part.before in ("", ";", "\n")
-            either = part.before == "||" or (either and not first)
+            either = part.before == "||" or (either and part.before not in (";", "\n"))
             if part.words[0] == "cd":
                 if in_pipe or part.inputs:
                     raise NotOrdinary()
                 led = {self.cd(part.words, folder) for folder in where}
-                seen = set(led) if first else seen | led
+                seen = seen | led
                 where = set(seen) if either else led
                 continue
             for folder in where:
+                if folder == start and len(where) > 1 and self.alone(part, start[1]):
+                    continue
                 try:
                     self.part(part, folder[1], piped)
                 except NotOrdinary as stop:
@@ -721,16 +722,24 @@ class Ordinary:
                         self.reached = ({real for _, real in where} | {stop.path}) - {None, start[1]}
                     raise
 
+    def alone(self, part, here):
+        """Whether the part, run where the call began because no `cd` worked, is what the guard lets through there by itself: its
+        path words are clear, and so is the folder."""
+        paths, unread = shell_paths(" ".join(shlex.quote(w) for w in part.words + part.inputs), here)
+        return (not unread and self.clear(here)
+                and all(not inside(self.folder, p) and judge(self.lib, self.root, self.ctx, self.scope, p, s)[0] == ALLOW for p, s in paths))
+
     def cd(self, words, folder):
-        """The folder `cd` leads to. It has to be there, so that what follows never runs in the one before. The shell takes
-        `..` off the path as written, and the disk as it really is: where a link makes them differ, the command is not read."""
+        """The folder `cd` leads to. The path as given has to be there, each step of it: a shell refuses `nothere/..` and
+        `file.md/..`. The shell takes `..` off the path as written, and the disk as it really is: where a link makes them differ,
+        the command is not read."""
         if len(words) != 2 or words[1].wild or not words[1] or words[1].startswith("-") or os.environ.get("CDPATH"):
             raise NotOrdinary()
         written = os.path.normpath(os.path.join(folder[0], words[1]))
         real = os.path.realpath(written)
         if real != os.path.realpath(os.path.join(folder[1], words[1])) or not os.path.isdir(real) or not os.access(real, os.X_OK):
             raise NotOrdinary()
-        if inside(self.folder, real):
+        if inside(self.folder, real) or not all(os.path.isdir(os.path.join(f, words[1])) for f in folder):
             raise NotOrdinary()
         return written, real
 
@@ -863,22 +872,50 @@ class Ordinary:
         if not args or args[0].wild:
             raise NotOrdinary()
         does, args = args[0], args[1:]
-        names = self.names(at)
+        names, top = self.names(at), self.repository(at)
         if names is None or (names[:1] == ["Zones"] and len(names) > 1):
             if not self.clear(at):
                 raise NotOrdinary()
-            allowed, own = GIT_ROOT + GIT_OWN, True
+            held = self.names(top) if top else None
+            if top and (names is None or (held is not None and len(held) > 1 and held[:2] == names[:2])):
+                if does in GIT_OWN + ("status",):
+                    return self.git_own(args, at, here)
+            elif top not in (None, self.root):
+                raise NotOrdinary()
+            allowed = GIT_ROOT                        # a zone with no repository of its own is in the workspace's
         elif names[:1] == ["Wikis"]:
-            allowed, own = GIT_WIKIS, False
+            allowed = GIT_WIKIS
         else:
-            allowed, own = GIT_ROOT, False
-            if any(os.path.lexists(os.path.join(self.root, *names[:k], ".git")) for k in range(1, len(names) + 1)):
+            allowed = GIT_ROOT
+            if top not in (None, self.root):
                 raise NotOrdinary()                   # a repository of its own below the top folder: not known here
         if does not in allowed:
             raise NotOrdinary()
-        if own and does in GIT_OWN + ("status",):
-            return self.git_own(args, at, here)
+        if does in ("push", "pull", "fetch"):
+            self.git_remote(at, top)
         self.git_args(does, args, at, here, allowed is GIT_WIKIS)
+
+    def repository(self, at):
+        """The folder of the repository git would work in from `at`, or None when there is none. Git passes over a `.git` that is
+        not a repository, and follows one that points elsewhere: neither is read here. Nor is one above the workspace."""
+        for folder in [at] + zg.parents(at):
+            held = os.path.join(folder, ".git")
+            if not os.path.lexists(held):
+                continue
+            whole = (os.path.isdir(held) and not os.path.islink(held) and os.path.isfile(os.path.join(held, "HEAD"))
+                     and all(os.path.isdir(os.path.join(held, n)) for n in ("objects", "refs"))
+                     and not os.path.lexists(os.path.join(held, "commondir")))
+            if not whole or (folder != self.root and inside(folder, self.root)):
+                raise NotOrdinary()
+            return folder
+        return None
+
+    def git_remote(self, at, top):
+        """git takes a word that is no remote it knows for a folder, and would bring that folder's files in or write to it. The
+        remote is `origin`, and nothing of that name may stand where git would look for one."""
+        for folder in {at, top or at}:
+            if any(os.path.lexists(os.path.join(folder, REMOTE + end)) for end in ("", ".git", ".bundle")):
+                raise NotOrdinary()
 
     def git_own(self, args, at, here):
         for word in args:
@@ -888,7 +925,7 @@ class Ordinary:
             self.need_value(here, word)
 
     def git_args(self, does, args, at, here, wikis):
-        ended, message, i = False, does != "commit", 0
+        ended, message, i, remote = False, does != "commit", 0, None
         while i < len(args):
             word = args[i]
             i += 1
@@ -902,8 +939,9 @@ class Ordinary:
                 if word not in GIT_OPTIONS[does] or (wikis and does == "add"):
                     raise NotOrdinary()
             elif does in ("push", "pull", "fetch"):
-                if not REMOTE_NAME.fullmatch(word):
+                if not BRANCH_NAME.fullmatch(word) or (remote is None and word != REMOTE):
                     raise NotOrdinary()
+                remote = REMOTE
             else:
                 self.git_path(word, at, here)
         if not message:

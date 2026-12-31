@@ -61,6 +61,24 @@ TABLE = [
     ("git -C ../.. status", DENY, ALLOW, GIT),
     ("git add Acme.md && git commit -m 'Acme: a note'", ALLOW, ALLOW, ""),
     # git that prints names or content, or can be made to
+    ("cd {r} && git push -u origin main && git fetch origin", DENY, ALLOW, GIT),
+    # a word git does not know as a remote is a folder to it, and it takes that folder's files in
+    ("cd {r} && git pull --rebase Wikis", DENY, DENY, ""),
+    ("git -C {r} pull -q --rebase Wikis", DENY, DENY, ""),
+    ("cd {r} && git pull wikis", DENY, DENY, ""),
+    ("cd {r} && git fetch Wikis", DENY, DENY, ""),
+    ("cd {r} && git push Wikis main", DENY, DENY, ""),
+    ("cd {r} && git fetch -- Wikis", DENY, DENY, ""),
+    ("cd {r} && git fetch -q Zones", DENY, DENY, ""),
+    ("cd {r}/Zones && git pull --rebase Personal", DENY, DENY, ""),
+    ("cd {r} && git pull .", DENY, DENY, ""),
+    ("cd {r} && git pull ./Wikis", DENY, DENY, ""),
+    ("cd {r} && git pull upstream", DENY, DENY, ""),
+    ("cd {r} && git fetch host:Wikis", DENY, DENY, ""),
+    ("cd {r} && git fetch ext::sh", DENY, DENY, ""),
+    ("cd {r} && git fetch file://{r}/Wikis", DENY, DENY, ""),
+    ("cd {r} && git -C Wikis push Meetings", DENY, DENY, ""),
+    ("cd {r} && git -C Zones/Work fetch Acme", DENY, DENY, ""),
     ("cd {r} && git log", DENY, DENY, ""),
     ("cd {r} && git log -1 --stat", DENY, DENY, ""),
     ("cd {r} && git show", DENY, DENY, ""),
@@ -217,6 +235,21 @@ TABLE = [
     ("cd {r} || true || cd System && cat Zones/Personal/Birch/Birch.md", DENY, DENY, ""),
     ("cd {r}; true || cd Zones/Work/Acme && grep -rn x .", DENY, DENY, ""),
     ("cd {r}; true || cd Zones/Work/Acme && true && grep -rn x .", DENY, DENY, ""),
+    # a cd that fails in the shell, though the path without its `..` is there
+    ("cd {r}/Zones/Personal/Birch ; cd {r}/Zones/Work/Acme/nothere/.. ; cat Birch.md", DENY, DENY, ""),
+    ("cd {r}/Wikis/Meetings/wiki ; cd {r}/Zones/Work/Acme/nothere/.. ; ls", DENY, DENY, ""),
+    ("cd {r}/Wikis/Meetings/wiki\ncd {r}/Zones/Work/Acme/nothere/..\ncat birch-pricing.md", DENY, DENY, ""),
+    ("cd {r} ; cd {r}/Zones/Work/Acme/nothere/.. ; grep -rn Birch .", DENY, DENY, ""),
+    ("cd {r} ; cd {r}/Zones/Work/Acme/Acme.md/.. ; grep -rn x .", DENY, DENY, ""),
+    ("cd {r}/Zones/Work/nothere/.. && git status", ALLOW, ALLOW, ""),
+    ("cd {r}/System/nothere/../.. && ls", ALLOW, ALLOW, ""),      # a cd to nothing: the ls never runs
+    ("cd {r} && cd System/nothere/../.. && ls", DENY, DENY, ""),
+    ("cd {r} && cd System/rules.md/../.. && ls", DENY, DENY, ""),
+    # after `;` or a new line a cd is never taken to have worked, whatever it leads to
+    ("cd {r}/Zones/Personal/Birch ; cd {r}/Zones/Work/Acme ; cat Birch.md", DENY, DENY, ""),
+    ("cd {r}/Wikis/Meetings/wiki\ncd {r}/Zones/Work/Acme\nls", DENY, DENY, ""),
+    ("cd {r}/Wikis/Meetings/wiki && cd {r}/Zones/Work/Acme && ls", DENY, ALLOW, AFTER),
+    ("cd {r}/Zones/Personal/Birch ; cd {r} ; cat System/rules.md ; head -3 Birch.md", DENY, DENY, ""),
     ("cd {r} && cd Zones/Work/Nowhere; ls -l; grep -rn x .", DENY, DENY, ""),
     ("cd {r} && cd Zones/Work/Acme | true; grep -rn x .", DENY, DENY, ""),
     ("for d in Zones Wikis; do cd {r}/$d; ls; done", ALLOW, ALLOW, ""),      # unread, as every word with a variable is
@@ -250,7 +283,11 @@ TABLE = [
     ("cd {r} && python3 System/tools/recall.py search price", DENY, ALLOW, RECALL),
     ("cd {r} && python3 System/tools/recall.py search \"the price\" --after 2026-06-01 --limit 5", DENY, ALLOW, RECALL),
     ("cd {r} && python3 System/tools/recall.py search 'retry flag' --sessions --raw --pack 4000 | head -40", DENY, ALLOW, RECALL),
-    ("cd \"{r}\"; python3 \"System/tools/recall.py\" search \"Zones/Personal\" --wiki=Meetings", DENY, ALLOW, RECALL),
+    ("cd \"{r}\" && python3 \"System/tools/recall.py\" search \"Zones/Personal\" --wiki=Meetings", DENY, ALLOW, RECALL),
+    ("cd {r}; python3 System/tools/recall.py search price", DENY, ALLOW, RECALL),
+    ("cd {r}\npython3 System/tools/recall.py search price", DENY, ALLOW, RECALL),
+    ("cd {r}/Wikis/Meetings; cd {r}; python3 System/tools/recall.py search price", DENY, DENY, ""),
+    ("cd {r}; python3 {r}/System/tools/recall.py search price", DENY, ALLOW, RECALL),
     ("cd {r} && python3 {r}/System/tools/recall.py search price", DENY, ALLOW, RECALL),
     ("python3 ../../../System/tools/recall.py search price", ALLOW, ALLOW, ""),
     ("python3 {r}/System/tools/recall.py search \"the price\" --sessions", ALLOW, ALLOW, ""),
@@ -277,6 +314,13 @@ TABLE = [
 ]
 
 
+def repository(folder):
+    """The least that git takes for a repository."""
+    put(folder / ".git/HEAD", "ref: refs/heads/main\n")
+    (folder / ".git/objects").mkdir()
+    (folder / ".git/refs").mkdir()
+
+
 def load_guard():
     spec = importlib.util.spec_from_file_location("read_guard_for_the_table", str(GUARD))
     module = importlib.util.module_from_spec(spec)
@@ -294,6 +338,8 @@ class Case(GuardCase):
     def setUp(self):
         super().setUp()
         self.settings(**{"read-guard": "enforce"})
+        for folder in ("", "Wikis", "Zones/Work", "Zones/Personal"):
+            repository(self.root / folder)
         self.link = self.acme / "all"
         self.link.symlink_to(self.root)
         put(self.root / "Zones/Personal/Todo.md", "# Todo\n")
@@ -460,6 +506,43 @@ class TestModes(Case):
                                (["ls", str(self.root) + "/*"], DENY)):
             with self.subTest(given=given):
                 self.assertEqual(verdict, self.ask({"command": given}, tool="shell", marker=False)[0])
+
+    def test_a_remote_whose_name_is_a_folder_is_refused(self):
+        for place, name, command in ((self.root, "origin", "cd {r} && git pull origin main"), (self.root, "origin", "cd {r} && git fetch"),
+                                     (self.root, "origin.git", "cd {r} && git -C System fetch origin"),
+                                     (self.root / "System", "origin", "cd {r} && git -C System fetch origin"),
+                                     (self.root / "Zones/Work", "origin", "cd {r} && git -C Zones/Work/Acme push origin main")):
+            command = command.format(r=self.root)
+            with self.subTest(place=place, name=name):
+                self.assertEqual(ALLOW, self.ask(command)[0])
+                (place / name).mkdir()
+                self.assertEqual(DENY, self.ask(command)[0])
+                (place / name).rmdir()
+
+    def test_git_in_a_zone_with_no_repository_of_its_own_is_the_workspaces(self):
+        wide = ("cd {r} && git -C Zones/Ventures/Cedar status --ignored -uall", "cd {r} && git -C Zones/Ventures log --stat",
+                "cd {r} && git -C Zones/Ventures/Cedar diff")
+        for command in wide:
+            self.assertEqual(DENY, self.ask(self.fill(command))[0], command)
+        self.assertEqual(ALLOW, self.ask(self.fill("cd {r} && git -C Zones/Ventures status"))[0])
+        put(self.root / "Zones/Ventures/.git", "gitdir: ../Personal/.git\n")      # a pointer to another repository
+        for command in wide:
+            self.assertEqual(DENY, self.ask(self.fill(command))[0], command)
+        (self.root / "Zones/Ventures/.git").unlink()
+        (self.root / "Zones/Ventures/.git").mkdir()                                # git passes over an empty one
+        for command in wide:
+            self.assertEqual(DENY, self.ask(self.fill(command))[0], command)
+        (self.root / "Zones/Ventures/.git").rmdir()
+        repository(self.root / "Zones/Ventures")
+        for command in wide:
+            self.assertEqual(ALLOW, self.ask(self.fill(command))[0], command)
+
+    def test_the_refusal_of_a_search_leads_to_a_form_that_passes(self):
+        reason = self.ask("cd %s && grep -rn x ." % self.root)[1]
+        self.assertTrue(reason.startswith(SENTENCE))
+        for words in ("recall.py search", "the project's folder", "System/tools", "no cd"):
+            self.assertIn(words, reason)
+        self.assertEqual(ALLOW, self.ask("python3 ../../../System/tools/recall.py search x")[0])
 
     def test_a_repository_below_the_top_folder_that_is_none_of_garricks_is_not_known(self):
         (self.root / "Code/.git").mkdir(parents=True)

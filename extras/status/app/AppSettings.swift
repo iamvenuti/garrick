@@ -76,6 +76,22 @@ final class SettingsModel: ObservableObject {
 	var send: (SetJSON) -> Void = { _ in }
 	var idle: () -> Void = {}                         // the queue is empty after a refusal left saves waiting: the document is asked for again (L9)
 	var rereadAtIdle = false
+	var look: (() -> Void)?              // asks for the document again
+	// The connection whose *End its sessions* waits for its yes (#1083). While it does, the document is asked for again at once and every few seconds, so
+	// that the number is the one of now: the helper does not watch the sessions. The timer ends with the question.
+	@Published var ending = "" {
+		didSet {
+			guard ending != oldValue else { return }
+			endingTimer?.invalidate()
+			endingTimer = nil
+			if ending.isEmpty { return }
+			look?()
+			let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.look?() }
+			RunLoop.main.add(t, forMode: .common)
+			endingTimer = t
+		}
+	}
+	private var endingTimer: Timer?
 	var appSet: (SetJSON) -> Void = { _ in }
 	var hand: (String) -> Void = { _ in }
 	var openPage: (String) -> Void = { _ in }
@@ -872,6 +888,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		super.init()
 		model.send = { [weak self] request in self?.send(request) }
 		model.idle = { [weak self] in self?.reread() }
+		model.look = { [weak self] in self?.reread() }
 		model.appSet = { [weak self] request in self?.appSet(request) }
 		model.hand = { [weak self] phrase in self?.hand(phrase) }
 		model.openPage = { [weak self] url in self?.openPage(url) }
@@ -1040,6 +1057,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.rolePanel = false
 		model.zonePending = nil
 		model.powerPending = nil
+		model.ending = ""
 		model.code = ""
 		if model.pick.isEmpty { model.pick = "solo" }
 		if app?.recording == true { appSet(["recording": false]) }

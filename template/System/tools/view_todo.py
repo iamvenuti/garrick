@@ -288,7 +288,7 @@ FIELDS = {
             "tags", "waiting", "note", "label", "project", "tname", "belongs", "marked", "markable", "when", "field", "late", "done"),
     "follow_up": ("key", "record", "source"),
 }
-FIELDS["tab"] += ("badge",)                 # what the Dock icon's number is made of (0.117.0, #1085): dock_counts()
+FIELDS["tab"] += ("badge", "unread")       # what the Dock icon's number is made of, and the place that takes it away (0.117.0, #1085): with_dock_counts()
 FIELDS["row"] += ("badge",)                 # the counts the line is in while it is open: dock_sums()
 NOT_UNDER_A_HEADING = "Not under a heading"
 IN_THREAD_NOTES = "In thread notes"
@@ -329,35 +329,49 @@ def _day(field) -> Optional[dt.date]:
 
 
 def dock_sums(when: Optional[dt.date], waiting: bool, today: dt.date) -> List[str]:
-    """The numbers of the Dock icon (#1085) an open line is in: `today`, what needs you today (a line that is late or due today, or a
-    `#waiting` line whose chase day has come: for both, the day it counts is today or before); `every`, every line that waits on nobody."""
+    """The numbers of the Dock icon (#1085) an open line is in: `today`, what needs you today (a line that is late or due today, or one
+    that waits and whose chase day has come: for both, the day it counts is today or before); `every`, every line that waits on nobody."""
     return (["today"] if when and when <= today else []) + ([] if waiting else ["every"])
 
 
-def unread(zone, lib) -> bool:
-    """Whether something of the zone cannot be read: a folder its notes are looked for in, or a note. The list leaves such a place out
-    without a word, and a count without it would be too small. It looks where `live_files()` does, and opens nothing."""
-    bad: list = []
+def unread(zone, lib) -> Optional[str]:
+    """The first place of the zone that cannot be read, from the zone's top (`""` for the zone itself), or None: a `Todo.md` that is there
+    and is no file (a link whose target is gone, a folder), a folder its notes are looked for in, or a note, also one that is a link with no
+    target. The list leaves such a place out without a word, and a count without it would be too small. It looks where `live_files()` does,
+    and opens nothing. An editor's lock beside a note (`.#Name.md`, a link to nowhere by design) is no note."""
+    todo, bad = os.path.join(str(zone), "Todo.md"), []
+    if os.path.lexists(todo) and not os.path.isfile(todo):
+        return "Todo.md"
+
+    def said(path) -> str:
+        rel = os.path.relpath(str(path), str(zone))
+        return "" if rel == "." else Path(rel).as_posix()
     for folder, names, files in os.walk(str(zone), onerror=bad.append):
-        names[:] = [n for n in names if n not in lib.SKIP_DIRS and not lib.NOT_LIVE_DIR_RE.match(n)
-                    and not os.path.lexists(os.path.join(folder, n, ".git")) and not lib.is_checkout(Path(folder) / n)]
-        if bad or not all(os.access(os.path.join(folder, f), os.R_OK) for f in files if f.endswith(".md") and os.path.exists(os.path.join(folder, f))):
-            return True
-    return bool(bad)
+        if bad:
+            break
+        names[:] = sorted(n for n in names if n not in lib.SKIP_DIRS and not lib.NOT_LIVE_DIR_RE.match(n)
+                          and not os.path.lexists(os.path.join(folder, n, ".git")) and not lib.is_checkout(Path(folder) / n))
+        for path in (os.path.join(folder, f) for f in sorted(files) if f.endswith(".md") and not f.startswith(".#")):
+            if os.path.lexists(path) and not os.access(path, os.R_OK):
+                return said(path)
+    return said(getattr(bad[0], "filename", None) or zone) if bad else None
 
 
 def with_dock_counts(read: Callable) -> Callable:
     """`tab()` with `badge` added to its document, the Dock icon's number zone by zone (#1085): for every zone that is no link, also one
     with no list yet, how many of the open lines of the Todo tab are in each count of `dock_sums()`, or None for a zone that cannot be
-    read whole. A line ticked today is in none. The app adds up the zones its owner chose; no figure here is of two zones."""
+    read whole, whose first such place `unread` names. A line ticked today is in none. The app adds up the zones its owner chose; no figure
+    here is of two zones."""
     @functools.wraps(read)
     def tab(root, today: Optional[dt.date] = None, model: Optional[dict] = None) -> dict:
         doc = read(root, today, model)
         view, lib = _sibling("view.py", "garrick_view_for_todo"), _sibling("garrick_lib.py", "garrick_lib_for_todo")
         names = [z.name for z in view._work().zones(root)] if model is None else [z["name"] for z in model.get("zones", []) if "todo" in z]
         rows = {z["zone"]: [r for g in z["groups"] for r in g["rows"]] for z in doc["zones"]}
-        doc["badge"] = {n: None if unread(Path(root) / "Zones" / n, lib) else {k: sum(1 for r in rows.get(n, []) if k in r["badge"]) for k in ("today", "every")}
+        places = {n: unread(Path(root) / "Zones" / n, lib) for n in names}
+        doc["badge"] = {n: None if places[n] is not None else {k: sum(1 for r in rows.get(n, []) if k in r["badge"]) for k in ("today", "every")}
                         for n in names}
+        doc["unread"] = {n: p for n, p in places.items() if p is not None}
         return doc
     return tab
 
@@ -372,7 +386,8 @@ def _row(t: dict, today: dt.date, done: bool) -> dict:
                              "scheduled", "priority", "tags", "waiting", "note", "label", "project", "tname", "belongs", "marked", "markable")}
     out["also"] = [list(a) for a in t["also"]]
     out.update({"when": when.isoformat() if when else None, "field": field if when else "", "late": late, "done": done})
-    out["badge"] = dock_sums(when, t["waiting"], today)
+    waits = t["waiting"] or t["section"] == _sibling("next_step.py", "next_step").WAITING_ON      # the heading says it too (#1082); the tab's own facts go by the tag
+    out["badge"] = dock_sums(_day(t["scheduled"] if waits else t["due"]), waits, today)
     return out
 
 
@@ -395,7 +410,8 @@ def tab(root, today: Optional[dt.date] = None, model: Optional[dict] = None) -> 
         ROW    the view model's TASK fields, and "when": "2026-11-25" | None, "field": the same or "", "late": false, "done": false
 
     `badge` is the Dock icon's number (#1085, `with_dock_counts()`): `{"Work": {"today": 3, "every": 9}, "Home": None}`; a row's own
-    `badge` names the counts it is in while it is open.
+    `badge` names the counts it is in while it is open. `unread` names, for each zone with no count, the first place Garrick cannot read
+    there: `{"Home": "Todo.md"}`.
 
     A row is in the order the zone's notes give it: how a row is sorted inside its group, and the outbox's marks and held
     requests of a roaming machine, stay with the page (the sort needs `guide.py`'s reader of Markdown, which is an extra's;

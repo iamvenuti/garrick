@@ -40,7 +40,7 @@ FROZEN = {
             "tags", "waiting", "note", "label", "project", "tname", "belongs", "marked", "markable", "when", "field", "late", "done"),
     "follow_up": ("key", "record", "source"),
 }
-FROZEN["tab"] += ("badge",)          # 0.117.0 (#1085): the Dock icon's number
+FROZEN["tab"] += ("badge", "unread")          # 0.117.0 (#1085): the Dock icon's number, and the file that takes it away
 FROZEN["row"] += ("badge",)
 ROW_TYPES = {"file": str, "section": (str, type(None)), "line": str, "key": str, "text": str, "thread": (str, type(None)),
              "target": (str, type(None)), "unsure": bool, "src": (str, type(None)), "also": list, "due": (str, type(None)),
@@ -195,11 +195,62 @@ class TestDockCounts(unittest.TestCase):
             with self.subTest(path.name):
                 path.chmod(shut)
                 try:
-                    got = self.badge()
+                    got = view_todo.tab(self.root, self.DAY)
+                    got, named = got["badge"], got.get("unread")
                 finally:
                     path.chmod(mode)
                 self.assertIsNone(got["Work"])
+                self.assertEqual({"Work": path.relative_to(self.root / "Zones" / "Work").as_posix()}, named)
                 self.assertEqual({"today": 0, "every": 1}, got["Home"])
+
+    def unread(self):
+        """The count of Work, and the file the document names for it."""
+        tab = view_todo.tab(self.root, self.DAY)
+        self.assertEqual({"today": 0, "every": 1}, tab["badge"]["Home"])
+        self.assertNotIn("Home", tab.get("unread") or {})
+        return tab["badge"]["Work"], (tab.get("unread") or {}).get("Work")
+
+    def test_a_list_that_is_there_and_cannot_be_opened_is_no_zero(self):
+        path = self.root / "Zones" / "Work" / "Todo.md"
+        path.unlink()
+        path.symlink_to(self.root / "Not mounted" / "Todo.md")
+        self.assertEqual((None, "Todo.md"), self.unread())
+        path.unlink()
+        path.mkdir()
+        self.assertEqual((None, "Todo.md"), self.unread())
+        path.rmdir()
+        self.assertEqual(({"today": 0, "every": 0}, None), self.unread())            # no list at all is no fault
+
+    def test_a_list_that_is_a_link_to_a_file_of_the_zone_counts_as_before(self):
+        path = self.root / "Zones" / "Work" / "Todo.md"
+        path.rename(path.with_name("The list.txt"))
+        path.symlink_to("The list.txt")
+        self.assertEqual(({"today": 3, "every": 3}, None), self.unread())
+
+    def test_a_note_that_is_a_link_with_no_target_is_unread_and_the_first_file_is_named(self):
+        folder = self.root / "Zones" / "Work" / "Acme" / "Threads" / "Pricing"
+        folder.mkdir(parents=True)
+        (folder / "Pricing.md").symlink_to(self.root / "gone.md")
+        self.assertEqual((None, "Acme/Threads/Pricing/Pricing.md"), self.unread())
+        (self.root / "Zones" / "Work" / "Acme" / "Acme.md").symlink_to(self.root / "gone.md")
+        self.assertEqual((None, "Acme/Acme.md"), self.unread())
+
+    def test_an_editors_lock_beside_a_note_is_no_note(self):
+        (self.root / "Zones" / "Work" / ".#Todo.md").symlink_to("dana@example.4242")
+        self.assertEqual(({"today": 3, "every": 3}, None), self.unread())
+
+    def test_a_line_under_waiting_on_waits_for_both_counts_and_the_tabs_groups_stay(self):
+        path = self.root / "Zones" / "Work" / "Todo.md"
+        path.write_text("# Todo\n\n## Next\n\n- [ ] Send the plan 📅 2026-11-22\n\n## Waiting on\n\n- [ ] Lee: owes the figures ⏳ 2026-11-20\n- [ ] Jo: owes the plan ⏳ 2026-11-29\n"
+                        "- [ ] Dana: owes the sheet 📅 2026-11-20\n", encoding="utf-8")
+        tab = view_todo.tab(self.root, self.DAY)
+        work = [z for z in tab["zones"] if z["zone"] == "Work"][0]
+        rows = {r["text"]: r for g in work["groups"] for r in g["rows"]}
+        self.assertEqual({"Send the plan": ["today", "every"], "Lee: owes the figures": ["today"], "Jo: owes the plan": [], "Dana: owes the sheet": []}, {t: r["badge"] for t, r in rows.items()})
+        self.assertEqual({"today": 2, "every": 1}, tab["badge"]["Work"])
+        self.assertEqual([("Inbox", 0), ("Next", 1), ("Waiting on", 3)], sorted((g["name"], len(g["rows"])) for g in work["groups"] + [{"name": "Inbox", "rows": []}]))
+        self.assertEqual({(False, None, False), (False, "2026-11-20", True)}, {(r["waiting"], r["when"], r["late"]) for t, r in rows.items() if t != "Send the plan"})     # the tab reads the tag, as before
+        self.assertEqual((4, 1, 2), (work["open"], work["late"], work["undated"]))
 
     def test_what_the_list_never_reads_takes_no_number_away(self):
         for rel in ("archive/Old.md", "Acme/build/Out.md"):

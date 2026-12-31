@@ -194,7 +194,8 @@ def trial(sg, would: Dict[str, List[dict]], unread: bool) -> dict:
         rows = []
         for g in fold(items)[:sg.LIST_MAX]:
             i = g["item"]
-            tool = (i.get("service") or "a connected service") if g["kind"] == "mail" else i.get("tool") or "a read"
+            named = g["kind"] == "mail" or str(i.get("tool")).startswith("mcp__")       # a connector's own tool name may hold a client's: never shown
+            tool = (i.get("service") or "a connected service") if named else i.get("tool") or "a read"
             rows.append({"when": g["when"].isoformat(), "zone": zone,
                          "what": "%s, %s" % (tool, "would ask you first" if i.get("decision") == "confirm" else "would be stopped")})
         zones.append({"zone": zone, "rows": rows})

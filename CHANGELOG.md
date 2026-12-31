@@ -13,12 +13,12 @@ You now have one to-do list, and a thread's next step is one of its lines. Befor
 ### Added
 
 - Mark a to-do as its thread's next step (#1082). On the Todo tab, choose *Mark as next* in the menu at the end of the line, or right-click it. You can also say "that's my next step" when you wrap. In `Todo.md` the line carries the tag `#next`. A thread has one next step, so marking a line takes the mark off the other one. See [A thread's next step](docs/app/todo.md#a-threads-next-step).
-- *Show a number on the Dock icon*, in Settings, *Opening work* (#1085). It counts what is late or due today and the people whose chase day has come, or every open to-do if you prefer. You choose the zones. It is off until you switch it on, and when Garrick can't be sure of the number it shows none and the row says why. The icon goes away when you close the window, unless you tick *Keep Garrick in the Dock*. See [Settings](docs/app/settings.md#the-number-on-the-dock-icon).
+- *Show a number on the Dock icon*, in Settings, *Opening work* (#1085). It counts what is late or due today and the people whose chase day has come, or, if you prefer, every open to-do that isn't waiting on someone. You choose the zones. It is off until you switch it on, and when Garrick can't be sure of the number it shows none and the row says why. The icon goes away when you close the window, unless you tick *Keep Garrick in the Dock*. See [Settings](docs/app/settings.md#the-number-on-the-dock-icon).
 
 ### Changed
 
 - When you tick a thread's next step, the thread says "No next step chosen" until you pick another (#1082). It says the same when its note gives no next step. Before, Garrick could show the thread's first open to-do there, which nobody had chosen.
-- "What do I owe?" answers with your to-dos alone, also in a chat you opened before the update. Ask "what are my next actions?" for one step per piece of work (#1082).
+- "What do I owe?" answers with your to-dos alone. Ask "what are my next actions?" for one step per piece of work (#1082). A chat you opened before the update may still mix the two, so start a new one.
 - A marked to-do never expires in the nightly sweep. When you take the mark off, its days start again.
 - A deadline in a thread's note no longer puts its next step in the answer to what is due this week. Give the to-do itself a date and it shows there (#1082).
 - If your keep-apart switch is still on trial, *Walls* shows what the trial found: how many files it would have stopped in the last seven days, in which zone's sessions, and when (#1084). It never names a file.

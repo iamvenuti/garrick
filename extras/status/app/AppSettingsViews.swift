@@ -1092,13 +1092,12 @@ struct MemorySettingsView: View {
 
 struct WallsSettingsView: View {
 	@ObservedObject var m: SettingsModel
-	static let modes: [(String, String, String)] = [("off", "Off", "Nothing is checked when the assistant reads."),
-	                                                ("warn", "Watch", "Nothing is stopped. For a week, you see what would have been."),
-	                                                ("enforce", "On", "Reads behind another wall are stopped.")]
-	static let cross: [(String, String, String)] = [("deny", "Refuse", "Every read across a wall is stopped."), ("ask", "Ask me", "You decide each time, for one session.")]
-	static let cannot = ["parties": "Garrick cannot read the list of parties it matches addresses against, so the mail and calendar check cannot run.",
-	                     "intake": "A part of Garrick that matches addresses is missing, so the mail and calendar check cannot run. Update Garrick."]
-	static let cannotNext = ["warn": " Watch lets every result through, and notes that it could not decide.", "enforce": " While the read guard is On, every result from those tools is held back."]
+	static let keep = "Keep zones apart when reading"
+	static let limit = "This narrows the gap between zones. It does not close it: a program your assistant runs can still read a file, and a mail or event is judged by the email addresses in it."
+	static let noAddress = "Garrick checks by email address. If this service shows none, your assistant will get nothing from it in a project."
+	static let cannot = ["parties": "Garrick cannot read your Parties table, so it cannot check mail and calendar results.",
+	                     "intake": "A part of Garrick that matches addresses is missing, so it cannot check mail and calendar results. Update Garrick."]
+	static let cannotNext = ["warn": " On trial, every result is let through.", "enforce": " Every result from those services is held back until this is repaired."]
 
 	var body: some View {
 		let flags = m.part("walls", "flags")
@@ -1124,148 +1123,156 @@ struct WallsSettingsView: View {
 		}
 	}
 
-	// The sentence under Watch, as the page says it (settings_guard.py's would_lines): one line, or one for each zone when more than one zone is in the log.
-	func would() -> [String] {
-		let would = m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]
-		func said(_ n: Int) -> String { n == 0 ? "no reads" : n == 1 ? "1 read" : "\(n) reads" }
-		let zones = would.keys.sorted { $0.lowercased() < $1.lowercased() }
-		if zones.count <= 1 {
-			let n = zones.reduce(0) { $0 + ((would[$1] as? [SetJSON])?.count ?? 0) }
-			return ["In the last 7 days it would have stopped \(said(n))" + (zones.first.map { " in \($0) sessions" } ?? "") + "."]
-		}
-		return zones.map { "In \($0) sessions, in the last 7 days it would have stopped \(said((would[$0] as? [SetJSON])?.count ?? 0))." }
-	}
-
-	// The list behind Show: what the log holds for each zone, a time, the tool and the decision, newest first, at most fifty for each zone.
-	func shown() -> [(zone: String, rows: [String])] {
-		let would = m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]
-		let parse = DateFormatter()
-		parse.locale = Locale(identifier: "en_US_POSIX"); parse.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-		let show = DateFormatter()
-		show.locale = Locale(identifier: "en_US_POSIX"); show.dateFormat = "dd MMM HH:mm"
-		return would.keys.sorted { $0.lowercased() < $1.lowercased() }.map { zone in
-			let rows: [String] = (would[zone] as? [SetJSON] ?? []).prefix(50).map { i in
-				let when: String = (i["when"] as? String).flatMap { parse.date(from: String($0.prefix(19))) }.map { show.string(from: $0) } ?? ""
-				let tool: String = i["tool"] as? String ?? ""
-				let what: String = (i["decision"] as? String) == "deny" ? "would be stopped" : "would ask you"
-				return when + ", " + tool + ", " + what
-			}
-			return (zone, rows)
-		}
-	}
-
 	// The calls (reads, session starts, mail results) the guard gave up on because it was slow, in the last 7 days, when the helper's document counts them (#919). Nothing at 0.
 	@ViewBuilder func slowLine(_ st: SetJSON) -> some View {
 		if let n = (st["timed_out"] as? NSNumber)?.intValue, n > 0 {
-			Text("In the last 7 days the guard gave up on " + (n == 1 ? "1 call" : String(n) + " calls") + " because it was slow.")
+			Text("In the last 7 days Garrick gave up on " + (n == 1 ? "1 check" : String(n) + " checks") + " because it was slow.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-slow")
 		}
 	}
 
+	// One switch, and a question only when Garrick needs an answer (#1070). What stops the check from working stays in front of everything else.
 	@ViewBuilder var guardBlock: some View {
 		let st = m.part("read_guard", "state")
 		let mode = st["mode"] as? String ?? "off"
-		SubHead(title: "Read guard", help: "Walls stop your assistant from writing across zones. The read guard stops it from reading across zones. Start with Watch for a week, then choose On.")
-		if m.str(["machine", "role"], "solo") == "roaming" {
-			Note(id: "rg-roaming", text: "The read guard is set on the home server.")
-		} else {
-			Note(id: "rg-protects", text: "The assistant does not read what sits behind the wall of another zone.")
-			VStack(alignment: .leading, spacing: 8) {
-				ForEach(WallsSettingsView.modes, id: \.0) { r in
-					Radio(id: "rg-mode-" + r.0, title: r.1, line: r.2, on: mode == r.0) { if mode != r.0 { m.setGuard("mode", r.0) } }
+		let fault = st["fault"] as? String ?? ""
+		VStack(alignment: .leading, spacing: 0) {
+			Divider()
+			if m.str(["machine", "role"], "solo") == "roaming" {
+				SRow("rg-on", WallsSettingsView.keep, hint: "This is set on the home server.", help: WallsSettingsView.limit, strong: true) { Text("") }
+			} else if mode == "warn" {
+				SRow("rg-on", WallsSettingsView.keep, hint: "Trying it out: nothing is stopped yet.", help: WallsSettingsView.limit, strong: true) {
+					HStack(spacing: 8) {
+						Act(id: "rg-turn-on", title: "Turn on") { m.setGuard("mode", "enforce") }
+						Act(id: "rg-turn-off", title: "Turn off") { m.setGuard("mode", "off") }
+					}
+				}
+			} else {
+				SRow("rg-on", WallsSettingsView.keep, hint: "Your assistant can't open notes or mail from another walled zone.", help: WallsSettingsView.limit, strong: true) {
+					Check(id: "rg-on", label: WallsSettingsView.keep, on: mode == "enforce") { m.setGuard("mode", $0 ? "enforce" : "off") }
 				}
 			}
-			if mode == "warn" {
-			let hasList = !(m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]).isEmpty
-			// The count line is set apart from the choices above it, and *Show* follows it on the same line (the page's own line); under it only where the row is too narrow.
-			let countLine = VStack(alignment: .leading, spacing: 2) {
-				// The count's name stays on its own lines: a name on the whole stack would take over the slow line's.
-				VStack(alignment: .leading, spacing: 2) {
-					ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
-				}.accessibilityIdentifier("set-rg-seen")
-				slowLine(st)          // inside the count's own stack, so *Show* never comes between them
+			if m.str(["machine", "role"], "solo") != "roaming" {
+				faults(st, mode, fault)
+				if mode == "enforce" { whenOn(st) }
+				if mode == "warn" { slowLine(st).padding(.top, 4) }
 			}
-			let showButton = Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } }
-			Group {
-				if hasList {
-					ViewThatFits(in: .horizontal) {
-						HStack(alignment: .firstTextBaseline, spacing: 12) { countLine; showButton }
-						VStack(alignment: .leading, spacing: 6) { countLine; showButton }
-					}
-				} else { countLine }
-			}.padding(.top, PageMeasure.groupGap - 6)
-			if hasList && m.folds.contains("rg-list") {
+			Note(id: "guard", text: m.said["guard"] ?? "", bad: m.bad.contains("guard"))
+		}
+	}
+
+	@ViewBuilder func faults(_ st: SetJSON, _ mode: String, _ fault: String) -> some View {
+		if fault == "unregistered" {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Note(id: "rg-unregistered", text: "You turned this on, but your assistant's settings no longer hold it. Nothing is stopped now.", bad: true)
+				Act(id: "rg-again", title: "Turn it on again", small: true, whole: true) { m.setGuard("mode", "enforce") }
+			}
+		}
+		if fault == "version" {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Note(id: "rg-version", text: "This check comes from another version of Garrick, so Garrick cannot tell whether it works.", bad: true)
+				Act(id: "rg-hooks", title: "Update the hooks", disabled: m.asking, small: true, whole: true) { m.refreshHooks() }
+			}
+			if let said = m.said["hooks"] { Note(id: "rg-hooks", text: said, bad: m.bad.contains("hooks")) }
+		}
+		if st["unreadable"] as? Bool == true {
+			Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. Until it can, mail and calendar results are checked as if this were on.", bad: true)
+		}
+		if mode != "off", let p = st["problem"] as? String, !p.isEmpty {
+			Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
+		}
+	}
+
+	@ViewBuilder func whenOn(_ st: SetJSON) -> some View {
+		SRow("rg-ask", "Ask me first, so I can allow one", help: "Your assistant asks you before each read across a wall. A yes counts for one session. Off, every such read is stopped.") {
+			Check(id: "rg-ask", label: "Ask me first, so I can allow one", on: st["cross"] as? String == "ask") { m.setGuard("cross", $0 ? "ask" : "deny") }
+		}
+		if m.bool(["read_guard", "codex"]) || st["codex_too"] as? Bool == true {
+			Note(id: "rg-codex", text: "In Codex, mail and calendar results are not checked. Codex runs the rest only after you trust it in Codex's own settings, and again after each change here.")
+		}
+		if !m.bool(["read_guard", "codex"]) { question(st) }
+		let stopped = st["stopped"] as? SetJSON ?? [:]
+		if !stopped.isEmpty { whatWasStopped(stopped, st) } else { slowLine(st).padding(.top, 4) }
+		if !m.bool(["read_guard", "codex"]) { answers(st) }
+	}
+
+	// One question at a time. Until the answer, the page says that the service is not checked.
+	@ViewBuilder func question(_ st: SetJSON) -> some View {
+		let waiting = st["waiting"] as? [SetJSON] ?? []
+		if let first = waiting.first, let name = first["name"] as? String {
 			VStack(alignment: .leading, spacing: 6) {
-			ForEach(shown(), id: \.zone) { z in
-			VStack(alignment: .leading, spacing: 1) {
-			Text(z.zone + " sessions").bold().font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rg-zone-" + z.zone)
-			ForEach(Array(z.rows.enumerated()), id: \.offset) { i, r in Text(r).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-row-\(z.zone)-\(i)") }
-			}
-			}
-			}
-			}
-			}
-			if st["unreadable"] as? Bool == true {
-				Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. The mail and calendar check treats the read guard as On until it reads again.", bad: true)
-			}
-			if let p = st["problem"] as? String, !p.isEmpty {
-				Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
-			}
-			if mode == "enforce" { slowLine(st).padding(.top, PageMeasure.groupGap - 6) }
-			if mode == "enforce" {
-				Text("Across a wall").font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
-				let cross = st["cross"] as? String ?? "deny"
-				VStack(alignment: .leading, spacing: 8) {
-					ForEach(WallsSettingsView.cross, id: \.0) { r in
-						Radio(id: "rg-cross-" + r.0, title: r.1, line: r.2, on: cross == r.0) { if cross != r.0 { m.setGuard("cross", r.0) } }
-					}
+				if first["known"] as? Bool == true {
+					Text(verbatim: "\(name) holds messages, and it is not checked yet.").bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-question")
+				} else {
+					Text(verbatim: "Does \(name) hold your mail, calendar or messages?").bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-question")
+					Text(verbatim: "Until you answer, \(name) is not checked.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-unchecked")
 				}
-			}
-			if m.bool(["read_guard", "codex"]) {
-				Note(id: "rg-codex", text: "Codex cannot have its mail and calendar results checked. Only the instructions keep them apart.")
-				Note(id: "rg-trust", text: "Codex runs the read guard only after you trust it in Codex's own settings, and again after each change you make here.")
-			} else if mode != "off", st["services"] != nil { services(st) }
-		}
-		Note(id: "guard", text: m.said["guard"] ?? "", bad: m.bad.contains("guard"))
-	}
-
-	@ViewBuilder func services(_ st: SetJSON) -> some View {
-		let list = st["services"] as? [SetJSON] ?? []
-		let undecided = list.filter { ($0["choice"] as? String ?? "").isEmpty }.count
-		Fold(m, "rg-services", "Connected services" + (undecided > 0 ? " (\(undecided) not decided)" : "")) {
-			VStack(alignment: .leading, spacing: 8) {
-				if list.isEmpty { Text("No service yet.").foregroundColor(PageMeasure.muted) }
-				ForEach(Array(list.enumerated()), id: \.offset) { _, s in
-					let name = s["name"] as? String ?? "", choice = s["choice"] as? String ?? ""
-					VStack(alignment: .leading, spacing: 4) {
-						HStack(spacing: 8) {
-							Text(name.isEmpty ? "Every connected service" : name).bold()
-							if choice.isEmpty { Text("Not decided").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red) }
-						}
-						HStack(alignment: .top, spacing: 16) {
-							Radio(id: "svc-\(name)-check", title: "Check it", line: "It returns mail, events or messages.", on: choice == "check") { m.setService(name, "check") }
-							Radio(id: "svc-\(name)-leave", title: "Leave it", line: "It returns nothing about people.", on: choice == "leave") { m.setService(name, "leave") }
-						}
-					}
-				}
+				Text(WallsSettingsView.noAddress).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-no-address")
 				HStack(spacing: 8) {
-					Text("Add a service")
-					EntryField(id: "rg-add-name", text: m.serviceName, placeholder: "The name of the service", width: 190, typing: { m.typing = $0 }) { m.serviceName = $0 }
-					Act(id: "rg-add", title: "Add") { addService() }
+					Act(id: "rg-yes", title: first["known"] as? Bool == true ? "Check it" : "Yes") { m.answerService(name, "check") }
+					Act(id: "rg-no", title: first["known"] as? Bool == true ? "Do not check it" : "No") { m.answerService(name, "leave") }
 				}
-				Text("A mail or calendar search can return messages from every zone. Garrick takes out what sits behind another wall before your assistant sees it.")
-					.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
-			}.padding(.top, 4)
+				if waiting.count > 1 {
+					Text(verbatim: "Also not checked yet: " + waiting.dropFirst().compactMap { $0["name"] as? String }.joined(separator: ", ") + ".")
+						.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-more")
+				}
+			}.padding(10).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4))).padding(.vertical, 6)
+			.accessibilityElement(children: .contain)
 		}
 	}
 
-	func addService() {
-		let v = m.serviceName.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
-		guard v.range(of: #"^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$"#, options: .regularExpression) != nil else {
-			m.said["guard"] = "A service's name is letters and numbers, with spaces, dashes or underscores."; m.bad.insert("guard"); return
+	// What was stopped: files and messages, never a search over several zones, and never the name of what sits behind the wall.
+	static func count(_ s: SetJSON) -> String {
+		func n(_ k: String) -> Int { (s[k] as? NSNumber)?.intValue ?? 0 }
+		var parts: [String] = []
+		if n("files") > 0 { parts.append(n("files") == 1 ? "1 file" : "\(n("files")) files") }
+		if n("messages") > 0 { parts.append(n("messages") == 1 ? "1 mail or calendar result" : "\(n("messages")) mail or calendar results") }
+		let asked = n("asked") > 0 ? " Garrick asked you first \(n("asked") == 1 ? "once" : "\(n("asked")) times")." : ""
+		return (parts.isEmpty ? "Nothing was stopped in the last 7 days." : "Stopped in the last 7 days: " + parts.joined(separator: " and ") + ".") + asked
+	}
+
+	@ViewBuilder func whatWasStopped(_ s: SetJSON, _ st: SetJSON) -> some View {
+		let rows = s["rows"] as? [SetJSON] ?? []
+		VStack(alignment: .leading, spacing: 4) {
+			Text(WallsSettingsView.count(s)).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-stopped")
+			slowLine(st)
+			if !rows.isEmpty {
+				Fold(m, "rg-list", "What was stopped") {
+					VStack(alignment: .leading, spacing: 2) {
+						ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+							Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-row-\(i)")
+						}
+					}
+				}
+			}
+		}.padding(.vertical, 4)
+	}
+
+	func row(_ r: SetJSON) -> String {
+		let parse = DateFormatter(), show = DateFormatter()
+		parse.locale = Locale(identifier: "en_US_POSIX"); parse.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+		show.locale = Locale(identifier: "en_US_POSIX"); show.dateFormat = "dd MMM HH:mm"
+		let when = (r["when"] as? String).flatMap { parse.date(from: String($0.prefix(19))) }.map { show.string(from: $0) } ?? ""
+		let zone = r["zone"] as? String ?? ""
+		return when + ", " + (r["what"] as? String ?? "") + (zone.isEmpty ? "" : ", in a \(zone) session")
+	}
+
+	// Where an answer is changed: the services the assistant used that Garrick checks or not.
+	@ViewBuilder func answers(_ st: SetJSON) -> some View {
+		let list = st["answered"] as? [SetJSON] ?? []
+		if !list.isEmpty {
+			Fold(m, "rg-answers", "Which services are checked") {
+				VStack(alignment: .leading, spacing: 0) {
+					ForEach(Array(list.enumerated()), id: \.offset) { _, s in
+						let name = s["name"] as? String ?? "", checked = s["checked"] as? Bool == true
+						SRow("svc-" + name, name.isEmpty || name == "Every connected service" ? "Every service" : name, hint: checked ? "Checked by email address." : "Not checked, as you chose.") {
+							Act(id: "svc-change-" + name, title: checked ? "Do not check it" : "Check it", small: true) { m.answerService(name, checked ? "leave" : "check") }
+						}
+					}
+					Text(WallsSettingsView.noAddress).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+				}
+			}
 		}
-		m.setService(v, "check", add: true)
-		m.serviceName = ""
 	}
 }
 

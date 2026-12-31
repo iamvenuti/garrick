@@ -229,7 +229,7 @@ class TestShowWhyNamesWhatWasFound(HooksCase):
 
     def test_the_failure_table_is_unchanged_for_the_two_guard_rows(self):
         rows = {r[0]: r for r in pa.FAILURES}
-        self.assertEqual("The read guard was not changed: Garrick could not find its hook file on this computer.", rows["guard-file"][1])
+        self.assertEqual("Keep zones apart when reading was not changed: Garrick could not find its hook file on this computer.", rows["guard-file"][1])
 
 
 if __name__ == "__main__":

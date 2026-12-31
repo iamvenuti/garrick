@@ -2550,9 +2550,8 @@ MACHINE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 TOOL_PATTERN = re.compile(r"[A-Za-z0-9_.*?-]{1,100}")        # a tool name or a pattern for one: never a path or a space
 GUARD_MODES = ("off", "warn", "enforce")
 GUARD_CROSS = ("deny", "ask")
-GUARD_WORDS = {"off": "Off", "warn": "Watch", "enforce": "On"}
 GUARD_KEYS = {"warn": "warn", "enforce": "enforce", "off": "warn"}      # Off is no registration, and the mode stays warn
-MAX_PATTERNS = 40
+MAX_PATTERNS = 200
 
 
 def fails(code: str, text: str):
@@ -2840,6 +2839,10 @@ def set_read_guard(ws: Path, req: dict) -> dict:
         if not lines or not registered:
             raise fails("guard-check", "read_guard.py --check says: %s" % " ".join(lines or ["no assistant found."]))
         new["read-guard"] = GUARD_KEYS[mode]
+        if mode == "enforce" and "connector-tools" not in new:
+            known = known_mail_patterns(ws)
+            if known:
+                new["connector-tools"] = known
     try:
         keep.migrate(ws)
         keep.save(ws, new)
@@ -2847,15 +2850,37 @@ def set_read_guard(ws: Path, req: dict) -> dict:
         raise fails("guard-save", "%s: %s" % (type(e).__name__, e))
     bits = []
     if mode is not None:
-        bits.append("The read guard is %s." % GUARD_WORDS[mode].lower() if mode == "off" else
-                    "The read guard is %s, and its hook shows as registered." % GUARD_WORDS[mode].lower())
+        try:
+            guard_settings().note_on(Path(keep.lib(ws).read_guard_dir()), mode == "enforce")
+        except Exception:
+            pass                    # only the count under What was stopped reads it
+        bits.append({"off": "Zones are not kept apart when reading.", "warn": "On trial: nothing is stopped yet.",
+                     "enforce": "Zones are kept apart when reading."}[mode])
     if "read-guard-cross-zone" in new:
-        bits.append("A read across a wall is now: %s." % ("ask me" if new["read-guard-cross-zone"] == "ask" else "refuse"))
-    if "connector-tools" in new:
+        bits.append("Garrick asks you before a read across a wall." if new["read-guard-cross-zone"] == "ask" else "Every read across a wall is stopped.")
+    if "tools" in req:
         bits.append("The mail and calendar tools list is saved.")
     if "connector-tools-skip" in new:
         bits.append("The list of tools with nothing to check is saved.")
     return {"say": " ".join(bits), "logged": " ".join(bits)}
+
+
+def known_mail_patterns(ws: Path):
+    """The list of mail, calendar and chat tools with the services Garrick knows added (#1070), for the moment the check is turned On, or
+    None when there is nothing to add. A service the user set to be left alone stays so, and no pattern is taken away."""
+    keep = prefs()
+    lib = keep.lib(ws)
+    try:
+        sg = guard_settings()
+        known = sg.known_services(ws)
+        tools, skip = list(lib.connector_patterns(ws)), list(lib.connector_skips(ws))
+        have = {p.lower() for p in tools + skip}
+        left = {known.plain(lib.service_name(p)) for p in skip}
+        add = [p for name in known.checked() if known.plain(name) not in left
+               and not lib.tool_matches(tools + skip, "mcp__%s__x" % "_".join(name.split())) for p in sg.service_patterns(name) if p.lower() not in have]
+    except Exception:
+        return None
+    return tools + add if add else None
 
 
 def guard_settings():
@@ -2905,7 +2930,8 @@ def set_connected_service(ws: Path, req: dict) -> dict:
     except (OSError, ValueError, keep.NoAccessor) as e:
         raise fails("guard-save", "%s: %s" % (type(e).__name__, e))
     name = " ".join(req["service"].split()) or sg.EVERY_SERVICE
-    said = "%s is now %s." % (name, "Check it" if req["choice"] == "check" else "Leave it")
+    name = "Every service" if name == sg.EVERY_SERVICE else name
+    said = "%s is now checked against the walls." % name if req["choice"] == "check" else "%s is not checked." % name
     return {"say": said, "logged": "Connected services: %s" % said}
 
 
@@ -7744,22 +7770,22 @@ FAILURES = (
     ("role-remote", ROAMING_WHILE_SERVING, "Show why", "why", ""),
     ("role-write", "The role was not changed: this computer's settings folder could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
-    ("guard-value", "The read guard was not changed: one of its choices is not one it takes.", "Show why", "why",
+    ("guard-value", "Keep zones apart when reading was not changed: one of its choices is not one it takes.", "Show why", "why",
      "Open Settings and choose Show why."),
-    ("guard-assistant", "The read guard was not changed: no assistant is set up on this computer.", "Show why", "why",
+    ("guard-assistant", "Keep zones apart when reading was not changed: no assistant is set up on this computer.", "Show why", "why",
      "Open Settings and choose Show why."),
-    ("guard-file", "The read guard was not changed: Garrick could not find its hook file on this computer.", "Show why", "why",
-     "Register the zone guard from the Garrick download you keep, as the hooks page says, then choose the read guard again."),
-    ("guard-version", "The read guard was not changed: the hook files in the Garrick download you keep are from another version. Replace that download with this version, then choose again.", "Show why", "why",
+    ("guard-file", "Keep zones apart when reading was not changed: Garrick could not find its hook file on this computer.", "Show why", "why",
+     "Register the zone guard from the Garrick download you keep, as the hooks page says, then turn it on again."),
+    ("guard-version", "Keep zones apart when reading was not changed: the hook files in the Garrick download you keep are from another version. Replace that download with this version, then choose again.", "Show why", "why",
      "Open Settings and choose Show why."),
-    ("guard-read", "The read guard was not changed: your assistant's settings could not be read, so they were left as they are.",
+    ("guard-read", "Keep zones apart when reading was not changed: your assistant's settings could not be read, so they were left as they are.",
      "Show why", "why", "Open Settings and choose Show why."),
-    ("guard-write", "The read guard was not changed: your assistant's settings could not be written.", "Try again", "retry",
+    ("guard-write", "Keep zones apart when reading was not changed: your assistant's settings could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
-    ("guard-check", "The read guard was not changed: it did not show as registered afterwards.", "Try again", "retry",
+    ("guard-check", "Keep zones apart when reading was not changed: it did not show as registered afterwards.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("guard-service", "That service was not changed.", "Show why", "why", "Open Settings and choose Show why."),
-    ("guard-save", "The read guard's setting was not saved: the workspace's settings could not be written.", "Try again", "retry",
+    ("guard-save", "Your choice was not saved: the workspace's settings could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
     # Panels that showed a failed reply's own text (#511): Settings' Check for updates and the update it
     # starts, and the panels after them. A row whose request writes offers Show why, never a second try.

@@ -206,6 +206,10 @@ for _key in ("extras/status/status.py", "extras/status/settings_help.py", "extra
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
 TOUCH_MAP["tests/test_read_guard_list.py"] = ["test_read_guard_list"]
+# app-01160 (#1070): the services Garrick knows by name, and the one question about one it does not.
+for _key in ("template/System/tools/known_services.py", "template/System/tools/check.py", "extras/status/settings_guard.py", "extras/status/page_action.py",
+             "extras/status/app/AppSettingsViews.swift", "tests/test_known_services.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_known_services"]
 # fixes-0800 (#685): the guard hooks check, and its fourth copy of the hook path reader.
 for _key in ("template/System/tools/check.py", "extras/status/settings_guard.py", "extras/hooks/zone_guard.py",
              "extras/hooks/read_guard.py", "tests/test_guard_hooks_check.py", "update.py"):

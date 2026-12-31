@@ -163,13 +163,13 @@ def service_choice(tools: List[str], skip: List[str], seen: List[str], name, cho
     gets `service_patterns(name)`, both together. *Add a service* (`add`) refuses a name a pattern cannot be built from, and one whose pattern
     sits on the other list already: the user did not pick to move it. The mail and calendar list never ends empty."""
     if choice not in ("check", "leave"):
-        raise ServiceRefused("A connected service is Check it or Leave it.")
+        raise ServiceRefused("A service is checked or not checked.")
     name = " ".join(name.split()) if isinstance(name, str) else ""
     lines = service_lines(tools, skip, seen, name_of, matches)
     line = next((l for l in lines if l["name"].casefold() == name.casefold()), None)
     if add and line is not None and line["choice"]:
         if line["choice"] != choice:
-            raise ServiceRefused("%s is on the list already. Choose for it on its own line." % (line["name"] or EVERY_SERVICE))
+            raise ServiceRefused("%s is on the list already. Change it there." % (line["name"] or EVERY_SERVICE))
         return list(tools), list(skip)
     moving = list(line["patterns"]) if line is not None else []
     if not moving or (line is not None and line["unmatched"]):
@@ -178,14 +178,14 @@ def service_choice(tools: List[str], skip: List[str], seen: List[str], name, cho
         key = " ".join(name.casefold().replace("_", " ").replace("-", " ").split())
         if (key in TOO_WIDE or not name_of(service_patterns(name)[0]) or sum(c.isalnum() for c in name) < SERVICE_MIN
                 or "_".join(name.casefold().split()) in CLAUDE_PREFIX):
-            raise ServiceRefused("That name would take in every connected service. Type the name of one service.")
+            raise ServiceRefused("That name would take in every service. Type the name of one service.")
         built = service_patterns(name)
         others = sorted({name_of(t) for t in seen if matches(built, t) and name_of(t).casefold() != name.casefold()})
         if others:                       # fail closed: a pattern never decides for a service the user did not name
             raise ServiceRefused("That name would also take in %s. Type the name of one service." % ", ".join(others))
         other = skip if choice == "check" else tools
         if add and {b.lower() for b in built} & {p.lower() for p in other}:
-            raise ServiceRefused("%s is on the list already. Choose for it on its own line." % name)
+            raise ServiceRefused("%s is on the list already. Change it there." % name)
         moving.extend(b for b in built if b.lower() not in {m.lower() for m in moving})
     low = {p.lower() for p in moving}
     new_tools = [p for p in tools if p.lower() not in low]
@@ -195,7 +195,7 @@ def service_choice(tools: List[str], skip: List[str], seen: List[str], name, cho
         if p.lower() not in [x.lower() for x in target]:
             target.append(p)
     if not new_tools:
-        raise ServiceRefused("At least one service stays on Check it, so mail and calendar results are still checked.")
+        raise ServiceRefused("At least one service stays checked, so that mail and calendar results are still checked.")
     return new_tools, new_skip
 
 
@@ -447,6 +447,114 @@ def would_have_stopped(lines: List[dict]) -> Dict[str, List[dict]]:
     return dict(sorted(out.items(), key=lambda kv: kv[0].casefold()))
 
 
+def known_services(ws: Path):
+    """known_services.py (#1070): the workspace's own copy, else the clone's. None when there is none, and then every service is unknown."""
+    for src in (Path(ws) / "System" / "tools" / "known_services.py", HERE.parent / "tools" / "known_services.py",
+                HERE.parent.parent / "template" / "System" / "tools" / "known_services.py"):
+        if src.is_file():
+            try:
+                spec = importlib.util.spec_from_file_location("garrick_known_services", str(src))
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+            except Exception:
+                return None
+    return None
+
+
+def waiting_services(lines: List[dict], kind: Callable[[str], str]) -> List[dict]:
+    """The services the assistant used that are not checked and wait for an answer, as [{"name", "known"}]: `known` is True for
+    one Garrick knows holds messages. A service Garrick knows holds nobody's messages is never here."""
+    return [{"name": l["name"], "known": kind(l["name"]) == "check"} for l in lines if not l["choice"] and kind(l["name"]) != "leave"]
+
+
+def answered_services(lines: List[dict], seen: List[str], name_of: Callable[[str], str], kind: Callable[[str], str]) -> List[dict]:
+    """The services whose answer can be changed, as [{"name", "checked"}]: each one the assistant used, and each one whose choice is
+    not what Garrick does by itself. One Garrick or the assistant ships, left alone, is not here."""
+    used = {name_of(t).casefold() for t in seen}
+    out = []
+    for l in lines:
+        if not l["choice"]:
+            continue
+        own = kind(l["name"])
+        if own == "leave" and l["choice"] == "leave":
+            continue
+        if l["name"].casefold() in used or (own != l["choice"] and l["name"].casefold() not in ("gmail", "calendar")):
+            out.append({"name": l["name"], "checked": l["choice"] == "check"})
+    return out
+
+
+ON_SINCE = "on-since"           # beside the guard's log: when the check was turned on, so that what a trial let through is not counted as stopped
+
+
+def on_since(folder: Path) -> Optional[dt.datetime]:
+    try:
+        return dt.datetime.strptime((Path(folder) / ON_SINCE).read_text(encoding="utf-8").strip()[:19], "%Y-%m-%dT%H:%M:%S")
+    except (OSError, ValueError):
+        return None
+
+
+def note_on(folder: Path, on: bool, now: Optional[dt.datetime] = None) -> None:
+    """Keep, or take away, when the check was turned on. Raises nothing: without the note, the last 7 days are counted."""
+    path = Path(folder) / ON_SINCE
+    try:
+        if on:
+            if not path.is_file():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text((now or dt.datetime.now()).strftime("%Y-%m-%dT%H:%M:%S") + "\n", encoding="utf-8")
+        else:
+            path.unlink()
+    except OSError:
+        pass
+
+
+# The kinds of line that name one file or folder, or one mail or calendar result, held back. A search over several zones (`span`) is not
+# one: the assistant is told to use Recall and goes on. Nor is a command or a result the guard could not read (`unparsed`, `error`).
+STOPPED_FILE = ("wall", "folder", "unlabelled", "unread")
+
+
+def what_was_stopped(lines: List[dict], since: Optional[dt.datetime] = None, name_of: Callable[[str], str] = lambda t: t) -> dict:
+    """What *What was stopped* shows: how many files, and how many mail or calendar results, the check held back, and a row for each, newest
+    first, at most `LIST_MAX`. A file read again in one session counts once. A row names the session's zone, and never the file, its zone or
+    whose the message was: a page that names them would carry them across the wall."""
+    files: Dict[tuple, dict] = {}
+    messages = asked = 0
+    rows = []
+    for i in lines:                     # newest first
+        if since is not None and i["when"] < since:
+            continue
+        tool, kind, decision = str(i.get("tool", "")), i.get("kind") or "", i.get("decision")
+        mail = tool.startswith("mcp__")
+        if decision not in ("deny", "confirm") or kind in ("span", "unparsed", "error") or not (mail or kind in STOPPED_FILE):
+            continue
+        if decision == "confirm":
+            asked += 1
+            what = "asked you first"
+        elif mail:
+            messages += 1
+            what = "held back from %s" % (name_of(tool) or "a service")
+        else:
+            key = (i.get("session"), i.get("id"))
+            if key in files:
+                continue
+            files[key] = i
+            what = "a folder" if kind == "folder" else "a file"
+        zone = str(i.get("zone") or "")
+        rows.append({"when": i["when"].isoformat(), "zone": "" if zone in ("root", "other", "wiki") else zone, "what": what})
+    return {"files": len(files), "messages": messages, "asked": asked, "rows": rows[:LIST_MAX]}
+
+
+def guard_named(home: Path) -> bool:
+    """Whether an assistant's settings name a read guard at all, whatever copy it is."""
+    for rel in (".claude/settings.json", ".codex/hooks.json"):
+        try:
+            if any(w.endswith("read_guard.py") for w in hook_scripts((Path(home) / rel).read_text(encoding="utf-8"))):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def timed_out(lines: List[dict]) -> int:
     """How many calls the guard gave up on because it was slow (#919): its lines that say `timed out` in place of a decision,
     from every session, since the count says nothing about what was read or which zone holds it."""
@@ -477,7 +585,8 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
     because it was slow (`timed_out`). Reads only; never raises."""
     home = Path(home) if home is not None else Path.home()
     state = {"registered": False, "mode": "off", "cross": "deny", "tools": [], "skip": [], "problem": "", "would": {}, "unreadable": False,
-             "services": None, "timed_out": 0}
+             "services": None, "timed_out": 0, "fault": "", "waiting": [], "answered": [],
+             "stopped": {"files": 0, "messages": 0, "asked": 0, "rows": []}, "codex_too": False}
     try:
         state["cross"] = lib.read_guard_cross(ws)
         state["tools"] = list(lib.connector_patterns(ws))
@@ -503,6 +612,22 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
         state["mode"] = "off" if not state["registered"] else ("enforce" if on == "enforce" else "warn")
         if state["registered"] and not lib.settings_readable(ws):
             state["mode"], state["unreadable"] = "enforce", True      # the connector filter reads such a file as On
+        if not state["registered"] and guard_named(home) and other_version(str(home)):
+            state["fault"] = "version"
+        elif not state["registered"] and on == "enforce":
+            state["fault"] = "unregistered"         # chosen On, and nothing stops a read: never shown as a plain Off
+    except Exception:
+        pass
+    try:
+        state["codex_too"] = any(True for _ in (Path(home) / ".codex").iterdir())
+    except OSError:
+        pass
+    try:                                    # what waits for an answer, and what was answered (#1070): under On only
+        if state["mode"] == "enforce" and state["services"] is not None:
+            known = known_services(ws)
+            kind = known.kind if known is not None else (lambda name: "")
+            state["waiting"] = waiting_services(state["services"], kind)
+            state["answered"] = answered_services(state["services"], seen_tools(lib), lib.service_name, kind)
     except Exception:
         pass
     try:
@@ -510,6 +635,8 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
         state["timed_out"] = timed_out(lines)               # always there, 0 when none: Settings draws the line only above 0
         state["would"] = would_have_stopped(lines)
         name_of = getattr(lib, "service_name", None)
+        if state["mode"] == "enforce":
+            state["stopped"] = what_was_stopped(lines, on_since(lib.read_guard_dir()), name_of if callable(name_of) else (lambda t: "a service"))
         if callable(name_of):               # a mail or calendar result is shown by its service's name, never the tool's (#683)
             for items in state["would"].values():
                 for i in items:

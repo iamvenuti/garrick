@@ -53,7 +53,6 @@ final class SettingsModel: ObservableObject {
 	@Published var installed: [String] = []
 	@Published var why: [String: String] = [:]
 	@Published var showList = false
-	@Published var serviceName = ""
 	@Published var remoteUrl: String?                 // remote access: the address as typed; nil until typed, so the saved one shows
 	@Published var adapter: String?                   // remote access: the choice as picked; nil until picked, so the saved one shows
 	@Published var report: SetJSON?                   // About: the report of an update that held, waits, stopped or finished, as the page draws it
@@ -415,14 +414,15 @@ final class SettingsModel: ObservableObject {
 		save(out) { put(["read_guard", "state", key == "mode" ? "mode" : "cross"], v) }
 	}
 
-	func setService(_ name: String, _ choice: String, add: Bool = false) {
-		var out: SetJSON = ["verb": "connected-service", "service": name, "choice": choice]
-		if add { out["add"] = true }
-		save(out) {
-			var list = value(["read_guard", "state", "services"]) as? [SetJSON] ?? []
-			if let i = list.firstIndex(where: { ($0["name"] as? String) == name }) { list[i]["choice"] = choice }
-			else if add { list.append(["name": name, "choice": choice]) }
-			put(["read_guard", "state", "services"], list)
+	// The answer about one service (#1070): it leaves the question and goes to the list of answers, where it can be changed.
+	func answerService(_ name: String, _ choice: String) {
+		save(["verb": "connected-service", "service": name, "choice": choice]) {
+			let waiting = value(["read_guard", "state", "waiting"]) as? [SetJSON] ?? []
+			put(["read_guard", "state", "waiting"], waiting.filter { $0["name"] as? String != name })
+			var list = value(["read_guard", "state", "answered"]) as? [SetJSON] ?? []
+			if let i = list.firstIndex(where: { $0["name"] as? String == name }) { list[i]["checked"] = choice == "check" }
+			else { list.append(["name": name, "checked": choice == "check"]) }
+			put(["read_guard", "state", "answered"], list)
 		}
 	}
 

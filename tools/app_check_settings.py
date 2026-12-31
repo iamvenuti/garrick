@@ -870,88 +870,130 @@ def case_settings_tidy_switch_reads_the_document_and_sends_one_choice(d, fx, bas
 
 # ---- Walls --------------------------------------------------------------------------------------------------------------
 
+def guard_doc(fx, mode, **st):
+    """The document with the check on reads as `mode` has it, and what the helper says beside it."""
+    doc = seed(fx)
+    state_ = doc["read_guard"]["state"]
+    state_.update({"mode": mode, "cross": "deny", "fault": "", "unreadable": False, "problem": "", "timed_out": 0, "waiting": [], "answered": [],
+                   "stopped": {"files": 0, "messages": 0, "asked": 0, "rows": []}, "codex_too": False}, **st)
+    doc["read_guard"]["codex"] = False
+    return doc
+
+
+STOPPED = {"files": 2, "messages": 1, "asked": 0, "rows": [{"when": "2026-12-10T09:05:00", "zone": "Work", "what": "held back from Gmail"},
+                                                           {"when": "2026-12-10T09:00:00", "zone": "Work", "what": "a file"}]}
+WAITING = [{"name": "Birch Recorder", "known": False}, {"name": "Acme Notes", "known": False}]
+GUARD_ROWS = ("set-rg-ask", "set-rg-question", "set-rg-stopped", "set-fold-rg-answers", "set-rg-codex")
+
+
 def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, base):
-    """Walls: each zone's flag and Change…, the read guard's three choices, Across a wall under On, the connected services under Watch and On; each request is the page's."""
+    """Walls (#1070): each zone's flag and Change…, and one switch for the check on reads. Off shows the switch alone; On adds the tick box and what was stopped."""
     need_screen()
     try:
-        feed(d, seed(fx))
+        feed(d, guard_doc(fx, "off", waiting=WAITING))
 
         def check(items):
             assert val(items, "set-heading") == "Walls"
             assert val(items, "set-wall-state-Work") == "Walled" and val(items, "set-wall-state-Example") == "Open"
-            assert on(items, "set-rg-mode-warn") and not on(items, "set-rg-mode-off") and not on(items, "set-rg-mode-enforce")
-            assert "set-rg-cross-ask" not in items, "Across a wall is drawn under Watch"
-            assert "set-rg-seen" in items and "it would have stopped 2 reads in Work sessions." in txt(items["set-rg-seen"]), items.get("set-rg-seen")
-        each_view(d, "walls", check, shot="Walls")
-        items = ax(d)
-        # Show: the list behind it, a time, the tool and the decision, for each zone
-        assert not any(i.startswith("set-rg-seen") and "mcp__Mail__search" in txt(items[i]) for i in items)
-        press(d, "set-rg-show")
-        end = time.time() + 5
-        listed = ""
-        while time.time() < end and "mcp__Mail__search" not in listed:
-            time.sleep(0.3)
-            listed = " ".join(txt(it) for it in ax(d).values())
-        assert "Work sessions" in listed and "10 Dec 09:05, mcp__Mail__search, would ask you" in listed, "Show did not list what the log holds: %s" % listed[-400:]
-        press(d, "set-rg-show")
+            assert not on(items, "set-rg-on"), "the switch is on in a document that says off"
+            assert not [i for i in GUARD_ROWS if i in items], "Off shows more than the switch"
+            said = " ".join(txt(i) for i in items.values()).lower()
+            assert not [w for w in ("read guard", "connected service", "not decided") if w in said], said
+        each_view(d, "walls", check, shot="Walls, Off")
         sent(d)
         press(d, "set-wall-change-Work")
         assert state(d)["handed"][-1:] == ["Make Work open"], state(d)["handed"]
-        press(d, "set-rg-mode-enforce")
-        items = ax_wait(d, "set-rg-cross-deny")
-        assert on(items, "set-rg-cross-ask"), "Across a wall does not show what the document keeps"
-        press(d, "set-rg-cross-deny")
+        press(d, "set-rg-on")
+        items = ax_wait(d, "set-rg-ask")
+        assert on(items, "set-rg-on") and not on(items, "set-rg-ask")
+        press(d, "set-rg-ask")
+        press(d, "set-rg-on")
         got = sent(d)
-        want = [{"verb": "read-guard", "mode": "enforce"}, {"verb": "read-guard", "cross": "deny"}]
-        assert got == want, "the requests are %s, not %s" % (got, want)
-        # a connected service: Leave it sends the page's request for it
-        fold(d, "rg-services", "set-svc-Gmail-leave")
-        press(d, "set-svc-Gmail-leave")
-        press(d, "set-svc-Acme Calendar-check")
-        typed(d, "rg-add-name", "Birch Mail")
-        press(d, "set-rg-add")
-        assert sent(d) == [{"verb": "connected-service", "service": "Gmail", "choice": "leave"}, {"verb": "connected-service", "service": "Acme Calendar", "choice": "check"},
-                           {"verb": "connected-service", "service": "Birch Mail", "choice": "check", "add": True}]
-        # the walls change what is saved outside the workspace: the app asks for the document again once the reply says it saved
+        assert got == [{"verb": "read-guard", "mode": "enforce"}, {"verb": "read-guard", "cross": "ask"}, {"verb": "read-guard", "mode": "off"}], got
+        feed(d, guard_doc(fx, "enforce", stopped=STOPPED))
+        view(d, "walls")
+        items = ax_wait(d, "set-rg-stopped")
+        assert txt(items["set-rg-stopped"]) == "Stopped in the last 7 days: 2 files and 1 mail or calendar result.", txt(items["set-rg-stopped"])
+        items = fold(d, "rg-list", "set-rg-row-0")
+        assert txt(items["set-rg-row-0"]) == "10 Dec 09:05, held back from Gmail, in a Work session", txt(items["set-rg-row-0"])
         d.ask("reply", request={"verb": "read-guard", "mode": "enforce"}, said={"ok": True, "say": "Saved."})
         time.sleep(0.2)
-        assert rereads(d), "no `reread` for settings after a read guard change"
+        assert rereads(d), "no `reread` for settings after a change of the check"
+    finally:
+        clean(d)
+
+
+def case_settings_walls_asks_about_a_service_only_under_on(d, fx, base):
+    """#1070: one question at a time, under On, with the sentence that says what a Yes can cost; the answer is sent and can be changed. On trial: two buttons and no question."""
+    need_screen()
+    try:
+        feed(d, guard_doc(fx, "warn", waiting=WAITING))
+
+        def trial(items):
+            assert "set-rg-turn-on" in items and "set-rg-turn-off" in items and not [i for i in GUARD_ROWS if i in items]
+            assert "Trying it out: nothing is stopped yet." in " ".join(txt(i) for i in items.values())
+        each_view(d, "walls", trial, shot="Walls, on trial")
+        sent(d)
+        press(d, "set-rg-turn-on")
+        assert sent(d) == [{"verb": "read-guard", "mode": "enforce"}]
+        feed(d, guard_doc(fx, "enforce", waiting=WAITING))
+
+        def asked(items):
+            assert txt(items["set-rg-question"]) == "Does Birch Recorder hold your mail, calendar or messages?"
+            assert txt(items["set-rg-unchecked"]) == "Until you answer, Birch Recorder is not checked."
+            assert txt(items["set-rg-no-address"]) == "Garrick checks by email address. If this service shows none, your assistant will get nothing from it in a project."
+            assert items["set-rg-no-address"]["y"] < items["set-rg-yes"]["y"], "the sentence is not before the Yes"
+            assert txt(items["set-rg-more"]) == "Also not checked yet: Acme Notes."
+        each_view(d, "walls", asked, shot="Walls, On with an unknown service")
+        press(d, "set-rg-yes")
+        assert txt(ax_wait(d, "set-rg-question")["set-rg-question"]) == "Does Acme Notes hold your mail, calendar or messages?"
+        press(d, "set-rg-no")
+        items = fold(d, "rg-answers", "set-svc-change-Birch Recorder")
+        assert "set-rg-question" not in items
+        press(d, "set-svc-change-Birch Recorder")
+        svc = {"verb": "connected-service", "service": "Birch Recorder"}
+        assert sent(d) == [dict(svc, choice="check"), {"verb": "connected-service", "service": "Acme Notes", "choice": "leave"}, dict(svc, choice="leave")]
+    finally:
+        clean(d)
+
+
+def case_settings_walls_keeps_the_faults_in_front(d, fx, base):
+    """#1070: what stops the check from working is never in a fold: no hook, another version, a settings file or a Parties table that cannot be read, a laptop copy, Codex."""
+    need_screen()
+    try:
+        for mode, st, ident, words in (("off", {"fault": "unregistered"}, "set-note-rg-unregistered", "Nothing is stopped now."),
+                                       ("off", {"fault": "version"}, "set-note-rg-version", "another version of Garrick"),
+                                       ("enforce", {"unreadable": True}, "set-note-rg-unreadable", "cannot read your settings file"),
+                                       ("enforce", {"problem": "parties"}, "set-note-rg-cannot", "held back until this is repaired"),
+                                       ("enforce", {"codex_too": True}, "set-note-rg-codex", "In Codex, mail and calendar results are not checked.")):
+            feed(d, guard_doc(fx, mode, **st))
+            view(d, "walls", 690)
+            items = ax_wait(d, ident)
+            assert words in txt(items[ident]), txt(items[ident])
+        doc = guard_doc(fx, "enforce", waiting=WAITING)
+        doc["machine"]["role"] = "roaming"
+        feed(d, doc)
+        view(d, "walls")
+        items = ax_wait(d, "set-heading")
+        assert "This is set on the home server." in " ".join(txt(i) for i in items.values()) and not [i for i in GUARD_ROWS if i in items]
     finally:
         clean(d)
 
 
 def case_settings_walls_counts_the_reads_the_guard_gave_up_on(d, fx, base):
-    """K3 (#919): under Watch and under On, one line says how many reads the guard let through because it was slow, only when the helper's document
-    counts them (`read_guard.state.timed_out`) and the count is above zero."""
+    """K3 (#919): on trial and under On, one line says how many checks were given up because they were slow, only when the helper's document counts them and the count is above zero."""
     need_screen()
     try:
-        for count, mode, line in ((3, "warn", "gave up on 3 calls"), (1, "warn", "gave up on 1 call "), (0, "warn", None), (None, "warn", None),
-                                  (3, "enforce", "gave up on 3 calls"), (0, "enforce", None), (3, "off", None)):
-            doc = seed(fx)
-            st = doc["read_guard"]["state"]
-            st["mode"] = mode
-            st.pop("timed_out", None)
-            if count is not None:
-                st["timed_out"] = count
-            feed(d, doc)
+        for count, mode, line in ((3, "warn", "gave up on 3 checks"), (1, "warn", "gave up on 1 check "), (0, "warn", None),
+                                  (3, "enforce", "gave up on 3 checks"), (0, "enforce", None), (3, "off", None)):
+            feed(d, guard_doc(fx, mode, timed_out=count))
             view(d, "walls")
-            items = ax_wait(d, "set-rg-mode-" + mode)
+            items = ax_wait(d, "set-rg-turn-on" if mode == "warn" else "set-rg-on")
             if line is None:
                 assert "set-rg-slow" not in items, "count %r under %s draws a line: %s" % (count, mode, items.get("set-rg-slow"))
                 continue
-            assert "set-rg-slow" in items, "count %r under %s draws no line" % (count, mode)
-            text = txt(items["set-rg-slow"])
-            assert text.startswith("In the last 7 days the guard ") and line in text and text.endswith("because it was slow."), text
-        if SHOTS["dir"]:                  # the picture seeds: the section with and without the line, at the least width and at 1280, light and dark
-            for count, mode, name in ((3, "warn", "K3 watch with timeouts"), (3, "enforce", "K3 on with timeouts"), (0, "warn", "K3 watch without")):
-                doc = seed(fx)
-                doc["read_guard"]["state"].update(mode=mode, timed_out=count)
-                feed(d, doc)
-                for width in SIZES:
-                    for dark in (False, True):
-                        view(d, "walls", width, 800, dark)
-                        ax_wait(d, "set-rg-mode-" + mode)
-                        shoot(d, name, dark, width)
+            text = txt(ax_wait(d, "set-rg-slow")["set-rg-slow"])
+            assert text.startswith("In the last 7 days Garrick ") and line in text and text.endswith("because it was slow."), text
     finally:
         clean(d)
 
@@ -1804,6 +1846,8 @@ CASES = [
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
     ("K1: clicking each shortcut field starts recording and saves the next keys", case_settings_click_shortcuts),
     ("K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero", case_settings_walls_counts_the_reads_the_guard_gave_up_on),
+    ("Settings, Walls, asks about a service only under On", case_settings_walls_asks_about_a_service_only_under_on),
+    ("Settings, Walls, keeps the faults in front", case_settings_walls_keeps_the_faults_in_front),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, an update with nothing left to do says All good and nothing more", case_settings_an_update_with_nothing_left_to_do_says_all_good_and_nothing_more),

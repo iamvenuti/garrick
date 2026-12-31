@@ -126,7 +126,9 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
-ADDED = ["Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
+ADDED = ["Settings, Walls, asks about a service only under On",      # 0.116.0 (#1070)
+         "Settings, Walls, keeps the faults in front",      # 0.116.0 (#1070)
+         "Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
          "Finder, a tab that did not take the file says why",      # 0.114.0 (#1055)
          "Start here, set up: the line stands above the steps until it is done",      # 0.115.0 (#1065)
          "Start here, set up: a button for each assistant app this Mac has",      # 0.115.0 (#1065)

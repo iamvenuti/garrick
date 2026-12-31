@@ -27,6 +27,7 @@ func launchedAtLogin() -> Bool {
 
 extension StatusApp {
 	func setting(_ request: [String: Any]) {
+		if request.keys.contains(where: { $0.hasPrefix("dock") }) { dockBadge.set(request) }
 		if let style = request["style"] as? String {
 			defaults.set(PanelEdge(rawValue: style)?.rawValue ?? "icon", forKey: kStyle)
 			if defaults.bool(forKey: kMenuBar) && menuState != nil {

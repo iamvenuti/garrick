@@ -52,6 +52,7 @@ extension StatusApp {
 		guard let command = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], let op = command["op"] as? String else { return }
 		let id = command["id"] ?? NSNull()
 		if driveShared(op, command, id) { return }          // AppShared.swift's ops
+		if driveDock(op, command, id) { return }            // AppBadge.swift's op
 		if driveDialogs(op, command, id) { return }         // AppDialogs.swift's op
 		if driveTodo(op, command, id) { return }            // AppDriveTodo.swift's op: the Threaded view's folds
 		if driveApprovals(op, command, id) { return }       // AppApprovals.swift's op

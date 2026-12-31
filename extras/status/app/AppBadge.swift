@@ -1,0 +1,210 @@
+// The number on the Dock icon (0.117.0, #1085): how many to-dos need you, one total for the zones you chose, off until you turn it on.
+// The helper counts each zone (`badge` in the `todo` document, view_todo.py); this file adds up the zones, takes out what is ticked and not saved yet, and
+// writes the total on the icon. Where it cannot be sure it shows no number: a smaller one would look like good news. The choices are the app's own defaults.
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import Combine
+import SwiftUI
+
+// The choice, what it counts, whether the icon stays, and the zones left out (this workspace's: a zone added later is counted).
+let kDockNumber = "dockNumber", kDockCounts = "dockCounts", kDockKeep = "dockKeep", kDockOut = "dockZonesOut." + liveScope
+
+// Whether the icon stays in the Dock with every window shut: only with the number on, since it is a choice of the number's.
+func dockKeeps() -> Bool { defaults.bool(forKey: kDockNumber) && defaults.bool(forKey: kDockKeep) }
+
+// What a closed window, a click on the icon and a start do with the icon. With `keeps` false each is what 0.116.0 did.
+enum DockRules {
+	static func quits(resident: Bool, keeps: Bool) -> Bool { !resident && !keeps }                                     // the last window closed
+	static func iconGoes(resident: Bool, keeps: Bool) -> Bool { resident && !keeps }                                   // the main window closed, or another over it
+	static func staysShut(resident: Bool, keeps: Bool) -> Bool { resident || keeps }                                   // a start at login leaves the window shut
+	static func opens(anyWindow: Bool, mainWindow: Bool, keeps: Bool) -> Bool { !anyWindow || (keeps && !mainWindow) }  // a click on the icon opens the main window
+}
+
+final class DockBadge: ObservableObject {
+	@Published private(set) var label: String?         // what the icon shows; nil for no badge
+	@Published private(set) var says = ""              // the same in words, for Settings and VoiceOver
+	@Published private(set) var zones: [String] = []   // the zones there are to choose from
+	weak var todo: NativeTodo?
+	var answeredBy = -1                                // the start of the helper that sent the list on show
+	var driveAnswered: Bool?, driveDay: String?        // --drive: whether the helper has answered, and the day it is
+	private var watching: Set<AnyCancellable> = []
+
+	var on: Bool { defaults.bool(forKey: kDockNumber) }
+	var counts: String { defaults.string(forKey: kDockCounts) == "every" ? "every" : "today" }
+	var out: Set<String> { Set(defaults.stringArray(forKey: kDockOut) ?? []) }
+	static let meaning = ["today": "late or due today, or a chase day that has come", "every": "every open to-do, without those that wait on someone"]
+
+	func watch(_ native: NativeTodo) {
+		todo = native
+		// The list and a box as clicked: both are read again once the change is in.
+		native.todo.$overrides.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &watching)
+		native.todo.$zones.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &watching)
+		// Midnight, also one slept through, and a clock or a time zone that was changed: the number of the old day goes at once, and the helper is asked for the new one.
+		for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+			NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.dayChanged() }.store(in: &watching)
+		}
+		refresh()
+	}
+
+	func dayChanged() {
+		NSTimeZone.resetSystemTimeZone()
+		refresh()
+		if on { todo?.app?.liveSend(["type": "reread", "documents": ["todo"]]) }
+	}
+
+	var day: String {
+		if let driveDay { return driveDay }
+		let f = DateFormatter()
+		f.locale = Locale(identifier: "en_US_POSIX")
+		f.calendar = Calendar(identifier: .gregorian)
+		f.timeZone = .autoupdatingCurrent
+		f.dateFormat = "yyyy-MM-dd"
+		return f.string(from: Date())
+	}
+
+	// The total, or why there is none.
+	func total() -> (n: Int?, why: String) {
+		guard let todo, driveAnswered ?? (helper.running && answeredBy == helper.token), todo.haveDocument else {
+			return (nil, todo?.todoUnread == true ? "Garrick cannot read your to-dos." : "Garrick has not read your to-dos yet.")
+		}
+		if todo.todoUnread || (todo.outbox && !todo.todo.outboxRead) { return (nil, "Garrick cannot read your to-dos.") }
+		guard let read = todo.todo.badge else { return (nil, "Update this workspace to get the number.") }
+		guard todo.todo.today == day else { return (nil, "Garrick is reading your to-dos for today.") }
+		let chosen = read.keys.filter { !out.contains($0) }.sorted()
+		if chosen.isEmpty { return (nil, "No zone is ticked.") }
+		var n = 0
+		for z in chosen {
+			guard let count = (read[z] as? [String: Any])?[counts] as? Int else { return (nil, "Garrick cannot read all of \(z).") }
+			n += count
+		}
+		// A tick on its way, or one that waits for the server, counts as the box shows it: gone at once, and back when it is refused.
+		for z in todo.todo.zones where chosen.contains(z.name) {
+			n -= z.groups.flatMap { $0.rows }.filter { $0.badge.contains(counts) && todo.todo.shownDone($0) }.count
+			n += z.done.filter { $0.badge.contains(counts) && !todo.todo.shownDone($0) }.count
+		}
+		return (max(0, n), "")
+	}
+
+	func refresh() {
+		let names = (todo?.todo.badge.map { Array($0.keys) } ?? []).sorted()
+		if names != zones { zones = names }
+		let (n, why) = on ? total() : (nil, "")
+		let words = !on ? "How many to-dos need you, on Garrick's icon."
+			: n.map { $0 == 0 ? "Nothing to count now, so there is no number." : "Now \($0): " + DockBadge.meaning[counts]! + "." } ?? why + " There is no number now."
+		if words != says { says = words }
+		let text = n.flatMap { $0 > 0 ? String($0) : nil }
+		if text != label { label = text }
+		if NSApp.dockTile.badgeLabel != text { NSApp.dockTile.badgeLabel = text }
+	}
+
+	// The icon came back to the Dock: macOS draws its badge again only when it is set again.
+	func again() {
+		guard let label else { return }
+		NSApp.dockTile.badgeLabel = nil
+		NSApp.dockTile.badgeLabel = label
+	}
+
+	func set(_ request: [String: Any]) {
+		if let v = request["docknumber"] as? Bool { defaults.set(v, forKey: kDockNumber) }
+		if let v = request["dockcounts"] as? String { defaults.set(v == "every" ? "every" : "today", forKey: kDockCounts) }
+		if let v = request["dockkeep"] as? Bool { defaults.set(v, forKey: kDockKeep) }
+		if let z = request["dockzone"] as? String, let v = request["on"] as? Bool {
+			var left = out
+			if v { left.remove(z) } else { left.insert(z) }
+			if left.isEmpty { defaults.removeObject(forKey: kDockOut) } else { defaults.set(left.sorted(), forKey: kDockOut) }
+		}
+		objectWillChange.send()
+		refresh()
+	}
+
+	// What --drive reads: the icon's own label, what Settings says, and each rule of the icon with the choice as it is.
+	func state() -> [String: Any] {
+		var rules: [String: Any] = [:]
+		for resident in [true, false] {
+			rules[resident ? "menu" : "nomenu"] = ["quits": DockRules.quits(resident: resident, keeps: dockKeeps()), "iconGoes": DockRules.iconGoes(resident: resident, keeps: dockKeeps()),
+			                                       "staysShut": DockRules.staysShut(resident: resident, keeps: dockKeeps())]
+		}
+		return ["badge": NSApp.dockTile.badgeLabel ?? "", "says": says, "zones": zones, "out": out.sorted(), "on": on, "counts": counts, "keeps": dockKeeps(), "rules": rules,
+		        "opens": ["none": DockRules.opens(anyWindow: false, mainWindow: false, keeps: dockKeeps()), "other": DockRules.opens(anyWindow: true, mainWindow: false, keeps: dockKeeps()),
+		                  "main": DockRules.opens(anyWindow: true, mainWindow: true, keeps: dockKeeps())],
+		        "policy": NSApp.activationPolicy() == .regular ? "regular" : NSApp.activationPolicy() == .accessory ? "accessory" : "prohibited"]
+	}
+}
+
+let dockBadge = DockBadge()
+
+extension StatusApp {
+	// The icon leaves the Dock with the last window, unless it was asked to stay.
+	func leaveDock() { if DockRules.iconGoes(resident: true, keeps: dockKeeps()) { NSApp.setActivationPolicy(.accessory) } }
+
+	// --drive: `dock` says what the icon shows and what the app would do with it. `answered` and `day` stand in for the helper and the date, `clear` forgets them and
+	// the choices, `close` closes the main window as a person's click does, `day` with `changed` is midnight.
+	func driveDock(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
+		guard op == "dock" else { return false }
+		if command["clear"] as? Bool == true {
+			for k in [kDockNumber, kDockCounts, kDockKeep, kDockOut] { defaults.removeObject(forKey: k) }
+			dockBadge.driveAnswered = nil
+			dockBadge.driveDay = nil
+			dockBadge.objectWillChange.send()
+		}
+		if let v = command["answered"] as? Bool { dockBadge.driveAnswered = v }
+		if let v = command["day"] as? String { dockBadge.driveDay = v }
+		if let v = command["set"] as? [String: Any] { setting(v) }
+		if command["close"] as? Bool == true { windowWillClose(Notification(name: NSWindow.willCloseNotification)) }
+		if command["changed"] as? Bool == true { dockBadge.dayChanged() } else { dockBadge.refresh() }
+		var said = dockBadge.state()
+		said["id"] = id
+		said["windowShown"] = defaults.object(forKey: kWindowShown) as? Bool ?? true
+		driveSay(said)
+		return true
+	}
+}
+
+// Settings, Opening work: the row, and its three choices under it once it is on. The choices are part of the row and no rows of their own.
+struct DockRowsView: View {
+	@ObservedObject var m: SettingsModel
+	@ObservedObject var b = dockBadge
+	static let kinds = [("today", "What needs you today", "Late or due today, and people whose chase day has come."), ("every", "Every open to-do", "Without the lines that wait on someone.")]
+	static let title = "Show a number on the Dock icon"
+
+	var body: some View {
+		SRow("dock-number", DockRowsView.title, hint: b.says, help: "One total for the zones you choose. It never says which zone it comes from, and it is not there at zero.") {
+			Check(id: "dock-number", label: DockRowsView.title + ". " + b.says, on: b.on) { m.tell(["docknumber": $0]) }
+		}
+		if b.on {
+			VStack(alignment: .leading, spacing: 10) {
+				part("What it counts", "dock-counts") {
+					ForEach(DockRowsView.kinds, id: \.0) { k in
+						Radio(id: "dock-counts-" + k.0, title: k.1, line: k.2, on: b.counts == k.0) { m.tell(["dockcounts": k.0]) }
+					}
+				}
+				part("Zones", "dock-zones") {
+					ForEach(b.zones, id: \.self) { z in
+						tick("dock-zone-" + z, z, "", say: "Count \(z)", on: !b.out.contains(z)) { m.tell(["dockzone": z, "on": $0]) }
+					}
+				}
+				tick("dock-keep", "Keep Garrick in the Dock", "Without this, the icon and its number go away when you close the window.", say: "Keep Garrick in the Dock", on: defaults.bool(forKey: kDockKeep)) {
+					m.tell(["dockkeep": $0])
+				}
+			}.padding(.leading, 24).padding(.vertical, 6)
+		}
+	}
+
+	func part<C: View>(_ title: String, _ id: String, @ViewBuilder _ content: () -> C) -> some View {
+		VStack(alignment: .leading, spacing: 4) {
+			Text(title).font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-" + id)
+			content()
+		}
+	}
+
+	func tick(_ id: String, _ title: String, _ line: String, say: String, on: Bool, _ set: @escaping (Bool) -> Void) -> some View {
+		HStack(alignment: .top, spacing: 8) {
+			Check(id: id, label: line.isEmpty ? say : say + ". " + line, on: on, set: set)
+			VStack(alignment: .leading, spacing: 1) {
+				Text(verbatim: title).font(PageMeasure.font(PageMeasure.meta, .semibold))
+				if !line.isEmpty { Text(line).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
+			}
+		}
+	}
+}

@@ -756,6 +756,7 @@ struct LaunchersSettingsView: View {
 				SRow("cmux-reach", says, strong: true, symbol: "exclamationmark.triangle.fill") { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
 			}
 			MenuRowsView(m: m)
+			DockRowsView(m: m)
 			More(m, "launchers", own: m.has("style") && style != "icon" ? ["Show the menu as"] : []) {
 				if m.has("menubar") && m.has("style") {
 					SRow("menu-style", "Show the menu as", help: "A panel opens when the pointer rests at the top of that edge of the screen.") {

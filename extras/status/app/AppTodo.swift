@@ -15,6 +15,7 @@ struct TodoRow: Identifiable, Equatable {
 	var label: String?, project = "", tname = "", unsure = false, note: String?
 	var when: String?, late = false, done = false, waiting = false, priority: String?, also = 0, source = ""
 	var waits = ""            // on a roaming machine, a tick ("todo-done") or an untick ("todo-undo") waiting for the server (P6d)
+	var badge: [String] = []  // the Dock icon's counts the line is in while it is open (#1085)
 	var id: String { zone + "\u{1}" + file + "\u{1}" + key }
 
 	// The name column, as Your work draws it (and status.py's todo_place): the thread in bold with the zone and project under it; a project
@@ -88,7 +89,7 @@ func todoRows(_ list: [[String: Any]], zone: String) -> [TodoRow] {
 		               text: split.text, label: r["label"] as? String, project: r["project"] as? String ?? "", tname: r["tname"] as? String ?? "",
 		               unsure: r["unsure"] as? Bool == true, note: r["note"] as? String, when: r["when"] as? String,
 		               late: r["late"] as? Bool == true, done: r["done"] as? Bool == true, waiting: r["waiting"] as? Bool == true,
-		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source, waits: r["waits"] as? String ?? "")
+		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source, waits: r["waits"] as? String ?? "", badge: r["badge"] as? [String] ?? [])
 	}
 }
 
@@ -120,6 +121,7 @@ final class TodoModel: ObservableObject {
 	var outboxRead = false                             // the helper's document says what this machine's outbox holds: the app may draw its Todo (P6d)
 	@Published var why = ""                            // why the list cannot be drawn, said in its own pane (M1): the other tabs stand without it
 	@Published var today = ""
+	var badge: [String: Any]?                          // the Dock icon's counts, zone by zone (AppBadge.swift); nil from a helper of before 0.117.0
 	@Published var zone = ""
 	@Published var filter = "all"            // all, late, nodate
 	@Published var sort = "alpha"            // alpha, date
@@ -187,6 +189,7 @@ final class TodoModel: ObservableObject {
 			                    held: todoHeld(z["held"] as? [[String: Any]] ?? [])))
 		}
 		outboxRead = doc["outboxRead"] as? Bool == true
+		badge = doc["badge"] as? [String: Any]
 		zones = out
 		let heldIds = Set(out.flatMap { $0.held.map { $0.id } })
 		heldOpen = heldOpen.intersection(heldIds)
@@ -1057,6 +1060,7 @@ final class NativeTodo {
 	func todoNotRead() {
 		todoUnread = true
 		todoWhy()
+		dockBadge.refresh()
 	}
 
 	// The helper is gone (a fatal error, or not running for a few seconds) and nothing it sent is kept: the app's list is dropped. The next
@@ -1066,6 +1070,7 @@ final class NativeTodo {
 		context.gone()
 		nativeStatus.gone()
 		haveDocument = false
+		todo.badge = nil
 		todo.zones = []
 		todo.selected = nil
 		todo.overrides = [:]
@@ -1091,6 +1096,7 @@ final class NativeTodo {
 		haveDocument = true
 		todoUnread = false
 		todoWhy()
+		dockBadge.refresh()
 		maybeEnable()
 	}
 

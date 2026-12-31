@@ -165,7 +165,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		// and loses its Dock icon first thing: this is the first point a login launch can be told from yours.
 		// An update that opened the app again (#906) brings it back the same way.
 		let outOfSight = startHidden && (launchedAtLogin() || afterUpdate)
-		if outOfSight { NSApp.setActivationPolicy(.accessory) }
+		if outOfSight { leaveDock() }
 		NSApp.mainMenu = menu()
 		// --check was the page's self-test; with no page it is retired (0.97.0, decision 7): the cases drive the app with --drive.
 		if checking && !driving {
@@ -185,6 +185,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		// before the Todo tab (the Threads list's Park, a Waiting row's button) would send to no one (P7b).
 		workActions.app = self
 		nativeTodo = native
+		dockBadge.watch(native)
 		window.contentView = native.content()      // the app's own tab row, head and tabs: the window holds no web view (0.97.0, P7b)
 		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the app's head and rows fit
 		window.isReleasedWhenClosed = false   // closed into the menu bar, it opens again
@@ -240,22 +241,23 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	}
 
 	// With the icon in the menu bar, or the panel at an edge, closing the window leaves the app there.
-	func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { edgePanel == nil && statusItem == nil }
+	func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { DockRules.quits(resident: resident, keeps: dockKeeps()) }
 
 	func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-		if !hasVisibleWindows { showWindow() }
+		if DockRules.opens(anyWindow: hasVisibleWindows, mainWindow: window.isVisible, keeps: dockKeeps()) { showWindow() }
 		return true
 	}
 
 	func windowWillClose(_ note: Notification) {
 		if recording { recording = false; applyHotKeys() }    // the field that had the keys goes with the window
-		guard resident else { return }
+		guard DockRules.staysShut(resident: resident, keeps: dockKeeps()) else { return }
 		defaults.set(false, forKey: kWindowShown)
-		NSApp.setActivationPolicy(.accessory)  // no Dock icon while only the menu bar's or the panel is there
+		leaveDock()  // no Dock icon while only the menu bar's or the panel is there
 	}
 
 	@objc func showWindow(_ sender: Any? = nil) {
 		NSApp.setActivationPolicy(.regular)
+		dockBadge.again()
 		window.makeKeyAndOrderFront(nil)
 		NSApp.activate(ignoringOtherApps: true)
 		defaults.set(true, forKey: kWindowShown)

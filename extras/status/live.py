@@ -92,7 +92,7 @@ again at the next trigger.
 | Name | Body | From |
 |---|---|---|
 | `menu` | The menu bar icon's document: `api`, `trouble`, `launchers`, `intake`, `zones`; each record with the fields of `view_menu.FIELDS` | `view.menu_reader().menu(root, sessions, launchers, drive, warning)` |
-| `todo` | The Todo tab's document: `api`, `today`, `zones`; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
+| `todo` | The Todo tab's document: `api`, `today`, `zones`, and `badge` (0.117.0), the Dock icon's counts by zone; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
 | `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK},"warning":WARNING}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them, and the Status warning by `view_status.verdict` (`null` when it could not be judged) | `view.jobs_reader()`, `view.status_reader()` |
 | `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written; and `yours`, `{"errors":n,"warnings":n}` without what stands in Context's closed line, or `null` (#970) | `view.app_reader().kept_check(System/generated/status.check.json)` |
 | `work` | Your work and the threads by zone (0.90.0): `api`, `today`, `rows`, `zones`, `left`; each record with the fields of `view_work.FIELDS`, plus optional `effort` and `checks` on live rows with the preview on | `view_work.document(root, today, sessions, drive)` |

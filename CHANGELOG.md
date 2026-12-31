@@ -1,8 +1,34 @@
 # Changelog
 
-What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.97.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.98.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
 
 ## [Unreleased]
+
+## [0.117.0] - 2027-01-01
+
+You now have one to-do list, and a thread's next step is one of its lines. Before, a next step could stand in a thread's note and on no list, so ticking your to-dos didn't always change it. Garrick's Dock icon can also show how many to-dos need you, and two places in Settings tell you more before you decide.
+
+**What to do once, after the update.** Some of your next steps may still stand in your notes and on no list. The check says so, once for each zone. Say "review my next steps in Work" to go through them, or say that you don't want to and it won't come up again. Nothing changes until you say yes to a line.
+
+### Added
+
+- Mark a to-do as its thread's next step (#1082). On the Todo tab, choose *Mark as next* in the menu at the end of the line, or right-click it. You can also say "that's my next step" when you wrap. In `Todo.md` the line carries the tag `#next`. A thread has one next step, so marking a line takes the mark off the other one. See [A thread's next step](docs/app/todo.md#a-threads-next-step).
+- *Show a number on the Dock icon*, in Settings, *Opening work* (#1085). It counts what is late or due today and the people whose chase day has come, or every open to-do if you prefer. You choose the zones. It is off until you switch it on, and when Garrick can't be sure of the number it shows none and the row says why. The icon goes away when you close the window, unless you tick *Keep Garrick in the Dock*. See [Settings](docs/app/settings.md#the-number-on-the-dock-icon).
+
+### Changed
+
+- When you tick a thread's next step, the thread says "No next step chosen" until you pick another (#1082). It says the same when its note gives no next step. Before, Garrick could show the thread's first open to-do there, which nobody had chosen.
+- "What do I owe?" answers with your to-dos alone, also in a chat you opened before the update. Ask "what are my next actions?" for one step per piece of work (#1082).
+- A marked to-do never expires in the nightly sweep. When you take the mark off, its days start again.
+- A deadline in a thread's note no longer puts its next step in the answer to what is due this week. Give the to-do itself a date and it shows there (#1082).
+- If your keep-apart switch is still on trial, *Walls* shows what the trial found: how many files it would have stopped in the last seven days, in which zone's sessions, and when (#1084). It never names a file.
+- *End its sessions*, on a connection's card in Remote access, asks before it ends them, and says how many there are (#1083).
+
+### Fixed
+
+- Two threads with the same name no longer share their to-dos. A line whose short link fits both stays on the list and belongs to neither, and the check gives you the link to write. When Garrick itself makes the second thread, it first writes the first one's links in full.
+- Deleting a thread could take out another thread's to-do that only mentioned it.
+- Renaming a thread could leave some of its to-dos behind, or leave them with a link that fits two notes.
 
 ## [0.116.0] - 2026-12-31
 
@@ -421,31 +447,5 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 
 - *Commit them* works when the jobs extra is not installed (#880).
 - A quit while the app keeps a document no longer leaves a digest that does not match its file.
-
-## [0.97.0] - 2026-12-17
-
-### Changed
-
-- The Mac app's main window has no web page in it any more: every tab, the head, the menus and the badges are drawn by the app from its reader, and the app never builds `status.html`; Explore and the Guide keep their own views, and the head says when it was *Updated*, not *Built*.
-- One *Refresh* (⌘R) in the head and the View menu replaces Reload and Rebuild: the reader reads everything again and the background duties run, the tidy-ups with them; Open in Browser, Actual Size and the zoom items are gone.
-- The duties keep their times with no page build: at launch, at *Refresh*, every hour, and at once when a zone's outbox changes on a machine with an outbox.
-- The Context tab draws its lower part itself: the context lines, *Kept by you* and *Tidied for you*, each with its *Undo*.
-- In *Waiting on you now*, *Try again* starts the update and shows its answer in Settings, *Commit them* shows its note with an *Undo*, a drifted file's link opens its project unfolded, and a link to a Status card opens that card.
-- The app keeps every view it was sent, so a launch draws the last state at once and the head says it may be old; with nothing kept and no reader, the window says "Garrick cannot read this workspace.", with the reason, *Try again* and *Show the log*.
-- A dialog with nothing read yet says "Not read yet. Try again in a moment." and writes nothing.
-- Choices made in the old status page are no longer read; an update of a workspace older than 0.96.0 says in one line that they were not carried over.
-- Settings says that the time and cost of each thread are recorded and not shown (#877).
-- `check.py` names each placeholder in a code span, and a placeholder in a note the person wrote, in a finished install, is a warning that says to put it in backticks if it is quoted; a file the installer or `scaffold.py` writes keeps the error (#875).
-- `scaffold.py` refuses to write a note that would keep a placeholder.
-
-### Fixed
-
-- *Resume* when remote access is already on says "Remote access is already on.", and *Pause* when it is already paused says "Remote access is already paused.", both as a success.
-- *Waiting on you now* shows the rows of the zone in view when that zone changes.
-- The app with the 0.96.0 reader draws without the newer parts, and no longer stops because that reader refuses a list it does not know.
-- A settings file with a broken character stops the installer with a sentence instead of a traceback.
-- Remote access uses the start-up file when Garrick.app would refuse the path, takes back an approval left waiting, and says when Turn off is not available on macOS 12.
-- An update keeps only the last old copy of the kept Garrick.
-- `check.py` calls `pluginkit` and `defaults` by their full paths.
 
 [Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD

@@ -48,7 +48,7 @@ Every failure the app can show has one plain sentence and one next step. The too
 | An action the list does not name | Any failed reply the table has no row for | This did not finish. | *Try again*, with the tool's text under *Details* |
 | Recall's index is old | Never: every search brings its index up to date before it reads, and a refresh that fails gives no results at all, never older ones, so no answer can rest on an old index | None | None: an *Index now* button would write, and none is added |
 
-Two Settings actions name their failure, since each leaves a place outside the workspace as it was when it fails: *Change…* on *This computer*, which sets the role of this computer, and the *Read guard* rows in Walls. Each failure says one of these sentences, with the one next step beside it, and the tool's own words under *Details*:
+Two Settings actions name their failure, since each leaves a place outside the workspace as it was when it fails: *Change…* on *This computer*, which sets the role of this computer, and the *Keep zones apart when reading* row in Walls. Each failure says one of these sentences, with the one next step beside it, and the tool's own words under *Details*:
 
 | The sentence | The next step |
 |---|---|
@@ -57,14 +57,14 @@ Two Settings actions name their failure, since each leaves a place outside the w
 | The role was not changed: this Garrick has no tool to set it. Update Garrick, then try again. | *Show why* |
 | Turn remote access off first. A laptop copy cannot serve it. | *Show why* |
 | The role was not changed: this computer's settings folder could not be written. | *Try again* |
-| The read guard was not changed: one of its choices is not one it takes. | *Show why* |
-| The read guard was not changed: no assistant is set up on this computer. | *Show why* |
-| The read guard was not changed: Garrick could not find its hook file on this computer. | *Show why* |
-| The read guard was not changed: the hook files in the Garrick download you keep are from another version. Replace that download with this version, then choose again. | *Show why* |
-| The read guard was not changed: your assistant's settings could not be read, so they were left as they are. | *Show why* |
-| The read guard was not changed: your assistant's settings could not be written. | *Try again* |
-| The read guard was not changed: it did not show as registered afterwards. | *Try again* |
-| The read guard's setting was not saved: the workspace's settings could not be written. | *Try again* |
+| Keep zones apart when reading was not changed: one of its choices is not one it takes. | *Show why* |
+| Keep zones apart when reading was not changed: no assistant is set up on this computer. | *Show why* |
+| Keep zones apart when reading was not changed: Garrick could not find its hook file on this computer. | *Show why* |
+| Keep zones apart when reading was not changed: the hook files in the Garrick download you keep are from another version. Replace that download with this version, then choose again. | *Show why* |
+| Keep zones apart when reading was not changed: your assistant's settings could not be read, so they were left as they are. | *Show why* |
+| Keep zones apart when reading was not changed: your assistant's settings could not be written. | *Try again* |
+| Keep zones apart when reading was not changed: it did not show as registered afterwards. | *Try again* |
+| Your choice was not saved: the workspace's settings could not be written. | *Try again* |
 | That service was not changed. | *Show why* |
 
 A refused change never shows as saved, and the dialog or the row keeps what it showed before.

@@ -4,6 +4,34 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.116.0] - 2026-12-31
+
+There is less to read and decide. Settings shows the few things a person changes, and folds the rest. Keeping zones apart when your assistant reads is one switch, and it now lets ordinary work through, so it can stay on. The interview asks three questions, the Status tab opens with only what needs attention, and the long pages of the documentation are short ones.
+
+**What to do once, after the update.** Nothing. If you use a phone with Garrick, the *Pause* button of Remote access is gone: *Turn off* does its work, and *Turn on* brings your connections back. If you liked the full Status tab, tick *Show everything* on it.
+
+### Added
+
+- *Keep zones apart when reading* in Settings, *Walls*, replaces the read guard's page (#1070). It is Off or On. On, your assistant can't open notes or mail from another walled zone, and *What was stopped* counts what it held back in the last seven days without naming a file. It narrows the gap and does not close it: a program your assistant runs can still read a file. Garrick knows the common mail, calendar and chat services, and asks you about one only when it doesn't. A guard on *Watch* stays as it was, as a trial, until you turn it on or off. Codex does not check mail or calendar results, and the page says so. See [The read guard](docs/read-guard.md).
+- Where a setting differs from Garrick's default, Settings says so and offers to put the default back (#1072). It doesn't offer this where the default would let Garrick do or spend more than you chose.
+- The documentation has [an index](docs/reference.md), which your assistant opens first when you ask it something about Garrick (#1067).
+
+### Changed
+
+- The read guard lets ordinary work through when it is on: moving around the project, listing and searching its files, running Garrick's own tools, and git in your zone. Before, it stopped many commands that never left the zone. A listing of the Meetings wiki, and a commit there, are still stopped from inside a project.
+- Every section of Settings but *Walls* keeps in front what people change, and has the rest under *More choices* (#1072). That line names what in it differs from the default. A change saves its own row and nothing else. Nothing you chose before is changed.
+- In Remote access, a switch shows one sentence on what it gives away. The whole warning opens when you tick it, and nothing is on until you choose *Turn on* (#1072). A connection's card names the zones it reaches. *Pause* is gone; a workspace that is paused now stays paused until you choose *Resume* or *Turn off*.
+- The Status tab shows only what needs attention (#1074). When nothing does, it says "All good." and when Garrick last looked. When Garrick can't tell, for example on a laptop copy, it says that instead. *Show everything* brings all the cards back, and stays on.
+- The interview asks what you do, whose information must stay out of your other work, and what you owe next (#1073). When two clients could end up in one zone, it asks about them by name. Every new zone is walled unless you name it as open, and a second job, board seat or business always gets a zone of its own. The short way through setup now follows the same rule: a new client is offered a walled zone when another is already there.
+- "What else can Garrick do" answers with one list, and you pick from it (#1073). What you leave alone is not asked about again.
+- The five longest pages of the documentation are now short pages with less than half the words, and there are new pages on [what to say](docs/use/say.md), [scheduled jobs](docs/use/jobs.md) and [your phone](docs/use/phone.md) (#1067). Old links still work. Releases before 0.96.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+
+### Fixed
+
+- In Remote access, unticking *Write* and then *Read* quickly could turn *Write* back on.
+- A settings file that Garrick can't read is never written over. Every change is refused until the file is repaired.
+- A project whose rows the interview or "fill in my resume points" filled in no longer counts as wrapped in *Start here*.
+
 ## [0.115.0] - 2026-12-31
 
 You can now install Garrick by pasting one line into Terminal. It checks for git and Python, downloads the newest release and starts the installer. When the app opens, *Start here* begins with a button that starts the setup in Claude or Codex. The README and the first pages of the documentation are shorter.

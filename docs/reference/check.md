@@ -63,7 +63,7 @@ It ends with 0 when there is no error, 1 when there is one, 2 when it finds no w
 | Kept choices | holds choices that are not in the history yet | Listed |
 | Review record | has a row in the review record that Garrick cannot read | Listed |
 | Updates to merge | differs from what Garrick shipped: something is missing, was changed here, or waits to be merged | You decide |
-| Connector tools | has a connected service whose results are not checked against the walls | You decide |
+| Connector tools | has a service that waits for your answer in Settings, so its results are not checked against the walls | You decide |
 | Guard hooks | names a read guard that does not run as it should | You decide |
 | Machines | says that the workspace is on another computer or in another folder | You decide |
 | Extras | is an extra that is installed and not fully set up | Listed |

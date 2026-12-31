@@ -133,6 +133,7 @@ ADDED = ["Finder, a link with files is read and one bad file refuses it",      #
          "Start here, set up: an older core leaves the card as it was",      # 0.115.0 (#1065)
          "Finder, every refusal of a file brings the window forward",      # 0.115.0 (#1064)
          "Finder, a file taken after another was refused leaves the reason in front",      # 0.115.0 (#1064)
+         "Finder, a file taken late leaves cmux in front",      # 0.115.0 (L1 of the review)
          "Finder, an older action script opens the folder and says the file was left out",      # 0.114.0 (#1055)
          "ask with no assistant holds no key until one is installed",      # 0.113.0 (#1042)
          "Settings, Ask with no assistant dims its rows and says why",      # 0.113.0, the design verdict

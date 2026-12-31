@@ -295,6 +295,15 @@ class TestCmux(tc.CmuxCase):
             code, _, err = self.run_desk("open", str(self.pricing), "--prompt", self.words, "--front", *args)
         return code, err, [" ".join(c["argv"][:2]) if c["argv"][0] == "rpc" else c["argv"][0] for c in self.calls()]
 
+    def test_a_busy_tab_with_a_file_is_not_said_to_have_been_brought_forward(self):
+        """cmux stays behind Garrick's window for a file no tab took, so the desk says only what it did (L3 of the 0.115.0 review)."""
+        self.state({"sessions": [self.session("a", self.pricing, tc.claude_rows(done=False), status="busy")]})
+        for sent, did in ((True, "selected it"), (False, "brought it forward")):
+            code, err, verbs = self.opened(sent=sent)
+            self.assertNotEqual(0, code)
+            self.assertIn("is mid-turn; %s and sent nothing" % did, err)
+            self.assertEqual(not sent, "FRONT" in verbs)
+
     NOT_TAKEN = {"busy": (False, "busy", {}), "question": (True, "waiting", {}), "draft": (True, "idle", {"input": {"state": "draft", "draft_length": 4}}),
                  "unreadable": (True, "idle", {"input": {"state": "weird"}}), "unsent": (True, "idle", {"submit_error": "no key"}),
                  "unsure": (True, "idle", {"paste_error": "Error: lost connection"})}

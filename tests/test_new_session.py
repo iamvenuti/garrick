@@ -400,6 +400,16 @@ class TestTheAppCode(unittest.TestCase):
         self.assertIn('"session-url"', src[src.index("func reading("):src.index("func acted(")])   # a read: no rebuild under the page
         self.assertNotIn("body[\"url\"]", src)            # the page's message never carries a link to open
 
+    def test_a_claude_that_does_not_start_leaves_the_words_on_the_clipboard_before_it_says_so(self):
+        """L2 of the 0.115.0 review. A driven app never starts Claude, so the order is read from the source."""
+        src = app_source.read(APP)
+        body = src[src.index("func openNewSession"):]
+        failed = body[body.index("guard error == nil else {"):body.index("awaitClaudeWindow(from: from)")]
+        says = '"\\(app) did not start. The clipboard now holds “\\(prompt)”. Paste it into a new session."'
+        self.assertIn(says, failed)
+        self.assertLess(failed.index("self.copyText(prompt)"), failed.index(says))
+        self.assertNotIn("fallback", failed)                       # its words say that Claude was opened
+
     def test_the_app_opens_claude_and_codex_by_their_link_and_never_runs_the_command_line_tool(self):
         src = app_source.read(APP)
         launch = src[src.index("func launch(_ app: String"):src.index("// Sends the link to a Claude whose window is up")]

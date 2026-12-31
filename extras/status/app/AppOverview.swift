@@ -546,20 +546,22 @@ struct StartHereView: View {
 		}
 	}
 
-	// *Set up Garrick*: a button for each assistant app, Copy always, and what came of the last press.
+	// *Set up Garrick*: a button for each assistant app, Copy always, and what came of the last press. It has no circle: it is not one of the steps.
 	var setupRow: some View {
 		HStack(alignment: .firstTextBaseline, spacing: 10) {
-			Image(systemName: "circle").foregroundColor(.secondary).accessibilityLabel("Not done")
 			VStack(alignment: .leading, spacing: 4) {
-				Text(setupWords).fontWeight(.semibold)
-				Text(o.setupLine).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("start-setup-line")
+				VStack(alignment: .leading, spacing: 1) {
+					Text(setupWords).fontWeight(.semibold)
+					Text(o.setupLine).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("start-setup-line")
+				}
 				HStack(spacing: 8) {
 					ForEach(setupApps.filter { o.setupWays.contains($0.key) }, id: \.key) { app in
 						Button("Open in " + app.name) { o.onSetup(app.key) }.accessibilityLabel(setupWords + " in " + app.name)
 							.accessibilityIdentifier("start-setup-" + app.key).reportFrame("start-setup-" + app.key)
 					}
-					Button("Copy") { o.copySetup() }.accessibilityLabel("Copy the words " + setupWords)
+					let copy = Button("Copy") { o.copySetup() }.accessibilityLabel("Copy the words " + setupWords)
 						.accessibilityIdentifier("start-setup-copy").reportFrame("start-setup-copy")
+					if o.setupWays.isEmpty { copy } else { copy.buttonStyle(.link) }
 					ForEach(setupApps.filter { o.setupGets.contains($0.key) }, id: \.key) { app in
 						Button(app.get) { if let url = URL(string: app.page) { o.onGet(url) } }.buttonStyle(.link).accessibilityHint("Opens in your browser")
 							.accessibilityIdentifier("start-get-" + app.key).reportFrame("start-get-" + app.key)
@@ -568,7 +570,7 @@ struct StartHereView: View {
 			}
 			Spacer(minLength: 8)
 		}
-		.accessibilityElement(children: .contain).accessibilityIdentifier("start-setup").reportFrame("start-setup")
+		.accessibilityElement(children: .contain).accessibilityLabel("Before the steps").accessibilityIdentifier("start-setup").reportFrame("start-setup")
 	}
 
 	func row(_ i: Int, next: Bool) -> some View {

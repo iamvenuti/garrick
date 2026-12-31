@@ -834,7 +834,7 @@ def cmd_open(desk: Desk, a) -> None:
             if a.front and not once_sent:
                 bring_forward()
             if not idle:
-                raise DeskError("%s is mid-turn; brought it forward and sent nothing" % tab_label(s), "busy")
+                raise DeskError("%s is mid-turn; %s and sent nothing" % (tab_label(s), "selected it" if once_sent else "brought it forward"), "busy")
             got = hand_over(s, a.prompt, bring_forward if a.front and once_sent else None)
             print("%s %s in %s: %s%s" % ("accepted by" if got == "accepted" else "submitted to", tab_label(s),
                                          s.get("workspace_name") or "?", said(a.prompt),

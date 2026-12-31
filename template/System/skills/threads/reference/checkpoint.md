@@ -26,7 +26,7 @@ the next wrap folds it in and removes it.
    is", "drop tier three". A question, a "maybe" or a "let's see" is
    *Considering*, which never becomes a decision on its own.
 3. The next action changing, by the user's words or because something saved
-   finished the old one.
+   finished the old one. The block holds its words; the wrap marks the line.
 
 Not a clock, not every turn, and not because the user asked: "wrap it" stays
 its own command. Write it at the end of the turn where the

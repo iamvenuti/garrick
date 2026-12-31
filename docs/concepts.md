@@ -60,7 +60,13 @@ No host's close event is used for any of it: none of them fires on a crash, a ki
 
 ### Next action
 
-The row of the Resume here block that names the single next thing, small enough to start in two minutes, and whose it is. Open actions live in the zone's [`Todo.md`](#todomd). The next action stays in this row and is not copied to the list.
+The row of the Resume here block that names the single next thing, small enough to start in two minutes, and whose it is. Each thread has one, and Garrick takes it from the first of these that is there:
+
+1. **A to-do you marked as next.** A line of the zone's [`Todo.md`](#todomd) with the tag `#next`. The row then says the same words, `To-do: Send Dana the price sheet`, and may add `Start: open the draft`.
+2. **A plain step in the row**, for your assistant or another person, or one that matters only when you open the thread. It is on no list.
+3. **"No next step chosen"**, when neither is there, as after you tick the marked line.
+
+Would you still need a reminder if you never opened this thread again? Then it is a to-do. A line you wait on is never the next step.
 
 ### Keep in mind
 
@@ -203,7 +209,7 @@ A brief made from a conversation you have just filed is different: "prepare a br
 
 ### `Todo.md`
 
-Each zone's one list of open actions, one line each. A line starts with `- [ ]`, then opens with its thread's link and ends with its dates: `📅` when it is due, or `#waiting` and `⏳` for the day to chase something you wait on. A thread note says where the work stands and is not a to-do list; the `todo` skill sweeps actions the records hold into the list's Inbox section and tidies the rest. The list holds actions, never records: a line is ticked as it was written, what came of it goes in the thread note's dated entry, and work that was never on the list gets no line. Lines ticked before today move to the zone's `archive/`, at the nightly sweep and at every wrap.
+Each zone's one list of open actions, one line each. A line starts with `- [ ]`, then opens with its thread's link and ends with its dates: `📅` when it is due, or `#waiting` and `⏳` for the day to chase something you wait on. The tag `#next`, written exactly so, marks a thread's [next action](#next-action); `#nextweek` or `#next/x` is a tag of your own. A thread note says where the work stands and is not a to-do list; the `todo` skill sweeps actions the records hold into the list's Inbox section and tidies the rest. The list holds actions, never records: a line is ticked as it was written, what came of it goes in the thread note's dated entry, and work that was never on the list gets no line. Lines ticked before today move to the zone's `archive/`, at the nightly sweep and at every wrap.
 
 ### The morning brief
 

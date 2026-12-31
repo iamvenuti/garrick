@@ -32,7 +32,7 @@ In `System/walls-allowed.json`, committed in the workspace's own repository, so 
 |---|---|
 | `id` | A digest of the path, the rule and the matched text. The text itself is never stored |
 | `blob` | Git's id of the file as you allowed it |
-| `rule` | `link`, `wording`, `path`, `copy` or `unlabelled` |
+| `rule` | `link`, `name`, `wording`, `path`, `copy` or `unlabelled` |
 | `by` | `terminal`, or `page` for the app's button |
 
 An entry that is not committed allows nothing. Nor does a file that cannot be read.

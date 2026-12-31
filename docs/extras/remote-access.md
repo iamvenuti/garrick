@@ -36,7 +36,7 @@ What the assistant reads goes to its provider and stays in the chat, also after 
 
 | In Settings | What it does | How to go back |
 |---|---|---|
-| *Revoke*, on one connection | Refuses its next call, on every device that uses that sign-in. Your other connections go on | Sign in again |
+| *Revoke*, on one connection | Asks first, with the connection's name and short id. Then it refuses its next call, on every device that uses that sign-in. Your other connections go on | Sign in again |
 | *Turn off* | Stops the service and takes it out of the start-up items. Connections stay listed, and none can get in | *Turn on* |
 
 Both block the very next call. Neither takes back what an assistant has already read.

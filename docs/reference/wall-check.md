@@ -30,7 +30,8 @@ The check is for an honest writer's mistakes, as [the threat model](../principle
 | Links | A link to a file that does not exist, or that Obsidian would not open |
 | Paths | A path to a folder. A path built from a shell variable. A path in plain prose, unless it names a Meetings page |
 | Paths | A name with shell signs in it, or of more than eight words, after a command. Quote it, or write its project |
-| Repositories | Any change in one with no hook. The workspace's top folder has none; the full check reports a path in a resume point there |
+| Repositories | Any change in one with no hook. The workspace's top folder has none |
+| Resume points | A path in one that lands in another zone. Only the full check reports it |
 | Merges | A fast-forward, a rebase and a cherry-pick bring commits in before a hook can refuse. After a merge, a rebase or an amend, a hook reports what crossed and how to undo it, and changes nothing. After a cherry-pick none does |
 | First write | The hook runs at a commit. It does not stop a file from being written, a chat reply or anything sent |
 

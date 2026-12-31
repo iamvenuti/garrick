@@ -10,7 +10,7 @@ In Settings, *Remote access*, tick *Give a Claude Code session work and read its
 
 - **A prompt goes in two steps.** The first reads your words back and sends nothing. The second sends them once, within ten minutes.
 - **It gets your rules**, `System/context.md` too. That file names the parties of every zone, so **the session, and the company behind it, hold those names**, whichever zone it works in.
-- **It has your skills and your connectors**, and can read, write, run commands and search the web. It cannot start another agent or a job.
+- **It has your skills and your connectors**, and can read, write, run commands and search the web. It cannot start another agent or a job. It cannot use Garrick's own tools to say yes to itself.
 - **The read guard refuses for it**, whatever you have set for yourself.
 - **Limits**: one prompt at a time, two hours for each, a day with nothing asked, three sessions on this Mac.
 
@@ -21,11 +21,11 @@ Garrick decides each action by what the action is, not by what the session says 
 | The action | What happens |
 |---|---|
 | Reading its own zone, a wiki page that the read guard lets it, your skills, `System/rules.md`, `context.md` and Garrick's tools and docs; a plain `ls`, `find` or `grep` there | It runs |
-| A web search of at most 400 plain characters | It runs with no question. **Its words leave this Mac**, so a session that a text misled could put words of its zone into one |
+| A web search of at most 400 plain characters | It runs with no question. **Its words leave this Mac**, so a session that a text misled could put words of its zone, or a name from the context file, into one |
 | Writing or editing a note in its zone (`.md`, `.txt`, `.csv`, `.tsv`) | It waits. **A yes in the chat is enough**, because Garrick has a copy |
 | Any other command; another kind of file; reading `System/names.md`, the workspace's `Inbox/` or an open zone; each use of a connector; a long web search | It waits for a yes **in Telegram or at the Mac**. A yes in the chat does not count |
 | Writing an instruction file, a rule, a setting of Claude Code, or something that starts by itself | The same, and the question says first that this is what it changes |
-| A file of another walled zone; `System/.sessions/`, `System/generated/`; keys and passwords; Garrick's own folders and hooks | Refused, whoever says yes |
+| A file of another walled zone; `System/.sessions/`, `System/generated/`; keys and passwords; Garrick's own folders and hooks; the file that says which Telegram chat is yours; a tool that is not on Garrick's list | Refused, whoever says yes |
 
 A no in the chat is always enough. An action waits 15 minutes and then does not run. A yes counts once, for that exact action.
 

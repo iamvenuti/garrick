@@ -31,7 +31,7 @@ Ask "what is my session doing?" The answer is *working*, *idle*, *waiting*, *end
 
 | It ends | It goes on |
 |---|---|
-| You end it: in the chat, in the app, or with *End it* on the card | You pause or turn off remote access |
+| You end it: in the chat, in the app, or with *End its sessions* on the card | You turn off remote access |
 | You revoke the connection, or Garrick does | You turn the switch off |
 | The Mac restarts | The service restarts |
 | Garrick cannot read its list of connections for some seconds | |

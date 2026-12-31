@@ -29,7 +29,7 @@ Some of Garrick's protections are code: a script that refuses, whatever the assi
 | A page moved out of the way that no written list named | [`fade.py apply`](reference/fading.md) |
 | Text from an Office file that could grow to fill the memory | `extract.py` |
 | A mail filed as something to read when its addresses name a party | `intake.py` stops and asks. A run with nobody watching leaves it in the inbox. A PDF says nothing about who sent it, so that one is asked |
-| A decision written for a zone that does not own its parties | The app. A changed `status:` with no answer behind it is only warned about |
+| A decision written for a zone that does not own its parties | The app. A changed `status:` with no answer behind it is only warned about. A raw answer written by hand can carry the mark, so no warning is no proof that you settled it |
 
 ### Jobs, the app and remote access
 
@@ -57,7 +57,7 @@ The assistant is told these, and nothing stops it. Each is a rule in `System/rul
 | Not to type a client's name from a walled zone into another | No check matches a name |
 | Ask before anything leaves the Mac: sending, posting, sharing | The assistant's own prompt |
 | Ask before what cannot be undone: deleting, rewriting history, overwriting what nothing else holds | The same |
-| Ask which zone, never guess; ask before writing outside the project | The optional [zone guard](../extras/hooks/README.md) stops an edit outside it once. It does not see a command that writes a file |
+| Ask which zone, never guess; ask before writing outside the project | The optional [zone guard](../extras/hooks/README.md) stops an edit outside it once. It does not see a command that writes a file, and never stops one in the Meetings wiki, because filing needs it |
 | Never edit `raw/` | The check reports a change |
 | Never print, write or commit a secret | |
 | Never use `git commit --no-verify`, and never write an allowance | `check.py allow` refuses with no terminal; a shell that fakes one is not stopped |

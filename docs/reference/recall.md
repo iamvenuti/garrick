@@ -8,12 +8,12 @@ The wall stands at the index, not at the answer. Each scope has an index with on
 
 | The session was opened in | It searches |
 |---|---|
-| A zone | that zone, open zones, their Meetings pages, Knowledge, and past sessions of those zones |
+| A project of a zone | that zone, open zones, their Meetings pages, Knowledge, and past sessions of those zones |
 | The workspace's top folder or `System/` | everything |
-| A project with no zone, or a folder outside | nothing |
+| A zone's top folder, a place no zone owns, or a folder outside | nothing |
 
 - A command takes a scope, never a folder: `--scope` names the session's own, and only a session at the top may name another.
-- **The limit.** This is a wall for what Recall returns, not for the session: a session that can run commands can open a file itself. The [read guard](../read-guard.md) narrows that.
+- **The limit.** This is a wall for what Recall returns, not for the session: a session that can run commands can open a file itself, or set the folder marker (`CLAUDE_PROJECT_DIR`) and so widen its own scope. The [read guard](../read-guard.md) narrows that.
 - A Meetings page with no `zone:` is found from the top folder only.
 
 ## Which commands are there?
@@ -35,7 +35,7 @@ python3 System/tools/recall.py eval questions.json       # at what rank each que
 - **Newer counts a little more**; a page marked `superseded:` counts half.
 - **Older pages** join when the working ones fall short; archived ones only with `--archived`. See [Fading](fading.md).
 
-The answer ends with the date of the newest source, so old notes do not read as current. An index is a cache on this Mac, never committed: delete it and `build` makes it again. Nothing has to be installed.
+The answer ends with the date of the newest source, so old notes do not read as current. An index is a cache on this Mac, never committed and never kept in a cloud-synced folder: delete it and `build` makes it again. Nothing has to be installed.
 
 ## What is kept of a past session?
 

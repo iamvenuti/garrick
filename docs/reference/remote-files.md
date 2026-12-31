@@ -32,7 +32,7 @@ A file goes into the thread's `Deliverables` folder, else the project's, else th
 
 ## Is a link safe?
 
-**A link needs no sign-in: whoever has it can use it while it works**, and the assistant's company sees it. So it is short-lived, and a connection has five open at most. All end at once when you pause, revoke or turn files off, when the service starts again, and when you change a setting of remote access. Garrick writes a link in no log. If the file changed, or the folder was replaced, the link ends: ask for a new one.
+**A link needs no sign-in: whoever has it can use it while it works**, and the assistant's company sees it. So it is short-lived, and a connection has five open at most. All end at once when you turn remote access or files off, or revoke, when the service starts again, and when you change a setting of remote access. Garrick writes a link in no log. If the file changed, or the folder was replaced, the link ends: ask for a new one.
 
 ## What is let in?
 

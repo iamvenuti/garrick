@@ -19,7 +19,7 @@ Go on with a sign-in only if you started it yourself. The number shows which row
 | | What Garrick does | What you do |
 |---|---|---|
 | A relay (Tailscale) | Uses the relay's app on this Mac to publish the service, and reads the address back | Install the app, sign in, switch publishing on in your account. Settings names the step that is missing |
-| Your own server | Listens on this Mac only, on a port your assistant can tell you | Forward an `https` address to that port |
+| Your own server | Listens on this Mac only, on a port your assistant can tell you | Forward an `https` address to that port. A bare number, a local name or a password in the address is refused |
 
 - The relay's app is found in Applications, on the path, or at `/usr/local/bin/tailscale` or `/opt/homebrew/bin/tailscale`.
 - When the relay refuses to publish for your user, run this once yourself: `sudo tailscale set --operator=$USER`. Garrick never runs it.
@@ -47,7 +47,7 @@ The service starts when you log in, and *Login Items* lists it under Garrick. Wh
 The page is open to the internet, so anybody with its address can try a code.
 
 - **A code** works once, for five minutes, only on the sign-in you picked.
-- **Each sign-in request has its own five tries.** The fifth wrong code closes that one, and no other.
+- **Each sign-in request has its own five tries.** The fifth wrong code closes that one, and no other. A wrong code counts only while a code waits, and a new code gives no more tries.
 - **A flood** across many sign-ins stops at 30 wrong codes in 15 minutes: after that, a sign-in with no code made for it takes none for 15 minutes. *Show a code* still works under it.
 - **What a flood can still do**: push out sign-ins that wait with no code, and use up the page's calls. Behind a relay all callers count as one, so a flood of 30 calls to the sign-in page in 10 minutes closes it for everyone, you included, for up to ten minutes. Nothing connects. Wait, and start again.
 - **The way back** goes only to the assistant's published address, or to this computer.

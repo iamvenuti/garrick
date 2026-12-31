@@ -12,7 +12,7 @@ Tick *Give a Codex session work and read its answer here* on the connection's ca
 |---|---|
 | Reads with no question | The zone, Knowledge, and the same files of `System/` as Claude Code. Garrick does not see such a command first |
 | Reads too | What this Mac says of itself: `/etc`, `/Library/Preferences`, its name, serial number, network, account names and apps. A setting there can hold a licence key. **What it reads goes to the company behind Codex** |
-| Waits for a yes | Every command that writes, or reads anything else. A page of Meetings, each time |
+| Waits for a yes | Every command that writes, or reads anything else. A page of Meetings of its own zone, each time. One of another walled zone is refused |
 | Closed, also after a yes | Other walled zones, open zones the connection does not hold, `System/.sessions/`, `System/generated/`, the inboxes, keys and passwords, Garrick's own folders, those of Codex, Claude Code and SSH, and the zone's `.git` |
 | Has none | Connectors, web search, helpers, and any network for its commands. So it cannot send a mail or push |
 

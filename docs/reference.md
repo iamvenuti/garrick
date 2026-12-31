@@ -7,6 +7,13 @@ Your assistant answers from these pages. Ask it, or look it up yourself. Each pa
 - [The map](map.md): one picture of every part, with links.
 - [Architecture](architecture.md): how the folders, rules, tools and assistant fit together; which tool reads what.
 
+## Short pages, one for each thing you do
+
+- **Start**: [why Garrick](why-garrick.md), [your first day](first-session.md).
+- **The app**: [the tour](using-the-app.md), then [Overview](use/overview.md), [Todo](use/todo.md), [Context](use/context.md), [Status](use/status.md), [Ask](use/ask.md), [Explore](use/explore.md), [Menu bar and Finder](use/menu-bar.md) and [Settings](use/settings.md).
+- **Every day**: [open and save work](everyday/open-and-wrap.md), [calls and mail](everyday/calls-and-mail.md), [your actions](everyday/actions.md), [find something](everyday/find.md), [correct something](everyday/correct.md), [what you can say](use/say.md).
+- **Now and then**: [how work is arranged](use/arranged.md), [keep things apart](use/walls.md), [from your phone](use/phone.md), [jobs at night](use/jobs.md), [update](use/update.md), [when something goes wrong](use/when-wrong.md), [the words](use/words.md).
+
 ## The Garrick app
 
 - [Overview](app/overview.md): what the first tab shows, the five first steps, the state of each piece of work.
@@ -42,8 +49,8 @@ Your assistant answers from these pages. Ask it, or look it up yourself. Each pa
 - [What is enforced, and what is asked](enforced.md): which protections are code, which are rules.
 - [The wall check](reference/wall-check.md): what a commit is refused for, the known gaps, old note templates.
 - [Allow once](reference/allow-once.md): let one false alarm through, in a terminal or the app.
-- [The read guard](read-guard.md): turn it on, the first week, its limits.
-- [The read guard's rules](reference/read-guard-rules.md): how it judges files, commands, mail; when it is slow or stale.
+- [The read guard](read-guard.md): turn it on, the first week, its limits, when it is slow.
+- [The read guard's rules](reference/read-guard-rules.md): how it judges files, commands, mail; when it is stale.
 
 ## Garrick runtime
 
@@ -73,10 +80,10 @@ Your assistant answers from these pages. Ask it, or look it up yourself. Each pa
 
 ## Remote access
 
-- [Remote access](extras/remote-access.md): what it is, pause, revoke, turn off, what it needs and costs.
-- [Set it up and sign in](reference/remote-setup.md): address, code, sign-in page, limits, log.
+- [Remote access](extras/remote-access.md): what it is, revoke, turn off, what it needs and costs.
+- [Set it up and sign in](reference/remote-setup.md): address, code, sign-in page, what to do when it fails.
 - [What a connection may reach](reference/remote-reach.md): zones, one zone for each chat, names of connections.
-- [What leaves the Mac](reference/remote-privacy.md): on a read and a write, what Garrick cannot enforce, the notices.
+- [What leaves the Mac](reference/remote-privacy.md): on a read and a write, what Garrick cannot enforce, what it keeps, the log, the notices.
 - [Reading and changing](reference/remote-actions.md): every tool and action, saving, previews, limits.
 - [Notes, drafts and marks](reference/remote-notes.md): correct a note, settle a draft, how a remote write is marked.
 - [Files](reference/remote-files.md): list, read, save, links to download and upload.

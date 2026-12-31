@@ -11,7 +11,7 @@ A job that calls your assistant has nobody to answer its questions. So it gets t
 | Files | Never `System/`, `.git/`, the assistants' settings or your jobs, with Claude's own file tools | A job that writes is held to its working folder, **with the connectors that you have set up** |
 | Your own settings | Allow rules in `~/.claude/settings.json` and the workspace's `.claude/settings.json` do reach a job. A project's `settings.local.json` does not | Ignored by a job that only reads |
 
-If you have a connector that the list does not name, add its sending tools: `mcp__<server>__<tool>`. The list names the Gmail, Google Calendar, Google Drive and Notion ones. A core of it cannot go: with an entry missing, every Claude job stops with exit 64 until it is back.
+If you have a connector that the list does not name, add its sending tools: `mcp__<server>__<tool>`. The list names the Gmail, Google Calendar, Google Drive and Notion ones. Keep them for a connector you do not use too: a deny costs nothing. A core of it cannot go: with an entry missing, every Claude job stops with exit 64 until it is back.
 
 ## What can still get out?
 

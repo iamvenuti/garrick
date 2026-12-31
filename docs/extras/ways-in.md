@@ -12,7 +12,7 @@ Core never talks to a mail provider and holds no credentials. Everything on this
 | What | Where you put it | Where it ends up |
 |---|---|---|
 | A recording | Its transcript (`.txt`, `.md` or `.vtt`) in `Wikis/Meetings/raw/inbox/` | Always a conversation, in Meetings |
-| Mail | `Zones/<Zone>/Inbox/`, as a `.eml` file, or saved as `.txt` or `.md` | A conversation in Meetings; something to read in Knowledge; or, for an attachment a project needs, that project's `Sources/`, with the mail itself kept in Meetings. A mail you say is itself material for a project goes whole into its `Sources/` |
+| Mail | `Zones/<Zone>/Inbox/`, as a `.eml` file, or saved as `.txt` or `.md` | A conversation in Meetings; something to read in Knowledge; or, for an attachment a project needs, that project's `Sources/`, with the mail itself kept in Meetings. A mail you say is itself material for a project goes whole into its `Sources/`. Garrick reads the addresses of a `.eml` and of the mails inside it, and of a mail saved as text or as a page. It asks you about a `.msg`, `.emlx` or `.mbox` |
 | Any other file | `Zones/<Zone>/Inbox/`: a PDF, a document, a spreadsheet, an article | Something to read in Knowledge, or material for a project in its `Sources/` |
 | A note to yourself | The workspace's `Inbox/`, written by a fetcher that checked the sender (see [notes to yourself](#notes-to-yourself)), or typed in the Ask box | A dated file in the thread's `Notes/` folder |
 

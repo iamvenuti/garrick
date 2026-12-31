@@ -65,3 +65,5 @@ python3 System/tools/recover.py read --zone Work --project Acme [--thread Pricin
 python3 System/tools/recover.py no --zone Work --project Acme [--thread Pricing] --session ID     # do not offer it again
 python3 System/tools/recover.py save < items.json   # the items, through scaffold.py checkpoint
 ```
+
+It masks secrets and leaves out a session that could have reached another walled zone. That is a wall for what this script gives: a session that can run commands could open the old session itself.

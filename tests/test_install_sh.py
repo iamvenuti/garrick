@@ -152,9 +152,11 @@ INSTALLER = textwrap.dedent("""\
 
 
 def small_zip(installer=INSTALLER):
-    out = io.BytesIO()
+    """The same bytes at every call: a date of its own, since the script's hash and the download come from two calls."""
+    out, one = io.BytesIO(), zipfile.ZipInfo("garrick/install.py", (2026, 1, 1, 0, 0, 0))
+    one.external_attr = 0o600 << 16
     with zipfile.ZipFile(out, "w") as z:
-        z.writestr("garrick/install.py", installer)
+        z.writestr(one, installer)
     return out.getvalue()
 
 

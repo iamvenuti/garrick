@@ -130,7 +130,8 @@ Parties row, the project, its first thread and the brief in that thread
 note, and asks one question before it starts. Everything it writes is
 carried by the request that named the work, bar the Parties row, which is
 the workspace's own file rather than the project's, and that row is what
-the one question covers, with a zone of the party's own where step 3 offers one. There is no second confirmation afterwards.
+the one question covers, with a zone of the party's own where step 3 offers
+one. There is no second confirmation afterwards.
 
 Nobody is asked for a tag, a thread name, a mail domain, a person's row, a
 second wall or an integration. The tag comes from the script, the names

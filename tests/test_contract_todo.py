@@ -246,8 +246,8 @@ class TestDockCounts(unittest.TestCase):
         tab = view_todo.tab(self.root, self.DAY)
         work = [z for z in tab["zones"] if z["zone"] == "Work"][0]
         rows = {r["text"]: r for g in work["groups"] for r in g["rows"]}
-        self.assertEqual({"Send the plan": ["today", "every"], "Lee: owes the figures": ["today"], "Jo: owes the plan": [], "Dana: owes the sheet": []}, {t: r["badge"] for t, r in rows.items()})
-        self.assertEqual({"today": 2, "every": 1}, tab["badge"]["Work"])
+        self.assertEqual({"Send the plan": ["today", "every"], "Lee: owes the figures": ["today"], "Jo: owes the plan": [], "Dana: owes the sheet": ["today"]}, {t: r["badge"] for t, r in rows.items()})
+        self.assertEqual({"today": 3, "every": 1}, tab["badge"]["Work"])        # what the tab shows as late is in the number of today
         self.assertEqual([("Inbox", 0), ("Next", 1), ("Waiting on", 3)], sorted((g["name"], len(g["rows"])) for g in work["groups"] + [{"name": "Inbox", "rows": []}]))
         self.assertEqual({(False, None, False), (False, "2026-11-20", True)}, {(r["waiting"], r["when"], r["late"]) for t, r in rows.items() if t != "Send the plan"})     # the tab reads the tag, as before
         self.assertEqual((4, 1, 2), (work["open"], work["late"], work["undated"]))

@@ -243,7 +243,7 @@ The assistant program that runs the model and works on your files: Claude Code o
 
 ### The interview
 
-The `interview` skill, the opening move in a new workspace: "interview me". It asks one question at a time: what you do and for whom, whose confidences you hold, whose material may go anywhere and whose may not, the five things you do every week, who you owe something now, where your files live and what you keep forgetting. It pushes back on vague answers and keeps a record in `System/interviews/` as it goes. Say "stop" when you have said enough. Then it proposes zones, walls, projects, first threads and open actions, lists what it still does not know, and sets up only what you say yes to. Allow twenty minutes. Nothing needs it: you can start with one piece of work instead.
+The `interview` skill, the opening move in a new workspace: "interview me". It asks three questions, one at a time: what you do and for whom, whose information must stay out of your other work, and what you owe someone next. When you name two or more clients or partners, it also asks whether what one tells you may be used in work for another. Unless you say yes, each gets a walled zone of its own, and so does a business beside your job. It keeps a record in `System/interviews/` as it goes, and never writes there what somebody told you in confidence. Then it proposes, in a few lines, the zones and who belongs in each, the projects, the actions, and what it still does not know. It sets up only what you say yes to, and changes nothing about a zone you already have. Allow five minutes. Say "stop" when you have said enough. Nothing needs it: you can start with one piece of work instead.
 
 ### Setup
 

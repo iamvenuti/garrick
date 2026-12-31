@@ -252,10 +252,10 @@ class RoutesTest(unittest.TestCase):
         self.assertIn("Tell me one thing you need to prepare, and I'll set up just enough to do it.", hand_over)
         self.assertIn("Or say 'interview me'", hand_over)
         self.assertIn("the `meetings` skill's *Nothing there yet*", hand_over)
-        self.assertIn("the `interview` skill is the twenty minutes that sets up the whole workspace first, "
-                      "and is unchanged", hand_over)
+        self.assertIn("I'll ask three questions about your work first", hand_over)
+        self.assertIn("the `interview` skill is the five minutes that set up the whole workspace first", hand_over)
 
-    def test_the_interview_is_untouched_and_still_has_its_own_phrases(self):
+    def test_the_interview_still_has_its_own_phrases(self):
         from test_skills import triggers
         self.assertEqual({"interview me", "get to know me", "ask me about my work",
                           "help me set up my workspace", "where do i start"},
@@ -331,7 +331,8 @@ class FirstSessionTest(unittest.TestCase):
         """It keeps its place on the page, under the short way rather than above it."""
         self.assertLess(self.page.index("## 1. Say what you need to prepare"), self.page.index('Say "interview me"'))
         self.assertLess(self.page.index("## 5. "), self.page.index("## If you prefer to set everything up first"))
-        self.assertIn("Allow twenty minutes.", self.page)
+        self.assertIn("Allow five minutes.", self.page)
+        self.assertIn("Allow five minutes.", self.concept("The interview"))
         self.assertIn("Nothing needs it", self.concept("The interview"))
 
     def test_the_brief_lands_where_the_next_session_looks(self):

@@ -1,6 +1,6 @@
 # Changelog
 
-What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.96.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.97.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
 
 ## [Unreleased]
 
@@ -24,7 +24,7 @@ There is less to read and decide. Settings shows the few things a person changes
 - The Status tab shows only what needs attention (#1074). When nothing does, it says "All good." and when Garrick last looked. When Garrick can't tell, for example on a laptop copy, it says that instead. *Show everything* brings all the cards back, and stays on.
 - The interview asks what you do, whose information must stay out of your other work, and what you owe next (#1073). When two clients could end up in one zone, it asks about them by name. Every new zone is walled unless you name it as open, and a second job, board seat or business always gets a zone of its own. The short way through setup now follows the same rule: a new client is offered a walled zone when another is already there.
 - "What else can Garrick do" answers with one list, and you pick from it (#1073). What you leave alone is not asked about again.
-- The five longest pages of the documentation are now short pages with less than half the words, and there are new pages on [what to say](docs/use/say.md), [scheduled jobs](docs/use/jobs.md) and [your phone](docs/use/phone.md) (#1067). Old links still work. Releases before 0.96.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+- The five longest pages of the documentation are now short pages with less than half the words, and there are new pages on [what to say](docs/use/say.md), [scheduled jobs](docs/use/jobs.md) and [your phone](docs/use/phone.md) (#1067). Old links still work. Releases before 0.97.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
 
 ### Fixed
 
@@ -447,24 +447,5 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 - Remote access uses the start-up file when Garrick.app would refuse the path, takes back an approval left waiting, and says when Turn off is not available on macOS 12.
 - An update keeps only the last old copy of the kept Garrick.
 - `check.py` calls `pluginkit` and `defaults` by their full paths.
-
-## [0.96.0] - 2026-12-16
-
-### Changed
-
-- The band, the Finder menu and the cmux sidebar now come on with every install where Claude Code, the Mac app or cmux is installed, and every update keeps them on; the first update to 0.96.0 turns each one on once, and says so, unless the workspace turned it off (#860, #862).
-- To keep one of them off, set `"band"`, `"finder"` or `"cmux-sidebar"` to `false` in `System/garrick-settings.json`, or ask your assistant to turn it off; a Finder menu switched off in System Settings also stays off.
-- The Finder menu shows on any folder inside a project or a thread, such as `Sources`, and opens the nearest thread or project above it, which the item names, as in *Open Pricing in Claude* (#861).
-- The cmux sidebar names a tab *Project* or *Project / Thread* after the folder its session started in (#862).
-- `check.py` warns when one of the three is missing and was not turned off, and the setup skill says they are on and how to turn each off instead of asking.
-- In the Mac app, *Waiting on you now* takes its rows from the app's own reader: late jobs, the check's errors, late actions, follow-ups, questions, repositories, a newer release, drifted files and spending; while a page is loaded, its buttons are the page's own.
-- The tab badges, the desk's controls and the Todo of a machine with an outbox come from the app's reader too, so *Drop it* works with no page; the Todo badge counts the late actions of the zone the Todo list shows.
-- The app's own tab and Settings are always the ones shown, and the page's stored layout, thought, theme and graph setting are read once.
-
-### Fixed
-
-- Remote access starts again after Pause and Resume when Garrick.app's registration does not take: it counts the registration only once the job is loaded, and otherwise starts from the start-up file as before (#863).
-- The inboxes' row in *Waiting on you now* shows once, and the graph card loads once for each new Explore page.
-- While a page is loaded, the head shows the older of the page's time and the reader's.
 
 [Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD

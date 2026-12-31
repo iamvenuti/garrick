@@ -18,7 +18,7 @@ import app_check_settings as S
 SECTIONS = ("launchers", "ask", "notify", "memory", "walls", "remote", "look", "about")
 MORE = tuple(s for s in SECTIONS if s != "walls")
 MOST = 7                # rows before More choices, the zones' list and the connections' cards apart
-FOLDS = ["more-" + s for s in MORE] + ["graph-colours", "reach-g1", "rg-answers", "rg-list", "writes-g1"]
+FOLDS = ["more-" + s for s in MORE] + ["graph-colours", "reach-g1", "rg-answers", "rg-list", "rg-trial", "writes-g1"]
 
 
 def attach(names):
@@ -70,6 +70,9 @@ def states(fx):
         doc = copy.deepcopy(mine)
         doc["read_guard"]["state"]["mode"] = mode
         yield "Walls " + mode, doc
+    doc = copy.deepcopy(doc)
+    doc["read_guard"]["state"].update(mode="warn", trial=S.TRIAL)
+    yield "Walls on trial with reads", doc
 
 
 def rows_before_more(items, section):

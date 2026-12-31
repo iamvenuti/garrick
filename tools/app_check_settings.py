@@ -1036,6 +1036,48 @@ def case_settings_walls_asks_about_a_service_only_under_on(d, fx, base):
         clean(d)
 
 
+TRIAL = {"lines": ["In the last 7 days it would have stopped 1 mail or calendar result across 1 session in Example.", "In the last 7 days it would have stopped 2 files across 1 session in Work."],
+         "unread": False, "zones": [{"zone": "Example", "rows": [{"when": "2026-12-10T09:05:00", "zone": "Example", "what": "Gmail, would be stopped"}]},
+                                    {"zone": "Work", "rows": [{"when": "2026-12-10T09:00:00", "zone": "Work", "what": "Read, would be stopped"},
+                                                              {"when": "2026-12-09T18:00:00", "zone": "Work", "what": "Grep, would ask you first"}]}]}
+
+
+def case_settings_walls_on_trial_shows_what_the_trial_found(d, fx, base):
+    """W1 (#1084): on trial, one line for each zone in the helper's words, and *Show* opens the list: when, the tool, whether it would be stopped or asked about, and the session's zone. A
+    trial that found nothing has the sentence and no *Show*; a log that cannot be read is said in place of "nothing"; a helper from before draws neither. Off and On draw nothing of it."""
+    need_screen()
+    rows = {"set-rg-trial-row-0-0": "10 Dec 09:05, Gmail, would be stopped, in a Example session", "set-rg-trial-row-1-0": "10 Dec 09:00, Read, would be stopped, in a Work session",
+            "set-rg-trial-row-1-1": "09 Dec 18:00, Grep, would ask you first, in a Work session"}
+    mine = lambda items: sorted(i for i in items if i.startswith(("set-rg-trial", "set-fold-rg-trial")))
+    try:
+        feed(d, guard_doc(fx, "warn", trial=TRIAL), folds=[])
+
+        def found(items):
+            assert [txt(items["set-rg-trial-%d" % i]) for i in (0, 1)] == TRIAL["lines"]
+            assert items_label(items, "set-fold-rg-trial").startswith("Show") and val(items, "set-fold-rg-trial") == "0" and not [i for i in rows if i in items]
+        each_view(d, "walls", found, shot="Walls, on trial with reads")
+        press(d, "set-fold-rg-trial")
+        ax_wait(d, "set-rg-trial-row-0-0")
+
+        def shown(items):
+            assert {i: txt(items[i]) for i in items if i.startswith("set-rg-trial-row-")} == rows, {i: txt(items[i]) for i in items if i.startswith("set-rg-trial-row-")}
+        each_view(d, "walls", shown, shot="Walls, on trial with the list open")
+        press(d, "set-fold-rg-trial")
+        assert not [i for i in rows if i in ax(d)], "Show does not close its list"
+        for lines, unread, name in ((["In the last 7 days it would have stopped nothing."], False, "that found nothing"), (["Garrick cannot read what the trial found."], True, "that cannot be read")):
+            feed(d, guard_doc(fx, "warn", trial={"lines": lines, "unread": unread, "zones": []}))
+
+            def one(items):
+                assert mine(items) == ["set-rg-trial-0"] and txt(items["set-rg-trial-0"]) == lines[0], (mine(items), lines)
+            each_view(d, "walls", one, shot="Walls, on trial " + name)
+        for mode, st in (("warn", {}), ("off", {"trial": TRIAL}), ("enforce", {"trial": TRIAL})):
+            feed(d, guard_doc(fx, mode, **st))
+            view(d, "walls")
+            assert not mine(ax_wait(d, "set-rg-turn-on" if mode == "warn" else "set-rg-on")), "%s draws a trial" % mode
+    finally:
+        clean(d)
+
+
 def case_settings_walls_keeps_the_faults_in_front(d, fx, base):
     """#1070: what stops the check from working is never in a fold: no hook, another version, a settings file or a Parties table that cannot be read, a laptop copy, Codex."""
     need_screen()
@@ -1965,6 +2007,7 @@ CASES = [
     ("Settings, each row of the sidebar is pressed and opens its section", case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section),
     ("Settings, each section keeps one column of fields and its help at the far right", case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right),
     ("Settings, Older pages' Full list opens the wiki's list through the app's link check", case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check),
+    ("Settings, Walls, on trial shows what the trial found", case_settings_walls_on_trial_shows_what_the_trial_found),      # 0.117.0 (#1084)
 ]
 
 

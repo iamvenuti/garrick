@@ -1311,10 +1311,38 @@ struct WallsSettingsView: View {
 			if m.str(["machine", "role"], "solo") != "roaming" {
 				faults(st, mode, fault)
 				if mode == "enforce" { whenOn(st) }
-				if mode == "warn" { slowLine(st).padding(.top, 4) }
+				if mode == "warn" {
+					trial(st)
+					slowLine(st).padding(.top, 4)
+				}
 			}
 			Note(id: "guard", text: m.said["guard"] ?? "", bad: m.bad.contains("guard"))
 		}
+	}
+
+	// What a trial found (#1084). Every word but the times is the helper's (settings_readguard.trial), so one place writes them; a helper that gives none draws nothing.
+	@ViewBuilder func trial(_ st: SetJSON) -> some View {
+		let t = st["trial"] as? SetJSON ?? [:]
+		let lines = t["lines"] as? [String] ?? [], zones = t["zones"] as? [SetJSON] ?? []
+		VStack(alignment: .leading, spacing: 4) {
+			ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+				Text(verbatim: l).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(t["unread"] as? Bool == true && i == lines.count - 1 ? StInk.critical : PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-trial-\(i)")
+			}
+			if !zones.isEmpty {
+				Fold(m, "rg-trial", "Show", label: "What the trial found") {
+					VStack(alignment: .leading, spacing: 8) {
+						ForEach(Array(zones.enumerated()), id: \.offset) { z, one in
+							VStack(alignment: .leading, spacing: 2) {
+								ForEach(Array((one["rows"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { i, r in
+									Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-trial-row-\(z)-\(i)")
+								}
+							}
+						}
+					}
+				}
+			}
+		}.padding(.vertical, lines.isEmpty ? 0 : 4)
 	}
 
 	@ViewBuilder func faults(_ st: SetJSON, _ mode: String, _ fault: String) -> some View {

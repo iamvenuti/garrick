@@ -179,6 +179,28 @@ def would_lines(sg, would: Dict[str, List[dict]]) -> List[str]:
     return out
 
 
+UNREAD = "Garrick cannot read what the trial found."
+UNREAD_PART = "There may be more: Garrick cannot read all of what the trial found."
+
+
+def trial(sg, would: Dict[str, List[dict]], unread: bool) -> dict:
+    """What the app shows of a trial (#1084), ready to draw: `lines`, the sentences (`would_lines()`, or that the log cannot be read);
+    `unread`, whether some of the log cannot be; and `zones`, a list for each zone's sessions, newest first, at most `LIST_MAX`. A row says
+    when, which tool, and whether the read would be stopped or asked about, in the shape of a row of *What was stopped*. No file, person,
+    project or other zone is named: any session may read this document. A read folded into one line of the sentence is one row."""
+    lines = ([] if unread and not would else would_lines(sg, would)) + ([UNREAD_PART if would else UNREAD] if unread else [])
+    zones = []
+    for zone, items in would.items():
+        rows = []
+        for g in fold(items)[:sg.LIST_MAX]:
+            i = g["item"]
+            tool = (i.get("service") or "a connected service") if g["kind"] == "mail" else i.get("tool") or "a read"
+            rows.append({"when": g["when"].isoformat(), "zone": zone,
+                         "what": "%s, %s" % (tool, "would ask you first" if i.get("decision") == "confirm" else "would be stopped")})
+        zones.append({"zone": zone, "rows": rows})
+    return {"lines": lines, "unread": bool(unread), "zones": zones}
+
+
 def guard_block(sg, state: dict, codex: bool, help_button: Callable, help_text: Callable, role: str = "solo", shown: Optional[dict] = None) -> str:
     """Settings › Walls › Read guard (#674, #682): a part of Walls, after the zones, in the app only. One sub-heading with one "?",
     one sentence on what it protects, the

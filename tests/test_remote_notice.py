@@ -2,7 +2,7 @@
 
     cd tests && python3 -m unittest test_remote_notice
 
-`extras/remote/notice.md` is the text Settings shows, `{zone}` the one placeholder. `docs/extras/remote-access.md` carries the same words
+`extras/remote/notice.md` is the text Settings shows, `{zone}` the one placeholder. `docs/reference/remote-privacy.md` carries the same words
 between `<!-- notice -->` and `<!-- /notice -->`. This test skips only while that docs page is absent; the release gate checks that it ran.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 
 REPO = Path(__file__).resolve().parent.parent
 NOTICE = REPO / "extras" / "remote" / "notice.md"
-DOCS = REPO / "docs" / "extras" / "remote-access.md"
+DOCS = REPO / "docs" / "reference" / "remote-privacy.md"
 
 TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. What it reads leaves this Mac. It goes through your address. "
         "A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public "
@@ -48,7 +48,7 @@ class Notice(unittest.TestCase):
 
     def test_the_docs_carry_the_same_words(self):
         if not DOCS.is_file():
-            self.skipTest("docs/extras/remote-access.md is not in this branch yet")
+            self.skipTest("docs/reference/remote-privacy.md is not in this branch yet")
         page = DOCS.read_text(encoding="utf-8")
         block = re.search(r"<!-- notice -->(.*?)<!-- /notice -->", page, re.S)
         self.assertIsNotNone(block, "the docs page has no notice block")

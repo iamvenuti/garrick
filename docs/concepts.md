@@ -10,7 +10,7 @@ The Garrick repository is what you download or clone: the installer, the templat
 
 ### Your workspace
 
-Your workspace is the folder the installer makes from that template, `~/Garrick` by default, and the one you open your assistant in. It holds your notes, your own rules and your own copy of Garrick's tools and skills. It records which Garrick it was made from in `System/garrick-version.json`, so an [update](#update) can tell what you changed from what Garrick wrote. See [What you get](commands.md#what-you-get).
+Your workspace is the folder the installer makes from that template, `~/Garrick` by default, and the one you open your assistant in. It holds your notes, your own rules and your own copy of Garrick's tools and skills. It records which Garrick it was made from in `System/garrick-version.json`, so an [update](#update) can tell what you changed from what Garrick wrote. See [What you get](reference/install.md#what-do-you-get).
 
 ## Where work lives
 
@@ -20,7 +20,7 @@ A side of your life or work, such as Work or Personal, in `Zones/<Zone>/`. Each 
 
 ### Project
 
-One client, engagement or undertaking inside a zone, in `Zones/<Zone>/<Project>/`. It names its party, keeps material received in `Sources/` and what is made for it in `Deliverables/`, and holds its threads in `Threads/`. A project is one job or separate jobs. In one job, the hub keeps the resume point and every thread uses the project's papers. In separate jobs, the hub has no resume point and no papers of its own: each thread has its own resume point and papers. A project needs no thread to start with. `scaffold.py project` makes either kind, and `scaffold.py layout` switches it later, either way: see [Your first project](commands.md#your-first-project).
+One client, engagement or undertaking inside a zone, in `Zones/<Zone>/<Project>/`. It names its party, keeps material received in `Sources/` and what is made for it in `Deliverables/`, and holds its threads in `Threads/`. A project is one job or separate jobs. In one job, the hub keeps the resume point and every thread uses the project's papers. In separate jobs, the hub has no resume point and no papers of its own: each thread has its own resume point and papers. A project needs no thread to start with. `scaffold.py project` makes either kind, and `scaffold.py layout` switches it later, either way: see [Your first project](reference/projects.md).
 
 ### Thread
 
@@ -36,7 +36,7 @@ The `spoken:` line in a hub or thread note's frontmatter: how a name that does n
 
 ### Hub note
 
-The project's own note, named after it: `<Project>/<Project>.md`. It says what the project is and whose it is, in `party:`, and links every thread, under `## Threads` while it is live and `## Finished` once it is done. A project that is one job also keeps its resume point here, in a `### Resume here` block, for as long as the main line goes on, and its threads sit beside it. *Your work* and the briefings read the hub's block next to each thread's. The owner closes it as an `### Outcome` when the main line ends. Its frontmatter can also change what the check reads in the project: see [Check settings](commands.md#check-settings).
+The project's own note, named after it: `<Project>/<Project>.md`. It says what the project is and whose it is, in `party:`, and links every thread, under `## Threads` while it is live and `## Finished` once it is done. A project that is one job also keeps its resume point here, in a `### Resume here` block, for as long as the main line goes on, and its threads sit beside it. *Your work* and the briefings read the hub's block next to each thread's. The owner closes it as an `### Outcome` when the main line ends. Its frontmatter can also change what the check reads in the project: see [Check settings](reference/check-settings.md).
 
 ## Picking a thread back up
 
@@ -72,11 +72,11 @@ Every hub and thread note carries `status:` in its frontmatter, with one of thre
 
 ### Wrap and Resume
 
-One way to save a thread's place, and one way back. A wrap (also said "I'm being interrupted", "hold this" or "hold Acme pricing") asks nothing. Your assistant writes the words that need judgment, the new Resume here block, the dated entry and the actions, and one command, `System/tools/wrap.py`, rewrites the block, adds the entry, files the actions and commits, then answers with a receipt: saved, refused (with the hook's sentence), conflict or failed. Only *saved* means that the commit was made; a commit is history saved on your Mac, and sending anything needs a yes of its own. Where the assistant can run work in the background it does, so you can leave at once. The note's last write is the only record of where you were, so there is nothing else to keep right. The *back* rule of `next_up.py` rests on the note's modification time: a job or a checkout that touches a note can move it. Whether a wrap has landed is a separate record: a wrap holds a lock file in `System/generated/` while it runs, so it cannot be started twice, and writes the time it finished beside it, which the band and Close read. See [Opening and wrapping](commands.md#opening-and-wrapping).
+One way to save a thread's place, and one way back. A wrap (also said "I'm being interrupted", "hold this" or "hold Acme pricing") asks nothing. Your assistant writes the words that need judgment, the new Resume here block, the dated entry and the actions, and one command, `System/tools/wrap.py`, rewrites the block, adds the entry, files the actions and commits, then answers with a receipt: saved, refused (with the hook's sentence), conflict or failed. Only *saved* means that the commit was made; a commit is history saved on your Mac, and sending anything needs a yes of its own. Where the assistant can run work in the background it does, so you can leave at once. The note's last write is the only record of where you were, so there is nothing else to keep right. The *back* rule of `next_up.py` rests on the note's modification time: a job or a checkout that touches a note can move it. Whether a wrap has landed is a separate record: a wrap holds a lock file in `System/generated/` while it runs, so it cannot be started twice, and writes the time it finished beside it, which the band and Close read. See [Opening and wrapping](reference/wrap.md).
 
 ### History file
 
-`history/<Note> history <YYYY>-Q<n>.md`, beside a hub or thread note. It holds the dated entries the note moved out, whole and unchanged, one file for each calendar quarter, under a heading and its frontmatter (`type: history`, no `status:`). The note keeps its newest five entries and one line that links the files. `history.py` moves them, at the wrap and when a thread is parked. See [Opening and wrapping](commands.md#opening-and-wrapping).
+`history/<Note> history <YYYY>-Q<n>.md`, beside a hub or thread note. It holds the dated entries the note moved out, whole and unchanged, one file for each calendar quarter, under a heading and its frontmatter (`type: history`, no `status:`). The note keeps its newest five entries and one line that links the files. `history.py` moves them, at the wrap and when a thread is parked. See [Opening and wrapping](reference/wrap.md).
 
 ## Zones and walls
 
@@ -88,7 +88,7 @@ A zone's flag, **Walled**, `yes` or `no`, in the Zones table. A file belongs to 
 
 ### Party
 
-An organisation or person whose confidences you hold. Each has a tag, one lowercase word, which a project or thread may carry in `party:` and a meeting page in `parties:`, as an index: "what did Acme say" finds its pages. A party carries no wall; its zone does. See [When you ask for work with somebody new](commands.md#when-you-ask-for-work-with-somebody-new).
+An organisation or person whose confidences you hold. Each has a tag, one lowercase word, which a project or thread may carry in `party:` and a meeting page in `parties:`, as an index: "what did Acme say" finds its pages. A party carries no wall; its zone does. See [When you ask for work with somebody new](reference/projects.md#when-you-ask-for-work-with-somebody-new).
 
 ### The Zones table
 
@@ -120,7 +120,7 @@ Something one session wrote down and later sessions read as fact: a memory entry
 
 ### Correction
 
-What "that's wrong, it's Y" does: `System/tools/correct.py` lists every live copy of the wrong value and on your one yes fixes them all, one commit per repository. A raw record is never edited: the page that rests on it gets `corrected:`, with the date and the right value, when its own text was fixed, and `superseded:` when the correction could not fix it. A corrected page fades and wakes by the ordinary rules, and what pins it still holds. See [Correcting a value](commands.md#correcting-a-value).
+What "that's wrong, it's Y" does: `System/tools/correct.py` lists every live copy of the wrong value and on your one yes fixes them all, one commit per repository. A raw record is never edited: the page that rests on it gets `corrected:`, with the date and the right value, when its own text was fixed, and `superseded:` when the correction could not fix it. A corrected page fades and wakes by the ordinary rules, and what pins it still holds. See [Correcting a value](reference/corrections.md).
 
 ## The two wikis
 
@@ -155,7 +155,7 @@ Each wiki keeps the record as it arrived in `raw/`, such as a transcript, a mail
 
 ### Fading
 
-Old pages leave working memory by age, kind and use, and stay findable: *working* pages are in `wiki/` and its index; *dormant* ones in `dormant/wiki/`, listed in `wiki/index-dormant.md`, read when a search reaches back and says so; *archived* ones in `archive/wiki/`, read only when you ask. A page a live thread, a live project or an open action links, or one carrying `pinned: true`, which "keep X" writes, never fades; one carrying `superseded:` never comes back by use. "Fade the meetings" writes the list and moves nothing, and a yes moves exactly that list, rewriting every link so nothing breaks. Nothing is deleted. See [Fading](commands.md#fading).
+Old pages leave working memory by age, kind and use, and stay findable: *working* pages are in `wiki/` and its index; *dormant* ones in `dormant/wiki/`, listed in `wiki/index-dormant.md`, read when a search reaches back and says so; *archived* ones in `archive/wiki/`, read only when you ask. A page a live thread, a live project or an open action links, or one carrying `pinned: true`, which "keep X" writes, never fades; one carrying `superseded:` never comes back by use. "Fade the meetings" writes the list and moves nothing, and a yes moves exactly that list, rewriting every link so nothing breaks. Nothing is deleted. See [Fading](reference/fading.md).
 
 ### `System/retention.md`
 
@@ -165,19 +165,19 @@ The judgment about what to keep that the months in the settings can't hold, in p
 
 ### Changed fact
 
-A value that was right until a day, and is another since. `correct.py --changed` puts the new value in every live file, and keeps the earlier one with its day in one note only, the fact's home, under `## Changed facts`. Pages and entries from before that day stay as they are, and a line that may tell of an earlier day is listed for you. See [A value that changed](commands.md#a-value-that-changed).
+A value that was right until a day, and is another since. `correct.py --changed` puts the new value in every live file, and keeps the earlier one with its day in one note only, the fact's home, under `## Changed facts`. Pages and entries from before that day stay as they are, and a line that may tell of an earlier day is listed for you. See [A value that changed](reference/corrections.md#it-was-right-and-it-changed-what-do-i-say).
 
 ### Nurture
 
-"Nurture the context", or "nurture Work" for one scope: the `nurture` skill gathers what `check.py`, `wiki_lint.py` and `drift.py` found and sorts it by what a fix needs. Mechanical fixes, such as a link broken by a rename, are applied on one yes, one commit per repository; an attribution is asked one line at a time; a wall finding names the file and the wall, never the material; a judgment is left alone, with the page to open. It adds no checks of its own. See [Nurturing the context](commands.md#nurturing-the-context).
+"Nurture the context", or "nurture Work" for one scope: the `nurture` skill gathers what `check.py`, `wiki_lint.py` and `drift.py` found and sorts it by what a fix needs. Mechanical fixes, such as a link broken by a rename, are applied on one yes, one commit per repository; an attribution is asked one line at a time; a wall finding names the file and the wall, never the material; a judgment is left alone, with the page to open. It adds no checks of its own. See [Nurturing the context](reference/nurture.md).
 
 ### Context debt
 
-What a Nurture run leaves, weighed by kind: a wall finding 10, an attribution question or a correction 5, a judgment finding or a mechanical fix not yet made 1. A run of the whole workspace measures it, and a scoped run updates only its own scope's part. Each day's figure is kept in `System/generated/nurture/`, and the Garrick App's Context card shows the figure of the last run. Before the first run there is no figure at all. See [Context debt](commands.md#context-debt).
+What a Nurture run leaves, weighed by kind: a wall finding 10, an attribution question or a correction 5, a judgment finding or a mechanical fix not yet made 1. A run of the whole workspace measures it, and a scoped run updates only its own scope's part. Each day's figure is kept in `System/generated/nurture/`, and the Garrick App's Context card shows the figure of the last run. Before the first run there is no figure at all. See [Context debt](reference/nurture.md#what-is-context-debt).
 
 ### The template hint
 
-A wall finding that says a note may repeat the text of an old note template, from counts alone ([#662](https://github.com/iamvenuti/garrick/issues/662)). When one note repeats wording from four or more projects of one other walled zone, and every shared run is also held by four or more files of the note's own zone, Nurture shows one finding for the note, not one for each project. It names the other zone and two numbers, never the words or a project. It answers with what to do: put a copy of the template in `System/templates.local/`, or take the template text out of the notes. The wall check does not change: the findings stand until the wording is common or gone. See [A template from before Garrick](enforced.md#a-template-from-before-garrick).
+A wall finding that says a note may repeat the text of an old note template, from counts alone ([#662](https://github.com/iamvenuti/garrick/issues/662)). When one note repeats wording from four or more projects of one other walled zone, and every shared run is also held by four or more files of the note's own zone, Nurture shows one finding for the note, not one for each project. It names the other zone and two numbers, never the words or a project. It answers with what to do: put a copy of the template in `System/templates.local/`, or take the template text out of the notes. The wall check does not change: the findings stand until the wording is common or gone. See [A template from before Garrick](reference/wall-check.md#many-notes-repeat-the-same-words-is-it-a-leak).
 
 ## What comes in
 
@@ -267,21 +267,21 @@ One connected assistant's standing permission to use remote access: its name, wh
 
 ### Handle
 
-A short token that each remote answer carries, so that record ids and retries from one chat stay apart. A handle works only while the grant's reach is the one it was made under. After you change the reach at the Mac, an old handle is refused with "start a new chat". It is an aid, not a wall. Decided in [#698](https://github.com/iamvenuti/garrick/issues/698). See [Reach](extras/remote-access.md#reach).
+A short token that each remote answer carries, so that record ids and retries from one chat stay apart. A handle works only while the grant's reach is the one it was made under. After you change the reach at the Mac, an old handle is refused with "start a new chat". It is an aid, not a wall. Decided in [#698](https://github.com/iamvenuti/garrick/issues/698). See [Reach](reference/remote-reach.md).
 
 ### Relay
 
-The service that gives the Mac one public address, so that an assistant in the cloud can reach it. In this release the relay carries the traffic and does not read it, by design, because the connection ends on the Mac. It controls the name of the address, though, so what protects the traffic is the relay's conduct and the public certificate logs. You may use an address of your own instead, and then the server behind it can read what passes. Decided in [#696](https://github.com/iamvenuti/garrick/issues/696). See [What leaves the Mac](extras/remote-access.md#what-leaves-the-mac).
+The service that gives the Mac one public address, so that an assistant in the cloud can reach it. In this release the relay carries the traffic and does not read it, by design, because the connection ends on the Mac. It controls the name of the address, though, so what protects the traffic is the relay's conduct and the public certificate logs. You may use an address of your own instead, and then the server behind it can read what passes. Decided in [#696](https://github.com/iamvenuti/garrick/issues/696). See [What leaves the Mac](reference/remote-privacy.md).
 
 ### Reach
 
-The zones a grant may read and the zones it may write, set at the Mac. It starts as Knowledge and Garrick's docs, with no zone. A zone joins only when you turn it on by name, open or walled, a walled one after a notice, and no tool an assistant can call changes it. Decided in [#698](https://github.com/iamvenuti/garrick/issues/698). See [Reach](extras/remote-access.md#reach).
+The zones a grant may read and the zones it may write, set at the Mac. It starts as Knowledge and Garrick's docs, with no zone. A zone joins only when you turn it on by name, open or walled, a walled one after a notice, and no tool an assistant can call changes it. Decided in [#698](https://github.com/iamvenuti/garrick/issues/698). See [Reach](reference/remote-reach.md).
 
 ## Checks and guards
 
 ### The check
 
-`python3 System/tools/check.py`, which tests the workspace against every rule a machine can check and lists errors and warnings. Run by hand, it is a report: it changes nothing and stops nothing. See [The check](commands.md#the-check).
+`python3 System/tools/check.py`, which tests the workspace against every rule a machine can check and lists errors and warnings. Run by hand, it is a report: it changes nothing and stops nothing. See [The check](reference/check.md).
 
 ### The wall check
 
@@ -297,7 +297,7 @@ An optional hook for Claude Code and Codex. Before the assistant edits a file ou
 
 ### The guard hooks check
 
-The check that warns when a guard hook your assistant runs is not this release's ([#685](https://github.com/iamvenuti/garrick/issues/685)). It reads the assistants' settings for the zone guard and the read guard, and says when one runs another version's file, runs from inside the workspace, or names a path that does not exist, each with one step to fix it. It is quiet when no guard is registered, and the nightly run shows it like any other check. See [the guard hooks check](enforced.md#the-guard-hooks-check).
+The check that warns when a guard hook your assistant runs is not this release's ([#685](https://github.com/iamvenuti/garrick/issues/685)). It reads the assistants' settings for the zone guard and the read guard, and says when one runs another version's file, runs from inside the workspace, or names a path that does not exist, each with one step to fix it. It is quiet when no guard is registered, and the nightly run shows it like any other check. See [the guard hooks check](reference/read-guard-rules.md#is-the-guard-i-run-this-releases).
 
 ### The parked-thread hint
 
@@ -327,11 +327,11 @@ The Mac app's count of which cards you open: a card's name, a day and a number, 
 
 ### The Mac app
 
-*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](app/overview.md#a-mac-app).
+*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](reference/app-window.md).
 
 ### Your work
 
-The list the Garrick App's Overview opens on: every live piece of work, most recent first, each with its next action, who it waits on, its open actions, and the way to open it that you chose in Settings. See [Your work](app/overview.md#what-it-shows).
+The list the Garrick App's Overview opens on: every live piece of work, most recent first, each with its next action, who it waits on, its open actions, and the way to open it that you chose in Settings. See [Your work](app/overview.md).
 
 ### Continue
 
@@ -339,7 +339,7 @@ The request that asks Claude where a piece of work stands and opens Claude's des
 
 ### The Guide
 
-The Garrick App's fourth tab: these pages, as the release your workspace runs shipped them, in `System/garrick-docs/`, which each update replaces. A link between two pages stays in the tab, and a link into Garrick's own files opens on GitHub at that release. Your assistant answers "what is a wall" from the same copy. See [the Garrick App](app/overview.md#the-guide).
+The Garrick App's fourth tab: these pages, as the release your workspace runs shipped them, in `System/garrick-docs/`, which each update replaces. A link between two pages stays in the tab, and a link into Garrick's own files opens on GitHub at that release. Your assistant answers "what is a wall" from the same copy. See [the Garrick App](reference/app-window.md#the-guide).
 
 ### The worked example
 

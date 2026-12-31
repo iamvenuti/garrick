@@ -8,7 +8,7 @@ Tell your assistant, in your own words:
 
 > Help me prepare my next supplier call with Northwind Paper, for Acme.
 
-For a new supplier it asks [one question](commands.md#when-you-ask-for-work-with-somebody-new), then makes a place for the work.
+For a new supplier it asks [one question](reference/projects.md#when-you-ask-for-work-with-somebody-new), then makes a place for the work.
 
 ## 2. Give it one conversation
 

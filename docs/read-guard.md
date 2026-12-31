@@ -77,7 +77,7 @@ The read guard narrows a gap. It does not close it, so do not rely on it for mor
 - **Scheduled jobs.** They are logged and never refused, since nobody is there to ask.
 - **A slow guard.** Under **On**, a read the guard has not decided within four seconds goes through, and the log says it timed out. [When the guard is slow](#when-the-guard-is-slow) says more.
 
-[What is enforced](enforced.md#the-read-guard) has the technical detail.
+[What is enforced](reference/read-guard-rules.md) has the technical detail.
 
 ## When the guard is slow
 

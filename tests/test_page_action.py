@@ -2764,9 +2764,10 @@ class VerbsTest(unittest.TestCase):
                           "copy-look", "copy-replace", "copy-discard", "copy-undo"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
         # The two of a remote connection (#994) are in the remote access page: no other caller has them.
         self.assertEqual(("note-copy", "note-edit"), pa.REMOTE_ONLY)
+        now = [ln for ln in (REPO / "docs" / "reference" / "remote-actions.md").read_text(encoding="utf-8").splitlines() if ln.startswith("| Works now")]
         for verb in pa.REMOTE_ONLY:
-            self.assertIn("| `%s` | verb | Served | now |" % verb, (REPO / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8"))
-        # The wrap (#645) is a session's verb, documented in commands.md under Opening and wrapping, with its receipt.
-        self.assertIn("System/tools/wrap.py", (REPO / "docs" / "commands.md").read_text(encoding="utf-8"))
+            self.assertIn("`%s`" % verb, now[0])
+        # The wrap (#645) is a session's verb, documented in reference/wrap.md, with its receipt.
+        self.assertIn("System/tools/wrap.py", (REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8"))
         self.assertEqual(sorted(v for v in accepted if v not in pa.PAGE_ONLY + pa.REMOTE_ONLY and v != "wrap"), sorted(documented))
         self.assertIn("page's own wall buttons", section)

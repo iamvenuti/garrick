@@ -371,7 +371,7 @@ class ZoneMadeAgain(Case):
     def test_settings_says_an_old_or_remade_zone_stays_off_until_turned_on_again(self):
         text = (EXTRA.parent / "status" / "settings_remote.py").read_text()
         self.assertIn("stays off until you turn it on here again", text)
-        self.assertIn("Garrick 0.82.0 or earlier has no marker", (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text())
+        self.assertIn("Garrick 0.82.0 or earlier has no marker", (EXTRA.parent.parent / "docs" / "reference" / "remote-reach.md").read_text())
 
     def test_the_docs_list_no_done_check_as_open_and_say_what_nobody_has_tried(self):
         """#968: the relay on a real Mac, voice from a phone and the sign-in with the real ChatGPT are done, and so is what 0.106.0 added; correcting a note (0.109.0) is not."""
@@ -389,7 +389,7 @@ class ZoneMadeAgain(Case):
             self.assertNotIn(limit, still)
 
     def test_the_docs_say_what_the_sign_in_number_proves_and_what_it_does_not(self):
-        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
+        text = (EXTRA.parent.parent / "docs" / "reference" / "remote-setup.md").read_text()
         self.assertIn("shows which row in Settings belongs to which sign-in page", text)
         self.assertIn("does not show who opened that page", text)
         self.assertNotIn("keeps a stranger's link", text)                      # the number never kept a stranger's link from your code
@@ -397,7 +397,7 @@ class ZoneMadeAgain(Case):
 
 
     def test_the_docs_give_each_sign_in_its_own_tries_and_the_ceiling_the_limits_file_holds(self):
-        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
+        text = (EXTRA.parent.parent / "docs" / "reference" / "remote-setup.md").read_text()
         limits = mod("limits")
         self.assertEqual((5, 30, 900, 900), (limits.CONSENT_TRIES_PER_REQUEST, limits.CONSENT_FLOOD_CEILING,
                                              limits.CONSENT_FLOOD_WINDOW, limits.CONSENT_FLOOD_LOCK))
@@ -409,7 +409,7 @@ class ZoneMadeAgain(Case):
         self.assertNotIn("its lock is for everyone", text)
 
     def test_the_docs_say_how_a_stopped_write_is_settled_from_the_zones_own_record(self):
-        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
+        text = (EXTRA.parent.parent / "docs" / "reference" / "remote-actions.md").read_text()
         self.assertIn("next status call reads the zone's history and says once whether the change was saved, was not saved, or cannot be told", text)
         self.assertIn("It never commits a second time", text)
         self.assertIn("The five Todo line changes (tick, untick, new date, reword, retire) leave the same record", text)

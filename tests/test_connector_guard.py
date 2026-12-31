@@ -493,7 +493,7 @@ class Containers(FilterCase):
 
 class Docs(unittest.TestCase):
     def test_the_docs_say_which_harness_gets_no_connector_hook(self):
-        text = (REPO / "docs" / "enforced.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "reference" / "read-guard-rules.md").read_text(encoding="utf-8")
         self.assertIn("Codex cannot replace a tool's output", text)
         self.assertIn("kept apart by the instructions only", text)
 

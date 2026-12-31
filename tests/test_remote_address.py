@@ -121,7 +121,7 @@ class Relay(RemoteCase):
         self.assertNotIn("operator", self.act.run(self.ws, {"action": "off"})["say"])
 
     def test_the_docs_give_the_operator_command_for_the_person_to_run(self):                     # #839
-        text = (Path(__file__).resolve().parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parent.parent / "docs" / "reference" / "remote-setup.md").read_text(encoding="utf-8")
         self.assertIn("sudo tailscale set --operator=$USER", text)
         self.assertIn("/usr/local/bin/tailscale", text)
 
@@ -259,7 +259,7 @@ class ConnectorAddress(RemoteCase):
         self.assertIn('copyAddress(whole)', src)
 
     def test_the_docs_name_copy_and_the_path(self):
-        text = (REPO / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "reference" / "remote-setup.md").read_text(encoding="utf-8")
         self.assertIn("ends in `%s`" % mod("address").MCP_PATH, text)
         self.assertIn("*Copy*", text)
 

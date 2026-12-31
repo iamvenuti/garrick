@@ -141,7 +141,7 @@ class TestDispatch(RemoteVerbCase):
         repo = Path(__file__).resolve().parent.parent
         app = (repo / "extras" / "status" / "app" / "AppLive.swift").read_text(encoding="utf-8")
         self.assertIn('"settings"', app.split("let liveKept = ", 1)[1].split("\n", 1)[0], "the app no longer keeps Settings' document: the docs' sentence is old")
-        line = next(x for x in (repo / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8").splitlines() if x.startswith("Your name for a connection is shown"))
+        line = next(x for x in (repo / "docs" / "reference" / "remote-reach.md").read_text(encoding="utf-8").splitlines() if x.startswith("Your name for a connection is shown"))
         self.assertIn("kept in two files on this Mac", line)
         self.assertIn("the Mac app's copy of what Settings last showed", line)
 

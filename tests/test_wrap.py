@@ -316,7 +316,8 @@ class FailedWrapTest(unittest.TestCase):
 class WordsTest(unittest.TestCase):
     """One vocabulary (#367): Wrap and Resume, and no stack, in the pages and the band's README."""
 
-    PAGES = ("README.md", "docs/commands.md", "docs/concepts.md", "docs/principles.md", "docs/architecture.md",
+    PAGES = tuple("docs/reference/" + f.name for f in sorted((REPO / "docs" / "reference").glob("*.md"))) + (
+             "README.md", "docs/commands.md", "docs/use/say.md", "docs/concepts.md", "docs/principles.md", "docs/architecture.md",
              "docs/decisions/internals/architecture.md",
              "docs/app/overview.md", "docs/app/todo.md", "docs/app/context.md", "docs/app/status.md", "docs/app/ask.md", "docs/app/explore.md", "docs/app/settings.md", "docs/app/menu-bar.md", "docs/app/setup.md", "docs/app/actions.md", "docs/extras/status-page.md", "docs/extras/cmux.md", "extras/mods/README.md", "extras/cmux/desk/SKILL.md",
              "presentation/index.html", "docs/architecture/overview.html", "docs/architecture/solution.html")
@@ -347,7 +348,7 @@ class WordsTest(unittest.TestCase):
         self.assertIn("older than ten minutes counts as gone", text)
 
     def test_the_commands_page_says_no_question_and_the_record(self):
-        text = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8")
         self.assertIn("A wrap asks nothing", text)
         self.assertIn("the thread whose note was written most recently and is not finished or parked", text)
 

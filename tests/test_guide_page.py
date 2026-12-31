@@ -36,7 +36,7 @@ def load():
     return mod
 
 
-# A window of two parts, one page each: `use` says apple, `adv` says pear. Each step gives [Advanced is open, Use Garrick is hidden, Advanced is hidden].
+# A window of two parts, one page each: `use` says apple, `adv` says pear. Each step gives [Reference is open, Use Garrick is hidden, Reference is hidden].
 FOLD_HARNESS = r"""
 var src=JSON.parse(process.argv[1]),typed,location={hash:''},window={scrollY:0,scrollTo:function(){}},localStorage={getItem:function(){return null},setItem:function(){}};
 function cls(){var has={};return{toggle:function(n,on){has[n]=!!on},contains:function(n){return !!has[n]},add:function(n){has[n]=true}}}
@@ -124,11 +124,11 @@ class TheGuidesOwnPage(unittest.TestCase):
     def listed_in(self, chunk):
         return [p[len(self.gd.PREFIX):] for p in re.findall(r'<li class="gd-it" data-p="([^"]+)"', chunk)]
 
-    def test_the_guide_is_two_parts_use_garrick_open_and_advanced_folded(self):
-        """#957: *Use Garrick* comes first, open; *Advanced* is folded, a details with no `open`."""
+    def test_the_guide_is_two_parts_use_garrick_open_and_reference_folded(self):
+        """#957: *Use Garrick* comes first, open; *Reference* is folded, a details with no `open`."""
         toc = self.toc()
-        self.assertLess(toc.index(">Use Garrick<"), toc.index(">Advanced<"))
-        self.assertIn('<details class="gd-part gd-adv"><summary>Advanced</summary>', toc)
+        self.assertLess(toc.index(">Use Garrick<"), toc.index(">Reference<"))
+        self.assertIn('<details class="gd-part gd-adv"><summary>Reference</summary>', toc)
         use, advanced = toc.split('<details class="gd-part gd-adv">', 1)
         self.assertIn('<div class="gd-part"><h2>Use Garrick</h2>', use)
         self.assertNotIn("<details", use)
@@ -138,16 +138,16 @@ class TheGuidesOwnPage(unittest.TestCase):
             self.assertIn(page, use_pages)
         for page in ["app-%s" % n for n in SCREENS]:
             self.assertIn(page, adv_pages)
-        self.assertEqual("map", adv_pages[0])
+        self.assertEqual(["reference", "map"], adv_pages[:2])       # the index first (#1067)
         for page in ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely", "other-ways", "approvals", "first-steps", "terminal-setup", "commands", "machines", "harnesses",
                      "app-setup", "architecture", "enforced", "read-guard", "app-actions", "extras-index", "extras-cmux"):
             self.assertIn(page, adv_pages)
 
     def test_the_map_leads_to_every_part_and_every_page_of_advanced(self):
-        """The picture's parts, the groups of *Advanced* and the headings of the map page are the same, and the map links every page of them."""
+        """The picture's parts, the groups of *Reference* and the headings of the map page are the same, and the map links every page of them."""
         docs = self.ws.joinpath(*self.gd.DOCS)
         text = (docs / self.gd.MAP).read_text(encoding="utf-8")
-        groups = [title for part, gs in self.gd.PARTS if part == self.gd.ADVANCED for title, _ in gs if title != self.gd.HOW]
+        groups = [title for part, gs in self.gd.PARTS if part == self.gd.REFERENCE for title, _ in gs if title != self.gd.HOW]
         self.assertEqual(groups, re.findall(r"(?m)^## (.+)$", text))
         self.assertEqual(set(groups) - {self.gd.ADDONS}, set(self.gd.MAP_BOXES))
         order = dict(self.gd.contents(docs, self.gd.doc_pages(docs)))
@@ -179,7 +179,7 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertAlmostEqual(self.gd.MAP_SIZE[0] / self.gd.MAP_SIZE[1], w / h, places=2)
 
     def test_a_search_opens_the_folded_part(self):
-        """The search reads both parts and, while it has words, opens *Advanced*; Use Garrick stays first in the page's order."""
+        """The search reads both parts and, while it has words, opens *Reference*; Use Garrick stays first in the page's order."""
         self.assertIn("fold(w.length>0)", self.gd.GUIDE_JS)
         self.assertIn(".gd-adv", self.gd.GUIDE_JS)
 

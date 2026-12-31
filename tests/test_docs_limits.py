@@ -45,7 +45,7 @@ class WallDocLimits(unittest.TestCase):
         self.check_limit("docs/concepts.md", "Zones and walls", 600)
 
     def test_enforced_known_gaps(self):
-        self.check_limit("docs/enforced.md", "The wall check's known gaps", 600)
+        self.check_limit("docs/reference/wall-check.md", "The wall check's known gaps", 600)
 
     def test_three_sentences_identical(self):
         found = {}

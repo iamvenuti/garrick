@@ -46,6 +46,48 @@ KEPT = {
     "docs/extras/every-extra.md": ("every-extra", "the-garrick-app", "scheduled-jobs", "desk-for-cmux", "the-zone-guard-and-the-other-hooks",
                                    "the-garrick-band", "mail-and-telegram", "remote-access-preview", "remote-access"),
     "docs/extras/index.md": ("extras",),
+    # The five long pages of 0.115.0, cut in 0.116.0 (#1067): each old heading leads to its new page.
+    "docs/commands.md": ("command-reference", "install", "what-you-get", "your-first-project",
+                         "when-you-ask-for-work-with-somebody-new", "changing-one-job-or-separate-jobs-later",
+                         "another-zone", "opening-and-wrapping", "also-understood", "what-a-project-published", "the-check",
+                         "check-settings", "nurturing-the-context", "context-debt", "reviewing-the-context", "fading",
+                         "correcting-a-value", "a-value-that-changed", "recall",
+                         "recover-work-from-a-session-nobody-wrapped", "put-back-a-file-that-a-session-changed",
+                         "the-two-memories"),
+    "docs/enforced.md": ("what-is-enforced-and-what-is-asked", "the-table", "the-memory-index-budget", "the-read-guard",
+                         "the-guard-hooks-check", "the-pages-own-route", "allow-once", "the-context-queues-button",
+                         "a-template-from-before-garrick", "the-wall-checks-known-gaps"),
+    "docs/app/overview.md": ("overview-in-detail", "what-it-shows", "the-overview", "the-five-first-steps",
+                             "the-todo-tab", "the-guide", "thread-cards",
+                             "what-each-launcher-does-and-what-it-tells-you", "a-new-session-in-claude-or-codex",
+                             "what-it-shows-and-what-it-leaves-out", "a-mac-app", "process-the-inbox-in-the-background",
+                             "waiting-on-you-now", "one-owner-for-what-the-surfaces-share",
+                             "dialogs-that-change-a-project-or-a-thread", "when-something-fails",
+                             "what-the-actions-keep", "what-the-buttons-do", "what-it-needs-costs-and-sends",
+                             "what-you-lose-without-it"),
+    "docs/extras/scheduled-jobs.md": ("extra-scheduled-jobs", "a-script-on-a-schedule",
+                                      "backing-up-every-repository", "the-nightly-job", "what-the-night-tidies",
+                                      "nurturing-the-context-each-night", "an-assistant-on-a-schedule",
+                                      "set-it-up", "what-an-unattended-assistant-may-do", "what-it-spends",
+                                      "write-your-own-job", "garricks-jobs-and-yours",
+                                      "the-names-in-login-items", "notes-processed-hourly", "exit-codes",
+                                      "being-told", "other-settings", "what-the-garrick-app-reads", "limits",
+                                      "on-more-than-one-machine", "see-them-on-one-page",
+                                      "what-it-needs-costs-and-sends", "what-you-lose-without-it"),
+    "docs/extras/remote-access.md": ("extra-remote-access", "extra-remote-access-preview", "what-it-does-now",
+                                     "a-to-do-or-a-note", "what-did-you-really-change", "correcting-a-note",
+                                     "when-the-assistant-asks-you-first", "browsing-by-name",
+                                     "the-two-wikis-in-remote-access", "the-files-of-a-thread-or-a-project",
+                                     "whole-files", "making-renaming-moving-and-undoing", "wrapping-a-thread",
+                                     "what-a-remote-write-carries", "reach", "what-leaves-the-mac",
+                                     "what-garrick-cannot-enforce", "the-notice-before-a-walled-zone",
+                                     "set-it-up", "names-of-connections", "start-a-claude-code-session",
+                                     "what-a-session-is-doing", "give-a-session-work-from-the-chat",
+                                     "what-waits-for-your-yes", "a-codex-session", "putting-a-file-back",
+                                     "what-this-does-not-hold", "pause-revoke-and-turn-off",
+                                     "when-the-mac-cannot-answer", "what-is-not-verified-yet", "known-limits",
+                                     "what-is-not-in-this-release", "what-it-needs-costs-and-sends",
+                                     "what-you-lose-without-it"),
 }
 
 
@@ -85,7 +127,7 @@ def opened():
     listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_output=True, text=True)
     names = [n for n in listed.stdout.split("\0") if n] if listed.returncode == 0 else [p.relative_to(REPO).as_posix() for p in REPO.rglob("*") if p.is_file()]
     for name in names:
-        if name.startswith(("tests/", "docs/decisions/")) or name == "CHANGELOG.md" or not name.endswith((".md", ".py", ".swift", ".js", ".html", ".json", ".sh")):
+        if name.startswith(("tests/", "docs/decisions/")) or name in ("CHANGELOG.md", "CHANGELOG-older.md") or not name.endswith((".md", ".py", ".swift", ".js", ".html", ".json", ".sh")):
             continue
         path = REPO / name
         if not path.is_file():

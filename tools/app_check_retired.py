@@ -179,7 +179,7 @@ ADDED = ["Finder, a link with files is read and one bad file refuses it",      #
          "P7b: the lists open work as Settings says, and Find has its names",
          "M1: with no Todo list the other tabs are drawn",          # the 0.97.0 review
          "P7c: Tidied for you is drawn and its Undo is answered",   # the 0.97.0 design gate
-         "the Guide opens in two parts, with Advanced folded",      # docs-01050 (D2, #957)
+         "the Guide opens in two parts, with Reference folded",      # docs-01050 (D2, #957); the part was called Advanced before 0.116.0 (#1067)
          "a search of the Guide covers both parts and lists Use Garrick first",
          "a link to a pointer page opens it in the Guide's window",
          "Start here ticks each step and goes when all four are done",     # docs-01050 (D5, #959)

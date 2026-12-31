@@ -126,7 +126,7 @@ A laptop that never received a sign warns about nothing. That is also the case w
 
 The setup above is for a laptop that only reads. If you work and commit on two computers, such as a desktop and a laptop that both hold their own clone, each one keeps its own record of your sessions: the assistant deletes its transcripts after 30 days by default, and only the computer where a session ran can read them.
 
-- On one computer, load `gr-nightly` ([the nightly job](extras/scheduled-jobs.md#the-nightly-job)). It does the whole night's work, commits included.
+- On one computer, load `gr-nightly` ([the nightly job](reference/jobs-nightly.md)). It does the whole night's work, commits included.
 - On the other, load `gr-sessions` instead. It records effort and saves your sessions, and does nothing else: no commit, no assistant, no release check.
 - Never load both on one computer: `gr-nightly` already does this work, and `check.py` warns.
 

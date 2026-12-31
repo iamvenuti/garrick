@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 REPO = Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs"
-PAGE_LIMIT, PART_LIMIT, SENTENCE_LIMIT = 300, 4000, 30         # words. A page that needs more belongs in *Advanced*
+PAGE_LIMIT, PART_LIMIT, SENTENCE_LIMIT = 300, 4000, 30         # words. A page that needs more belongs in *Reference*
 
 
 def load_guide():
@@ -90,7 +90,7 @@ class ThePagesForAPerson(unittest.TestCase):
 
     def test_each_word_in_italics_is_the_apps_own(self):
         source = "".join(p.read_text(encoding="utf-8") for p in sorted((REPO / "extras" / "status").rglob("*")) if p.suffix in (".py", ".swift"))
-        docs = "".join(p.read_text(encoding="utf-8") for p in sorted((DOCS / "app").glob("*.md")))
+        docs = "".join(p.read_text(encoding="utf-8") for p in sorted((DOCS / "app").glob("*.md")) + sorted((DOCS / "reference").glob("app-*.md")))
         for page in USE:
             for word in re.findall(r"(?<!\*)\*([^*\n]+)\*(?!\*)", seen(page).replace("***", "*")):
                 with self.subTest(page=page, word=word):

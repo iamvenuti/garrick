@@ -10,6 +10,7 @@ To install Garrick, open [Desktop first steps](first-steps.md). To begin once it
 - [What Garrick does for you](using-the-app.md): a day with it, in four steps.
 - [How your work is arranged](use/arranged.md): zones, projects and threads.
 - [Your first day](first-session.md): five steps, from one request to work you find again tomorrow.
+- [What you can say](use/say.md): the phrases people use most.
 
 ## Everyday work
 
@@ -34,41 +35,58 @@ To install Garrick, open [Desktop first steps](first-steps.md). To begin once it
 
 - [The words Garrick uses](use/words.md): the few you need.
 - [Keep things apart](use/walls.md): what a wall does, and what it can't do.
+- [What runs by itself](use/jobs.md): the work Garrick does while you are away.
+- [Use it from your phone](use/phone.md): ask, read and save from anywhere.
 - [Update Garrick](use/update.md): bring in a newer one.
 - [When something goes wrong](use/when-wrong.md): what to press first.
 
-# Advanced
+# Reference
+
+Your assistant answers from these pages. Ask it, or look it up yourself. [One line for each](reference.md) says what it answers.
 
 ## The map
 
-- [The map](map.md): one picture of every part, each with a link to its pages.
-- [Architecture](architecture.md): how the folders, the rules, the tools and your assistant fit together.
+- [Which page answers what](reference.md)
+- [The map](map.md)
+- [Architecture](architecture.md)
 
 ## The Garrick app
 
-- [Overview, in detail](app/overview.md)
-- [Todo, in detail](app/todo.md)
-- [Context, in detail](app/context.md)
-- [Status, in detail](app/status.md)
-- [Ask, in detail](app/ask.md)
-- [Explore, in detail](app/explore.md)
-- [Settings and notifications, in detail](app/settings.md)
-- [Menu bar, panel and Finder, in detail](app/menu-bar.md)
-- [When something fails, in detail](when-something-fails.md): every failure the app can show, and the next step.
-- [Set up the App by hand](app/setup.md)
+- [Overview](app/overview.md)
+- [Todo](app/todo.md)
+- [Context](app/context.md)
+- [Status](app/status.md)
+- [Ask](app/ask.md)
+- [Explore](app/explore.md)
+- [Settings and notifications](app/settings.md)
+- [Menu bar, panel and Finder](app/menu-bar.md)
+- [Cards](reference/app-cards.md)
+- [Buttons, receipts and Undo](reference/app-buttons.md)
+- [Opening work](reference/app-launchers.md)
+- [The app and its window](reference/app-window.md)
+- [When something fails](when-something-fails.md)
+- [Set up the app by hand](app/setup.md)
 
 ## Where you work
 
-- [Claude Code and Codex](harnesses.md): what works in each, in an app or in a terminal.
-- [cmux](extras/cmux.md): one terminal tab for each thread.
-- [A desktop toolkit](extras/toolkit.md): dictation, opening notes and watching your usage.
+- [Claude Code and Codex](harnesses.md)
+- [cmux](extras/cmux.md)
+- [A desktop toolkit](extras/toolkit.md)
 
 ## Agent framework
 
-- [Command reference](commands.md): the installer, every tool and what you can say.
-- [The commands it asks to approve](approvals.md): what each one does, before you say yes.
-- [What is enforced, and what is asked](enforced.md): which protections are code, and which are rules.
-- [The read guard](read-guard.md): stop your assistant from reading behind a wall.
+- [Commands](commands.md)
+- [Zones, projects and threads](reference/projects.md)
+- [Opening and wrapping](reference/wrap.md)
+- [Published files](reference/published.md)
+- [The check](reference/check.md)
+- [Check settings](reference/check-settings.md)
+- [Commands it asks to approve](approvals.md)
+- [What is enforced, and what is asked](enforced.md)
+- [The wall check](reference/wall-check.md)
+- [Allow once](reference/allow-once.md)
+- [The read guard](read-guard.md)
+- [The read guard's rules](reference/read-guard-rules.md)
 
 ## Garrick runtime
 
@@ -76,38 +94,55 @@ To install Garrick, open [Desktop first steps](first-steps.md). To begin once it
 
 ## The record
 
-- [Concepts](concepts.md): the words Garrick uses, and what each one means.
-- [Principles](principles.md): why it is built this way, what the walls cover, and their limits.
-- [How Garrick keeps context](context.md): its five stages: start small, take in, keep true, use within walls and let fade.
+- [Concepts](concepts.md)
+- [Principles](principles.md)
+- [How Garrick keeps context](context.md)
+- [Recall](reference/recall.md)
+- [Nurture](reference/nurture.md)
+- [Corrections](reference/corrections.md)
+- [Fading](reference/fading.md)
 
 ## Inbox
 
-- [Ways in](extras/ways-in.md): get recordings, mail and files into the workspace.
-- [A meeting recorder](extras/meeting-recorder.md): feed the Meetings wiki from your calls.
+- [Ways in](extras/ways-in.md)
+- [A meeting recorder](extras/meeting-recorder.md)
 
 ## Scheduled jobs
 
-- [Scheduled jobs](extras/scheduled-jobs.md): run the check, the backup or an assistant on a schedule.
+- [Scheduled jobs](extras/scheduled-jobs.md)
+- [The nightly job](reference/jobs-nightly.md)
+- [A job with an assistant](reference/jobs-assistant.md)
+- [Your own jobs](reference/jobs-own.md)
 
 ## Remote access
 
-- [Remote access](extras/remote-access.md): Garrick's own service for your phone or another computer.
-- [Telegram](extras/telegram.md): one private chat for your work threads.
-- [Channels](extras/channels.md): how far a request from the Ask box or Telegram may go.
-- [Phone access](extras/phone-access.md): your assistant's own remote features.
-- [One workspace on more than one machine](machines.md)
+- [Remote access](extras/remote-access.md)
+- [Set it up and sign in](reference/remote-setup.md)
+- [What a connection may reach](reference/remote-reach.md)
+- [What leaves the Mac](reference/remote-privacy.md)
+- [Reading and changing](reference/remote-actions.md)
+- [Notes, drafts and marks](reference/remote-notes.md)
+- [Files](reference/remote-files.md)
+- [A session in the Claude app](reference/remote-sessions.md)
+- [Work given from the chat](reference/remote-work.md)
+- [Codex from the chat](reference/remote-codex.md)
+- [Telegram](extras/telegram.md)
+- [Channels](extras/channels.md)
+- [Phone access](extras/phone-access.md)
+- [More than one machine](machines.md)
 
 ## Set up and add-ons
 
-- [Other ways in](other-ways.md): a demo, an example, a wall to try, and a guided session.
-- [Desktop first steps](first-steps.md): install Garrick, in four steps.
-- [Terminal setup](terminal-setup.md): install it in a terminal, or read its files first.
-- [Try it safely](try-it-safely.md): what is written on your Mac, and how to remove it.
-- [Updating Garrick](updating.md): what an update changes, and what stays yours.
-- [Extras](extras/index.md): each one, with what it needs, costs and sends.
+- [Other ways in](other-ways.md)
+- [Desktop first steps](first-steps.md)
+- [Terminal setup](terminal-setup.md)
+- [Install options, and what you get](reference/install.md)
+- [Try it safely](try-it-safely.md)
+- [Updating](updating.md)
+- [Extras](extras/index.md)
 
 # About Garrick
 
 Garrick is the installer, the workspace template, the rules, the skills and the Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The installer also makes the Garrick app; the extras are optional.
 
-The [changelog](../CHANGELOG.md) says what each release changed. The [introduction](../presentation/index.html) is a slide deck you open in a browser from a downloaded copy. [CONTRIBUTING](../CONTRIBUTING.md) is for people who change Garrick.
+The [changelog](../CHANGELOG.md) says what each release changed; [older releases](../CHANGELOG-older.md) have a file of their own. The [introduction](../presentation/index.html) is a slide deck you open in a browser from a downloaded copy. [CONTRIBUTING](../CONTRIBUTING.md) is for people who change Garrick.

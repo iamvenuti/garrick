@@ -299,7 +299,7 @@ class CommandsTest(unittest.TestCase):
 
 
 class FirstSessionTest(unittest.TestCase):
-    """The first session does not teach Garrick's vocabulary first: the short page a beginner reads, and what docs/commands.md
+    """The first session does not teach Garrick's vocabulary first: the short page a beginner reads, and what docs/reference/projects.md
     and docs/concepts.md say of each step in detail, where that text went from *Your first session, in detail* (#1066)."""
 
     def setUp(self):
@@ -319,9 +319,9 @@ class FirstSessionTest(unittest.TestCase):
     def test_the_first_request_is_an_ordinary_one(self):
         first = self.page.split("## 1. ", 1)[1].split("\n## ", 1)[0]
         self.assertIn("> Help me prepare my next supplier call", first)
-        self.assertIn("[one question](commands.md#when-you-ask-for-work-with-somebody-new)", first)
-        commands = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
-        party = commands.split("\n### When you ask for work with somebody new\n", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("[one question](reference/projects.md#when-you-ask-for-work-with-somebody-new)", first)
+        projects = (REPO / "docs" / "reference" / "projects.md").read_text(encoding="utf-8")
+        party = projects.split("\n## When you ask for work with somebody new\n", 1)[1].split("\n## ", 1)[0]
         self.assertIn("Help me prepare my next supplier call", party)
         self.assertIn("Acme Corp isn't in your workspace yet.", party)
         self.assertIn("You are never asked to invent a tag or a thread name", party)

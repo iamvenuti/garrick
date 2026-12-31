@@ -8,14 +8,22 @@ What is in a walled zone stays in that zone. If you prepare something for one cl
 
 A new zone starts with its wall on. An **open** zone's material can be used anywhere.
 
-## What a wall can't do
+## What is a lock, and what is a habit
 
-A wall is a strong habit, not a lock. Your assistant is told to respect it. Garrick also checks each time notes are saved, and stops links and copied files that cross. It can't catch everything: it does not see a sentence that somebody wrote again in other words.
+| A program stops it | Your assistant is only told |
+|---|---|
+| Saving a link, a path or copied words from a walled zone | Leaving it out of a chat reply |
+| Searching a walled zone from another | Retelling it in other words |
+| A job at night that sends or deletes | Asking you before it sends |
 
 So **read what you are about to send**, above all when two clients compete.
 
+## If a save is stopped
+
+Take the private text or the link out, and save again. If it is a false alarm, open the question on the *Context* tab and look at both texts. Only you can let it pass.
+
 ## Change a wall
 
-Open Settings, then *Walls*, and press *Change…* beside the zone. Be careful when you open a walled zone: everything in it can then be used elsewhere.
+Open Settings, then *Walls*, and press *Change…* beside the zone. Be careful when you open a walled zone: everything in it can then be used elsewhere. The same page can also stop your assistant from opening notes behind a wall.
 
-More: [how the walls work](../principles.md#one-memory-walled-use).
+More: [what is enforced, and what is asked](../enforced.md), and [how the walls work](../principles.md#one-memory-walled-use).

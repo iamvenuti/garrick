@@ -8,7 +8,7 @@ You don't have to commit to anything to see how this works.
 
 Build [the demo](other-ways.md#the-demo), an advisor with two clients who compete, or [the example](other-ways.md#the-example), one person's ordinary work. Each is a real workspace with invented people, in a new folder of its own, and it writes nowhere else.
 
-To start from an empty workspace with only the demo's parties and walls filled in, run `python3 install.py --config examples/acme.json --target ~/Garrick-empty` in the folder that holds [Garrick's files](other-ways.md#the-demo), and follow [Your first project](commands.md#your-first-project). This one is a real install, so read the next section first.
+To start from an empty workspace with only the demo's parties and walls filled in, run `python3 install.py --config examples/acme.json --target ~/Garrick-empty` in the folder that holds [Garrick's files](other-ways.md#the-demo), and follow [Your first project](reference/projects.md). This one is a real install, so read the next section first.
 
 <a id="nothing-in-your-home-config-is-written"></a>
 

@@ -10,7 +10,7 @@ See [the five first steps](app/overview.md#the-five-first-steps), and when each 
 
 ## 1. Say what you need to prepare
 
-See [what it asks about somebody new](commands.md#when-you-ask-for-work-with-somebody-new).
+See [what it asks about somebody new](reference/projects.md#when-you-ask-for-work-with-somebody-new).
 
 ### Or let it interview you first
 

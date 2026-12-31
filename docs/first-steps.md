@@ -40,7 +40,7 @@ It says what it will do and waits for you to press Enter. Then:
 2. It downloads the newest Garrick and starts its installer, which asks three things: your name, whether your assistant may run Garrick's own tools without asking each time, and a go-ahead. The go-ahead line says where your workspace goes, normally `Garrick` in your home folder.
 3. The Garrick app opens on *Start here*. You can close Terminal.
 
-Work that must stay apart goes in [separate walled zones](commands.md#install).
+Work that must stay apart goes in [separate walled zones](reference/install.md).
 
 <a id="the-commands-it-asks-to-approve"></a>
 

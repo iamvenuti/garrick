@@ -140,9 +140,9 @@ class SettingsRouteDocs(unittest.TestCase):
                 self.assertNotIn(bad, labels, (name, bad))
 
     def test_the_guide_lists_both_pages(self):
-        # The contents in two parts (#957): both pages are read to set Garrick up or check it, so both are under Advanced.
+        # The contents in two parts (#957): both pages are read to set Garrick up or check it, so both are under Reference.
         guide = text("extras/status/guide.py")
-        advanced = guide[guide.index("(ADVANCED, ("):guide.index("SECTIONS =")]
+        advanced = guide[guide.index("(REFERENCE, ("):guide.index("SECTIONS =")]
         self.assertIn('"read-guard"', advanced)
         self.assertIn('"machines"', advanced)
 

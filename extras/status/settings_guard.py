@@ -437,6 +437,25 @@ def log_lines(folder: Path, now: dt.datetime, days: int = WINDOW_DAYS) -> List[d
     return sorted(out, key=lambda i: i["when"], reverse=True)
 
 
+def log_unread(folder: Path) -> bool:
+    """Whether some of the log cannot be read: a file of it that does not open or is no text, or a line that is no line of the hook's.
+    `log_lines()` passes over these, and a page that then says "nothing" says more than it knows (#1084). No log at all is read: nothing
+    was noted."""
+    for name in ("read-guard.log.1", "read-guard.log"):
+        try:
+            text = (Path(folder) / name).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError):
+            return True
+        for line in text.splitlines():
+            try:
+                dt.datetime.strptime(str(json.loads(line)["t"])[:19], "%Y-%m-%dT%H:%M:%S")
+            except (ValueError, KeyError, TypeError):
+                return True
+    return False
+
+
 def would_have_stopped(lines: List[dict]) -> Dict[str, List[dict]]:
     """The lines that are a read the guard would have stopped, by the zone of the session that made it: one list for each
     zone, so no figure adds two zones. A session at the workspace root has no zone and no line here."""
@@ -596,6 +615,17 @@ def installed_harness(line: str, home: Path) -> bool:
         return True
 
 
+def _beside(name: str):
+    """The module `name` from the folder of this file, whoever loaded this one and from where; None when it is not there or does not load."""
+    try:
+        spec = importlib.util.spec_from_file_location("garrick_guard_" + name, str(Path(__file__).resolve().parent / (name + ".py")))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
 def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.datetime] = None) -> dict:
     """What Settings shows of the read guard: whether its hook is registered, its mode and cross-wall choice, both lists,
     whether the connector filter can run, what the log holds, and how many calls of the last 7 days the guard gave up on
@@ -662,6 +692,14 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
                         i["service"] = name_of(i["tool"])
     except Exception:
         pass
+    if state["mode"] == "warn":             # what a trial shows (#1084). Under Off and On the state is as it was
+        try:
+            unread = log_unread(lib.read_guard_dir())
+        except Exception:
+            unread = True
+        words = _beside("settings_readguard")
+        if words is not None:
+            state["trial"] = words.trial(sys.modules[__name__], state["would"], unread)
     return state
 
 

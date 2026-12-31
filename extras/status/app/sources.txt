@@ -56,3 +56,4 @@ AppDriveSettings.swift
 AppStatus.swift
 AppDriveStatus.swift
 AppRemoteAgent.swift
+AppBadge.swift

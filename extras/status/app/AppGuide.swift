@@ -56,6 +56,7 @@ final class GuideWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 	func show() {
 		if driving { return }
 		NSApp.setActivationPolicy(.regular)
+		dockBadge.again()
 		window.makeKeyAndOrderFront(nil)
 		NSApp.activate(ignoringOtherApps: true)
 	}

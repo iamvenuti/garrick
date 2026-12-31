@@ -138,6 +138,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	func open() {
 		if shown == nil || modified(explorePage) != shown { load() }
 		NSApp.setActivationPolicy(.regular)
+		dockBadge.again()
 		if driving { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
 	}
 
@@ -202,7 +203,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	// A resident app (the menu bar's icon or the panel) has a Dock icon only while a window is up: the main window's close takes it away, and so does this one's.
 	func windowWillClose(_ note: Notification) {
 		guard app.resident, !app.window.isVisible else { return }
-		NSApp.setActivationPolicy(.accessory)
+		app.leaveDock()
 	}
 
 	// What --drive and the cases read of this view: whether it is up, how often it loaded, what it sent.

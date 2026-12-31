@@ -234,7 +234,7 @@ class OnlyTheWindowRenames(unittest.TestCase):
         self.assertNotIn('Text("\\(', card)                                        # a literal with a value in it is read as Markdown, so a link
         self.assertNotIn("Link(", card)
         self.assertNotIn(".init(", card)
-        self.assertIn('Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id }', card)
+        self.assertIn('Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id; ending = "" }', card)       # and closes the question of End its sessions (#1083)
         self.assertEqual(1, card.count('m.remote("revoke", ["grant": id])'))
         self.assertIn("Every device that uses this sign-in shares it.", src)
 

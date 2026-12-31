@@ -126,7 +126,22 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
-ADDED = ["Settings, a second box of a zone never sends the first one's old value",      # 0.116.0, the outside review
+ADDED = ["Next: a line is marked as next from its menu",      # 0.117.0 (#1082)
+         "Next: Not next takes the mark off",      # 0.117.0 (#1082)
+         "Next: a mark that waits for the server shows as asked",      # 0.117.0 (#1082)
+         "Next: with older tools there is no mark",      # 0.117.0 (#1082)
+         "Next: a thread's row has its next step, or that none is chosen",      # 0.117.0 (#1082)
+         "Next: a Join says which thread the project opens",      # 0.117.0 (#1082)
+         "Next: the mark agrees with the helper and the file",      # 0.117.0 (#1082)
+         "Dock icon: the row and its choices in Settings",      # 0.117.0 (#1085)
+         "Dock icon: the number is the total, or none",      # 0.117.0 (#1085)
+         "Dock icon: a tick changes the number at once",      # 0.117.0 (#1085)
+         "Dock icon: the day changes the number",      # 0.117.0 (#1085)
+         "Dock icon: the number agrees with the helper and the file",      # 0.117.0 (#1085)
+         "Dock icon: Keep Garrick in the Dock changes only a closed window",      # 0.117.0 (#1085)
+         "Settings, Walls, on trial shows what the trial found",      # 0.117.0 (#1084)
+         "Settings, Remote access asks before it ends the sessions of a connection",      # 0.117.0 (#1083)
+         "Settings, a second box of a zone never sends the first one's old value",      # 0.116.0, the outside review
          "Settings, a warning that cannot be read turns nothing on",      # 0.116.0, the outside review
          "Settings, quick changes of Never archive end on the last",      # 0.116.0, the outside review
          "Settings, no button puts back a default that does or spends more",      # 0.116.0, the outside review

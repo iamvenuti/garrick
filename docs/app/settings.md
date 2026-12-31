@@ -10,12 +10,12 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 - **What people change most stands in front.** The rest of each section, but for *Walls*, is one press away under *More choices*. Shut, that line names what in it is not Garrick's default, or what is not working.
 - **"This differs from Garrick's default."** stands under a row whose saved value is another one, with *Put back the default*. Two kinds of row do not have it:
   - **A row where the default lets Garrick do or spend more than your choice**: the *Ask box* or *Count which cards I open* when you switched it off, *Tidy small things by itself* and *A search also reads dormant pages* when off, and *Answers* and *How far it may go* when yours is lower. Change the row itself.
-  - **A row that Garrick compares with no default**: *Resume in*, *Show the menu*, *Open at login*, the shortcuts, your phone, *Walls*, *Remote access*, the colours and icons, and this computer's role.
+  - **A row that Garrick compares with no default**: *Resume in*, *Show the menu*, *Open at login*, *Show a number on the Dock icon*, the shortcuts, your phone, *Walls*, *Remote access*, the colours and icons, and this computer's role.
 - **"?"** beside a row says more about it.
 
 | Section | In front | Under *More choices* |
 |---|---|---|
-| *Opening work* | *Resume in*, *Open with*; *Show the menu*, its *Shortcut*, *Open at login* | *Show the menu as* (an icon or a panel), *Right-click menu in Finder*, related notes, the assistant in a new cmux tab, *Apps in the menus* |
+| *Opening work* | *Resume in*, *Open with*; *Show the menu*, its *Shortcut*, *Open at login*; *Show a number on the Dock icon* | *Show the menu as* (an icon or a panel), *Right-click menu in Finder*, related notes, the assistant in a new cmux tab, *Apps in the menus* |
 | *Ask* | *Ask box*, *Shortcut*, *Answers*, *How far it may go*; Telegram; what waits for your yes | How the box closes, dictation |
 | *Notifications* | *Tell me when*, *Quiet hours*, your phone | *Morning summary* |
 | *Older pages* | Whether old pages leave everyday answers, what is ready to review, *Tidy small things by itself* | After how many months, what keeps a page, waking, the search, the morning line |
@@ -32,6 +32,16 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 - **cmux does not let Garrick in**: a line says so, with *Show me how*, which opens [the setup steps](../extras/cmux.md#the-socket-password). Garrick never sets cmux's password.
 - **Suggest related notes when I open a thread**: up to three notes, on until you switch it off.
 - **A shortcut**: click its field, then press the keys. Escape puts the old one back.
+
+#### The number on the Dock icon
+
+**Show a number on the Dock icon** is off until you switch it on. The number is one total for the zones you choose. It never says which zone it comes from. When it is on, three choices show under it:
+
+- **What it counts.** *What needs you today*: to-dos that are late or due today, and people whose chase day has come. Or *Every open to-do*, without the lines that wait on someone. Both count the lines of the [Todo tab](todo.md) and nothing else.
+- **Zones.** One box for each, all ticked at first. A zone you add later is counted too.
+- **Keep Garrick in the Dock.** When you close the window, the icon goes away and its number with it. Tick this to keep both. A click on the icon opens the window, and *Quit* still quits.
+
+It changes when a line is ticked, added or dated, in the app or in the file, and when the day changes. At zero there is no number. When Garrick cannot be sure, for example because it cannot read a note in one of the zones, it shows none either, and the row says why.
 
 [Opening work](../reference/app-launchers.md) says what each app does when you press it, and [Menu bar, panel and Finder](menu-bar.md) has the menu.
 

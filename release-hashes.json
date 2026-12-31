@@ -146,7 +146,8 @@
   "v0.111.0",
   "v0.112.0",
   "v0.113.0",
-  "v0.114.0"
+  "v0.114.0",
+  "v0.115.0"
  ],
  "paths": {
   "AGENTS.md": [
@@ -190,7 +191,8 @@
    "e1e0796f589a742cdb0f0e80c581d5d807d599911a40d57b275cb12b7f989519",
    "e57973de8c3e955917fc3e17b1282994bb38401c822715960ea23e5500a29c9e",
    "b8224e77d0dee2580dcc3e1bd1ac0c64e99a98d1007fbcd59f8357e4acca719b",
-   "3a061aa1f72e0f8121b4a6ad2b386c059ac3278c5de574cea0daa48e2c62d2bc"
+   "3a061aa1f72e0f8121b4a6ad2b386c059ac3278c5de574cea0daa48e2c62d2bc",
+   "2a1e24e1896b1f69bc40d8b80d2c33d494d6dd44e23ee9482741e400ab286fac"
   ],
   "System/cmux/extra.json": [
    "b1b39f07946be89c22180daedbe493a64bc761814b3bc20364c07f050ebd4b3a",
@@ -349,10 +351,15 @@
    "4bde77d24fd3c8a746e6a1d8b256b5046064860419141e9988ee639ab093b383",
    "b200b26a904988830516ed374a9cd84fad7facfddedabaae1ffb34cc42448a4a",
    "00695cb77e001f7f7bbb2d282d8b9e9411af32ab098821a5504cf12d1eba4e31",
-   "169e0518ed682d7384e906422573d66e7824f5cb03da4981972241258a89c1d7"
+   "169e0518ed682d7384e906422573d66e7824f5cb03da4981972241258a89c1d7",
+   "3c65cfe3055227b4a8b64f823c75b3983132442d920eb73d4c685d8f69f0836f"
+  ],
+  "System/garrick-docs/README.md": [
+   "6ebc42dba61573b5edece45d444788d814c0d560040f91f450278a4c9ae570f6"
   ],
   "System/garrick-docs/app/actions.md": [
-   "55f2bc8014e825c38186e5a0f51e40618fe6d7d2723e4717184730b1e505a869"
+   "55f2bc8014e825c38186e5a0f51e40618fe6d7d2723e4717184730b1e505a869",
+   "c8d24a4ce1dddcbb63b5107efd1f4c986a625ae195f2c52db2f9967bb9c13b65"
   ],
   "System/garrick-docs/app/ask.md": [
    "46188c413a502b1e1a50ad84bc57044484821fbc1dc1d0c3fd196b80086a8fe1",
@@ -365,30 +372,39 @@
   ],
   "System/garrick-docs/app/explore.md": [
    "1dc6d2513c4a02e84e2060f401d04c6962ef109d9b474415e35e448105107831",
-   "ce947024d88af01f145647004975c6c87936497394c6830c4293680e6a74f120"
+   "ce947024d88af01f145647004975c6c87936497394c6830c4293680e6a74f120",
+   "ca83d0b07654ae9a2f06f1a1607d16251a051ff9778de98ba183035a60d29c5d"
   ],
   "System/garrick-docs/app/menu-bar.md": [
    "446480b07309c827febf737468118abb1db34fa770578a822d5b7e306db5efb1",
-   "579658edc8955de2e92c02d6d49eaebee037b9179f117468e4ea10ab5cc28901"
+   "579658edc8955de2e92c02d6d49eaebee037b9179f117468e4ea10ab5cc28901",
+   "dae8ce320c42f97e892374b68023483a2e0cfe5d8e70290f21cb2bb5a9a4bfe7"
   ],
   "System/garrick-docs/app/overview.md": [
    "a946b2b8d4111dbb8ec8aaea3f721e466fb97e1243bbed3488aea371ec962d67",
-   "f434db892c0f9b82b5f7161f7d193aff0bccc9f737a432d462f473fdb2cf72d4"
+   "f434db892c0f9b82b5f7161f7d193aff0bccc9f737a432d462f473fdb2cf72d4",
+   "c2d72cb7fd2730062e171cb08efb9596cf52d0c4e812c047fb774778dc429158"
   ],
   "System/garrick-docs/app/settings.md": [
    "1e93c15d75559f6c9f4224597e166c43161bd78d5330973644aebcd5705ceea2",
-   "45298b3583cbba62a741f50d4520281023878c87ab0d4529eff030d799f25bc1"
+   "45298b3583cbba62a741f50d4520281023878c87ab0d4529eff030d799f25bc1",
+   "6b31513a6d13fc4fcb8db64a68999298de2e4891bf56b20dd54d2083ce099a39"
   ],
   "System/garrick-docs/app/setup.md": [
    "7bc5c674c081ab2ab006d35fdc91adcedf44edb781d56d3365ff4bd394c0d762",
-   "5fd4b88a7756e106dfac8a82b41d7080ff1ccd29dfd2dda195089151526b52a8"
+   "5fd4b88a7756e106dfac8a82b41d7080ff1ccd29dfd2dda195089151526b52a8",
+   "a3317a4d91441e04d26e5bb3e7cb7d2d73f65c8164a67c5ed1f7f00a9e0cbb6a"
   ],
   "System/garrick-docs/app/status.md": [
    "e767036345e78f91ded8bc05b1fe85802801b4a0180c32300cb62916bca0c3a0",
    "7cf5af820500e6ddb4f244f3f912c4ecc821cc2b9adfd9760c1fdd7836b09f18"
   ],
   "System/garrick-docs/app/todo.md": [
-   "cc12e82293f2b19a1b6dc71360459918eb3aad9b9ebdef221c610351694e66f0"
+   "cc12e82293f2b19a1b6dc71360459918eb3aad9b9ebdef221c610351694e66f0",
+   "c783e342ed90f679bf13babb4d598a0c361aa5e1ca819e4db57d8f5a7dd64119"
+  ],
+  "System/garrick-docs/approvals.md": [
+   "287ed7d1fa61204a85caa057144c609201a8f718f939906d0cf02991895fa923"
   ],
   "System/garrick-docs/architecture.md": [
    "fbec3ef6f66414a9e94772f1c9566372cee280794b87c70a7a66c80d0f7704aa",
@@ -427,7 +443,8 @@
    "f5e9b651d26d7fcba9cdec3c71485194355b7a3a1a13292aa952cc7a7046a615",
    "616dafcf42eeb8e8f0a82e275c0148e9b264013af31489ce4b5ba36de00a2983",
    "f3325d4805bf6c4253bb1e11e02a75b354ca4ad5dab1723f2e47eb554bf16634",
-   "329da06c545e14b8b736ae0daeb099be4b5a69d14811b31621cb3592c8d41191"
+   "329da06c545e14b8b736ae0daeb099be4b5a69d14811b31621cb3592c8d41191",
+   "c7519a8d0eb849c5b5720613003d7527660662c30670039bed64d13a1828ec90"
   ],
   "System/garrick-docs/architecture/solution.png": [
    "565abb8d5d5de62b5900573be6f72994d7f759dd85f148a16c3fdca6db824bfa"
@@ -439,7 +456,8 @@
    "bd16a31995ca74f0c436189c32107f190a92bf1c641da42014ab73cbad3c41e6"
   ],
   "System/garrick-docs/assets/adoption-ladder.png": [
-   "7794d655820ed686c54b092bf05af6a02856d7359a348b1900d749e6dceef37c"
+   "7794d655820ed686c54b092bf05af6a02856d7359a348b1900d749e6dceef37c",
+   "8960f8e1df53976a9e4562edaf4d675ba964ef436471866b361f400947178cda"
   ],
   "System/garrick-docs/assets/app-ask.png": [
    "bb69e8e277ac97b17ebdd3ca7b480b8dad712829269d9546adcb881affd71b84"
@@ -537,7 +555,8 @@
    "242c8a385a0335d3d41d296785c795653e7e2c00d76f1e53ed353878f1d79a5e",
    "b1d9db9e649752c7173de5127d111f75818640fecafb0eaba83ee968075fb89a",
    "5236a97962d3a9be4eff98d1f77fb2a182a2720a56bce1d4649e84432c7cf561",
-   "0f365c43d558a1ae1d5e2de1de8f363d86c6c0a26087740e3dec2cc5a128625a"
+   "0f365c43d558a1ae1d5e2de1de8f363d86c6c0a26087740e3dec2cc5a128625a",
+   "c032eb10660458fc158ce902a7aade304650b2a0027182ee30f864f4e3cf8b5f"
   ],
   "System/garrick-docs/concepts.md": [
    "31c4fdfaedf64d3f1c749aeb5085a65a06bc9f8f2cd2cb315aae81668efd62a1",
@@ -574,7 +593,8 @@
    "540b63b51a4ef2ef710140f152de4f641c92cba20a4dc3ae8db34aa47f4246a6",
    "ecd0777b52a6fcf4cb4798b7737bbe7b8ded4bcc45962b7ecc23d9f61a1d3af7",
    "058771f48cffe50d89b003c0bc38c879b6ad9450709704391ef81775b642efde",
-   "b9c827c1c5aa384f6057e07014ed7f1589d21eae3f1b99cfcd67f1b23d287a25"
+   "b9c827c1c5aa384f6057e07014ed7f1589d21eae3f1b99cfcd67f1b23d287a25",
+   "f2883f313c685d5abb4eb6de3be40af7ff219a34a006b32e2091ec5e49f98e55"
   ],
   "System/garrick-docs/context.md": [
    "823acaa34fa576bab05151a6c0ec0755dd588d670b3ba6efdf98cd922c489a40",
@@ -595,7 +615,8 @@
    "7e88b40f8cd23232cff5a615270fe3f7cb718d478b56c3ffaac076dabd925e66",
    "8eb64003e7469993d6a8d1f7ad217b11a0b162c1544b0288166f0942e953868b",
    "0105098a924a1720b18b1a73d235dd337d1e7b14bb7f86cc16cb9d4caf19a737",
-   "aefd7e83fd1d98ea989d85e8d8a74c7b79277604b6317002fc7ff481afe3fd77"
+   "aefd7e83fd1d98ea989d85e8d8a74c7b79277604b6317002fc7ff481afe3fd77",
+   "f9b29975b19d807b671ccc71322635677228f2d02a4e936e9e4e037f3566c929"
   ],
   "System/garrick-docs/enforced.md": [
    "1e118e3f84c950f40bc5e946fe3386e274fb2d41c3519232bb377f7be8b18e1b",
@@ -641,7 +662,8 @@
    "f2e181b42a5fb7aedcbd8fcf5656dccc7513dce03e9b9aaaa6ac3e09ade2503d",
    "23988f79fec3a539b2d061d0ac9227e0440091f514f3bf7fb07bdd1b5584a6e7",
    "c6f5149643bc2fbca7e375b72a080af2d2f1bf4d28c2f44ffc3ed764a39a09a2",
-   "78ab20b034fb35e259ce6eae0e33ea868d2055a1b070afb04055c9943c7907e4"
+   "78ab20b034fb35e259ce6eae0e33ea868d2055a1b070afb04055c9943c7907e4",
+   "5c984a239ec7dc22d6192f747b9b14ed4bf1ffe1107ed27c1763a8a8c1a9c050"
   ],
   "System/garrick-docs/everyday/actions.md": [
    "9060f69fe693f2a6023aaeff70cf76c92481b54fb1b7d1a6f6b2a7eb8b052a33"
@@ -661,7 +683,8 @@
   ],
   "System/garrick-docs/example.md": [
    "ded4dd6bb2e361ae125e923b00bd4e5e78b442c0c1950c1b05d72b92f5aae139",
-   "8ab957b67cfc883d21683c3422f00697e6778bd6ea95d1147b812a89f6699fce"
+   "8ab957b67cfc883d21683c3422f00697e6778bd6ea95d1147b812a89f6699fce",
+   "5e376f9d8ae8d9ab419fdcaec5a4e1c61bcc79c275e6a89392f533a104e1dae7"
   ],
   "System/garrick-docs/extras/channels.md": [
    "3b3ce968d8c8929f5368b60a0dce68b8f62ee608a9249f7317c7e5f01ab55e29",
@@ -707,7 +730,8 @@
    "76a3c7b4d868f5f8e79cffe03bb373b280a6c48d1a2485d3c931ca0e8de0d5b3",
    "afa4771f5abea6758a4899053c538ef9980bd30e7298674b159545a400be7c05",
    "3cc7701ee11e1a5deef813c4df5672489f3772979dbdf63c7087a5fee8896507",
-   "7a12ace0129b4fadcb199a6fd96ebdfede8fc0dee049cd7fe66d1bfd54cbc758"
+   "7a12ace0129b4fadcb199a6fd96ebdfede8fc0dee049cd7fe66d1bfd54cbc758",
+   "e922eba5fc3d4074103e9aae7eba85e5f1ae43ff548fddce6c8a8463da6d1411"
   ],
   "System/garrick-docs/extras/every-extra.md": [
    "6bdacd249d903768af428f5352991c2ee5cfdd136e576f8343ac933df9274e2d",
@@ -716,7 +740,8 @@
    "7405179ef411c60de0b2d3503d657fd05fc9afbd1eb0bcdd80910118e28a0c6c",
    "b5cf4983cb0feec79d5fb24d5db6b51848d48c90c1e8a78d0d7a3fccd0afa8b1",
    "c8141ce45ae189f9ed1aa7cd930e267c42e73292aeb9b37f0b0afb77844dfe44",
-   "f746271af6f54b3cfefdebcc7284411f532148c3fdd536b14d36d75df39f4847"
+   "f746271af6f54b3cfefdebcc7284411f532148c3fdd536b14d36d75df39f4847",
+   "699df216f1464d02922a934b6d42e5a0fb3d11f5ab386a51e74f8f14a4960157"
   ],
   "System/garrick-docs/extras/index.md": [
    "479c46ba2b512121f4262e38427d5a7d2731837bae9a65d757524e8c66fe7632",
@@ -745,7 +770,8 @@
    "b039b0ee1ea7cf163e295e7be97a4ca60d4015faa46d6d0c5c3034d2a23366e5",
    "2900ade54435633418e6b60fd494c731908ee92802560f421d80398f6b5b3edc",
    "510f28324ba77c0c87ec26456ba24fde212ea67b18e62250ace62e778a8a51cc",
-   "280f71cddf9ba7f4db1619b519458d9f338f6143be6160863e7b1ff0bb946423"
+   "280f71cddf9ba7f4db1619b519458d9f338f6143be6160863e7b1ff0bb946423",
+   "dd5f1aae674835b651c702000c0b7a267eeb9d078c92d853bc9889360dcb7a52"
   ],
   "System/garrick-docs/extras/meeting-recorder.md": [
    "105bcc6d2822609199dc26811ee16c6114dcfb1447172729e07e4b01289a7fe0",
@@ -770,7 +796,8 @@
    "51f7682258750447dcf5185d51c0f1919d4114f20777ceaf297d955ad670bf86",
    "28a3f5252dac94e1196c11d062c1972939169305e59a66e1c454e7c314be2ce2",
    "6ebe385e5256d9d47225304a88f5f9ef538c85a25d8f52307ba91bc84c64f9ae",
-   "be450d18872e56922dec869b2cb3d95deafee81fe2b1a13b4e6e7faeac52010d"
+   "be450d18872e56922dec869b2cb3d95deafee81fe2b1a13b4e6e7faeac52010d",
+   "d2017cc3abd212782bde5f69581d23e8a6f6b6ae148591e6a7dd423df3ea75d4"
   ],
   "System/garrick-docs/extras/remote-access.md": [
    "8ac1b617b510f606a50fbe3cedf37efd546ff942aaa28cb550bf8abbc36d9dbb",
@@ -798,7 +825,8 @@
    "4a28a421dbb774b634f0d7cd9837bd1f6e68737221c9be4698c0ba93877f7e84",
    "d497739741598bfcd43ec415e2fd982ec25f0f55f0713dcf592df33108f1ee50",
    "f6620f6bb128a67d78095e6dab8d6a4b185fd2d83199e85d70f75eec8c486c0c",
-   "da9a83e0d8789079d0b4aa04c6e6e5e9bfd8d52f9eddb8e486dc7a1e05d0328a"
+   "da9a83e0d8789079d0b4aa04c6e6e5e9bfd8d52f9eddb8e486dc7a1e05d0328a",
+   "f0ebd061828957a96f9aba455114eb5a21f713e2d0cf8527055b8cc0ea5a4e25"
   ],
   "System/garrick-docs/extras/scheduled-jobs.md": [
    "5364d910697cde74750b29afbe29f819a0bbe941befeb35a442bf4f668da8922",
@@ -842,7 +870,8 @@
    "f5dbfca9c244199adee7b563fc70c58c17a664cf8c695a40d01cb0c00cf22b58",
    "71528ab1ec916888f7456381676f63c9b6b0ab1819e548d50830246b5a6e301e",
    "bc24a0690364913578ccfdd32077feae631f68c9adcfbfa39d26297151fc857a",
-   "033453dc30a2dccdcdd865277616c7aefdc9e80cb8df03ac82f2859ab0c894a8"
+   "033453dc30a2dccdcdd865277616c7aefdc9e80cb8df03ac82f2859ab0c894a8",
+   "fb39f1bc7d3e29501eed941c559e53304deed916ba849e159e223ed49f795a04"
   ],
   "System/garrick-docs/extras/simple-home.md": [
    "f29f3cad2d8794c24455852b210df09d12a5a68dfab1dfda025ae5118ac78ee0",
@@ -981,7 +1010,8 @@
    "789833c953b1e3cecf84659cd5003032d91de6f610c3d68703943e002738c1cb"
   ],
   "System/garrick-docs/extras/toolkit.md": [
-   "0c2b32677ceea573b6cc7e021286aa28ca2be078a6d0267b563d04361397c4c8"
+   "0c2b32677ceea573b6cc7e021286aa28ca2be078a6d0267b563d04361397c4c8",
+   "4424a926ca3a24794022bfe5b50cef7bdb316f693906d7fa3549043373492590"
   ],
   "System/garrick-docs/extras/ways-in.md": [
    "37ba6a270093df9d29c7f0d584de298cd7898c6b4532396a30b663883ff50ce0",
@@ -995,11 +1025,13 @@
    "20f38b556bdb5b47ef60cfdd393eecd1d8211eb116ed0fe8bf10ea3aa8e121b3",
    "6ddbdccc4cca00771aa7f923ec569b5e4b26339d46de45309faf23880f42dc39",
    "b77c051b978d8551c0c59fa821abe4ab6ad6500eaef0358d57528ee1efe0df53",
-   "cfdbab3e5850f50544b750fa080a2ef9160b5f4573db6f414434daaa880cd285"
+   "cfdbab3e5850f50544b750fa080a2ef9160b5f4573db6f414434daaa880cd285",
+   "95139eaf57928a0ab697ddd6ee9ed16823c91eb7bd46a5531b41ffaa5f06d0e2"
   ],
   "System/garrick-docs/first-session-in-detail.md": [
    "619068bdc500d0a3d373b486566c6e38ccc1df2c56b3fd2981f7db30393cf4b2",
-   "db0b061e9489453d8f860bf790bde8ab7bea606911f8e047234bfe9fa5540fcc"
+   "db0b061e9489453d8f860bf790bde8ab7bea606911f8e047234bfe9fa5540fcc",
+   "e4a7c9bc39021a1447c6c3345171aae0855a0112762715c53b09302efecec63d"
   ],
   "System/garrick-docs/first-session.md": [
    "c26d045d147fdbd591404445af236381573624a7a86c663e9703b3ed3251d02f",
@@ -1011,7 +1043,8 @@
    "04ea6950cd3233eae8906d74996727d79ba427f773a339ff3ab8d676e3e8f741",
    "2091b2a961a4406665d0c3f1f3afb68554f12d46a048da53b60e88b73e25e7a9",
    "8dd594a981cfd1b2fa065be4b6e152ee53fbc80b0fc60cea4a4119078f1f3dd5",
-   "0bac6c143e70db73fc4052fbe6e3a28336d27332832e60c00edcf2ab92d645e2"
+   "0bac6c143e70db73fc4052fbe6e3a28336d27332832e60c00edcf2ab92d645e2",
+   "41255f5a22cb1ebf56a555229ca2b13e141658215f2c8bfdc9c545e836a34300"
   ],
   "System/garrick-docs/first-steps.md": [
    "641167012cd49ee1821bdaee95726d2ebca63ecb58f73afb3a38401ea4883f31",
@@ -1032,7 +1065,8 @@
    "d820867ac2f6671a9c9ab4869f7a297df326039c97baf7f93c89a28d08972df9",
    "a300197b2dca4cef00c13665b08bde3451b2feaaa1bd500989eb7531b7fa7e7e",
    "f4241a650f7066630657c9fc51a81a35fd3125878f64fef740fdb62fcf47b97f",
-   "203ea46e9ee18c3076517b91198d826277e269f6b6a7cd2f0070177bd6059e03"
+   "203ea46e9ee18c3076517b91198d826277e269f6b6a7cd2f0070177bd6059e03",
+   "106cf69e0f0102c875fca42e075fa017e0b534e6132c4969dfa2d00d4ac440ae"
   ],
   "System/garrick-docs/getting-started.md": [
    "4a3ecfa933f3ac92b65cf2a36d4a51f6c6d285770967bf0a4b9e25f8dd35b03c",
@@ -1054,7 +1088,8 @@
    "a59fc6034207c6fa936cfc04fdd64e03ab5028accd45b81c75335c1dc56f52a0",
    "c6c61385a8ca2c6eb912c845d302e2e936af295403af2692ca3f37fb950ea7ad",
    "d4c6937798d659f8c3e9d2bf6988ab35311bae7961ec152fe695eab770827b1e",
-   "a171a60de04c18a1d022da145cb0bd2bc93a41992047b38584ac66e2f8a3b189"
+   "a171a60de04c18a1d022da145cb0bd2bc93a41992047b38584ac66e2f8a3b189",
+   "265ae43f76fe9e1e6b8d45965aae571bf2ed39c4a26f9d1b44d289b2f6a98513"
   ],
   "System/garrick-docs/harnesses.md": [
    "41c2dd332b6452483f08aceff17a2e912f3814dc65c4c5bf6e91e62862db8e03",
@@ -1068,7 +1103,8 @@
    "8ac8e961de683ac23764db02837f78fa731d082ef9c232a1e78b682479d2e607",
    "2fedd29b7f334a49864de5681b1483e737de4faa232c88644a609eeac2918a7d",
    "7b0b63f9e73a112535a33e1f840d5141115d316f9e911aa43fa9516d317266bf",
-   "075638a8f8842424a9e3ef035a68362e0801e5d174de9d2ccea8b4d3c663271b"
+   "075638a8f8842424a9e3ef035a68362e0801e5d174de9d2ccea8b4d3c663271b",
+   "39e981815031feeb9d7d36fe163a7aabc2ba99bf5a0bd90233edfad7e4b25fe9"
   ],
   "System/garrick-docs/machines.md": [
    "8ed68e67e8cb69563255e90ea7785a0b6f38926b25c602ca1012e2dda8ab5d7e",
@@ -1080,14 +1116,17 @@
    "e3444589740dad49b4b5f243f82bae547fa6526363714135c556884468496efa",
    "81a3d672e8ed708f85557a67b4a057c8df50ba3c8a3ce0ca69bf9a89e312bbd2",
    "1ba1982e36d4de44dfbb8ab21b18efa2c110d10e00bd2599a32315e6c2221dce",
-   "016fe4344a6bc7cb1f717092d1db6eeeeec13d6d1150cdc990232521b6a56284"
+   "016fe4344a6bc7cb1f717092d1db6eeeeec13d6d1150cdc990232521b6a56284",
+   "fa5418b60b0de4abdfc34daebebfbbf6525740137f03ebe35d34cfe1e08cc690"
   ],
   "System/garrick-docs/map.md": [
    "1aa08b1ccd9574818ccd8461f16cf2acf051761ccdd7dfee0bc85f4a3781d3f5",
-   "2cbe7ac770ad60fe17faf4c0e834e733e46cff6ad730945dba9f0edb98e8835d"
+   "2cbe7ac770ad60fe17faf4c0e834e733e46cff6ad730945dba9f0edb98e8835d",
+   "4d1998fb6160fd2a0638ece8f55ee830bfeefd5f50a2b066154b4a53b2d3fc93"
   ],
   "System/garrick-docs/other-ways.md": [
-   "77ac011d3b9da9d81edeb74d0fdabb7f5190863d942bbfa8903fad689df62594"
+   "77ac011d3b9da9d81edeb74d0fdabb7f5190863d942bbfa8903fad689df62594",
+   "668d6c9310dbf0c3f673601978a18bd49291dd0fa6d77053ad6ca2480e629328"
   ],
   "System/garrick-docs/principles.md": [
    "0e020fa5e780e16dcaab4647bb0fd77d76d176965626985dea3e28fbf30ebaca",
@@ -1122,7 +1161,8 @@
    "5b8b271457c3336c39588c47ca76cfc33db4dc8a1e0661bb1000d69d5d0c1932",
    "3bb536dcf57102b8527dc51c5dd80368e1af5fca976cf5886985dfa31770d4be",
    "b81bc3a88274415cd6e7df4ef30ba729f4421655177719479a3b65b0b614280f",
-   "7baca9a468513ec317f77bab26bff4906c25e0ef41323c6d9afb23aa142bdd24"
+   "7baca9a468513ec317f77bab26bff4906c25e0ef41323c6d9afb23aa142bdd24",
+   "179687c59d15248fb7b625a72c6d641429a1ca2f1ce36ce0fe9f9dd3ecd59829"
   ],
   "System/garrick-docs/read-guard.md": [
    "5c685f8190288ac73d7730f0e4e2c20468f5b4772a2be1ca0e66ca50621ac9e7",
@@ -1136,7 +1176,8 @@
    "4f59db5c2e3cc20887a87481c0146bc02c532f682189bcdff9e5b6f508f4f619",
    "49c93ff3d8c76c88005cea8846f752012583dc7f7a3a9a7cf268197c3350d6a0",
    "e12abff67076c8c4f5795028c0a332d9c3ff9b0e3e8775933ea73900d32259ea",
-   "bcd82feeae013781cf384c9b905ffea704f3fb43b8b05244d155c813ce03532a"
+   "bcd82feeae013781cf384c9b905ffea704f3fb43b8b05244d155c813ce03532a",
+   "690030cc18833c3de67b54c6259ed484e3e4f2482d1220eed3cc8526271e9a4a"
   ],
   "System/garrick-docs/try-it-safely.md": [
    "fb50747c76b37876c4cb1cf393aabfa6a4f79ab46b34137ea2225d74ebfe152c",
@@ -1145,7 +1186,8 @@
    "3f4f9e5ad4b8ae598c272b191c252cde867d943440ea1182a2905e36face1baf",
    "0df88ddf57d9146a4d60963acc2ab44616092234e8dfdadfbfb3ad7f71409d79",
    "75c6123bc4c29dab8b2c26f084356404c764095e96083a7f1c7db094a28870cf",
-   "2a61970900eefbdcf9a61c6392b3247460a1b59e79b859f1873f1f30379a100e"
+   "2a61970900eefbdcf9a61c6392b3247460a1b59e79b859f1873f1f30379a100e",
+   "c246cc6432d2a2e66104fc558108937bd170f1f9d3165b02dd529d02652fa9c4"
   ],
   "System/garrick-docs/updating.md": [
    "e8b707265d8401b640d8b3bf08cc4905cceb8a761ca9a2f768d387303ca2a525",
@@ -1184,7 +1226,8 @@
    "6d15392fa0e35f195004af8ab94889f3c0a6ef0f1bd921c6e5e6cc919879a821",
    "90337b8bc3334b919bbd999540a6c040b658ad36d1ed7088be9a2d0fa617814f",
    "64100f7cb2be943f28811d7c02c6dd25d495e1d8b3f73a2b92023765ebe5d8da",
-   "59233af9c6ad55f63794b9b6d0829859a68bcc90951624c5386386166a51ad40"
+   "59233af9c6ad55f63794b9b6d0829859a68bcc90951624c5386386166a51ad40",
+   "475b6d2842389cb1f8a8cc51ef1eec17302698ad977fee9dd51c07f174b58392"
   ],
   "System/garrick-docs/use/arranged.md": [
    "081d86135d57ee10147494b5697327ee96535c5cd26d180e380e55ed0d6b65a8"
@@ -2005,7 +2048,8 @@
   ],
   "System/skills/meetings/reference/file.md": [
    "15ab9ba1fa5364afd59405cd7f584075d16040f4fd128b5db5686a57432edb08",
-   "30f1fd01f39f5a4bc8dc5c0fcccc4b61754de759cde746a1eb0eb5820e529e41"
+   "30f1fd01f39f5a4bc8dc5c0fcccc4b61754de759cde746a1eb0eb5820e529e41",
+   "919635982dbd2b04611fd19c60ba86e5149696fed2c0840ab75c7c9c3973125c"
   ],
   "System/skills/meetings/reference/lint.md": [
    "81be0ce1e78572d3a5190903c4ba19044fae2878f6ffe38532dc1ed172124e99"
@@ -2038,7 +2082,8 @@
    "0c7e08a496d16ca9e7b5f5899ab616a40f27d1cc919a419ccf96d8eacaf9cb67",
    "052b1c15ab42bc4cc85068d5f24f20f779b11dbc13ffe472987a39904e90d9fe",
    "c1dbc576810300078389120decade926c7458f822f24d3d8282c00da164a8112",
-   "5f72416f940761712660873b6fcb9893dd44ced70a2684811472de1f9041cb46"
+   "5f72416f940761712660873b6fcb9893dd44ced70a2684811472de1f9041cb46",
+   "a36986b3de9fe716d80703387a812980f9e6f8f751dca261095aabd04a21bbf6"
   ],
   "System/skills/recall/SKILL.md": [
    "7993d47d56b19b870fe734a2d2ba828773bf5ef98a78768bf355a8045a6d0f51",
@@ -2075,7 +2120,8 @@
    "de9c26e2e57eadb9f8cd79c5cc3366763c72efe801b81512f270fb62f8ed8a9d",
    "cd0704e11d7c60fc827b211eced5781d304c06154d688b5eb81201baabf643da",
    "f22bdc137b78a23f08feab0b4ed65a1454056134154c761f80b73227b1594172",
-   "afb161d3060a26d65fb53112ef26e069900c9b6e0c379210032abc18f1106257"
+   "afb161d3060a26d65fb53112ef26e069900c9b6e0c379210032abc18f1106257",
+   "07708a443a1e89f02e0df21c55e0a9186249cfe545c784294c3e3f379aa33d8c"
   ],
   "System/skills/threads/SKILL.md": [
    "28f2517a535fa9fe92bf4972f511c9a9533f6e6c0274d5de1d36b07a7d5c6ae7",
@@ -2129,7 +2175,8 @@
    "fd7aafe1c4796fd4109cc15403c227ee138b96f412a21964c9957435311f9d4c"
   ],
   "System/skills/threads/reference/checkpoint.md": [
-   "8a9a41323d21cfb8e92e99517f30866d0ce15a0abf80361728f2952f422a9270"
+   "8a9a41323d21cfb8e92e99517f30866d0ce15a0abf80361728f2952f422a9270",
+   "4877ce650a41176229c721c20dab7de91f3499602b67f312c152b2299ccfd48c"
   ],
   "System/skills/threads/reference/close-day.md": [
    "bf1e0ac3fea5fedde1ccea944419b3166d5f680653f2acaee3fdd57be2bcd816"
@@ -2173,7 +2220,8 @@
    "072cc0483459985c45f3ab52d8cd87475d544c43602b2de96ec99c7f0659a099",
    "d37156aa2c019fc8c6d49c9d9186ff9979f20e29b1751ea72904ca99456db296",
    "115404b408ff7d92c22e58ad374096f5825f075f90b8f3056079cf529fc44ac3",
-   "a2b8d837c7a2dbd9ea925170a7112960d7c2d27a1b47ad6da9ca24d4361b09d2"
+   "a2b8d837c7a2dbd9ea925170a7112960d7c2d27a1b47ad6da9ca24d4361b09d2",
+   "405ffb0a49bcf786ba435cf46b39bd3b2d9349f19cf7e631b2b22d1e33f1e9ff"
   ],
   "System/skills/todo/SKILL.md": [
    "68b9930c1cba46362462c267f5ea7bc0891aaef86da8ac653e8369573735749b",
@@ -2366,7 +2414,8 @@
    "440d5ad2f1c4ef42915c5b3121adcc03ae18ad690e97751e8b29960c94afd0da",
    "73b8ce10ed84024e8466eb0012718f44dbc2210bba0e81a153429048736f0d35",
    "2a99d89c767a8ebbd310864ada61ff3e7515e49a0212688e4e6ef1206d655828",
-   "6981929a607bd3ed749ab2c57b07c9698f4c07e416fdcc0805f6901b1a0e6aef"
+   "6981929a607bd3ed749ab2c57b07c9698f4c07e416fdcc0805f6901b1a0e6aef",
+   "229676992863dfe535afb9e23b289235ae91dfab95867d984d95c494c6f335ab"
   ],
   "System/status/app/AppDriveContext.swift": [
    "b1d0d53cd35bfa4f6434a7905f1fec050325eb8c790306656b2c165bc265e20e",
@@ -2387,7 +2436,8 @@
    "616d94d08af4bcf298bec73b955126f8c5d947cf4ee884f9503ae790e8f97962",
    "f75fad93a43780a7c5daf3b16e7c62d4252d09d027c6e8badd0069ed09965363",
    "6a7798ab743f05e9f56bb7cdf8b2551545aa4c3c0284c3b59151d2281e9da3a7",
-   "530648bb61b55013f87455a121b8a66e6f589765c86d5fd0e79b02cbb99f9592"
+   "530648bb61b55013f87455a121b8a66e6f589765c86d5fd0e79b02cbb99f9592",
+   "8c17cb8cf3b41fad7d4163aa9d7ea4b04e3433048f0ff53c92d84a3406f5f5a2"
   ],
   "System/status/app/AppDriveSettings.swift": [
    "83f90d6acf295aba15592e08b2aa292312ebf10113f340edbd0d08d9962f9724",
@@ -2521,13 +2571,15 @@
   "System/status/app/AppNotice.swift": [
    "6138802fafc141f86664d84e0072d32296f8d9b13dc2136786532c6222f82538",
    "cb0c63f763cd7ca4115063225dd34eb5d56cc31c702f0978f1a39d4215101478",
-   "ad46b48561e94a66cb19c24555ca6a197484cacc409115628725a35ae2dd5f79"
+   "ad46b48561e94a66cb19c24555ca6a197484cacc409115628725a35ae2dd5f79",
+   "6198b7e3592156b82967969e1bba4fd4ef66f745455d204da5776ad13cd3e7b0"
   ],
   "System/status/app/AppOpen.swift": [
    "dea3420a3ccebf246e0f8c2638d9f9d78efe8bff645b98cd121be5594fee57eb",
    "f7caadc82e8ab47bdd731e00bdc6978708bbb3ccd01eb3e26c8d0924385e5950",
    "eed1c2847a45e3d34ca687336437b85fe3cc162f9b5d12d2a24f798da07346cf",
-   "0c8eb4075fabef12664b081ea484b1c45a1af5dd12d2d28acd0afcb548576df0"
+   "0c8eb4075fabef12664b081ea484b1c45a1af5dd12d2d28acd0afcb548576df0",
+   "f7339b0d67d7dbff87a6e5fc35affae03db8af5c0e8ce5eca80e83c4bb5011b6"
   ],
   "System/status/app/AppOverview.swift": [
    "08a3f86f147c5d48b8d499cce255f53943622ecb6a90c3887eda96613a242400",
@@ -2536,7 +2588,8 @@
    "c11a8bbc7d85bec72e715fe3d304e2ef752d57c95f310d36d5ec776d7ce29963",
    "45ce7da4bda2dc6f5c6519245f8086e633f1232896431478e2c76d5f43b18683",
    "b5d3c3a39ed9752a92122ddf71fb44fe4876b6c81e99ca77bb37c729895cd177",
-   "1cbcf14e832e49abca4fe172db48262737aac5019aaf49e25aad316fed680396"
+   "1cbcf14e832e49abca4fe172db48262737aac5019aaf49e25aad316fed680396",
+   "b23f1c7ce0a14a81b00a3abe25e391f1ebfa47b536fdf371e8420cd359d6284d"
   ],
   "System/status/app/AppPage.swift": [
    "23d5dc71036f9a5c63a6ff8622320cadf9a9cf4beb6ef8905b42c107f088c548",
@@ -2678,7 +2731,8 @@
    "ad86e1bd29574c069a113cca0b693105088dde5f59a633a26e056d46e4e5428a",
    "dbeddf698268d3f9b7e80e5fb47fd9cf5a22649ee3e6c16eeccb51f25b56da2d",
    "76adc57385737266af2fc0d529c87b0e06e2d3f15e36a5573246fb4af8523006",
-   "ded7910a0e4e302b69b9509d0da8afc383339ee002b3dacf34fdcef17105741b"
+   "ded7910a0e4e302b69b9509d0da8afc383339ee002b3dacf34fdcef17105741b",
+   "c0677322bf924c913108b7628c38835b89b6b0efba08a7bd4c6619e45bdba4a4"
   ],
   "System/status/app/Garrick.swift": [
    "c011cfa263a95a5d9b42cf162d053f9f0006c3bce908c254530541511acd5a7a",
@@ -2774,7 +2828,8 @@
    "e65972848107bed1c529b3b84781f35a75a39dac003aedcca0448e4e7cfe423c",
    "91933187c9708f2bd84c3933082ef0003fe24219b09bd387844c949faad42036",
    "f3157efb86ed383eaceff343a0e24bf33514257b50039f1484ed509c0db36e67",
-   "23a048c4f665eeb246d714200e8ab80edc5d15814ff0505838ab2a7249d7b6af"
+   "23a048c4f665eeb246d714200e8ab80edc5d15814ff0505838ab2a7249d7b6af",
+   "290734cf03d1067eab6ccef41e8501f6d20591a15f110b08bc138424d9d397c1"
   ],
   "System/status/app/make-app.sh": [
    "a7255b1564a00ecb62fed3316e2cb8713a0720466858e7956c3500dad361b658",
@@ -2967,7 +3022,8 @@
    "0c0a340ab4d9607be5644c7a7420864a8a2d4fad28cbbe6119fd52827bb57ed0",
    "2b65893628396f443bd78ee721b3349f5f5634f24e53960f42b84a9de9febf88",
    "e9e6595af019dc90690cd97030c64af8a7571aa4ce1c3aa4832779169c7d0978",
-   "be01f8ca5ca0c1acb9edf10898ccef8007c174dea073d3abcd536f257cda5a37"
+   "be01f8ca5ca0c1acb9edf10898ccef8007c174dea073d3abcd536f257cda5a37",
+   "0e95f3b4952b0b2f5179a2116c721cb948b3a9897b8fa1d7e83348a53f87eb73"
   ],
   "System/status/finding_queue.py": [
    "14fb426d528531d1a70bb223baf08d5944714d5f3a3c0f9f74aa8fbc974e4198",
@@ -3028,7 +3084,8 @@
    "2cb66f4b6a34f8b3f9f55040f71fa858ca874fedc9e04ddc5f60e6bd8504bce0",
    "d2ad20451af9e245e395bc14b4d945a2c6ca6681a43c1fd767dd21d093f14ca0",
    "76b8df994c98f50f8f2c896cbe7d3dace34396a70dad05fc36cd40955cadb9e7",
-   "dc5a9faab1d3c897c91620f5813881da78541ed983887765c6d629718a5ea6e6"
+   "dc5a9faab1d3c897c91620f5813881da78541ed983887765c6d629718a5ea6e6",
+   "7a0fc326fa6aa0af2542fcf5b2016b037237cc527222adeb7448848e6b122242"
   ],
   "System/status/handoff.py": [
    "da910539262a633f86a3503abf4dedb7bdcd6eb2537577eb46a517ce1158f85d",
@@ -3073,7 +3130,8 @@
    "096c54c2d1b44c09f4b1629d2e16a8c154c586d6496357e4bdc3fa3eb335f187",
    "6023ac71956d422c7e9e564b2f6b977275d6a52aeefa98dfe8b917bff9d7e6b4",
    "296843ed68cdb23e52bbf20f8507f2eb327a92b415fde13d40f59cecb7feeee0",
-   "e4b0a54b01dad378f6ed73fc41da9b98cfb6f09ae817bdd2a551d651dbbd6986"
+   "e4b0a54b01dad378f6ed73fc41da9b98cfb6f09ae817bdd2a551d651dbbd6986",
+   "ef52cec8cf6b6d9cdb553da8b20f95e368e3ff4e1eb5588932d675074992e3ab"
   ],
   "System/status/mark.py": [
    "ac60b1c4b269078b7e9d2f83673c2810aa6a6b73d50ba6323575ea754adafca9"
@@ -3197,7 +3255,8 @@
    "e2b53e25f36634457240975805dc38fc60e5efabbb523aca0e7fc16baebaae39",
    "b828406149b821d76255c8dc7e591db90fab55f980cec9202b2b31afabc4ee5d",
    "120cea55e839be6990ed1603236993dd66633841772bf5a30e438df471dcae5b",
-   "d79a94808aeca40d23ee88bc4e7649fab860e5b9f605a8f78f5659fb3cfb8152"
+   "d79a94808aeca40d23ee88bc4e7649fab860e5b9f605a8f78f5659fb3cfb8152",
+   "5f475a3bf17dd5be3467ced40b5227930f9f506013420675afdb3383dd3d0f0b"
   ],
   "System/status/parties_panel.py": [
    "6ed8253f652ddd87fc0b630978609f72b60cbce9cf827e440cc01e4ae446bdd9",
@@ -3438,7 +3497,8 @@
   "System/templates/zone/Todo.md": [
    "b5810e00726903f99c5c4fbf4684db799ab4a30c586bce16a63c5d7f0bdf9211",
    "c8fa0cd94a10b2d36afd3509d9a8eb9f0b5acdb9d5dde160a3fe3343aa3969e9",
-   "400ec53b0b2339ba90d34ab3432d7099445de7e62962db7b34b1e29c4a1f3594"
+   "400ec53b0b2339ba90d34ab3432d7099445de7e62962db7b34b1e29c4a1f3594",
+   "d06b1eb3bcc5cd9770b3bf1b6ce3fb5563e79ad25018a5bbc7662317291f4aea"
   ],
   "System/tools/.gitkeep": [
    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -3766,7 +3826,8 @@
    "2e2476ce013738112a2d8ef5d89b6e6d25b31b90e69814595dafb22dc76f7d3c",
    "1a0cf1d1a87e292d1896697ae64ca8afad5417cbc1b6a8254670795bc8c03e39",
    "c3ed5561691baf5550b7f4220b3b7efc7b35a4710a9003100d10fc28d27068e4",
-   "ec2fb1168d3aeeabfd5a6f5478213d40f1c198eed8897e743d3b2edb7c5dbe23"
+   "ec2fb1168d3aeeabfd5a6f5478213d40f1c198eed8897e743d3b2edb7c5dbe23",
+   "56eedcb199b93a23d513a9efad1f6ba6718597911970db3c206a4b050572db0a"
   ],
   "System/tools/probe.py": [
    "cf81236b20c6a525676de9e0f547412c83cbc094fa9a4831fa97c1746beafdbb",
@@ -3864,7 +3925,8 @@
    "c28ca1c174d627599d4bf4af4e7a8be6e9b6c27a8ceed9f2a02c145e42dbc947",
    "18617c39fc63b0f47a727ed9dcacebbe77e8e7e376b324229e7eaf33f286c78b",
    "7ed483d61bb33bcc76106b4cc70b8277fbad1b5c70cd04056fc3e6ed85a19a75",
-   "197a50a85a0de9a96e08a12868fdfc91e3b727e6b34a59cdd31a39d4f9014e0d"
+   "197a50a85a0de9a96e08a12868fdfc91e3b727e6b34a59cdd31a39d4f9014e0d",
+   "8b8834d2bf7698631f21ef6cb330f1064070ea08abb878918e500d1e871eef1a"
   ],
   "System/tools/view_app.py": [
    "c5799c353e934407b162bfe31ab888f08e3230f63d483e6aa95d5f9188cf074e",
@@ -3964,7 +4026,8 @@
   "Wikis/AGENTS.md": [
    "7e8ec73be7a41e823ab20e75fdd2bb16c58375640f2c972d16021eeeb9ee5756",
    "04978ac01830354f4e9da9d163eb4c3a827008915fcba6a700af73d45507516e",
-   "53f9bdc3bd57d41c55a1e62b53b3e4ff9619e82083bef3d8c33f118bbfa8661c"
+   "53f9bdc3bd57d41c55a1e62b53b3e4ff9619e82083bef3d8c33f118bbfa8661c",
+   "7c4f9d5fb46c859e63a3ec5a2dbecf68756bb968e771e3d4f08db7ce5690da42"
   ],
   "Wikis/Knowledge/AGENTS.md": [
    "8c9cccbde233008c971c4d5d8d1369ff72007b10a7438fd9798a02aba53c8ec1",
@@ -4043,7 +4106,8 @@
    "# {{ZONE}}: open actions\n\nOne line per action: what, for whom, by when. Tick it when done.\n\n## Inbox\n\n- [ ] <action> \u00b7 <project or person> \u00b7 <date>\n\n## Done\n",
    "# {{ZONE}}: open actions\n\nOne line per action: what, which thread it is for, and by when. An action that belongs to no thread names its party or person instead. Tick a line when it is done.\n\n## Inbox\n\n- [ ] <action> \u00b7 <project>, <thread> \u00b7 <date>\n\n## Done\n",
    "# {{ZONE}}: open actions\n\nOne line per action, Obsidian Tasks style. It opens with the thread it is for, `[[Thread]]: `, or with the project when the project is a single thread; an action that belongs to no thread opens with its party or person instead. The dates go last: `\ud83d\udcc5` when it is due, `\ud83d\udeeb` when it cannot start before, and for something you are waiting on, `#waiting` and `\u23f3` the day to chase. Tick a line when it is done.\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \ud83d\udcc5 <YYYY-MM-DD>\n\n## Done\n",
-   "# {{ZONE}}: open actions\n\nOne line per action, Obsidian Tasks style. It opens with the thread it is for, `[[Thread]]: `, or with the project when the project is a single thread; an action that belongs to no thread opens with its party or person instead. The dates go last: `\ud83d\udcc5` when it is due, `\ud83d\udeeb` when it cannot start before, and for something you are waiting on, `#waiting` and `\u23f3` the day to chase. Tick a line when it is done.\n\nThe line below is an example, there to show the shape. It is a task like any other, so the first real action takes it out: whoever writes that action deletes this line in the same edit. `System/tools/check.py` warns while both are here.\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \ud83d\udcc5 <YYYY-MM-DD>\n\n## Done\n"
+   "# {{ZONE}}: open actions\n\nOne line per action, Obsidian Tasks style. It opens with the thread it is for, `[[Thread]]: `, or with the project when the project is a single thread; an action that belongs to no thread opens with its party or person instead. The dates go last: `\ud83d\udcc5` when it is due, `\ud83d\udeeb` when it cannot start before, and for something you are waiting on, `#waiting` and `\u23f3` the day to chase. Tick a line when it is done.\n\nThe line below is an example, there to show the shape. It is a task like any other, so the first real action takes it out: whoever writes that action deletes this line in the same edit. `System/tools/check.py` warns while both are here.\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \ud83d\udcc5 <YYYY-MM-DD>\n\n## Done\n",
+   "# {{ZONE}}: open actions\n\nOne line per action, starting with `- [ ]`. It then opens with the thread it is for, `[[Thread]]: `, or with the project when the project is a single thread; an action that belongs to no thread opens with its party or person instead. The dates go last: `\ud83d\udcc5` when it is due, `\ud83d\udeeb` when it cannot start before, and for something you are waiting on, `#waiting` and `\u23f3` the day to chase. Tick a line when it is done.\n\nThe line below is an example, there to show the shape. It is a task like any other, so the first real action takes it out: whoever writes that action deletes this line in the same edit. `System/tools/check.py` warns while both are here.\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \ud83d\udcc5 <YYYY-MM-DD>\n\n## Done\n"
   ]
  },
  "trees": {
@@ -4776,6 +4840,11 @@
    "commit": "3a95996e4f1e1dbc8afaa3735e44443400e71098",
    "date": "2026-12-30",
    "files": "6bf7d83961ec6e75b7b757ecf7ab2710bf9f66587cc9ea7775837d8cf9c04d44"
+  },
+  "v0.115.0": {
+   "commit": "e4734f67cf8c83ef43ae88945fcf703e8208dfcc",
+   "date": "2026-12-31",
+   "files": "71149207d59aa0aea918fddd2140cfdf97c44a51cd94405d843a6e32a7db9959"
   }
  }
 }

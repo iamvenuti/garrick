@@ -1,6 +1,6 @@
 # The demo workspace
 
-A made-up advisor's workspace, about four weeks into real use. The app pictures in the 50-second walkthrough that Garrick's README links to come from it. `video-script.md` is the shot list for a separate, longer demo on this workspace: three minutes, by voice. It's also what you open at the start of a guided session when there's nothing of the client's in the workspace yet. Every name in it is invented.
+A made-up advisor's workspace, about four weeks into real use. The app pictures in the 50-second walkthrough on Garrick's page [Other ways in](../../docs/other-ways.md#the-demo) come from it. `video-script.md` is the shot list for a separate, longer demo on this workspace: three minutes, by voice. It's also what you open at the start of a guided session when there's nothing of the client's in the workspace yet. Every name in it is invented.
 
 ## The world
 

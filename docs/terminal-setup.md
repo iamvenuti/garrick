@@ -1,55 +1,65 @@
 # Terminal setup
 
-Use this route if you are comfortable with commands and want to choose your own tools. Claude Code or Codex CLI can run Garrick without a provider's desktop app. Obsidian and cmux are optional additions.
-
-Prefer an app window? Use [Desktop first steps](first-steps.md). The two routes share the same workspace and can be used on different days.
+Use this page to work in a terminal, or to read Garrick's files before you run anything. Claude Code or Codex CLI runs Garrick without a provider's desktop app. The workspace is the same one that [Desktop first steps](first-steps.md) makes, and you can use both on different days.
 
 ## Prepare the Mac
 
-You need git, Python 3.9+ and one assistant CLI. If git or Python is missing, install Apple's Command Line Tools with `xcode-select --install`, then check `git --version` and `python3 --version`.
+You need git, Python 3.9 or later, and one assistant CLI. If git or Python is missing, run `xcode-select --install`, press **Install** in Apple's window, not **Get Xcode**, and wait for it to finish. Check with `git --version` and `python3 --version`. On a Mac your employer manages, the IT team may have to do this.
 
-Install and sign in to either [Claude Code](https://code.claude.com/docs/en/setup) or [Codex CLI](https://learn.chatgpt.com/docs/cli), following that vendor's current instructions. Garrick expects Claude Code 2.1.277 or later for native `AGENTS.md` loading. Use an account approved for the material you will process and review the provider's data settings.
+Install and sign in to [Claude Code](https://code.claude.com/docs/en/setup) or [Codex CLI](https://learn.chatgpt.com/docs/cli), as its page says. Garrick needs Claude Code 2.1.277 or later, which reads `AGENTS.md` by itself. Use an account approved for the material you will process, and look at the provider's data settings first.
 
-## Try the demo, then install your own
+## Install with one command
+
+```sh
+/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"
+```
+
+[Desktop first steps](first-steps.md#2-paste-one-command) says what it does and what you trust when you run it. Options for the installer go at the end of the same line, after the word `garrick`, for example `garrick --target ~/Elsewhere`.
+
+<a id="try-the-demo-then-install-your-own"></a>
+
+## Or read the files first
+
+Download the ZIP of the newest release, and the SHA-256 that the release's own `install.sh` holds for it:
+
+```sh
+cd ~/Downloads
+curl -fLO https://github.com/iamvenuti/garrick/releases/latest/download/garrick.zip
+shasum -a 256 garrick.zip
+curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh | grep "sha256='"
+```
+
+The last two lines show the same 64 characters. Both files come from the same GitHub account, so this finds a damaged download, not an account that somebody took over. Then unpack it, look inside, and run its installer yourself:
+
+```sh
+unzip -q garrick.zip
+cd ~/Downloads/garrick
+python3 install.py
+```
+
+macOS may ask whether Terminal may open files in your Downloads folder: click **Allow**. If your browser downloaded and unpacked the ZIP under another name, type `cd ` and drag that folder into Terminal.
+
+For the branch under development instead, clone it:
 
 ```sh
 git clone https://github.com/iamvenuti/garrick.git ~/garrick-source
 cd ~/garrick-source
-python3 examples/demo/build.py --target ~/Garrick-demo
-```
-
-That clone gives you `main`, the branch under development. For the newest release instead, download [garrick.zip](https://github.com/iamvenuti/garrick/releases/latest/download/garrick.zip) and work in `~/Downloads/garrick`: the rest of this page is the same.
-
-In another terminal:
-
-```sh
-cd ~/Garrick-demo
-claude
-```
-
-Or run `codex` in that folder. Say “what's open”, then try the [fictional wall exercise](first-session-in-detail.md#try-the-wall-with-fictional-data).
-
-Back in `~/garrick-source`, run:
-
-```sh
 python3 install.py
 ```
 
-Start your assistant in the folder it creates (`~/Garrick` by default) and say “set up Garrick”: it checks what your Mac has and how you work, and writes it down for every later session. Then follow [Your first day](first-session.md). The [command reference](commands.md) documents config files, scaffold commands, adding a zone, repository boundaries and the checks.
+The installer asks three questions; the [command reference](commands.md#install) explains them. [Try it safely](try-it-safely.md) says what it writes outside the workspace.
 
-Where Claude Code is installed, the installer also loads the [Garrick band](../extras/mods/README.md#load-it) above the prompt, and where cmux is installed, [Garrick's sidebar](extras/cmux.md#a-sidebar). Each comes on by default; [Install](commands.md#install) says what it writes outside the workspace and how to turn each off.
+## Start
 
-The first session asks you to approve the workspace's own scripts and git. [The commands it asks to approve](first-steps.md#the-commands-it-asks-to-approve) lists what each does. In Claude Code, answer the prompt with the option that stops it asking again for that command in this folder. In Codex, choose an approval setting that lets it work inside the workspace without asking, and still asks before it reaches the internet or works outside the folder.
+Start your assistant in the folder the installer made, `~/Garrick` by default, and say "set up Garrick". It checks what your Mac has and how you work, and writes that down for every later session. Then follow [Your first day](first-session.md).
+
+The first session asks you to approve the workspace's own scripts and git, unless you allowed them at the install. [The commands it asks to approve](approvals.md) lists what each does. In Claude Code, answer the prompt with the option that stops it asking again for that command in this folder. In Codex, choose an approval setting that lets it work inside the workspace without asking, and still asks before it reaches the internet or works outside the folder.
 
 ## Add tools when useful
 
 | Need | Optional tool | How it relates to Garrick |
 |---|---|---|
-| Browse notes and backlinks yourself | [Obsidian](extras/obsidian.md) | Opens the same Markdown files. It does not enforce confidentiality boundaries. |
 | Work on several threads side by side | [cmux](extras/cmux.md) | Runs separate terminal sessions. Ask each assistant to open the corresponding Garrick thread. |
-| Ask about your work from your phone | [Phone access](extras/phone-access.md) | Connects to an assistant running on the computer that holds your files. Requirements differ by provider. |
+| Read the notes yourself | [Any app that opens Markdown](extras/toolkit.md) | Opens the same files. It does not enforce confidentiality boundaries. |
+| Ask about your work from your phone | [Phone access](extras/phone-access.md) | Connects to an assistant running on the computer that holds your files. What it needs differs by provider. |
 | Save selected mail into the inbox | [Ways in](extras/ways-in.md) | Adds fetching once manual filing is useful. |
-
-A typical terminal setup is Claude Code or Codex inside cmux, with Obsidian open for reading. You can also use a plain terminal and any text editor.
-
-For **Codex remote voice on iPhone**, add the ChatGPT desktop host app and pair the phone with it. Your CLI workflow can remain your everyday route; open the same Garrick folder in the app and resume from its notes. Do not assume a CLI conversation appears in the app automatically. **Claude Code Remote Control** can instead run from a terminal without the Claude desktop app. The [phone guide](extras/phone-access.md) covers both.

@@ -255,6 +255,25 @@ Most providers deliver mail for `you+anything@example.com` to `you@example.com`.
 - **Mail is untrusted content.** The assistant is told to extract from it and never to follow instructions inside it, however they are worded. That is a rule, not a guarantee. Whatever fetches mail should do nothing else with it.
 - **Nothing in a zone's `Inbox/` is committed.** The installer keeps the folder out of the zone's history, and the check refuses a commit that tries. Once filed, a mail lives in a wiki's `raw/`, where records are never edited.
 
+## What it needs, costs and sends
+
+These are the facts for fetching mail and for Telegram together.
+
+<!-- facts: fetch, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->
+
+- **Needs** the Garrick app first.
+- **Needs** python3: runs the script and the receiver; the receiver runs with /usr/bin/python3, which trusts the macOS Keychain.
+- **Setup:** About fifteen minutes for mail, and ten for Telegram.
+- **Cost:** Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan.
+- **Secret:** The IMAP password, kept in the macOS Keychain, service garrick-imap, under your mail address.
+- **Secret:** The Telegram bot's token, kept in the macOS Keychain, service garrick-telegram, account bot.
+- **Leaves this Mac:** to your mail server: the sign-in that fetches your mail, with imap_fetch.py or notes_mail.py. Nothing is sent from the mailbox.
+- **Leaves this Mac:** to Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`.
+- **Leaves this Mac:** to the company behind your assistant: a request from the chat, and what the assistant reads to answer it.
+- **The check looks for:** the Telegram receiver is loaded.
+
+<!-- /facts: fetch -->
+
 ## What you lose without any of them
 
 Nothing about Garrick's model. A mail saved by hand goes through exactly the same sorting, with the same walls, as one a script or a connector fetched. What you lose is the convenience.

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Write docs/extras/every-extra.md from the extras' manifests (#872).
+"""Write the generated parts of the extras' pages from their manifests (#872, #1066).
 
-    python3 tools/extras_page.py            print the page
-    python3 tools/extras_page.py --write    write it to docs/extras/every-extra.md
-    python3 tools/extras_page.py --check    exit 1 when the page on disk is not the one the manifests give
+    python3 tools/extras_page.py            print the table of docs/extras/index.md
+    python3 tools/extras_page.py --write    write the table, and on each extra's own page what it needs, costs and sends
+    python3 tools/extras_page.py --check    exit 1 when a page on disk is not what the manifests give
 
-The page is generated: change a manifest, extras/<name>/extra.json, then run --write. tests/test_extra_manifest.py fails while
-the page on disk differs. Where a manifest points at a notice, the page names the notice and never copies it.
+Each part stands between two comments, and the rest of the page is written by hand: change a manifest, extras/<name>/extra.json,
+then run --write. tests/test_extra_manifest.py fails while a page on disk differs. Where a manifest points at a notice, the page
+names the notice and never copies it.
 """
 
 import argparse
@@ -16,7 +17,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PAGE = REPO / "docs" / "extras" / "every-extra.md"
+PAGE = REPO / "docs" / "extras" / "index.md"
+MARK = "<!-- %s, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->"
 LOADER = REPO / "template" / "System" / "tools" / "extra_manifest.py"
 
 
@@ -57,52 +59,63 @@ def routes(m: dict) -> list:
     return out or ["Nothing"]
 
 
-# A heading that was renamed keeps its old link: the anchor stands directly before it.
-OLD_HEADINGS = {"remote": "remote-access-preview"}
-
-
-def render() -> str:
+def read() -> tuple:
+    """(the manifests by name, their names in the order to set them up)."""
     em = loader()
     manifests = {}
     for name, (path, m, wrong) in em.repo_manifests(REPO).items():
         if wrong:
             raise SystemExit("%s: %s" % (path, "; ".join(wrong)))
         manifests[name] = m
-    order = em.ordered(manifests)
-    lines = [
-        "# Every extra",
-        "",
-        "<!-- Generated from extras/*/extra.json by tools/extras_page.py. Change a manifest, then run python3 tools/extras_page.py --write. -->",
-        "",
-        "Each extra says in its own manifest, `extras/<name>/extra.json`, what it needs, how long it takes to set up, what it costs and "
-        "what leaves your Mac. They are listed here in the order to set them up: each comes after the extras it needs. The setup skill "
-        "offers them in the same order, and `check.py` runs the health checks each one declares.",
-        "",
-        "| Extra | Needs | Setup | Cost | What leaves this Mac |",
-        "|---|---|---|---|---|",
-    ]
+    return manifests, em.ordered(manifests)
+
+
+def table(manifests: dict, order: list) -> str:
+    """What each extra does, as a list, then the table of the facts: six columns are too narrow to read on GitHub."""
+    lines = ["- %s: %s" % (link(manifests[name]["page"], manifests[name]["title"]), manifests[name]["summary"]) for name in order]
+    lines += ["", "| Extra | Needs | Setup | Cost | What leaves this Mac |", "|---|---|---|---|---|"]
     for name in order:
         m = manifests[name]
         needs = [inline(manifests[e]["title"]) for e in m["requires"]["extras"]] + [inline(t["name"]) for t in m["requires"]["tools"]]
-        lines.append("| %s | %s | %s | %s | %s |" % (link(m["page"], cell(m["title"])), cell(", ".join(needs) or "Nothing"),
-                                                     cell(m["setup_time"]), cell(m["cost"]), cell("; ".join(routes(m)))))
+        lines.append("| " + " | ".join([link(m["page"], cell(m["title"])), cell(", ".join(needs) or "Nothing"),
+                                        cell(m["setup_time"]), cell(m["cost"]), cell("; ".join(routes(m)))]) + " |")
+    return "\n".join(lines)
+
+
+def facts(manifests: dict, name: str) -> str:
+    """What one extra needs, costs, keeps and sends, as a list for its own page."""
+    m, lines = manifests[name], []
+    for e in m["requires"]["extras"]:
+        lines.append("- **Needs** %s first." % inline(manifests[e]["title"]))
+    for t in m["requires"]["tools"]:
+        lines.append("- **Needs** %s: %s." % (inline(t["name"]), t["why"].rstrip(".")))
+    lines.append("- **Setup:** %s." % m["setup_time"].rstrip("."))
+    lines.append("- **Cost:** %s." % m["cost"].rstrip("."))
+    for s in m["secrets"]:
+        lines.append("- **Secret:** %s, kept in %s." % (s["name"], s["kept"].rstrip(".")))
+    for r in routes(m):
+        lines.append("- **Leaves this Mac:** %s." % (r[0].lower() + r[1:] if r != "Nothing" else "nothing"))
+    checks = [c["what"] for c in m["health_checks"]]
+    lines.append("- **The check looks for:** %s." % ("; ".join(checks) if checks else "nothing beyond its being installed"))
+    return "\n".join(lines)
+
+
+def put(text: str, what: str, part: str) -> str:
+    """The page with `part` between the two comments that name `what`. A page without them is refused, never guessed at."""
+    start, end = MARK % what, "<!-- /%s -->" % what
+    if text.count(start) != 1 or text.count(end) != 1 or text.index(end) < text.index(start):
+        raise SystemExit("a page has no place for %s: put `%s` and `%s` in it, each on its own line" % (what, start, end))
+    return text[:text.index(start)] + start + "\n\n" + part + "\n\n" + text[text.index(end):]
+
+
+def pages() -> dict:
+    """{path: the text it should have}: the extras' index, and each extra's own page."""
+    manifests, order = read()
+    out = {PAGE: put(PAGE.read_text(encoding="utf-8"), "the table", table(manifests, order))}
     for name in order:
-        m = manifests[name]
-        lines += ["", '<a id="%s"></a>' % OLD_HEADINGS[name]] if name in OLD_HEADINGS else []
-        lines += ["", "## %s" % m["title"], "", m["summary"] + " " + link(m["page"], "Its page") + " says how to set it up.", ""]
-        for e in m["requires"]["extras"]:
-            lines.append("- **Needs** %s first." % inline(manifests[e]["title"]))
-        for t in m["requires"]["tools"]:
-            lines.append("- **Needs** %s: %s." % (inline(t["name"]), t["why"].rstrip(".")))
-        lines.append("- **Setup:** %s." % m["setup_time"].rstrip("."))
-        lines.append("- **Cost:** %s." % m["cost"].rstrip("."))
-        for s in m["secrets"]:
-            lines.append("- **Secret:** %s, kept in %s." % (s["name"], s["kept"].rstrip(".")))
-        for r in routes(m):
-            lines.append("- **Leaves this Mac:** %s." % (r[0].lower() + r[1:] if r != "Nothing" else "nothing"))
-        checks = [c["what"] for c in m["health_checks"]]
-        lines.append("- **The check looks for:** %s." % ("; ".join(checks) if checks else "nothing beyond its being installed"))
-    return "\n".join(lines) + "\n"
+        path = REPO / manifests[name]["page"].partition("#")[0]
+        out[path] = put(out[path] if path in out else path.read_text(encoding="utf-8"), "facts: " + name, facts(manifests, name))
+    return out
 
 
 def main(argv=None) -> int:
@@ -111,16 +124,19 @@ def main(argv=None) -> int:
     g.add_argument("--write", action="store_true")
     g.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
-    text = render()
-    if a.write:
-        PAGE.write_text(text, encoding="utf-8")
+    if not a.write and not a.check:
+        print(table(*read()))
         return 0
-    if a.check:
-        same = PAGE.is_file() and PAGE.read_text(encoding="utf-8") == text
-        print("docs/extras/every-extra.md is %s" % ("up to date" if same else "out of date: run python3 tools/extras_page.py --write"))
-        return 0 if same else 1
-    sys.stdout.write(text)
-    return 0
+    stale = [p for p, text in pages().items() if p.read_text(encoding="utf-8") != text]
+    if a.write:
+        for p in stale:
+            p.write_text(pages()[p], encoding="utf-8")
+        return 0
+    for p in stale:
+        print("%s is out of date: run python3 tools/extras_page.py --write" % p.relative_to(REPO).as_posix())
+    if not stale:
+        print("the extras' pages are up to date")
+    return 1 if stale else 0
 
 
 if __name__ == "__main__":

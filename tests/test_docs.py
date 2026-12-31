@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -71,8 +72,10 @@ def example_targets():
 
 LATEST = re.compile(r"https://github\.com/iamvenuti/garrick/releases/latest/download/([^\s)`]+)")
 DOWNLOAD_FOLDER = re.compile(r"~/Downloads/([A-Za-z0-9._-]+)")
-BEGINNER = ("docs/first-steps.md", "docs/commands.md", "docs/try-it-safely.md",
-            "docs/first-session.md", "docs/first-session-in-detail.md", "docs/updating.md")
+# The one line a person pastes (#1065). Options for install.py go after it, after the word `garrick`.
+COMMAND = '/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"'
+BEGINNER = ("docs/first-steps.md", "docs/terminal-setup.md", "docs/other-ways.md", "docs/commands.md", "docs/try-it-safely.md",
+            "docs/first-session.md", "docs/updating.md")
 
 
 def release_archive():
@@ -128,25 +131,30 @@ class FirstStepsTest(unittest.TestCase):
             if page.startswith("docs/"):
                 self.assertNotRegex(text, r"\bCode (mode|view|icon)\b", f"{page}: call it the Code tab")
 
+    def approvals(self):
+        """(the table and what stands around it, what the installer's question allows): docs/approvals.md, a page of its own (#1065)."""
+        text = (REPO / "docs" / "approvals.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# The commands it asks to approve\n"))
+        table, account = text.split("\n## What the installer's question allows\n", 1)
+        self.assertNotIn("\n## ", table + account)
+        return table, account
+
     def test_the_commands_to_approve_are_garricks_own(self):
-        text = (REPO / "docs" / "first-steps.md").read_text(encoding="utf-8")
-        table = text.split("### The commands it asks to approve", 1)[1].split("\n## ", 1)[0]
+        table, _ = self.approvals()
         scripts = re.findall(r"`python3 (System/\S+\.py)`", table)
         self.assertGreaterEqual(len(scripts), 4)
         for script in scripts:
-            self.assertTrue((REPO / "template" / script).is_file(), f"first-steps.md names {script}, which is not shipped")
+            self.assertTrue((REPO / "template" / script).is_file(), f"approvals.md names {script}, which is not shipped")
 
     def test_the_table_names_every_tool_the_installer_allows(self):
-        text = (REPO / "docs" / "first-steps.md").read_text(encoding="utf-8")
-        table = text.split("### The commands it asks to approve", 1)[1].split("\n## ", 1)[0]
+        table, _ = self.approvals()
         named = re.findall(r"`python3 (System/\S+\.py)`", table)
         for tool in installer().ALLOWED_TOOLS:
-            self.assertIn(tool, named, "the installer allows %s, which first-steps.md does not name" % tool)
+            self.assertIn(tool, named, "the installer allows %s, which approvals.md does not name" % tool)
 
     def test_the_account_says_what_it_refused_to_allow(self):
-        text = (REPO / "docs" / "first-steps.md").read_text(encoding="utf-8")
-        section = text.split("### The commands it asks to approve", 1)[1].split("\n## ", 1)[0]
-        account = section.split("The installer's last question", 1)[1]
+        _, account = self.approvals()
+        self.assertIn("The installer's permission question offers", account)
         for word in installer().REFUSED_GIT:
             self.assertIn("`%s`" % word, account, word)
         for needle in ("git -C Zones/Work", "take it back", "release.py"):
@@ -155,8 +163,7 @@ class FirstStepsTest(unittest.TestCase):
     def test_the_git_commands_to_approve_are_named_by_what_they_do(self):
         # A folder after `git -C` says where a command works, not what it does:
         # the table names the subcommands, and every one the skills run is among them.
-        text = (REPO / "docs" / "first-steps.md").read_text(encoding="utf-8")
-        table = text.split("### The commands it asks to approve", 1)[1].split("\n## ", 1)[0]
+        table, _ = self.approvals()
         row = next(line for line in table.splitlines() if line.startswith("| `git -C"))
         named = set(re.findall(r"`(\w+)`", row.split("|")[1]))
         self.assertEqual({"status", "diff", "log", "add", "commit"}, named)
@@ -165,7 +172,105 @@ class FirstStepsTest(unittest.TestCase):
         skills = REPO / "template" / "System" / "skills"
         for path in skills.rglob("SKILL.md"):
             for sub in re.findall(r"git -C (?:\"[^\"]+\"|\S+) (\w+)", path.read_text(encoding="utf-8")):
-                self.assertIn(sub, named, f"{path.relative_to(REPO)} runs git {sub}, which first-steps.md does not name")
+                self.assertIn(sub, named, f"{path.relative_to(REPO)} runs git {sub}, which approvals.md does not name")
+
+
+def words(text):
+    """The words a reader sees, as tests/test_using_the_app.py counts them: no picture, no alt text, no link target, no anchor."""
+    text = re.sub(r"<picture>.*?</picture>|<img [^>]*>|<a id=[^>]*></a>|<!--.*?-->", "", text, flags=re.S)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+    return len(re.findall(r"[A-Za-z0-9'\u2019]+", re.sub(r"\]\([^)]*\)", "]", text)))
+
+
+class DesktopFirstStepsTest(unittest.TestCase):
+    """#1065: four steps, one command, and what the person has to choose."""
+
+    def setUp(self):
+        self.text = (REPO / "docs" / "first-steps.md").read_text(encoding="utf-8")
+        self.steps, self.wrong = self.text.split("\n## If something goes wrong\n", 1)
+
+    def test_it_has_four_steps_one_command_block_and_under_1000_words(self):
+        self.assertEqual(["1", "2", "3", "4"], re.findall(r"(?m)^## (\d)\. ", self.steps))
+        self.assertEqual([COMMAND], re.findall(r"(?ms)^```sh\n(.*?)\n```$", self.text))
+        self.assertEqual(2, self.text.count("```"))
+        self.assertLess(words(self.text), 1000)
+
+    def test_what_the_person_chooses_stays_in_the_steps_for_both_assistants(self):
+        one, three = (self.steps.split("\n## %d. " % n, 1)[1].split("\n## ", 1)[0] for n in (1, 3))
+        for switch in ("Help improve Claude", "Improve the model for everyone", "full environments"):
+            self.assertIn(switch, one)
+        for said in ("**Accept edits**", "asks before it runs commands outside it", "Allow bypass permissions mode", "`CLAUDE.md`"):
+            self.assertIn(said, three)
+
+    def test_opening_the_folder_by_hand_is_whole_under_if_something_goes_wrong(self):
+        self.assertNotIn("![", self.steps)
+        for said in ("### Open the folder by hand", "#### Using Claude\n", "#### Using Codex instead\n", "assets/desktop-code-tab.png",
+                     "assets/codex-app-project.png", "**Local**", "**This computer**", "**Create project**"):
+            self.assertIn(said, self.wrong)
+
+    def test_the_pages_that_speak_of_a_yes_lead_to_the_table(self):
+        for page in ("first-steps.md", "terminal-setup.md", "commands.md", "enforced.md"):
+            self.assertIn("](approvals.md)", (REPO / "docs" / page).read_text(encoding="utf-8"), page)
+        after = self.text.split('<a id="the-commands-it-asks-to-approve"></a>', 1)[1]      # the table's old place leads there too
+        self.assertIn("](approvals.md)", after.strip().split("\n", 1)[0])
+
+
+class TheCommandTest(unittest.TestCase):
+    """The command stands in the docs byte for byte (#1065), and its check of the download is described as what it is."""
+
+    def test_every_page_gives_the_same_line(self):
+        found = {}
+        for page, text in documents():
+            for line in text.splitlines():
+                if "/install.sh)" in line:
+                    found.setdefault(page, []).append(line)
+        for page in ("docs/first-steps.md", "docs/terminal-setup.md", "docs/commands.md"):
+            self.assertIn(page, found)
+        for page, lines in found.items():
+            for line in lines:
+                self.assertRegex(line, r"^" + re.escape(COMMAND) + r"( garrick --.*)?$", page)
+
+    def test_the_zip_can_be_checked_and_no_page_claims_more_than_that(self):
+        text = (REPO / "docs" / "terminal-setup.md").read_text(encoding="utf-8")
+        self.assertIn("shasum -a 256 garrick.zip", text)
+        for page in ("first-steps.md", "terminal-setup.md"):
+            self.assertRegex((REPO / "docs" / page).read_text(encoding="utf-8"), r"somebody (takes|took) over", page)
+
+
+class ReadmeTopTest(unittest.TestCase):
+    """#1062: what a reader meets first, before the picture and after it. It holds with the still picture of the Overview, and with
+    the recording that takes its place (examples/demo/readme-animation.md)."""
+
+    def setUp(self):
+        self.text = (REPO / "README.md").read_text(encoding="utf-8")
+        self.top, self.rest = self.text.split("\n## Why Garrick\n", 1)
+
+    def test_a_picture_with_words_for_who_cannot_see_it_stands_between_the_opening_and_why(self):
+        after = self.top.split("install it on your Mac](docs/first-steps.md).", 1)[1].strip()
+        block = re.fullmatch(r"!\[([^\]]{150,})\]\((docs/assets/[^)\s]+)\)|<picture>.*<img [^>]*alt=\"([^\"]{150,})\"[^>]*></picture>(?:\n\n.+)?", after, re.S)
+        self.assertIsNotNone(block, "no picture with an alt text that tells what it shows")
+        for name in re.findall(r"docs/assets/[\w./-]+", after):
+            self.assertTrue((REPO / name).is_file(), name)
+            self.assertLess((REPO / name).stat().st_size, 3 * 1024 * 1024, name)
+        if "<picture>" in after:                                     # an animation: who asked for less motion gets a still, light and dark
+            still = re.findall(r'<source media="[^"]*prefers-reduced-motion: reduce[^"]*" srcset="([^"]+)"', after)
+            self.assertEqual(2, len(still))
+            self.assertLess(after.index("prefers-reduced-motion"), after.index(".webp") if ".webp" in after else after.index(".gif"),
+                            "a browser takes the first source that fits, so the stills come first")
+
+    def test_it_says_what_the_install_takes_and_holds_no_command(self):
+        section = self.rest.split("\n## Try one piece of work\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("Allow about 30 minutes, longer if downloads are slow. You paste one command in Terminal, and you need either Claude's "
+                      "desktop app, on a plan with Claude Code access, or Codex in the ChatGPT desktop app.", section)
+        self.assertNotIn("```", self.text)
+
+    def test_the_badges_for_people_who_change_garrick_are_with_its_status(self):
+        for badge in ("badge/licence-", "badge/platform-"):
+            self.assertIn(badge, self.top)
+        status = self.rest.split("\n## Status and documentation\n", 1)[1].split("\n## ", 1)[0]
+        for badge in ("tests.yml/badge.svg", "badge/python-"):
+            self.assertNotIn(badge, self.top)
+            self.assertIn(badge, status)
 
 
 class LatestReleaseTest(unittest.TestCase):
@@ -187,9 +292,12 @@ class LatestReleaseTest(unittest.TestCase):
     def test_the_docs_download_the_asset_the_release_carries(self):
         asset = release_archive()[2]
         named = {name for _, text in documents() for name in LATEST.findall(text)}
-        self.assertEqual({asset}, named, "a page downloads an asset the release procedure does not build")
-        self.assertRegex((REPO / "docs" / "first-steps.md").read_text(encoding="utf-8"), LATEST,
+        # The release carries two files (#1065): the ZIP, and the script the one command runs.
+        self.assertEqual({asset, "install.sh"}, named, "a page downloads an asset the release procedure does not build")
+        self.assertEqual({"install.sh"}, set(LATEST.findall((REPO / "docs" / "first-steps.md").read_text(encoding="utf-8"))),
                          "first-steps.md does not send a beginner to the latest release")
+        self.assertIn(asset, LATEST.findall((REPO / "docs" / "terminal-setup.md").read_text(encoding="utf-8")),
+                      "terminal-setup.md does not give the ZIP")
 
     def test_no_page_names_a_version_in_a_download(self):
         for page, text in documents():
@@ -449,6 +557,84 @@ class MovedTextTest(unittest.TestCase):
         self.assertTrue((REPO / "docs" / "when-something-fails.md").is_file())
 
 
+OTHER_APP = re.compile("obsidian", re.I)              # also `.obsidian` and `obsidian://`
+# The reference pages say exactly what the wall check, Fade, a rename or an update reads: a link that opens Obsidian, or what a vault holds.
+READS_LINKS = {"docs/enforced.md", "docs/principles.md", "docs/commands.md", "docs/updating.md"}
+READ = re.compile(r"\blinks?\b|\bvault|\bplugin\b|\baddress\b", re.I)
+# What a skill has to know to leave an open vault and the user's old links alone, word for word, and the one phrase of the setup
+# skill that is a public name (tests/public_surface.json), so a user who says it is still answered.
+KEPT = {
+    "template/System/skills/setup/SKILL.md": ('"I\'ve installed Obsidian" (or cmux, or another assistant)',),
+    "template/System/skills/meetings/reference/file.md": (
+        "Never an `obsidian:` link.",
+        "A line written earlier with a `[[<slug>]]` or an `obsidian:` source keeps it; every reader takes all three:"),
+    "template/System/skills/todo/reference/sweep.md": (
+        "never an `obsidian:` link; one written before as `[[<slug>]]` or `obsidian:` stays as it is.",),
+    "template/System/skills/nurture/SKILL.md": (
+        "an `obsidian://` link, in a live note, written as a relative link to the one file it leads to, on a yes",),
+    "template/System/skills/update/SKILL.md": (
+        "removes the retired Obsidian plugin where it is unchanged", "remove the retired Obsidian plugin"),
+}
+
+
+def taught():
+    """Every text and picture source that introduces, teaches or shows Garrick. The changelog and docs/decisions/ are history."""
+    for top in ("README.md", "CONTRIBUTING.md", "SECURITY.md", ".github", "docs", "examples", "extras", "presentation", "template"):
+        top = REPO / top
+        for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
+            rel = path.relative_to(REPO).as_posix()
+            if (path.suffix in (".md", ".html", ".svg", ".srt", ".yml", ".txt") and path.is_file()
+                    and not rel.startswith("docs/decisions/") and "node_modules" not in path.parts):
+                yield rel, path.read_text(encoding="utf-8")
+
+
+def names_another_app(rel, text):
+    """The lines of one text that name Obsidian where they may not."""
+    if rel in READS_LINKS:
+        return [line for line in text.splitlines() if OTHER_APP.search(line) and not READ.search(line)]
+    if rel in KEPT:
+        text = " ".join(text.split())
+        for phrase in KEPT[rel]:
+            text = text.replace(phrase, "")
+        return [m.group(0) for m in re.finditer(r".{0,60}obsidian.{0,60}", text, re.I)]
+    return [line for line in text.splitlines() if OTHER_APP.search(line)]
+
+
+class NoOtherAppTest(unittest.TestCase):
+    """#1063: Garrick is not an add-on to Obsidian. The code still reads a vault's settings and links; no page presents it."""
+
+    def test_no_page_example_template_or_picture_names_it(self):
+        texts = dict(taught())
+        for rel in ("README.md", "docs/map.md", "docs/assets/adoption-ladder.html", "examples/demo/content/Zones/Work/Todo.md",
+                    "template/System/templates/zone/Todo.md", "extras/mods/README.md"):
+            self.assertIn(rel, texts)
+        found = ["%s: %s" % (rel, line.strip()[:120]) for rel, text in texts.items() for line in names_another_app(rel, text)]
+        self.assertEqual([], found)
+
+    def test_each_exception_is_still_needed(self):
+        for rel, phrases in KEPT.items():
+            text = " ".join((REPO / rel).read_text(encoding="utf-8").split())
+            for phrase in phrases:
+                self.assertIn(phrase, text, rel)
+        for rel in READS_LINKS:
+            self.assertRegex((REPO / rel).read_text(encoding="utf-8"), OTHER_APP, rel)
+
+    def test_the_test_sees_a_name_in_any_form(self):
+        for line in ("Browse in Obsidian.", "a `.obsidian/` folder", "obsidian://open?file=x"):
+            self.assertEqual([line], names_another_app("docs/map.md", line))
+            self.assertTrue(names_another_app("template/System/skills/setup/SKILL.md", line))
+        self.assertEqual(["Obsidian is nice."], names_another_app("docs/commands.md", "Obsidian is nice."))
+
+    def test_its_page_is_gone_and_the_guide_leaves_out_the_copy_an_update_keeps(self):
+        self.assertEqual([], [p.name for p in (REPO / "docs").rglob("*") if OTHER_APP.search(p.name)])
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = Path(tmp) / "docs"
+            shutil.copytree(REPO / "docs", docs)
+            (docs / "extras" / "obsidian.md").write_text("# Extra: Obsidian\n\nAn older page.\n", encoding="utf-8")
+            self.assertNotIn("extras/obsidian.md", [p for _, names in GUIDE.contents(docs, GUIDE.doc_pages(docs)) for p in names])
+            self.assertNotIn("An older page.", "".join(GUIDE.guide(docs)))
+
+
 # Instructions of an older Garrick that a current page must not give (the changelog keeps them as history).
 RETIRED = (
     "pairs of parties",
@@ -547,8 +733,8 @@ class WrapAsACommandTest(unittest.TestCase):
                     found.append("%s: %s" % (page, hit.group(0)))
         self.assertEqual([], found)
 
-    def test_the_commands_and_first_session_pages_and_concepts_say_one_command_carries_the_steps(self):
-        for page in ("docs/commands.md", "docs/first-session-in-detail.md", "docs/concepts.md"):
+    def test_the_commands_page_and_concepts_say_one_command_carries_the_steps(self):
+        for page in ("docs/commands.md", "docs/concepts.md"):
             flat = " ".join((REPO / page).read_text(encoding="utf-8").split())
             self.assertIn("System/tools/wrap.py", flat, page)
         commands = " ".join((REPO / "docs" / "commands.md").read_text(encoding="utf-8").split())

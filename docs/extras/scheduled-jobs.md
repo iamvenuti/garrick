@@ -323,6 +323,21 @@ The jobs run on the one machine that holds the workspace. On a machine whose rol
 
 The [Garrick app](../app/overview.md) reads the heartbeats, the job logs and the ledger, and shows each job's last two weeks as a strip of days next to everything else in the workspace that needs you.
 
+## What it needs, costs and sends
+
+<!-- facts: jobs, written by tools/extras_page.py from extras/*/extra.json: change the manifest, then run it with --write -->
+
+- **Needs** python3: runs every job.
+- **Needs** Claude Code or Codex: for a job that calls an assistant, and only for that.
+- **Setup:** About fifteen minutes a job: copy its plist, edit the paths, load it.
+- **Cost:** Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day.
+- **Secret:** The assistant's sign-in, on a Mac nobody logs in to, kept in the file GARRICK_ENV_FILE names, outside the workspace; otherwise the assistant's own login keychain.
+- **Leaves this Mac:** to the company behind your assistant: an assistant job's prompt, and what the assistant reads in the workspace to do it.
+- **Leaves this Mac:** to your online backups: the backup job sends the workspace, each zone and each wiki to the online copy of its history, where it has one, after the wall check.
+- **The check looks for:** the settings that stop a scheduled job from sending, sharing or deleting anything are in place.
+
+<!-- /facts: jobs -->
+
 ## What you lose without it
 
 Nothing about correctness. `check.py` catches exactly the same problems whether you run it once a week by hand or a launchd job runs it nightly, and every brief a job writes, you can ask for in a session. The difference is how long a problem sits before you notice it, and whether the first thing you read in the morning is already waiting.

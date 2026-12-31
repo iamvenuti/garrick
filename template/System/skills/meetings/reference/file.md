@@ -123,15 +123,14 @@ One meeting at a time, even when several files are waiting.
    ```
    The source is the meeting page as this prints it: a Markdown link to the
    page's file, relative to the zone's `Todo.md`, which every Markdown reader
-   follows, Obsidian included, however its vaults are set up. Never an
-   `obsidian:` link, which opens Obsidian whatever the user chose to open
-   notes in. A line written earlier with a `[[<slug>]]` or an `obsidian:`
+   follows, whichever folder it has open. Never an
+   `obsidian:` link. A line written earlier with a `[[<slug>]]` or an `obsidian:`
    source keeps it; every reader takes all three:
    ```sh
    python3 System/skills/meetings/ingest.py link --zone <Zone> --slug <slug> --title "<short title>"
    ```
    The format is the list's own, in its header: the thread first, the
-   meeting page as its source, the dates last as Obsidian Tasks writes them
+   meeting page as its source, the dates last
    (`📅` due; `#waiting` and `⏳` the day to chase, for something the user
    is waiting on; no date field when none was given). Name a thread only
    when it is plain: the one the user names, or the only live thread of the

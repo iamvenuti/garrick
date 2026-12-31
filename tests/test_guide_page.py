@@ -139,7 +139,7 @@ class TheGuidesOwnPage(unittest.TestCase):
         for page in ["app-%s" % n for n in SCREENS]:
             self.assertIn(page, adv_pages)
         self.assertEqual("map", adv_pages[0])
-        for page in ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely", "example", "first-session-in-detail", "first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses",
+        for page in ("concepts", "context", "principles", "updating", "when-something-fails", "try-it-safely", "other-ways", "approvals", "first-steps", "terminal-setup", "commands", "machines", "harnesses",
                      "app-setup", "architecture", "enforced", "read-guard", "app-actions", "extras-index", "extras-cmux"):
             self.assertIn(page, adv_pages)
 
@@ -155,7 +155,7 @@ class TheGuidesOwnPage(unittest.TestCase):
             under = text.split("\n## %s\n" % title, 1)[1].split("\n## ", 1)[0].split("\nRead: ", 1)[1]
             linked = re.findall(r"\]\(([^)#]+)\)", under)
             missing = set(order[title]) - set(linked)
-            self.assertEqual({"extras/every-extra.md"} if title == self.gd.ADDONS else set(), missing, title)
+            self.assertEqual(set(), missing, title)
 
     def test_a_page_of_advanced_says_where_it_is_on_the_map(self):
         page = self.gd.page(self.ws)

@@ -31,7 +31,7 @@
    "what": "the app is built in ~/Applications"
   }
  ],
- "setup_time": "About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app",
+ "setup_time": "About two minutes: an install in Terminal builds the app; where it made none, setup or your assistant builds it",
  "cost": "Nothing. A question in the Ask box runs your assistant, which counts against its plan",
  "leaves_machine": {
   "routes": [

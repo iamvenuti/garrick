@@ -208,6 +208,11 @@ class Touched(unittest.TestCase):
     def test_a_changed_test_module_runs_itself(self):
         self.assertEqual(shard.touched(["tests/test_shard.py"]), ["test_shard"])
 
+    def test_the_readme_selects_every_module_that_holds_its_words(self):
+        """#1062: a change to README.md alone left test_using_the_app and test_wrap for the release pull request."""
+        self.assertLessEqual({"test_start_small", "test_docs", "test_docs_limits", "test_retired_claims", "test_using_the_app", "test_wrap"},
+                             set(shard.touched(["README.md"])))
+
     def test_a_source_file_runs_the_modules_named_for_it(self):
         self.assertIn("test_check", shard.touched(["template/System/tools/check.py"]))
 

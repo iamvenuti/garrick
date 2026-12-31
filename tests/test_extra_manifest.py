@@ -408,7 +408,7 @@ class SetupOffer(unittest.TestCase):
         offer = text.split("## The extras offer", 1)[1].split("\n## ", 1)[0]
         flat = " ".join(offer.split())
         self.assertIn("python3 System/tools/extra_manifest.py list --workspace .", flat)
-        self.assertIn("System/garrick-docs/extras/every-extra.md", flat)
+        self.assertIn("System/garrick-docs/extras/index.md", flat)
         for said in ("requires.extras", "requires.tools", "time and cost", "never ask for its value"):
             self.assertIn(said, flat)
         self.assertIn("*The extras offer*", text.split("## The extras offer", 1)[0], "Set up Garrick never comes to the offer")
@@ -449,9 +449,10 @@ class SetupOffer(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
-    """docs/extras/every-extra.md is generated from the manifests by tools/extras_page.py, and fails here when it is out of date."""
+    """The table of docs/extras/index.md, and what each extra's own page says it needs, costs and sends, are generated from the
+    manifests by tools/extras_page.py, and fail here when they are out of date."""
 
-    PAGE = REPO / "docs" / "extras" / "every-extra.md"
+    PAGE = REPO / "docs" / "extras" / "index.md"
 
     def generator(self):
         spec = importlib.util.spec_from_file_location("extras_page_under_test", REPO / "tools" / "extras_page.py")
@@ -459,10 +460,34 @@ class Page(unittest.TestCase):
         spec.loader.exec_module(mod)
         return mod
 
-    def test_the_page_is_the_one_the_manifests_give(self):
-        self.assertTrue(self.PAGE.is_file(), "docs/extras/every-extra.md is not there: run python3 tools/extras_page.py --write")
-        self.assertEqual(self.PAGE.read_text(encoding="utf-8"), self.generator().render(),
-                         "docs/extras/every-extra.md is out of date: run python3 tools/extras_page.py --write")
+    def test_the_pages_are_the_ones_the_manifests_give(self):
+        pages = self.generator().pages()
+        self.assertEqual({"docs/extras/index.md"} | {raw(n)["page"].partition("#")[0] for n in SEVEN},
+                         {p.relative_to(REPO).as_posix() for p in pages})
+        for path, text in pages.items():
+            self.assertEqual(path.read_text(encoding="utf-8"), text, "%s is out of date: run python3 tools/extras_page.py --write" % path.name)
+
+    def test_each_extras_own_page_says_what_it_needs_costs_keeps_and_sends(self):
+        """What docs/extras/every-extra.md held for each extra is on that extra's page (#1066)."""
+        for name in SEVEN:
+            m = raw(name)
+            text = (REPO / m["page"].partition("#")[0]).read_text(encoding="utf-8")
+            part = text.split("\n## What it needs, costs and sends\n", 1)[1].split("\n## ", 1)[0]
+            with self.subTest(name):
+                self.assertIn("**Setup:** %s." % m["setup_time"].rstrip("."), part)
+                self.assertIn("**Cost:** %s." % m["cost"].rstrip("."), part)
+                for tool in m["requires"]["tools"]:
+                    self.assertIn(tool["why"].rstrip("."), part)
+                for secret in m["secrets"]:
+                    self.assertIn("**Secret:** %s, kept in %s." % (secret["name"], secret["kept"].rstrip(".")), part)
+                self.assertEqual(len(m["leaves_machine"].get("routes") or [None]), part.count("**Leaves this Mac:**"))
+                for check in m["health_checks"]:
+                    self.assertIn(check["what"], part)
+
+    def test_a_page_with_no_place_for_its_part_is_refused(self):
+        gen = self.generator()
+        with self.assertRaises(SystemExit):
+            gen.put("# A page\n\nText.\n", "facts: jobs", "- x")
 
     def test_the_page_lists_every_extra_with_its_cost_and_what_it_sends_in_setup_order(self):
         text = self.PAGE.read_text(encoding="utf-8")
@@ -482,7 +507,7 @@ class Page(unittest.TestCase):
 
     def test_a_changed_manifest_changes_the_page(self):
         gen = self.generator()
-        before = gen.render()
+        before = "".join(gen.pages().values())
         original = gen.loader
 
         def changed():
@@ -498,8 +523,9 @@ class Page(unittest.TestCase):
             em.repo_manifests = manifests
             return em
         gen.loader = changed
-        self.assertNotEqual(gen.render(), before)
-        self.assertIn("Twelve dollars a month", gen.render())
+        after = gen.pages()
+        self.assertNotIn("Twelve dollars a month", before)
+        self.assertEqual(["cmux.md", "index.md"], sorted(p.name for p, text in after.items() if "Twelve dollars a month" in text))
 
 
 class SettingsRows(unittest.TestCase):

@@ -299,36 +299,46 @@ class CommandsTest(unittest.TestCase):
 
 
 class FirstSessionTest(unittest.TestCase):
-    """The two pages of the first session, the short one a beginner reads and the one in detail, do not teach Garrick's vocabulary first."""
+    """The first session does not teach Garrick's vocabulary first: the short page a beginner reads, and what docs/commands.md
+    and docs/concepts.md say of each step in detail, where that text went from *Your first session, in detail* (#1066)."""
 
     def setUp(self):
-        self.text = (REPO / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
+        self.page = (REPO / "docs" / "first-session.md").read_text(encoding="utf-8")
+        self.concepts = (REPO / "docs" / "concepts.md").read_text(encoding="utf-8")
+
+    def concept(self, heading):
+        self.assertEqual(1, self.concepts.count("\n### %s\n" % heading), heading)
+        return self.concepts.split("\n### %s\n" % heading, 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
 
     def test_the_old_request_is_gone(self):
         for gone in ("Create a project called Supplier Review in Work, for the party acme",
                      "for the party acme", "File these as notes of a conversation in Work for acme"):
-            self.assertNotIn(gone, self.text, gone)
-            self.assertNotIn(gone, (REPO / "docs" / "first-session.md").read_text(encoding="utf-8"), gone)
+            self.assertNotIn(gone, self.concepts, gone)
+            self.assertNotIn(gone, self.page, gone)
 
     def test_the_first_request_is_an_ordinary_one(self):
-        first = self.text.split("## 1. ", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("> Help me prepare my next supplier call.", first)
-        self.assertIn("Acme Corp isn't in your workspace yet.", first)
-        self.assertIn("You are never asked to invent a tag or a thread name", first)
-        self.assertIn("Which one is this call with?", first)
+        first = self.page.split("## 1. ", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("> Help me prepare my next supplier call", first)
+        self.assertIn("[one question](commands.md#when-you-ask-for-work-with-somebody-new)", first)
+        commands = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
+        party = commands.split("\n### When you ask for work with somebody new\n", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("Help me prepare my next supplier call", party)
+        self.assertIn("Acme Corp isn't in your workspace yet.", party)
+        self.assertIn("You are never asked to invent a tag or a thread name", party)
+        self.assertIn("Which one is this call with?", party)
 
     def test_the_interview_is_offered_and_not_required(self):
         """It keeps its place on the page, under the short way rather than above it."""
-        self.assertLess(self.text.index("## 1. Say what you need to prepare"),
-                        self.text.index("Interview me."))
-        self.assertIn("### Or let it interview you first", self.text)
-        self.assertIn("Allow twenty minutes.", self.text)
+        self.assertLess(self.page.index("## 1. Say what you need to prepare"), self.page.index('Say "interview me"'))
+        self.assertLess(self.page.index("## 5. "), self.page.index("## If you prefer to set everything up first"))
+        self.assertIn("Allow twenty minutes.", self.page)
+        self.assertIn("Nothing needs it", self.concept("The interview"))
 
     def test_the_brief_lands_where_the_next_session_looks(self):
-        third = self.text.split("## 3. ", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("The brief goes into the thread note", third)
-        self.assertIn("`Todo.md`", third)
-        self.assertIn("offered rather than written", third)
+        brief = self.concept("Brief")
+        self.assertIn("The brief goes into the thread note", brief)
+        self.assertIn("`Todo.md`", brief)
+        self.assertIn("offered rather than written", brief)
 
 
 def print_journeys() -> None:

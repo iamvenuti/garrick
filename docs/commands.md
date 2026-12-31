@@ -6,13 +6,29 @@ Requires macOS, Python 3.9 or later, and git. If `git --version` fails, run `xco
 
 ## Install
 
-From the folder Garrick came in, `~/Downloads/garrick` for the download or `~/garrick-source` for a clone:
+In Terminal, with nothing downloaded first ([Desktop first steps](first-steps.md#2-paste-one-command) goes through it):
+
+```sh
+/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)"
+```
+
+It says what it will do and waits for Return. If the Mac has no git or Python, it asks Apple's installer for the command line tools and waits for them, 30 minutes at most. It downloads the release's `garrick.zip` into a temporary folder, compares its SHA-256, runs `install.py` from there and removes the folder. The SHA-256 finds a damaged download; it is no protection if someone else controls the GitHub account. The command uses no `sudo`, changes no shell profile, and stops when `~/Garrick` is a workspace already or holds other files. It installs only: for a workspace you have, say "update Garrick". Options go to `install.py` after a name. With `--config`, add `--target` too, even when the file names a `target`: the command looks at `~/Garrick` and speaks of it unless `--target` names another folder. After Return, a `--config` install asks nothing more.
+
+For another folder:
+
+```sh
+/bin/bash -c "$(curl -fsSL https://github.com/iamvenuti/garrick/releases/latest/download/install.sh)" garrick --target ~/Elsewhere
+```
+
+This way leaves no copy of Garrick in Downloads. Where Claude Code or cmux is installed, the copy at `~/Library/Application Support/Garrick/garrick` is the folder Garrick came in for the commands on this page. If that folder is not there, download the [ZIP](terminal-setup.md#or-read-the-files-first) first.
+
+To read the files before you run anything, run the installer yourself, from the folder that holds Garrick's files. They are in `~/Downloads/garrick` for the [ZIP](terminal-setup.md#or-read-the-files-first) and `~/garrick-source` for a clone:
 
 ```sh
 python3 install.py
 ```
 
-This asks three questions, one at a time: your name, whether the assistant may run Garrick's own tools and git's commands that look at or save history without asking each time ([what that allows](first-steps.md#the-commands-it-asks-to-approve)), and a go-ahead. Press Enter to accept the default in brackets. The go-ahead line says where the workspace goes (default `~/Garrick`), its zones (`Work` and `Personal`) and that the Garrick app is built and opened; an answer that is not yes or no changes them, and a no writes nothing. A folder name on its own, such as `Garrick-work`, goes in your home folder. What you do, what each zone holds and who you work for are asked when the first piece of work needs them; say "interview me" to be asked about all of it at once. A wall is an explicit pair of tags whose material must not be used in each other's projects. Separate folders and different party tags do not create walls automatically, and the installer declares none. Zones added later follow [Another zone](#another-zone). The installer also puts the [Garrick app](app/overview.md)'s files in `System/status/`, runs its first check, and then builds the app and opens it, only for a person at a terminal and never with `--config`; an app that is there for another workspace is left as it is.
+This asks three questions, one at a time: your name, whether the assistant may run Garrick's own tools and git's commands that look at or save history without asking each time ([what that allows](approvals.md)), and a go-ahead. Press Enter to accept the default in brackets. The go-ahead line says where the workspace goes (default `~/Garrick`), its zones (`Work` and `Personal`) and that the Garrick app is built and opened; an answer that is not yes or no changes them, and a no writes nothing. A folder name on its own, such as `Garrick-work`, goes in your home folder. What you do, what each zone holds and who you work for are asked when the first piece of work needs them; say "interview me" to be asked about all of it at once. A wall is a flag on a zone: what is in a walled zone stays in that zone, and the installer marks each zone walled. Separate folders inside one zone do not create a wall, and neither does a party tag. Zones added later follow [Another zone](#another-zone). The installer also puts the [Garrick app](app/overview.md)'s files in `System/status/`, runs its first check, and then builds the app and opens it, only for a person at a terminal and never with `--config`; an app that is there for another workspace is left as it is.
 
 To skip the questions (for a demo, a test, or a guided session), pass a config file:
 
@@ -20,15 +36,15 @@ To skip the questions (for a demo, a test, or a guided session), pass a config f
 python3 install.py --config examples/acme.json --target ~/Garrick-acme
 ```
 
-`examples/acme.json` is a complete fictional setup (an advisor with two clients, Acme Corp and Birch & Co, in a walled zone). Copy it and edit it as a starting point for your own config. Its keys are `owner`, `zones`, `parties`, `people`, `aliases`, and `allow-commands`, the last question, which is `true` unless the file says `false`, so a config run asks nothing. A config carries more than the questions do: each party's mail domains, a zone's `party` and `new-parties` (a zone is walled unless its `new-parties` is `open` and its party is open), and the people and aliases, all installed as written.
+`examples/acme.json` is a complete fictional setup (an advisor with two clients, Acme Corp and Birch & Co, in a walled zone). Copy it and edit it as a starting point for your own config. Its keys are `owner`, `zones`, `parties`, `people`, `aliases`, and `allow-commands`, the permission question, which is `true` unless the file says `false`, so a config run asks nothing. A config carries more than the questions do: each party's mail domains, a zone's `party` and `new-parties` (a zone is walled unless its `new-parties` is `open` and its party is open), and the people and aliases, all installed as written.
 
-To allow those commands in a workspace already installed, because you answered no or installed before Garrick asked, run this from the folder Garrick came in. It writes the same rules and changes nothing else, and it overwrites neither file:
+To allow those commands in a workspace already installed, because you answered no or installed before Garrick asked, run this from the folder Garrick came in, with this release's files. It writes the same rules and changes nothing else, and it overwrites neither file:
 
 ```sh
 python3 install.py --allowlist ~/Garrick
 ```
 
-To start with something to try Garrick on, add `--example` to either form of the install. It adds [the example](example.md), Robin Hale's work at an invented furniture maker, as a zone of its own, Example, with its files in `Quillfield Shared/` in the workspace's top folder. `python3 System/tools/example.py archive` puts it away again, and `restore` brings it back.
+To start with something to try Garrick on, add `--example` to either form of the install. It adds [the example](other-ways.md#the-example), Robin Hale's work at an invented furniture maker, as a zone of its own, Example, with its files in `Quillfield Shared/` in the workspace's top folder. `python3 System/tools/example.py archive` puts it away again, and `restore` brings it back.
 
 The installer writes inside the target folder, and outside it only for the parts that come on with every install, each after a backup of any file it changes and never over a value of yours. Where Claude Code is installed, it keeps a copy of this Garrick at `~/Library/Application Support/Garrick/garrick` and loads the [Garrick band](../extras/mods/README.md#load-it) from it through `~/.claude/settings.json`. Where cmux is installed, it links and selects [Garrick's sidebar](extras/cmux.md#a-sidebar) and adds its settings to `~/.config/cmux/cmux.json`. The [Finder menu](app/menu-bar.md#finder) comes on when the app is made. To turn one off and keep it off, set `"band"`, `"finder"` or `"cmux-sidebar"` to `false` in `System/garrick-settings.json`, or ask your assistant. In the workspace, the installer refuses a target that is your home folder, sits under `~/Documents`, `~/Desktop`, `~/Downloads` or `~/Library` (macOS blocks scheduled jobs from reading those), overlaps the folder Garrick came in (that folder, one inside it, or one holding it), or already has files in it. It compares the folders themselves, not their names: on a Mac, `~/garrick` and `~/Garrick` are the same folder. `--force` lets it install next to files that are already there, but it still stops if the folder holds an `AGENTS.md`, `System`, `Zones`, `Wikis`, `.git`, `.gitignore`, `.claude` or `.agents`.
 
@@ -87,6 +103,19 @@ python3 System/tools/scaffold.py thread --zone Work --project "Acme" --name "Sup
 ```
 
 A thread is asked nothing about its papers: the project decides. In one job the thread folder holds its note and working notes, and what it makes goes in the project's `Deliverables/`. In separate jobs the thread has a `Sources/` and a `Deliverables/` of its own, and its own ledger once something is published. Its own papers are storage, not a wall: sibling threads can still read and link what it keeps. A thread has no choice of its own: a request that names a papers choice for a thread, to `scaffold.py thread` or `scaffold.py layout`, is refused with a sentence that names the project's switch.
+
+### When you ask for work with somebody new
+
+When you ask for work with an organisation your workspace doesn't know, in your own words ("Help me prepare my next supplier call"), your assistant asks one question:
+
+> Acme Corp isn't in your workspace yet. Shall I add it as a party in Work, which means its confidences are yours to keep, and start a Supplier call thread for it?
+
+With more than one zone that could take it, the same question names the other. One yes covers the row in `System/context.md`, its tag, the project and its first thread. You are never asked to invent a tag or a thread name. Mail domains, people, more walls and connected accounts wait until something needs them. Two things it never decides for you:
+
+- **Two of your parties share a name**, when one organisation deals with you in two capacities: "Two of your parties are called Acme Corp: the supplier in Work, and the research client in Consulting. Which one is this call with?"
+- **The same organisation in a second capacity.** It asks whether to keep the two apart. A yes puts each in a walled zone of its own, because only a zone holds material apart.
+
+A party can stand for an internal project as well as a company.
 
 ### Changing one job or separate jobs later
 
@@ -241,7 +270,7 @@ The check covers:
 - a deliverable of an anonymous project that names another party of its zone, one of their people, or a name its hub keeps out, Word, Excel and PowerPoint files included (a warning);
 - a link or a path in a live Resume here block, a thread's or a hub's, that leads nowhere (a file in code checked out inside the project counts as there, and a path under `System/generated/` is not checked), or a block still holding the template's prompts, or files added to a project more than two weeks after its resume point was last updated (warnings; parked threads are skipped);
 - a line of a live note that writes a link that opens Obsidian, whatever app you chose, named by its file and line (a warning; a wiki's `raw/`, an `archive/` folder and a project's `Sources/` and `Deliverables/` are not read, nor a link in a code span or a code block; [nurture](#nurturing-the-context) offers to write the ones that lead to a file as links to it);
-- in a zone's `Todo.md`, an action whose thread link leads nowhere, a date with text after it, the example action the list was started with still there under real ones, an Inbox that grew by more than twenty in a week, a ticked line the zone's history never held open, which is a record of work done or an outcome written onto the tick, a line longer than 200 characters as Obsidian shows it, a thread with more open lines than its cap (`todo-thread-cap`, five), or a Waiting on line that names no open line of yours in its thread (warnings; a zone with no history of its list is not asked about ticks);
+- in a zone's `Todo.md`, an action whose thread link leads nowhere, a date with text after it, the example action the list was started with still there under real ones, an Inbox that grew by more than twenty in a week, a ticked line the zone's history never held open, which is a record of work done or an outcome written onto the tick, a line longer than 200 characters as a reader sees it, a thread with more open lines than its cap (`todo-thread-cap`, five), or a Waiting on line that names no open line of yours in its thread (warnings; a zone with no history of its list is not asked about ticks);
 - a link from one zone into another (an error), a note that writes the full path of a cloud-synced folder, and a link to a page name both wikis hold that does not say which (warnings);
 - a page in `System/generated/` that is committed (an error), or a root `.gitignore` that does not name that folder (a warning);
 - meeting and mail pages missing a zone, or naming two walled zones together (a warning), or with a date not written YYYY-MM-DD;
@@ -292,7 +321,7 @@ A project about the workspace itself can live in `System/<Project>/`, with `type
 }
 ```
 
-- `parent-links`: zones where every note in a project, other than its hub and its `Deliverables/published.md`, carries `parent:`, a link to its thread note or hub, so Obsidian's graph attaches it to the project.
+- `parent-links`: zones where every note in a project, other than its hub and its `Deliverables/published.md`, carries `parent:`, a link to its thread note or hub, so a graph of the notes attaches it to the project.
 - `note-links`: zones where hub and thread notes name another note as a wikilink, never as a path in backticks, which draws no link in the graph.
 
 [Nurturing the context](#nurturing-the-context) fixes two of these on a yes: a path in backticks that leads to exactly one live note becomes `[[<path>]]`, and a note inside a thread's folder gets `parent: "[[<Thread>]]"`. A note at the project's own level could belong to the hub or to any thread, so it waits for you, as does anything under `Deliverables/` or `Sources/`.
@@ -404,7 +433,7 @@ python3 System/tools/fade.py list --wiki Meetings --grade archived     # every a
 
 Every grade change is a move: the page and its raw record are renamed, and every link into them, from both wikis and every zone's notes, is pointed at the new path, so nothing breaks: a wikilink, a link that opens Obsidian and a relative Markdown link. Of the page itself only its own relative links are written again, since they are read from where it stands. A link in code, in `raw/` and, for a relative link, in an `archive/` folder stays as written. A link written with a path keeps its spelling around `dormant/` or `archive/`; a bare `[[260310-acme-kickoff]]` gains the path and keeps what it showed. The proposal lists each page's derived copies: the pages that go with it, the notes and ticked actions whose links are pointed at its new path, what stays as written, and the person and entity pages that list it. A note another session is changing holds every move it links, with why. One commit per repository, the wiki's first; a refused one puts everything back.
 
-Where a folder that holds a wiki is an Obsidian vault (the workspace, `Wikis/`, or the wiki itself), the fade adds `dormant/` and `archive/` to that vault's excluded files, after any you set, so faded pages leave the graph and the default search as well as the index. A vault opened later gets them with the next fade, or at once with `python3 System/tools/fade.py filters`.
+Where a folder that holds a wiki is an Obsidian vault (the workspace, `Wikis/`, or the wiki itself), the fade adds `dormant/` and `archive/` to that vault's excluded files, after any you set, so faded pages leave the graph and the default search as well as the index. A vault opened later gets them with the next fade, or at once with `python3 System/tools/fade.py filters`. In `.obsidian/`, git leaves out `workspace*.json` and `graph.json` and keeps its other settings in the history. After a file in the vault's `.obsidian/` was changed, reopen the vault, or Obsidian may save its own copy over the change.
 
 The settings are `"memory"` in `System/garrick-settings.json`, and `fade.py settings` prints them merged over the defaults:
 

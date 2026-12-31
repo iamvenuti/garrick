@@ -214,7 +214,7 @@ class StandaloneExampleTest(unittest.TestCase):
         by_thread = {}
         for line in owed:
             by_thread.setdefault(re.match(r"- \[ \] \[\[([^\]]+)\]\]", line).group(1), []).append(line)
-        self.assertEqual({"Launch campaign": 1, "Replacement desks": 2, "Pitch": 1, "Stand": 1},
+        self.assertEqual({"Launch campaign": 1, "Replacement desks": 2, "Pitch": 1, "New prices": 1, "Stand": 1},
                          {k: len(v) for k, v in by_thread.items()})
         week = []
         for line in owed:

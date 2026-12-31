@@ -264,7 +264,8 @@ python3 System/tools/scaffold.py thread --zone <Zone> --project "<Project>" --na
    (step 5's purpose line, a `spoken:` added by hand) is not in that commit:
    stage it by name and commit it, "Birch: purpose of Launch plan". Without the
    status page, check
-   `git -C "Zones/<Zone>" status --porcelain`, stage the new folder by name, and
+   `git -C "Zones/<Zone>" status --porcelain`, stage the new folder by name,
+   with `Todo.md` when the script says that it wrote links there in full, and
    commit "New project Birch (birch)", adding ", first thread Launch plan" when one was made. Adding Parties
    or zone flags is a change outside the zone: commit it separately in the
    workspace root's repository, if it has one.

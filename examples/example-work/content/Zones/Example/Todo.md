@@ -8,6 +8,7 @@ One line per action, starting with `- [ ]`. It then opens with the thread it is 
 - [ ] [[Replacement desks]]: Replacement schedule to Carla, in writing #next 📅 {schedule_due}
 - [ ] [[Replacement desks]]: Damage photos to Tom for the carrier claim
 - [ ] [[Launch campaign]]: Launch email draft to Leo and Ines #next 📅 {email_due}
+- [ ] [[New prices]]: Put the new prices into the Kestle chair launch email and the Ellisford pitch, once Nadia signs off #next
 - [ ] [[Stand]]: Brief Ines on the stand graphics, once the exhibitor pack arrives #next
 
 ## Done

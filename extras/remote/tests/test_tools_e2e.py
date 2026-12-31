@@ -441,7 +441,7 @@ class ASession(RealTools):
         return dict(got, refused=bool(r.get("isError")))
 
     def switch(self, gid, on):
-        return mod("settings_actions").run(self.ws, {"action": "sessions", "grant": gid, "on": on})
+        return mod("settings_actions").run(self.ws, {"action": "sessions", "grant": gid, "on": on, "acknowledged": on})
 
     def calls(self):
         f = self.home / "calls"
@@ -484,7 +484,7 @@ class ASession(RealTools):
         """Asked of the real service, which loads session_start.py by its path: one kind of session never hides the other's tools (#1018)."""
         turns = ["session_approve", "session_cancel", "session_read", "session_send"]
         token, gid = self.sign_in(write=True)
-        work = lambda on: self.assertTrue(mod("settings_actions").run(self.ws, {"action": "switch", "grant": gid, "name": "work", "on": on})["ok"])
+        work = lambda on: self.assertTrue(mod("settings_actions").run(self.ws, {"action": "switch", "grant": gid, "name": "work", "on": on, "acknowledged": on})["ok"])
         self.assertEqual([], self.listed(token))
         self.switch(gid, True)
         self.assertEqual(self.NAMES, self.listed(token))                            # the app's alone

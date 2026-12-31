@@ -110,9 +110,9 @@ class TestDispatch(RemoteVerbCase):
                     {"action": "zone", "grant": "g1", "zone": "Work", "read": True, "write": False, "acknowledged": True},
                     {"action": "pair", "request": "ab12cd34"},
                     {"action": "rename", "grant": "g1", "name": "Claude, personal account"},
-                    {"action": "sessions", "grant": "g1", "on": True},
+                    {"action": "sessions", "grant": "g1", "on": True, "acknowledged": True},
                     {"action": "sessions-end", "grant": "g1"},
-                    {"action": "switch", "grant": "g1", "name": "files", "on": True},
+                    {"action": "switch", "grant": "g1", "name": "files", "on": True, "acknowledged": True},
                     {"action": "revoke", "grant": "g1"}):
             with self.subTest(req=req):
                 self.assertTrue(self.go(req)["ok"], req)

@@ -6,7 +6,8 @@ part on the card. A line holds
 
     key      the name the code asks for, such as "files"
     title    what the owner reads beside the box: one sentence of what it lets the connection do
-    detail   what it gives away, in the smaller words under it
+    says     what it gives away in one short sentence, always in the open on the card
+    detail   all of it: behind the "?" on the card, and in the open before the switch is turned on
     only_reads   another title and detail, for a connection that can write nothing ("read" and "reader"), where the switch gives it less
     kinds    the connections it is for: "write" (it may save), "read" (it was let in to read), "reader" (it only reads, in every zone)
 
@@ -32,11 +33,12 @@ _LINK = ("A link needs no sign-in, so whoever has it can use it while it works, 
          "or a picture.")
 
 ROWS: List[Dict[str, Any]] = [
-    {"key": "files", "title": "May save whole files, and give links to files",
+    {"key": "files", "title": "Save whole files, and give links to files", "says": "Whoever has a link can use it while it works, with no sign-in.",
      "detail": "It may give you a link to a file it can read, and, where it may write too, save a file it made or give you a page to send one. " + _LINK,
-     "only_reads": {"title": "May give links to files", "detail": "It may give you a link to a file it can read. " + _LINK},
+     "only_reads": {"title": "Give links to files", "detail": "It may give you a link to a file it can read. " + _LINK},
      "kinds": ("write", "read", "reader")},
-    {"key": "work", "title": "May give work to a Claude Code session on this Mac",
+    {"key": "work", "title": "Give a Claude Code session work and read its answer here",
+     "says": "The session reads its zone and the wikis without asking, and what it says passes through the assistant's provider. Anything else waits for your yes.",
      "detail": "A chat may open a session in a zone it may write in, send it prompts and read its answers. Without asking, the session reads its zone, the wiki pages the "
                "walls allow and Garrick's rules, skills and tools, and runs a short plain web search, whose words go to the search service. Anything else waits for your yes: in "
                "Telegram or at the Mac, in the chat only for a note that can be put back.\n\n"
@@ -44,8 +46,9 @@ ROWS: List[Dict[str, Any]] = [
                "exact action, so its words leave this computer. Garrick cannot check who said yes in a chat.",
      "cannot": "This connection only reads, so it cannot give work to a session.",
      "kinds": ("write",)},
-    {"key": "codex", "title": "May give work to a Codex session on this Mac",
-     "detail": "The switch above does not cover Codex: with this one, a chat may open a Codex session in a zone it may write in, send it prompts and read its answers. Without "
+    {"key": "codex", "title": "Give a Codex session work and read its answer here",
+     "says": "The session reads its zone and what this Mac says of itself without asking, and what it says passes through the assistant's provider and Codex's. Anything else waits for your yes.",
+     "detail": "The switch for Claude Code does not cover Codex: with this one, a chat may open a Codex session in a zone it may write in, send it prompts and read its answers. Without "
                "asking, the session may read, also by a command or a script, its zone, the Knowledge wiki, Garrick's rules, skills and tools, and what this Mac says of itself: its "
                "settings files, name, serial number, network setup, accounts and apps. Every command that does more, and anything else, waits for your yes: in Telegram or at the Mac, "
                "in the chat only for a note that can be put back. It has no connectors and no web search, and its commands reach no network.\n\n"
@@ -171,5 +174,5 @@ def put(grant_id: Any, key: Any, on: Any, root=None) -> bool:
 
 def shown(grant: Dict[str, Any], root=None) -> List[Dict[str, Any]]:
     """The rows of one connection's card: each switch, whether it is on, and why it cannot be turned on, or ""."""
-    return [{"key": line["key"], **words(line, kind_of(grant)), "on": on(grant.get("id"), line["key"], root),
+    return [{"key": line["key"], **words(line, kind_of(grant)), "says": line.get("says") or words(line, kind_of(grant))["detail"], "on": on(grant.get("id"), line["key"], root),
              "cannot": "" if kind_of(grant) in line["kinds"] else not_for(line)} for line in ROWS]

@@ -58,6 +58,7 @@ final class SettingsModel: ObservableObject {
 	@Published var report: SetJSON?                   // About: the report of an update that held, waits, stopped or finished, as the page draws it
 	@Published var remotePick = ""
 	@Published var typing = false
+	@Published var powerPending: (grant: String, key: String)?          // Remote access: a switch ticked and not turned on yet: its warning is read first
 	@Published var goTo: String?                      // the row a link leads to, until the window has brought it into view
 	@Published var asking = false                     // About: Check for updates or Update now is waiting for its answer
 
@@ -997,6 +998,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.typing = false
 		model.rolePanel = false
 		model.zonePending = nil
+		model.powerPending = nil
 		model.code = ""
 		if model.pick.isEmpty { model.pick = "solo" }
 		if app?.recording == true { appSet(["recording": false]) }

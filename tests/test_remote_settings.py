@@ -207,7 +207,7 @@ class SeveralZones(Case):
         self.assertIn('<p class="rnozone">', page)                                # not a hint: the page draws those in its light grey
         reads = self.store.create_grant("client-b", "Looks", ["read"], None, "reader")
         page = drawn(next(g for g in view_settings.remote(self.root)["grants"] if g["id"] == reads))
-        self.assertIn("> May give links to files</label>", page)                  # the extra's own words for one that can write nothing
+        self.assertIn("> Give links to files</label>", page)                  # the extra's own words for one that can write nothing
         self.assertNotIn("save a file", page)
         self.assertEqual(2, page.count('data-rr="write" disabled'))
         self.assertIn(".rchk:has(input:disabled)", Path(settings_remote.__file__).read_text(encoding="utf-8"))
@@ -239,7 +239,7 @@ class SeveralZones(Case):
         self.assertEqual({"on": False, "cannot": "", "open": 0}, switch(gid))                          # off until the owner turns it on
         self.assertIn("only reads", switch(rid)["cannot"])
         self.assertFalse(self.go({"verb": "remote", "action": "sessions", "grant": rid, "on": True})["ok"])
-        out = self.go({"verb": "remote", "action": "sessions", "grant": gid, "on": True})
+        out = self.go({"verb": "remote", "action": "sessions", "grant": gid, "on": True, "acknowledged": True})
         self.assertTrue(out["ok"], out)
         self.assertTrue(next(row for row in out["remote_view"]["grants"] if row["id"] == gid)["sessions"]["on"])
         self.assertTrue(switch(gid)["on"])

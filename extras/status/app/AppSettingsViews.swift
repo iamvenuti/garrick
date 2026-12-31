@@ -1103,16 +1103,6 @@ struct MemorySettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Older pages", lede: "Old pages leave everyday answers when you approve it. Nothing is deleted.",
 			        help: "A working page is used in every answer. A dormant page is used only when a search reaches back. An archived page is used only when you ask for it.")
-			if m.str(["tidy"]) != "" {          // an older helper sends no such choice and refuses it: no row (#970)
-				SRow("m-tidy", "Tidy small things by itself", help: "Garrick fixes what is only untidy and lists each fix in Context under Tidied for you, with Undo. Off, it asks you instead.", strong: true) {
-					Check(id: "m-tidy", label: "Tidy small things by itself", on: m.str(["tidy"]) == "auto") { m.setTidy($0) }
-				}
-				Text(m.str(["tidy"]) == "auto" ? "Each night Garrick may use your assistant for up to 10 pages and up to 3 dollars; the rest waits for the next night."
-				     : "With this off, Garrick does not use your assistant for these at night; Context asks you instead.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
-					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-m-tidy-limit")
-				Differs(m, "m-tidy", [["tidy"]])
-				Divider().padding(.top, 10).padding(.bottom, 8)
-			}
 			if m.value(["memory"]) == nil || m.value(["memory"]) is NSNull {
 				Note(id: "memory-none", text: "")
 			} else if m.str(["memory", "error"]) != "" {
@@ -1120,8 +1110,21 @@ struct MemorySettingsView: View {
 			} else {
 				switches
 				ready
-				More(m, "memory") { more }
 			}
+			tidy
+			if m.value(["memory", "settings"]) != nil { More(m, "memory") { more } }
+		}
+	}
+
+	@ViewBuilder var tidy: some View {
+		if m.str(["tidy"]) != "" {          // an older helper sends no such choice and refuses it: no row (#970)
+			SRow("m-tidy", "Tidy small things by itself", help: "Garrick fixes what is only untidy and lists each fix in Context under Tidied for you, with Undo. Off, it asks you instead.", strong: true) {
+				Check(id: "m-tidy", label: "Tidy small things by itself", on: m.str(["tidy"]) == "auto") { m.setTidy($0) }
+			}
+			Text(m.str(["tidy"]) == "auto" ? "Each night Garrick may use your assistant for up to 10 pages and up to 3 dollars; the rest waits for the next night."
+			     : "With this off, Garrick does not use your assistant for these at night; Context asks you instead.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+				.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-m-tidy-limit")
+			Differs(m, "m-tidy", [["tidy"]])
 		}
 	}
 
@@ -1420,6 +1423,65 @@ struct WallsSettingsView: View {
 
 // MARK: Remote access
 
+// One switch on a connection's card (decision 13 of #1072): its title, a sentence of what it gives away in the open, and the whole of it behind the "?". A tick is no yes
+// yet: the whole warning stands under it with *Turn on* and *Cancel*, and only that button sends the request, which says the warning was read.
+struct PowerRow: View {
+	@ObservedObject var m: SettingsModel
+	let grant: String, key: String, title: String, says: String, full: String
+	let on: Bool
+	let cannot: String
+	@State private var open = false
+	var ident: String { key == RemoteSettingsView.sessionsKey ? "remote-sessions-" + grant : "remote-switch-" + grant + "-" + key }
+
+	func send(_ value: Bool) {
+		var out: SetJSON = key == RemoteSettingsView.sessionsKey ? ["grant": grant, "on": value] : ["grant": grant, "name": key, "on": value]
+		if value { out["acknowledged"] = true }
+		m.remote(key == RemoteSettingsView.sessionsKey ? "sessions" : "switch", out)
+	}
+
+	var body: some View {
+		let shut = !on && !cannot.isEmpty
+		let asks = !on && m.powerPending?.grant == grant && m.powerPending?.key == key
+		VStack(alignment: .leading, spacing: 4) {
+			HStack(alignment: .top, spacing: 8) {
+				Check(id: ident, label: title, on: on, disabled: shut, greyed: shut) { value in
+					if value { m.powerPending = asks ? nil : (grant, key) } else { m.powerPending = nil; send(false) }
+				}
+				VStack(alignment: .leading, spacing: 2) {
+					Text(verbatim: title).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+					Text(verbatim: shut ? cannot : says).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("set-" + ident + "-says")
+					if open && !asks && !shut { whole(full).accessibilityIdentifier("set-" + ident + "-full") }
+					if asks {
+						VStack(alignment: .leading, spacing: 6) {
+							whole(full).accessibilityIdentifier("set-" + ident + "-warning")
+							HStack(spacing: 8) {
+								Act(id: ident + "-yes", title: "Turn on") { m.powerPending = nil; send(true) }
+								Act(id: ident + "-no", title: "Cancel") { m.powerPending = nil }
+							}
+						}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
+					}
+				}.frame(maxWidth: .infinity, alignment: .leading)
+				if !shut && full != says { SetHelp(id: ident, open: $open) }
+			}
+		}.padding(.top, 8)
+	}
+
+	func whole(_ text: String) -> some View {
+		// Its paragraphs stand closer to each other than two switches do: the empty line between them is a low one.
+		var words = AttributedString()          // plain: a String put in it is not read as Markdown
+		for (i, part) in text.components(separatedBy: "\n\n").enumerated() {
+			if i > 0 {
+				var low = AttributedString("\n")
+				low.font = .system(size: 6)
+				words += AttributedString("\n") + low
+			}
+			words += AttributedString(part)
+		}
+		return Text(words).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+	}
+}
+
 struct RemoteSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
@@ -1441,13 +1503,9 @@ struct RemoteSettingsView: View {
 						}
 					}
 				}
-				Fold(m, "remote-details", "Details") {
-					Text("To add it, ask your assistant to copy remote access from your Garrick download into this workspace: the folder extras/remote goes to System/remote, without its tests folder. Then reopen Settings. Updating Garrick then keeps it current.")
-						.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
-				}
 			} else if let refusal = v["refusal"] as? String, !refusal.isEmpty {
 				let state = v["status"] as? String ?? ""
-				SRow("remote-refused", "Remote access", hint: state == "on" || state == "paused" ? "Remote access is still on. Turn it off: a laptop copy cannot serve it." : refusal) {
+				SRow("remote-refused", "Remote access", hint: state == "on" || state == "paused" ? "Remote access is still on. Turn it off: a laptop copy cannot serve it." : SettingsModel.plain(refusal)) {
 					Text("Cannot be turned on").font(PageMeasure.font(PageMeasure.meta)).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color.gray.opacity(0.2)))
 						.accessibilityIdentifier("set-remote-state")
 				}
@@ -1468,52 +1526,96 @@ struct RemoteSettingsView: View {
 				.accessibilityValue(state)
 				.frame(height: PageMeasure.line, alignment: .leading)       // centred on the first line, as the name is
 		}
+		if state == "paused" { Note(id: "remote-paused", text: "Nothing gets in until you choose Resume.") }
 		if state == "off" {
-			SRow("remote-adapter", "How will your assistant reach this Mac?") {
-				Menu1(id: "remote-adapter", label: "How will your assistant reach this Mac?", value: m.adapter ?? (own ? "own" : "relay"),
-				options: [("relay", "Through a relay"), ("own", "Through an address I already have")]) { m.adapter = $0 }
-				}
-				if (m.adapter ?? (own ? "own" : "relay")) == "own" {
-				SRow("remote-url", "Your address") {
-				EntryField(id: "remote-url", text: m.remoteUrl ?? (own ? (addr["url"] as? String ?? "") : ""), placeholder: "https://mcp.your-name.example", width: 240,
-				typing: { m.typing = $0 }) { m.remoteUrl = $0 }
-				}
-				}
-		}
-		// The address with its sign-ins, the buttons with the code, the steps and the connections are four groups, each a group's gap from the next,
-		// as the other sections set a group apart (#856).
-		VStack(alignment: .leading, spacing: 4) {
-			address(addr)
-			if state == "on" { requests(v) }
-		}.padding(.top, RemoteSettingsView.groupGap - (state == "off" ? 0 : 6))      // the pill's row is taller than its line: the room under it is made even with the next groups'
-		VStack(alignment: .leading, spacing: 4) {
-		HStack(spacing: 8) {
-			if state == "off" { Act(id: "remote-enable", title: "Turn on") { enable(v) } }
-			if state == "on" { Act(id: "remote-recheck", title: "Check the address again") { enable(v) } }
-			if state == "on" { Act(id: "remote-pause", title: "Pause") { m.remote("pause") } }
-			if state == "paused" { Act(id: "remote-resume", title: "Resume") { m.remote("resume") } }
-			if state == "on" { Act(id: "remote-pair", title: "Show a code") { pair(v) } }
-			if state == "on" || state == "paused" { Act(id: "remote-off", title: "Turn off") { m.remote("off") } }
-		}
-		if !m.code.isEmpty {
-			Text("Your code: \(m.code)  It works once, for five minutes.").accessibilityIdentifier("set-remote-code")
-		}
-		if (v["pairing"] as? SetJSON)?["waiting"] as? Bool == true { Note(id: "remote-waiting", text: "A code is waiting.") }
-		if (v["pairing"] as? SetJSON)?["locked"] as? Bool == true {
-			Note(id: "remote-locked", text: "Many wrong codes were tried. A sign-in with no code made for it takes none for a while. Show a code still works.", bad: true)
-		}
-		}.padding(.top, RemoteSettingsView.groupGap)
-		steps(v).padding(.top, RemoteSettingsView.groupGap)
-		VStack(alignment: .leading, spacing: 8) { grants(v) }.padding(.top, RemoteSettingsView.groupGap)
-		Fold(m, "remote-details", "Details") {
+			Act(id: "remote-enable", title: "Turn on") { enable(v) }.padding(.top, 6)
+		} else {
+			// The address with its sign-ins, the one next step, the buttons with the code, and the connections are groups, each a group's gap from the next (#856).
 			VStack(alignment: .leading, spacing: 4) {
-				Text("The service listens on this computer only, on port " + String((v["port"] as? NSNumber)?.intValue ?? 0) + ". The relay or your own address carries the traffic to it.")
-					.accessibilityIdentifier("set-remote-port")
-				if let l = v["limits"] as? SetJSON {
-					Text("Each connection may make \((l["calls_per_minute"] as? NSNumber)?.intValue ?? 0) calls a minute and read \((l["records_per_day"] as? NSNumber)?.intValue ?? 0) records a day. A request may be \((l["body_kb"] as? NSNumber)?.intValue ?? 0) KB. These are settings of this Mac, and a normal voice session stays far below them.")
+				address(addr)
+				if state == "on" { requests(v) }
+			}.padding(.top, RemoteSettingsView.groupGap - 6)
+			if state == "on" { next(v) }
+			VStack(alignment: .leading, spacing: 4) {
+				HStack(spacing: 8) {
+					if state == "paused" { Act(id: "remote-resume", title: "Resume") { m.remote("resume") } }
+					if state == "on" { Act(id: "remote-pair", title: "Show a code") { pair(v) } }
+					Act(id: "remote-off", title: "Turn off") { m.remote("off") }
 				}
-			}.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+				if !m.code.isEmpty {
+					Text("Your code: \(m.code)  It works once, for five minutes.").accessibilityIdentifier("set-remote-code")
+				}
+				if (v["pairing"] as? SetJSON)?["waiting"] as? Bool == true { Note(id: "remote-waiting", text: "A code is waiting.") }
+				if (v["pairing"] as? SetJSON)?["locked"] as? Bool == true {
+					Note(id: "remote-locked", text: "Many wrong codes were tried. A sign-in with no code made for it takes none for a while. Show a code still works.", bad: true)
+				}
+			}.padding(.top, RemoteSettingsView.groupGap)
 		}
+		if !(v["grants"] as? [SetJSON] ?? []).isEmpty { VStack(alignment: .leading, spacing: 8) { grants(v) }.padding(.top, RemoteSettingsView.groupGap) }
+		let way = m.adapter ?? (own ? "own" : "relay")
+		if state == "off" || state == "on" {
+			More(m, "remote", own: way == "own" ? ["Through an address I already have"] : []) {
+				if state == "off" {
+					SRow("remote-adapter", "How will your assistant reach this Mac?") {
+						Menu1(id: "remote-adapter", label: "How will your assistant reach this Mac?", value: way,
+						      options: [("relay", "Through a relay"), ("own", "Through an address I already have")]) { m.adapter = $0 }
+					}
+					if way == "own" {
+						SRow("remote-url", "Your address") {
+							EntryField(id: "remote-url", text: m.remoteUrl ?? (own ? (addr["url"] as? String ?? "") : ""), placeholder: "https://mcp.your-name.example", width: nil,
+							           label: "Your address", typing: { m.typing = $0 }) { m.remoteUrl = $0 }
+						}
+					}
+				}
+				if way == "own" {
+					Note(id: "remote-port", text: "Your address must lead to the service on this computer. Your assistant can say how to set that up.")
+					Act(id: "remote-port-ask", title: "Ask my assistant", small: true) { m.hand("tell me how my own address must reach the remote access service on this computer") }
+				}
+				if state == "on" {
+					SRow("remote-recheck", "Check the address again", hint: "Use it after you change the address, or when your assistant cannot reach this Mac.") { Act(id: "remote-recheck", title: "Check now") { enable(v) } }
+				}
+			}
+		}
+	}
+
+	// What an extra from before 0.116.0 says to choose, in the buttons this page has.
+	static func repair(_ note: String) -> String {
+		note.replacingOccurrences(of: "choose Pause and Resume", with: "choose Turn off, then Turn on").replacingOccurrences(of: "Choose Pause, then Resume", with: "Choose Turn off, then Turn on")
+	}
+
+	static let todo = ["software": "The service software is not installed yet.", "address": "Your address is not set.", "service": "The service does not run yet.",
+	                   "assistant": "Give your assistant the address. When its sign-in page opens, choose Show a code here."]
+
+	// The one next step: the first that is not done. A step that is done and has something wrong says it too, with the button that repairs it.
+	@ViewBuilder func next(_ v: SetJSON) -> some View {
+		let list = v["steps"] as? [SetJSON] ?? []
+		let first = list.first { $0["done"] as? Bool != true }?["key"] as? String
+		VStack(alignment: .leading, spacing: 6) {
+			ForEach(Array(list.enumerated()), id: \.offset) { _, s in
+				let key = s["key"] as? String ?? "", done = s["done"] as? Bool == true
+				let note = RemoteSettingsView.repair(s["note"] as? String ?? "")
+				if key == first || done && !note.isEmpty {
+					HStack(alignment: .firstTextBaseline, spacing: 8) {
+						VStack(alignment: .leading, spacing: 1) {
+							if !done && !(key == "assistant" && !(v["requests"] as? [SetJSON] ?? []).isEmpty) {      // a sign-in that waits says what to do itself
+								Text((first == key ? "Next: " : "") + (RemoteSettingsView.todo[key] ?? s["text"] as? String ?? "")).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+									.accessibilityIdentifier("set-remote-step-" + key)
+							}
+							if !note.isEmpty {
+								Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done || key == "service" ? .red : PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+									.accessibilityIdentifier("set-remote-step-note-" + key)
+							}
+						}
+						if key == "service" && note.lowercased().contains("turn") {
+							Act(id: "remote-again", title: "Turn off, then on", small: true, whole: true) { m.remote("off"); enable(v) }      // the second waits for the first, and does not go when it is refused
+						} else if ["software", "address"].contains(key) && !(key == "software" && note.hasPrefix("Setting up")) {
+							Act(id: "remote-try", title: "Try again", small: true, whole: true) { enable(v) }
+						}
+						Spacer(minLength: 0)
+					}
+				}
+			}
+		}.padding(.top, 8).accessibilityElement(children: .contain).accessibilityIdentifier("set-remote-steps")
 	}
 
 	// The address to give the assistant, whole and alone in its element, so that a selection or Copy holds nothing else (#896). The extra makes it
@@ -1554,10 +1656,7 @@ struct RemoteSettingsView: View {
 
 	@ViewBuilder func requests(_ v: SetJSON) -> some View {
 		if let list = v["requests"] as? [SetJSON] {
-			if list.isEmpty {
-				Note(id: "remote-norequests", text: "No sign-in was waiting when this page was last refreshed. Start one in your assistant, then choose Show a code.")
-					.lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)
-			} else {
+			if !list.isEmpty {
 				Note(id: "remote-requests", text: (list.count > 1 ? "Pick the sign-in you started, then choose Show a code." : "Choose Show a code for this sign-in.") + " The sign-in number must match the one on the sign-in page. This list is as of the last refresh.")
 				ForEach(Array(list.enumerated()), id: \.offset) { _, r in
 					let id = r["id"] as? String ?? ""
@@ -1573,33 +1672,12 @@ struct RemoteSettingsView: View {
 		}
 	}
 
-	@ViewBuilder func steps(_ v: SetJSON) -> some View {
-		let list = v["steps"] as? [SetJSON] ?? []
-		VStack(alignment: .leading, spacing: 2) {
-			ForEach(Array(list.enumerated()), id: \.offset) { _, s in
-				let done = s["done"] as? Bool == true
-				let key = s["key"] as? String ?? ""
-				HStack(alignment: .top, spacing: 6) {
-					Text(done ? "Done" : "To do").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done ? .primary : .secondary).frame(width: 44, alignment: .leading)
-					// The step, and its note on a line of its own: never run together with no stop between (#849).
-					VStack(alignment: .leading, spacing: 1) {
-						Text(s["text"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
-							.accessibilityIdentifier("set-remote-step-" + key)
-						if let note = s["note"] as? String, !note.isEmpty {
-							Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
-								.accessibilityIdentifier("set-remote-step-note-" + key)
-						}
-					}.frame(maxWidth: .infinity, alignment: .leading)
-				}
-			}
-		}.accessibilityElement(children: .contain).accessibilityIdentifier("set-remote-steps")
-	}
-
 	@ViewBuilder func grants(_ v: SetJSON) -> some View {
 		let list = v["grants"] as? [SetJSON] ?? []
-		if list.isEmpty {
-			Note(id: "remote-nogrants", text: "No assistant is connected yet.")
-		} else {
+		if !list.isEmpty {
+			// Said once, above the cards, and again in the question of Revoke.
+			Text(verbatim: RemoteSettingsView.shared).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+				.accessibilityIdentifier("set-remote-shared")
 			// A card is its connection's, never its place's: a name half typed stays with the connection it is for when the list changes.
 			ForEach(list.map { GrantCard(id: $0["id"] as? String ?? "", grant: $0) }) { card in
 				let g = card.grant, id = card.id
@@ -1618,8 +1696,6 @@ struct RemoteSettingsView: View {
 					if revoking == id { revokeAsk(g, id) }
 					Text(verbatim: grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 						.accessibilityIdentifier("set-remote-facts-" + id)
-					Text(verbatim: RemoteSettingsView.shared).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
-						.accessibilityIdentifier("set-remote-shared-" + id)
 					if let label = g["label"] as? String {       // an extra from before keeps no name: no field for one
 						HStack(spacing: 8) {
 							Text("Your name for it").font(PageMeasure.font(PageMeasure.meta))
@@ -1628,9 +1704,11 @@ struct RemoteSettingsView: View {
 						}
 					}
 					if let zones = g["zones"] as? [SetJSON], !zones.contains(where: { $0["read"] as? Bool == true || $0["write"] as? Bool == true }) {
-						// The one thing to do after a sign-in: in the normal ink, not a hint's grey.
-						Text("It reaches no zone yet. Turn on each zone it may work in, under What it may reach.").font(PageMeasure.font(PageMeasure.meta))
-							.fixedSize(horizontal: false, vertical: true).padding(.vertical, 2).accessibilityIdentifier("set-note-remote-nozone-" + id)
+						// The one thing to do after a sign-in: in the normal ink, not a hint's grey, with the button that opens the zones.
+						HStack(alignment: .firstTextBaseline, spacing: 8) {
+							Text("It reaches no zone yet.").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-note-remote-nozone-" + id)
+							if !m.folds.contains("reach-" + id) { Act(id: "remote-zones-" + id, title: "Choose its zones", small: true, whole: true) { m.folds.insert("reach-" + id) } }
+						}.padding(.vertical, 2)
 					}
 					sessions(g, id)
 					switches(g, id)
@@ -1683,86 +1761,41 @@ struct RemoteSettingsView: View {
 		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Signed in from " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
-	// May this connection start a Claude Code session here (#952)? The helper says why it cannot be turned on; one that is on can always be turned off.
-	@ViewBuilder func sessions(_ g: SetJSON, _ id: String) -> some View {
-		if let s = g["sessions"] as? SetJSON {       // an extra from before has no such switch: no row for one
-			let on: Bool = s["on"] as? Bool == true
-			let cannot: String = s["cannot"] as? String ?? ""
-			let shut: Bool = !on && !cannot.isEmpty
-			let open: Int = (s["open"] as? NSNumber)?.intValue ?? 0
-			VStack(alignment: .leading, spacing: 6) {
-			// What the switch gives away stands above the box, so it is read before the box is ticked.
-			if !shut {
-				Text(verbatim: RemoteSettingsView.sessionsWarning).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
-					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-warning-" + id)
-			}
-			HStack(alignment: .top, spacing: 8) {
-				Check(id: "remote-sessions-" + id, label: "It may start a Claude Code session on this Mac", on: on, disabled: shut, greyed: shut) {
-					m.remote("sessions", ["grant": id, "on": $0])
-				}
-				VStack(alignment: .leading, spacing: 2) {
-					Text("It may start a Claude Code session on this Mac").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
-					Text(verbatim: shut ? cannot : RemoteSettingsView.sessionsHint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
-						.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-hint-" + id)
-					if open > 0 {
-						HStack(alignment: .firstTextBaseline, spacing: 8) {
-							Text(verbatim: open == 1 ? "1 session is open." : String(open) + " sessions are open.").font(PageMeasure.font(PageMeasure.meta))
-								.accessibilityIdentifier("set-remote-sessions-open-" + id)
-							Act(id: "remote-sessions-end-" + id, title: open == 1 ? "End it" : "End them", small: true) { m.remote("sessions-end", ["grant": id]) }
-						}
-					}
-				}
-			}
-			}
-		}
-	}
-
+	static let sessionsKey = "sessions"
+	static let sessionsTitle = "Open a Claude Code session that you continue in the Claude app"
+	static let sessionsSays = "It can start one without asking you. A session can change files and run programs on this Mac."
 	static let sessionsWarning = "A session can change files and run programs on this Mac, also outside its zone. The assistant can start one without you: Garrick cannot check that you said yes. What your Claude Code settings allow runs without asking."
 	static let sessionsHint = "Turning this off ends no session that is open."
 
-	// What else the owner lets this connection do: a row for each switch the extra lists (switches.py), with what it gives away above the box. No list, no part.
-	@ViewBuilder func switches(_ g: SetJSON, _ id: String) -> some View {
-		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { i, w in
-			let key: String = w["key"] as? String ?? ""
-			let title: String = w["title"] as? String ?? ""
-			let on: Bool = w["on"] as? Bool == true
-			let cannot: String = w["cannot"] as? String ?? ""
-			let shut: Bool = !on && !cannot.isEmpty
-			VStack(alignment: .leading, spacing: 6) {
-				if !shut { switchDetail(w["detail"] as? String ?? "", id, key) }
-				HStack(alignment: .top, spacing: 8) {
-					Check(id: "remote-switch-" + id + "-" + key, label: title, on: on, disabled: shut, greyed: shut) {
-						m.remote("switch", ["grant": id, "name": key, "on": $0])
-					}
-					VStack(alignment: .leading, spacing: 2) {
-						Text(verbatim: title).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
-						if shut { switchDetail(cannot, id, key) }
-					}
-				}
-			}.padding(.top, i > 0 || g["sessions"] != nil ? 20 : 0)      // clear of the box before it, so what a switch gives away does not read as that box's
+	// May this connection start a Claude Code session here (#952)? The helper says why it cannot be turned on; one that is on can always be turned off.
+	@ViewBuilder func sessions(_ g: SetJSON, _ id: String) -> some View {
+		if let s = g["sessions"] as? SetJSON {       // an extra from before has no such switch: no row for one
+			let open: Int = (s["open"] as? NSNumber)?.intValue ?? 0
+			PowerRow(m: m, grant: id, key: RemoteSettingsView.sessionsKey, title: RemoteSettingsView.sessionsTitle, says: RemoteSettingsView.sessionsSays,
+			         full: RemoteSettingsView.sessionsWarning + "\n\n" + RemoteSettingsView.sessionsHint, on: s["on"] as? Bool == true, cannot: s["cannot"] as? String ?? "")
+			if open > 0 {
+				HStack(alignment: .firstTextBaseline, spacing: 8) {
+					Text(verbatim: open == 1 ? "1 session is open." : String(open) + " sessions are open.").font(PageMeasure.font(PageMeasure.meta))
+						.accessibilityIdentifier("set-remote-sessions-open-" + id)
+					Act(id: "remote-sessions-end-" + id, title: "End its sessions", small: true, whole: true) { m.remote("sessions-end", ["grant": id]) }
+				}.padding(.leading, 24)
+			}
 		}
 	}
-	func switchDetail(_ text: String, _ id: String, _ key: String) -> some View {
-		// Its paragraphs stand closer to each other than two switches do: the empty line between them is a low one.
-		var words = AttributedString()          // plain: a String put in it is not read as Markdown
-		for (i, part) in text.components(separatedBy: "\n\n").enumerated() {
-			if i > 0 {
-				var low = AttributedString("\n")
-				low.font = .system(size: 6)
-				words += AttributedString("\n") + low
-			}
-			words += AttributedString(part)
+
+	// What else the owner lets this connection do: a row for each switch the extra lists (switches.py). No list, no part. An extra from before 0.116.0 has no short
+	// sentence for one: its whole text stands in the open then, so that nothing it gives away goes unsaid.
+	@ViewBuilder func switches(_ g: SetJSON, _ id: String) -> some View {
+		ForEach(Array((g["switches"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, w in
+			let detail: String = w["detail"] as? String ?? ""
+			PowerRow(m: m, grant: id, key: w["key"] as? String ?? "", title: w["title"] as? String ?? "", says: w["says"] as? String ?? detail, full: detail,
+			         on: w["on"] as? Bool == true, cannot: w["cannot"] as? String ?? "")
 		}
-		return Text(words).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
-			.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-switch-detail-" + id + "-" + key)
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {
-			if rows.isEmpty {
-				Note(id: "remote-writes", text: "This connection has not saved anything in the last seven days.")
-					.padding(.top, g["sessions"] != nil || !(g["switches"] as? [SetJSON] ?? []).isEmpty ? 20 : 0)      // about the connection, not the switch before it
-			} else {
+			if !rows.isEmpty {
 				Fold(m, "writes-" + (g["id"] as? String ?? ""), "Its last changes") {
 					VStack(alignment: .leading, spacing: 2) {
 						ForEach(Array(rows.enumerated()), id: \.offset) { _, w in

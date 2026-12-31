@@ -136,12 +136,22 @@ def case_the_number_is_the_total_or_none(d, fx, base):
         older = copy.deepcopy(work)
         del older["badge"]
         for doc, kw, why in ((work, {"answered": False}, "Garrick has not read your to-dos yet."), (document(Work=None), {}, "Garrick cannot read all of Work."),
+                             (dict(document(Work=None), unread={"Work": "Acme/Acme.md"}), {}, "Garrick cannot read Acme/Acme.md in Work."),
                              (older, {}, "Update this workspace to get the number."), (work, {"day": NEXT}, "Garrick is reading your to-dos for today.")):
             got = show(d, doc, **kw)
             assert got["badge"] == "" and got["says"] == why + " There is no number now.", (why, got)
             assert show(d, work)["badge"] == "3", "the number does not come back after: " + why
         got = show(d, document(Home=None), set={"dockzone": "Home", "on": False})
         assert got["badge"] == "3", got
+        # a zone left out is forgotten once the helper's own list has it no more, and not before: no answer, no counts and no zone say nothing of it
+        silent = dict(document(home=[]), badge={})
+        for doc, kw in ((older, {}), (silent, {}), (document(home=[]), {"answered": False}), (document(Home=None), {})):
+            assert show(d, doc, **kw)["out"] == ["Home"], (kw, doc.get("badge"))
+        gone = document()
+        gone["zones"], gone["badge"] = [z for z in gone["zones"] if z["zone"] == "Work"], {"Work": gone["badge"]["Work"]}
+        assert show(d, gone)["out"] == [], "a zone that is there no more is still left out"
+        d.ask("dock", set={"dockcounts": "every"})
+        assert show(d, document())["badge"] == "4", "a later zone of the same name is not counted"
         assert d.ask("dock", set={"docknumber": False})["badge"] == "", "the number stays when the choice goes off"
     finally:
         end(d)
@@ -182,6 +192,8 @@ def case_the_day_changes_the_number(d, fx, base):
         got = d.ask("dock", day=NEXT, changed=True)
         assert got["badge"] == "", "the number of yesterday stays: %s" % got
         assert show(d, document(home=[], today=NEXT))["badge"] == "4"
+        told = d.ask("dock", set={"docknumber": False})["daysTold"]
+        assert told > 0 and d.ask("dock", day=TODAY, changed=True)["daysTold"] == told, "with the number off a change of day still does something"
     finally:
         end(d)
 

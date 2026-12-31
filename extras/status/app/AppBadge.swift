@@ -47,10 +47,14 @@ final class DockBadge: ObservableObject {
 		refresh()
 	}
 
+	private(set) var daysTold = 0                      // --drive: how often a change of day was acted on
+
 	func dayChanged() {
+		guard on else { return }                       // with the number off a change of day does nothing here, as in 0.116.0
+		daysTold += 1
 		NSTimeZone.resetSystemTimeZone()
 		refresh()
-		if on { todo?.app?.liveSend(["type": "reread", "documents": ["todo"]]) }
+		todo?.app?.liveSend(["type": "reread", "documents": ["todo"]])
 	}
 
 	var day: String {
@@ -61,6 +65,21 @@ final class DockBadge: ObservableObject {
 		f.timeZone = .autoupdatingCurrent
 		f.dateFormat = "yyyy-MM-dd"
 		return f.string(from: Date())
+	}
+
+	// Whether the list on show is what this start of the helper sent.
+	var answered: Bool { (driveAnswered ?? (helper.running && answeredBy == helper.token)) && todo?.haveDocument == true && todo?.todoUnread == false }
+
+	// A zone left out that is there no more, renamed or removed, is forgotten, so a later zone of that name is counted. Only the helper's own whole list
+	// says so: with no answer, no counts or no zone at all the choice stays.
+	func forgetGone() {
+		guard on, answered, let there = todo?.todo.badge?.keys, !there.isEmpty else { return }
+		let left = out.intersection(there)
+		if left != out { keep(left) }
+	}
+
+	func keep(_ left: Set<String>) {
+		if left.isEmpty { defaults.removeObject(forKey: kDockOut) } else { defaults.set(left.sorted(), forKey: kDockOut) }
 	}
 
 	// The total, or why there is none.
@@ -75,7 +94,10 @@ final class DockBadge: ObservableObject {
 		if chosen.isEmpty { return (nil, "No zone is ticked.") }
 		var n = 0
 		for z in chosen {
-			guard let count = (read[z] as? [String: Any])?[counts] as? Int else { return (nil, "Garrick cannot read all of \(z).") }
+			guard let count = (read[z] as? [String: Any])?[counts] as? Int else { 
+				let place = todo.todo.unreadPlaces[z] ?? ""
+				return (nil, place.isEmpty ? "Garrick cannot read all of \(z)." : "Garrick cannot read \(place) in \(z).")
+			}
 			n += count
 		}
 		// A tick on its way, or one that waits for the server, counts as the box shows it: gone at once, and back when it is refused.
@@ -89,6 +111,7 @@ final class DockBadge: ObservableObject {
 	func refresh() {
 		let names = (todo?.todo.badge.map { Array($0.keys) } ?? []).sorted()
 		if names != zones { zones = names }
+		forgetGone()
 		let (n, why) = on ? total() : (nil, "")
 		let words = !on ? "How many to-dos need you, on Garrick's icon."
 			: n.map { $0 == 0 ? "Nothing to count now, so there is no number." : "Now \($0): " + DockBadge.meaning[counts]! + "." } ?? why + " There is no number now."
@@ -112,10 +135,12 @@ final class DockBadge: ObservableObject {
 		if let z = request["dockzone"] as? String, let v = request["on"] as? Bool {
 			var left = out
 			if v { left.remove(z) } else { left.insert(z) }
-			if left.isEmpty { defaults.removeObject(forKey: kDockOut) } else { defaults.set(left.sorted(), forKey: kDockOut) }
+			keep(left)
 		}
 		objectWillChange.send()
+		if request["docknumber"] as? Bool == true { NSTimeZone.resetSystemTimeZone() }       // a day that changed while the number was off was not followed
 		refresh()
+		if on, let todo, todo.haveDocument, todo.todo.today != day { todo.app?.liveSend(["type": "reread", "documents": ["todo"]]) }
 	}
 
 	// What --drive reads: the icon's own label, what Settings says, and each rule of the icon with the choice as it is.
@@ -125,7 +150,7 @@ final class DockBadge: ObservableObject {
 			rules[resident ? "menu" : "nomenu"] = ["quits": DockRules.quits(resident: resident, keeps: dockKeeps()), "iconGoes": DockRules.iconGoes(resident: resident, keeps: dockKeeps()),
 			                                       "staysShut": DockRules.staysShut(resident: resident, keeps: dockKeeps())]
 		}
-		return ["badge": NSApp.dockTile.badgeLabel ?? "", "says": says, "zones": zones, "out": out.sorted(), "on": on, "counts": counts, "keeps": dockKeeps(), "rules": rules,
+		return ["badge": NSApp.dockTile.badgeLabel ?? "", "says": says, "zones": zones, "out": out.sorted(), "on": on, "counts": counts, "daysTold": daysTold, "keeps": dockKeeps(), "rules": rules,
 		        "opens": ["none": DockRules.opens(anyWindow: false, mainWindow: false, keeps: dockKeeps()), "other": DockRules.opens(anyWindow: true, mainWindow: false, keeps: dockKeeps()),
 		                  "main": DockRules.opens(anyWindow: true, mainWindow: true, keeps: dockKeeps())],
 		        "policy": NSApp.activationPolicy() == .regular ? "regular" : NSApp.activationPolicy() == .accessory ? "accessory" : "prohibited"]

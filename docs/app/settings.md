@@ -37,11 +37,11 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 
 **Show a number on the Dock icon** is off until you switch it on. The number is one total for the zones you choose. It never says which zone it comes from. When it is on, three choices show under it:
 
-- **What it counts.** *What needs you today*: to-dos that are late or due today, and people whose chase day has come. Or *Every open to-do*, without the lines that wait on someone. Both count the lines of the [Todo tab](todo.md) and nothing else.
+- **What it counts.** *What needs you today*: to-dos that are late or due today, and people whose chase day has come. Or *Every open to-do*, without the lines that wait on someone. A line waits when it has the tag `#waiting` or stands under *Waiting on*. Both count the lines of the [Todo tab](todo.md) and nothing else.
 - **Zones.** One box for each, all ticked at first. A zone you add later is counted too.
 - **Keep Garrick in the Dock.** When you close the window, the icon goes away and its number with it. Tick this to keep both. A click on the icon opens the window, and *Quit* still quits.
 
-It changes when a line is ticked, added or dated, in the app or in the file, and when the day changes. At zero there is no number. When Garrick cannot be sure, for example because it cannot read a note in one of the zones, it shows none either, and the row says why.
+It changes when a line is ticked, added or dated, in the app or in the file, and when the day changes. At zero there is no number. When Garrick cannot be sure, for example because it cannot read a note in one of the zones, it shows none either, and the row says why: "Garrick cannot read Acme/Acme.md in Work. There is no number now."
 
 [Opening work](../reference/app-launchers.md) says what each app does when you press it, and [Menu bar, panel and Finder](menu-bar.md) has the menu.
 

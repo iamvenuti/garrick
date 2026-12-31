@@ -125,6 +125,7 @@ final class TodoModel: ObservableObject {
 	@Published var why = ""                            // why the list cannot be drawn, said in its own pane (M1): the other tabs stand without it
 	@Published var today = ""
 	var canMark = false                                // the tools beside the app can mark a line as its thread's next step (#1082)
+	var unreadPlaces: [String: String] = [:]           // for a zone with no count, the first place that cannot be read, from the zone's top
 	var badge: [String: Any]?                          // the Dock icon's counts, zone by zone (AppBadge.swift); nil from a helper of before 0.117.0
 	@Published var zone = ""
 	@Published var filter = "all"            // all, late, nodate
@@ -194,6 +195,7 @@ final class TodoModel: ObservableObject {
 		}
 		outboxRead = doc["outboxRead"] as? Bool == true
 		badge = doc["badge"] as? [String: Any]
+		unreadPlaces = doc["unread"] as? [String: String] ?? [:]
 		canMark = doc["marks"] as? Bool == true
 		zones = out
 		let heldIds = Set(out.flatMap { $0.held.map { $0.id } })

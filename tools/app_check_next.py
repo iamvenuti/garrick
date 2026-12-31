@@ -181,10 +181,43 @@ def case_a_threads_row_has_its_next_step_or_that_none_is_chosen(d, fx, base):
         feed(held)
 
 
+JOIN_SAYS = "The project\u2019s Resume here block then says which thread to open. Each thread keeps its own next step:"
+
+
+def case_a_join_says_which_thread_the_project_opens(d, fx, base):
+    """The Join's plan says that the project's block names a thread to open and that each thread keeps its own step. The list under it has each thread's step, or that none is chosen, and
+    the look alone was sent."""
+    plan, was = T.A.LAYOUT_PLAN, dict(T.A.LAYOUT_PLAN)               # the stand-in writes what it holds now
+    plan.update({"what": "Join the threads into one job", "moves": [], "left": [], "threads": ["Fence", "Hall"], "resume_block": False, "opens_resume": True,
+                       "next_actions": [["Fence", "Send the plan"], ["Hall", ""]], "resume_from": "Fence"})
+    try:
+        restore, log = T.A.layout_stand_in(fx)
+    finally:
+        plan.update(was)
+    try:
+        T.A.native_ready(d)
+        mg, way = T.A.layout_card(d)
+        T.A.dialog(d, "open", kind="layout", zone=mg[0], project=mg[1], layout=way)
+        d.wait(lambda: d.ask("dialog", do="state")["stage"] == "plan", 60, "the plan")
+        rows = d.ask("dialog", do="state")["rows"]
+        at = rows.index("  plan: " + JOIN_SAYS) if "  plan: " + JOIN_SAYS in rows else None
+        assert at is not None, rows
+        assert rows[at + 1:at + 3] == ["  item: Fence: Send the plan", "  item: Hall: No next step chosen"], rows
+        assert not any("Next action of one thread" in r for r in rows), rows
+        T.A.dialog(d, "cancel")
+        assert [q.get("check") for q in T.A.requests_of(log)] == [True], "the plan sent a change"
+    finally:
+        restore()
+
+
+case_a_join_says_which_thread_the_project_opens.live = True
+
+
 CASES = [
     ("Next: a line is marked as next from its menu", case_a_line_is_marked_as_next_from_its_menu),
     ("Next: Not next takes the mark off", case_not_next_takes_the_mark_off),
     ("Next: a mark that waits for the server shows as asked", case_a_mark_that_waits_for_the_server_shows_as_asked),
     ("Next: with older tools there is no mark", case_with_older_tools_there_is_no_mark),
     ("Next: a thread's row has its next step, or that none is chosen", case_a_threads_row_has_its_next_step_or_that_none_is_chosen),
+    ("Next: a Join says which thread the project opens", case_a_join_says_which_thread_the_project_opens),
 ]

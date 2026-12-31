@@ -546,15 +546,15 @@ rect.c-bg-rect { fill: var(--bg); }
         </g>
         <g data-graph-role="segment-label" data-segment-id="2">
           <rect x="56" y="308" width="175.20000000000002" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="321" class="t-dim" font-size="9" font-weight="600">Another walled zone: Watch</text>
+          <text x="62" y="321" class="t-dim" font-size="9" font-weight="600">Another walled zone: on trial</text>
         </g>
         <g data-graph-role="segment-label" data-segment-id="3">
           <rect x="56" y="393" width="175.20000000000002" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="406" class="t-dim" font-size="9" font-weight="600">Another walled zone: On, Refuse</text>
+          <text x="62" y="406" class="t-dim" font-size="9" font-weight="600">Another walled zone: On</text>
         </g>
         <g data-graph-role="segment-label" data-segment-id="4">
-          <rect x="56" y="478" width="66" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="491" class="t-dim" font-size="9" font-weight="600">On, Ask me</text>
+          <rect x="56" y="478" width="114" height="18" rx="3" class="c-mask"/>
+          <text x="62" y="491" class="t-dim" font-size="9" font-weight="600">On, Ask me first</text>
         </g>
 
         <!-- Participants -->
@@ -605,8 +605,8 @@ rect.c-bg-rect { fill: var(--bg); }
           <text x="753.75" y="111" class="t-muted" font-size="7" text-anchor="middle">kept outside the workspace</text>
         </g>
 
-        <g id="node-you" data-node-id="you" data-node-label="You" tabindex="0" role="button" aria-label="Focus You, asked on Ask me, Sequence participant" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="asked on Ask me" data-node-context="Sequence participant">
-          <title>You · asked on Ask me · Sequence participant</title>
+        <g id="node-you" data-node-id="you" data-node-label="You" tabindex="0" role="button" aria-label="Focus You, asked with Ask me first, Sequence participant" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="asked with Ask me first" data-node-context="Sequence participant">
+          <title>You · asked with Ask me first · Sequence participant</title>
           <rect x="873" y="72" width="167" height="54" rx="6" class="c-mask"/>
           <rect x="873" y="72" width="167" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(879 78) scale(0.6875)">
@@ -616,7 +616,7 @@ rect.c-bg-rect { fill: var(--bg); }
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" x="956.5" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">You</text>
-          <text x="956.5" y="111" class="t-muted" font-size="7" text-anchor="middle">asked on Ask me</text>
+          <text x="956.5" y="111" class="t-muted" font-size="7" text-anchor="middle">asked with Ask me first</text>
         </g>
 
         <!-- Legend -->

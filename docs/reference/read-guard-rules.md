@@ -17,14 +17,16 @@
 | `Read` | By where the file is, and where a link really leads; the stricter answer stands |
 | `Grep`, `Glob` | Refused over a wiki or a folder of several zones, with a pointer to `recall.py search`. Allowed inside the session's own zone |
 | A shell command | By the plain paths in it. One with a variable, a substitution or an open quote is allowed, and logged as unread |
+| Ordinary work in a command | Goes ahead when every part of it is on a short list in the hook, judged from the folder the `cd` before it leads to: a list of the top folder, `Zones` or `Wikis`; git's `status`, `add`, `commit`, `push`, `pull` and `fetch` in the workspace's own repository; `git add` of named files, `push` and `fetch` in the wikis; `recall.py search`; reading what the session may read |
 | A mail or calendar result | Each item by its own addresses. What belongs behind a wall is taken out, with every count beside it |
 | A page with no zone, or a Knowledge page that names one | Refused |
 | The guard's own folder | Refused. A write there is refused by the zone guard in every mode |
 
 ## When does something get through?
 
-- **On Watch**, always: it logs and lets each call pass. That is how it starts.
+- **On trial**, always: it logs and lets each call pass. A workspace that chose *Watch* before 0.116.0 is on trial until you press *Turn on* or *Turn off*.
 - **A program that opens a file by itself.** The guard reads the call before it runs, so a script the assistant starts is not seen inside.
+- **A command inside another one**, such as `bash -c`, a file named without its folder through a link, and a search of the folder above the workspace.
 - **An error in a read check** lets the read through, and the log says so. An error on a mail result, when **On**, takes the result out.
 - **A scheduled job** is logged and never refused.
 - **Codex cannot replace a tool's output**, so its mail and calendar results are kept apart by the instructions only. Codex cannot ask either: it refuses once, and lets the same read through on a second try.
@@ -38,7 +40,7 @@ In `System/garrick-settings.json`; Settings, *Walls* writes them for you.
 
 | Key | Values |
 |---|---|
-| `read-guard` | `enforce` is **On**. Anything else only watches |
+| `read-guard` | `enforce` is **On**. `warn` is on trial. Not there: **Off** in Settings, and a guard registered by hand only watches |
 | `read-guard-cross-zone` | `ask`: a read across a wall asks you, in place of a refusal. A page with no zone is refused all the same |
 | `connector-tools`, `connector-tools-skip` | The services it checks, and those it leaves alone |
 

@@ -2904,6 +2904,8 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
         assert items_label(ax(d), "set-remote-sessions-end-g2") == "End its sessions"
         press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-yes")                      # it asks first (#1083)
+        press(d, "set-remote-end-yes")
         assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}]
         gone = sessions_view()
         gone["grants"][1]["sessions"]["open"] = 1
@@ -2922,6 +2924,76 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
 
 CASES.append(("Settings, Remote access lets a connection start a session only when it is turned on",
               case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on))
+
+
+def ending_view(open1=2, open2=2):
+    """Two connections with one name, each with sessions open: only the card says which is asked about."""
+    v = sessions_view()
+    for g, n in ((v["grants"][0], open1), (v["grants"][1], open2)):
+        g.update(label="Claude, Acme account", sessions={"on": True, "cannot": "", "open": n})
+    return v
+
+
+def case_settings_remote_access_asks_before_it_ends_the_sessions_of_a_connection(d, fx, base):
+    """E1 (#1083): the first press of *End its sessions* sends nothing and asks on that card, with the connection's name and the number; Cancel closes the question; the yes sends that
+    card's id, though another card has the same name. The number follows the document while the question is open, one is a session, and none closes it for good. *Revoke*'s question
+    and this one are never open together."""
+    need_screen()
+    asks = "End the %s of Claude, Acme account? Work %s doing now stops."
+
+    def two(a, b):
+        feed(d, seed(fx, remote=ending_view(a, b)))
+        time.sleep(0.4)
+        return ax(d)
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=ending_view()))
+        view(d, "remote", 1280, 1500, False)
+        ax_wait(d, "set-remote-sessions-end-g2")
+        sent(d)
+        press(d, "set-remote-sessions-end-g2")
+        assert sent(d) == [], "the first press of End its sessions sent a request"
+        items = ax_wait(d, "set-remote-end-ask")
+        assert val(items, "set-remote-end-ask") == asks % ("2 sessions", "they are"), val(items, "set-remote-end-ask")
+        assert (items_label(items, "set-remote-end-yes"), items_label(items, "set-remote-end-no")) == ("End its sessions", "Cancel")
+        assert frame(items, "set-remote-grant-g2")[1] <= frame(items, "set-remote-end-ask")[1] <= frame(items, "set-remote-grant-g2")[1] + frame(items, "set-remote-grant-g2")[3], "the question is not on the card it is about"
+        press(d, "set-remote-end-no")
+        items = ax(d)
+        assert sent(d) == [] and "set-remote-end-ask" not in items and "set-remote-sessions-end-g2" in items, "Cancel sent a request or left the question"
+        press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-ask")
+        items = two(2, 3)
+        assert val(items, "set-remote-end-ask") == asks % ("3 sessions", "they are"), "the question keeps an old number: %s" % val(items, "set-remote-end-ask")
+        items = two(2, 1)
+        assert val(items, "set-remote-end-ask") == asks % ("1 session", "it is"), val(items, "set-remote-end-ask")
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1500, dark)
+                items = ax_wait(d, "set-remote-end-ask")
+                held_inside(items, width)
+                if SHOTS["dir"]:
+                    shoot(d, "Remote access, end one session", dark, width)
+        view(d, "remote", 1280, 1500, False)
+        press(d, "set-remote-revoke-g1")
+        items = ax_wait(d, "set-remote-revoke-ask")
+        assert "set-remote-end-ask" not in items, "both questions are open"
+        press(d, "set-remote-sessions-end-g2")
+        items = ax_wait(d, "set-remote-end-ask")
+        assert "set-remote-revoke-ask" not in items, "both questions are open"
+        assert "set-remote-end-ask" not in two(2, 0), "the question stays with no session to end"
+        assert "set-remote-end-ask" not in two(2, 2), "the question came back by itself"
+        assert sent(d) == [], "a question that closed by itself sent a request"
+        press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-yes")
+        press(d, "set-remote-end-yes")
+        assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}], "the yes did not end the sessions of its own card"
+        assert "set-remote-end-ask" not in ax(d), "the question stays after its yes"
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+CASES.append(("Settings, Remote access asks before it ends the sessions of a connection", case_settings_remote_access_asks_before_it_ends_the_sessions_of_a_connection))
 
 
 # ---- Ask where it does not answer (the design verdict of 0.113.0) -------------------------------------------------------------

@@ -189,6 +189,65 @@ class TestTheVerdictEqualsThePage(Fixture):
         self.both(True, ["job-critical", "check-errors", "refused-today"])
 
 
+class TestWhatTheTabCannotTell(Fixture):
+    """#1074: the tab says "All good." only beside a `look` with no line, so each thing Garrick cannot tell has one."""
+
+    def setUp(self):
+        super().setUp()
+        self.plist("gr-backup", StartCalendarInterval={"Hour": 6})
+        self.beat("gr-backup")
+        self.keep({"errors": 0, "warnings": 0})
+        env = mock.patch.dict(os.environ, {"HOME": str(self.ws.parent / "home-of-look")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def role(self, text):
+        write(Path(os.environ["HOME"]) / ".config" / "garrick" / "machine.json", text)
+
+    def look(self, model=None, now=NOW):
+        model = {"repos": [], "wikis": []} if model is None else model
+        return view.status_reader().document(self.ws, self.jobs, now, self.agents, model=model).get("look")
+
+    def ids(self, **kw):
+        return [x["id"] for x in (self.look(**kw) or {"lines": [{"id": "no look"}]})["lines"]]
+
+    def test_a_healthy_workspace_has_no_line_and_the_time_is_the_looks_own(self):
+        self.assertEqual({"at": NOW.isoformat(timespec="seconds"), "lines": []}, self.look())
+
+    def test_a_laptop_copy_cannot_tell_how_the_jobs_went(self):
+        self.role(json.dumps({"role": "roaming"}))
+        self.assertEqual(["laptop"], self.ids())
+        self.role(json.dumps({"role": "server"}))
+        self.assertEqual([], self.ids())
+
+    def test_a_record_or_a_schedule_that_does_not_read_is_said(self):
+        write(self.jobs / "fetch.heartbeat.json", "{ not json")
+        write(self.agents / "garrick.wrong.plist", "not a plist")
+        write(self.agents / "com.example.other.plist", "not a plist")          # another program's
+        self.assertEqual(["records"], self.ids())
+        self.assertIn("2 jobs", self.look()["lines"][0]["text"])
+
+    def test_a_part_that_was_not_read_is_said_and_an_empty_one_is_not(self):
+        self.assertEqual(["repos", "wikis"], self.ids(model={}))
+        self.assertEqual(["wikis"], self.ids(model={"repos": []}))
+
+    def test_a_check_that_did_not_run_found_errors_or_is_old_is_said(self):
+        self.store.unlink()
+        self.assertEqual(["check"], self.ids())
+        self.keep({"errors": 2, "warnings": 0})
+        self.assertEqual(["check-errors"], self.ids())
+        self.keep({"errors": 0, "warnings": 4}, at=NOW.timestamp() - 27 * 3600)
+        self.assertEqual(["check-old"], self.ids())
+        self.keep({"errors": 0, "warnings": 4}, at=NOW.timestamp() - 25 * 3600)
+        self.assertEqual([], self.ids())
+        (self.ws / "System" / "tools" / "check.py").unlink()
+        self.assertEqual(["check"], self.ids())
+
+    def test_a_wiki_whose_log_does_not_read_is_not_ok(self):
+        rows = view.status_reader().wiki_rows({"wikis": [{"name": "Meetings", "when": None, "unread": True}, {"name": "Knowledge", "when": None, "unread": False}]})
+        self.assertEqual([False, True], [r.get("ok") for r in rows])
+
+
 class TestTheRuleIsViewMenus(Fixture):
     def test_the_menus_own_rule_gives_the_same_answer_for_the_same_rows(self):
         menu = view.menu_reader()

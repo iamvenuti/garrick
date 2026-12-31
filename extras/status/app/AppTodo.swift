@@ -1184,6 +1184,7 @@ final class NativeTodo {
 	func openChecks() {
 		let names = tabs.items.map { $0.t }
 		choose(names.contains("questions") ? "questions" : "status")
+		if !names.contains("questions"), nativeStatus.enabled, nativeStatus.model.cards.contains("checks") { nativeStatus.model.lead("checks") }
 	}
 
 	// A tab chosen in the app's row (0.96.0, P6e). A tab the app does not draw (an older helper that sends no document for it) shows nothing.

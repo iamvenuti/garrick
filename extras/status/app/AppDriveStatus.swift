@@ -21,9 +21,10 @@ extension StatusApp {
 			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
 			if let forced = command["forced"] as? Bool { n.forcedOff = forced }
 			if let tab = command["contextTab"] as? Bool { n.tabOverride = tab }
-			if let on = command["attention"] as? Bool { m.attention = on }          // the switch as a start left it: kept in the app's settings, as a press leaves it
+			if let on = command["everything"] as? Bool { m.everything = on }        // the switch as a start left it: kept in the app's settings, as a press leaves it
+			if let words = command["badge"] as? String { n.badgeHeld = true; m.badge = (words.isEmpty ? "" : "1", words) }          // the tab's number, as a case has it
 			if command["clear"] as? Bool == true {
-				m.sent = []; m.busy = []; m.revealed = []; m.attention = false; m.open = []; m.shut = []; n.tabOverride = nil
+				m.sent = []; m.busy = []; m.revealed = []; m.everything = false; m.led = []; n.badgeHeld = false; m.open = []; m.shut = []; n.tabOverride = nil
 				m.opened = []; m.clipboard = []; m.changes = []; m.copied = ""; m.checkNotRun = false; m.notRunSince = 0; m.noLock = ""; m.doc = [:]
 			}
 			if let ran = command["duties"] as? [String: Any] { n.duties(ran) }          // the helper's answer to the request for the duties
@@ -48,6 +49,10 @@ extension StatusApp {
 				let findings = m.check?["findings"] as? [[String: Any]] ?? []
 				guard let i = Int(text), findings.indices.contains(i), let request = findings[i]["request"] as? [String: Any] else { driveSay(["id": id, "error": "no Fix"]); return true }
 				m.press(request)
+			case "lead": m.lead(text)
+			case "leave":
+				nativeTodo?.tabs.selected = "overview"
+				nativeTodo?.reshow()
 			case "open": m.toggle(text)
 			case "fold": m.fold(text)
 			case "answer":

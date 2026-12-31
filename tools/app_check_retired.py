@@ -125,6 +125,7 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
+RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
 ADDED = ["Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
          "Finder, a tab that did not take the file says why",      # 0.114.0 (#1055)
          "Start here, set up: the line stands above the steps until it is done",      # 0.115.0 (#1065)
@@ -238,7 +239,11 @@ ADDED = ["Finder, a link with files is read and one bad file refuses it",      #
          "N1: the Context pane with failed says why and offers one button",
          "N1: a Context pane that has not read the list offers to try again",
          "N1: Look now sends one request with no field and Try again reads again",
-         "N1: after Look now the list appears without a restart"]
+         "N1: after Look now the list appears without a restart",
+         "Status, a healthy workspace shows one line",      # 0.116.0 (#1074)
+         "Status, what is wrong shows with Show everything off",      # 0.116.0 (#1074)
+         "Status, a link shows a card that is left out",      # 0.116.0 (#1074)
+         "Status, Show everything is kept across a start"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

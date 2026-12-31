@@ -171,6 +171,9 @@ def case_a_tick_changes_the_number_at_once(d, fx, base):
         end(d)
 
 
+case_a_tick_changes_the_number_at_once.live = True        # the tick reaches the stand-in for page_action.py (--worklive)
+
+
 def case_the_day_changes_the_number(d, fx, base):
     """After midnight the old day's number goes at once, and the helper's list of the new day brings the line that was due tomorrow, with nobody touching the app."""
     try:

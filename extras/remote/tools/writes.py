@@ -83,7 +83,7 @@ NAMES = ("project", "thread")
 NO_LIST = "The Todo list could not be read, so the line was not looked for."
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 FIELDS = ("project", "thread", "text", "title", "line", "date", "target", "reason", "items", "drop",
-          "resume", "entry", "message", "todo", "checkpoint", "note", "text_id", "passage")
+          "resume", "entry", "message", "todo", "checkpoint", "next", "note", "text_id", "passage")
 TAKES.update(lifecycle.TAKES)                   # #724: check-name, new-project, new-thread, rename, move and undo
 MUST.update(lifecycle.MUST)
 FIELDS = FIELDS + lifecycle.MORE_FIELDS

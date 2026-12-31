@@ -395,6 +395,21 @@ for _key in ("install.sh", "tests/install_sh_case.py", "tests/test_install_sh.py
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_sh"]
 for _key in ("install.sh", "tools/release_script.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_release_script"]
+# todo-01170 (#1082): whose line a link names, the mark of a thread's next step, and each program that writes or reads one.
+_NEXT = ("test_owners", "test_next_step", "test_next_verbs", "test_next_wrap", "test_next_asked", "test_next_review", "test_next_sweep", "test_next_rename")
+for _key in ("template/System/tools/next_step.py", "template/System/tools/work.py", "template/System/skills/todo/todo.py", "tests/test_owners.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [*_NEXT, "test_todo", "test_page_action", "test_wrap_tool", "test_view_model"]
+for _key, _mods in (("template/System/tools/garrick_lib.py", ["test_owners", "test_next_step"]), ("template/System/tools/check.py", ["test_owners", "test_next_review"]),
+                    ("template/System/tools/view_work.py", ["test_owners", "test_next_step", "test_next_verbs"]), ("template/System/tools/view_todo.py", ["test_owners", "test_next_step"]),
+                    ("template/System/tools/wrap.py", ["test_next_wrap"]), ("template/System/tools/scaffold.py", ["test_next_rename"]), ("template/System/tools/operations.py", ["test_next_verbs"]),
+                    ("template/System/skills/intake/process_notes.py", ["test_next_notes"]), ("template/System/skills/intake/intake.py", ["test_next_notes"]),
+                    ("template/System/tools/briefing.py", ["test_owners"]), ("template/System/tools/next_up.py", ["test_owners"]),
+                    ("extras/status/todo_lines.py", ["test_next_step", "test_next_verbs"]), ("extras/status/page_action.py", ["test_next_verbs"]),
+                    ("extras/status/outbox.py", ["test_next_verbs"]), ("extras/status/status_reads.py", ["test_owners"]),
+                    ("extras/status/ask_scope.py", ["test_owners", "test_next_asked"]), ("extras/status/ask_tools.py", ["test_next_asked"]),
+                    ("extras/jobs/whats_open.py", ["test_next_asked"]), ("extras/jobs/todo_sweep.py", ["test_next_sweep", "test_next_review"]),
+                    *(("tests/%s.py" % _m, [_m]) for _m in (*_NEXT, "test_next_notes"))):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

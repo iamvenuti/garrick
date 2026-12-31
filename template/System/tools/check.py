@@ -3311,9 +3311,103 @@ def todo_thread_cap(ws: Workspace, zone: Path) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else TODO_THREAD_CAP
 
 
-def todo_thread_findings(ws: Workspace, zone: Path, text: str, r: str) -> List[Finding]:
+def todo_owners(ws: Workspace, zone: Path):
+    """Whose line each link of the zone's list names: work.py's `Owners`, the one answer every reader uses (#1082). None where work.py is
+    missing or older, and then nothing is said of it."""
+    try:
+        import garrick_lib
+        return garrick_lib.work.Owners(ws.root, zone)
+    except Exception:
+        return None
+
+
+def todo_link_findings(ws: Workspace, zone: Path, text: str, r: str, owners) -> List[Finding]:
+    """A line whose link fits two notes belongs to neither, and stands under no thread: the link to write instead (#1082)."""
+    if owners is None:
+        return []
+    fits: Dict[str, List[Path]] = {}
+    for line in text.splitlines():
+        m = TODO_LABEL_RE.match(line)
+        if m and not m.group(1).strip().startswith("<") and m.group(1).strip() not in fits:
+            fits[m.group(1).strip()] = owners.fits(m.group(1))
+    two = {link: notes for link, notes in fits.items() if len(notes) > 1}
+    if not two:
+        return []
+    return [Finding(WARNING, "todo", r,
+                    "open actions name %s, and Garrick cannot tell which it is, so they stand under no thread; write the link in full" % "; ".join(
+                        "[[%s]], which fits %d notes (%s)" % (link, len(notes), ", ".join("[[%s]]" % owners.link_for(n) for n in notes))
+                        for link, notes in sorted(two.items())),
+                    "Some open actions in %s name two threads at once" % zone.name)]
+
+
+def todo_next_findings(ws: Workspace, zone: Path, text: str, r: str, owners) -> List[Finding]:
+    """The mark of a thread's next step, `#next`, where it cannot count (#1082): on two open lines of one thread, on a line that is waited
+    on, on a line whose thread cannot be told. Garrick writes none of the three; a hand edit can."""
+    try:
+        import next_step as steps
+    except Exception:
+        return []
+    if owners is None:
+        return []
+    lines = text.split("\n")
+    marked = [i for i, l in enumerate(lines) if steps.is_open(l) and steps.tagged(l)]
+    waits = [i for i in marked if steps.waiting(lines, i)]
+    by_note: Dict[Path, int] = {}
+    lost = 0
+    for i in marked:
+        if i in waits:
+            continue
+        note = owners.of_line(lines[i])
+        if note is None:
+            lost += 1
+        else:
+            by_note[note] = by_note.get(note, 0) + 1
+    out = []
+    two = sorted(owners.link_for(n) for n, count in by_note.items() if count > 1)
+    if two:
+        out.append(Finding(WARNING, "todo", r,
+                           "%s ha%s more than one open action marked #next, so no next step is shown; leave the mark on one"
+                           % (", ".join("[[%s]]" % n for n in two), "s" if len(two) == 1 else "ve"),
+                           "A thread in the %s list has two next steps" % zone.name))
+    if waits:
+        out.append(Finding(WARNING, "todo", r,
+                           "%d action%s waited on and marked #next; what somebody else does is never your next step, so take the mark off"
+                           % (len(waits), " is" if len(waits) == 1 else "s are"),
+                           "An action you wait on in %s is marked as your next step" % zone.name))
+    if lost:
+        out.append(Finding(WARNING, "todo", r,
+                           "%d action%s marked #next and Garrick cannot tell the thread; open the line with its thread's link, in full where two "
+                           "threads share the name" % (lost, " is" if lost == 1 else "s are"),
+                           "A next step in the %s list belongs to no thread" % zone.name))
+    return out
+
+
+def next_review_findings(ws: Workspace, zone: Path) -> List[Finding]:
+    """The next steps written before a next step could be a line of the list, which no list shows (#1082): said until the user goes
+    through them or says no. `todo.py review` decides which rows count, and keeps the answer."""
+    try:
+        import importlib.util
+        src = ws.root / "System" / "skills" / "todo" / "todo.py"
+        spec = importlib.util.spec_from_file_location("garrick_check_todo", str(src))
+        todo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(todo)
+        if todo.review_result(ws.root, zone.name):
+            return []
+        n = len(todo.review_rows(ws.root, zone))
+    except (Exception, SystemExit):                 # a todo skill older than this check has no review
+        return []
+    if not n:
+        return []
+    return [Finding(WARNING, "todo", rel(ws, zone / "Todo.md"),
+                    "%d thread%s a next action that no to-do list shows; say \"review my next steps in %s\" to choose which are to-dos, or that you "
+                    "do not want to, and this is not said again" % (n, " has" if n == 1 else "s have", zone.name),
+                    "Some next steps in %s are on no to-do list" % zone.name)]
+
+
+def todo_thread_findings(ws: Workspace, zone: Path, text: str, r: str, owners=None) -> List[Finding]:
     """Two warnings on a zone's open lines, by thread: a thread over its soft cap, and a Waiting on line that
-    names no open line of the user's in the same thread. Warnings only: nothing is dropped or moved."""
+    names no open line of the user's in the same thread. Warnings only: nothing is dropped or moved. Whose a line is comes from
+    `owners`; a line that fits two threads counts for neither."""
     mine: Dict[str, List[str]] = {}
     theirs: Dict[str, List[str]] = {}
     section = ""
@@ -3325,6 +3419,11 @@ def todo_thread_findings(ws: Workspace, zone: Path, text: str, r: str) -> List[F
         if not m or m.group(1).strip().startswith("<") or TODO_EXAMPLE_RE.search(line):
             continue
         name = m.group(1).strip().rsplit("/", 1)[-1]
+        if owners is not None:
+            if len(owners.fits(m.group(1))) > 1:
+                continue
+            note = owners.find(m.group(1))
+            name = owners.link_for(note) if note else name
         waiting = "#waiting" in line or section == "waiting on"
         (theirs if waiting else mine).setdefault(name, []).append(line)
     out = []
@@ -3430,7 +3529,11 @@ def check_todo(ws: Workspace) -> List[Finding]:
                                    "its ✅ date" % (len(records), " was" if len(records) == 1 else "s were",
                                                     " (%s)" % ", ".join("[[%s]]" % t for t in threads) if threads else ""),
                                    "The %s list holds records of work done, not actions" % zone.name))
-        out.extend(todo_thread_findings(ws, zone, text, r))
+        owners = todo_owners(ws, zone)
+        out.extend(todo_link_findings(ws, zone, text, r, owners))
+        out.extend(todo_next_findings(ws, zone, text, r, owners))
+        out.extend(next_review_findings(ws, zone))
+        out.extend(todo_thread_findings(ws, zone, text, r, owners))
         if (zone / ".git").exists():
             then = _git(["log", "-1", "--before=7.days", "--format=%H", "--", "Todo.md"], zone)
             old = _git(["show", "%s:Todo.md" % then.strip()], zone) if then and then.strip() else None

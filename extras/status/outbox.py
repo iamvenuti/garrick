@@ -46,7 +46,7 @@ HERE = Path(__file__).resolve().parent
 
 FOLDER = (("Inbox", ".outbox"))
 DROP_VERB = "outbox-drop"          # the page's *Drop it*: allowed on every role, since it only removes a file from the drop folder
-VERBS = ("todo-done", "todo-undo", "todo-edit", "todo-add")       # operations.OUTBOX_VERBS, which page_action.py checks it against
+VERBS = ("todo-done", "todo-undo", "todo-edit", "todo-add", "todo-next", "todo-not-next")       # operations.OUTBOX_VERBS, which page_action.py checks it against
 ENVELOPE = ("id", "made", "machine", "line", "request", "op")   # `op`: the operation a replay joined, written by the server (#641)
 HELD_ENVELOPE = ENVELOPE + ("held", "held_at")
 ID_RE = re.compile(r"[0-9a-f]{8,32}")
@@ -184,7 +184,7 @@ def make(zone: Path, request: dict, line: str = "", machine: str = "", now: Opti
 
 
 def queue(ws: Path, req: dict) -> dict:
-    """What a roaming machine does with a page action in place of doing it: queue it, for the four Todo verbs, or say
+    """What a roaming machine does with a page action in place of doing it: queue it, for the Todo verbs of VERBS, or say
     it waits. Raises Refused for any other verb that would write in the workspace, and returns None for one that does
     not (a read, a look at a file), which carries on as it did."""
     pa = page_action()
@@ -217,12 +217,12 @@ def queue(ws: Path, req: dict) -> dict:
         if verb == "todo-edit":
             request["text"] = req.get("text")
         made.append(make(zone, request, line_text(ws, zone, key, verb), name))
-    word = {"todo-done": "Ticked", "todo-undo": "Reopened", "todo-edit": "Reworded"}[verb]
+    word = {"todo-done": "Ticked", "todo-undo": "Reopened", "todo-edit": "Reworded", "todo-next": "Marked", "todo-not-next": "Mark taken off"}[verb]
     return {"ok": True, "say": "%s here; it %s." % (word, WAITS), "queued": made}
 
 
 def gate(ws: Path, req, via: str) -> Optional[dict]:
-    """page_action.perform's question before it acts. `via: outbox` is limited to the four verbs (operations.py). On a
+    """page_action.perform's question before it acts. `via: outbox` is limited to those verbs (operations.py). On a
     roaming machine a page action is queued, or refused, in place of being done. None means carry on as before: any
     other machine, and any request that only reads."""
     verb = req.get("verb") if isinstance(req, dict) else None
@@ -258,12 +258,17 @@ def _envelopes(zone: Path):
         yield path, env, held
 
 
-def pending_marks(ws: Path, zone_name: str) -> Dict[str, str]:
+def pending_next(ws: Path, zone_name: str) -> Dict[str, str]:
+    """{line key: "todo-next" or "todo-not-next"}, the last one asked of each line, waiting in a zone's outbox (#1082)."""
+    return pending_marks(ws, zone_name, ("todo-next", "todo-not-next"))
+
+
+def pending_marks(ws: Path, zone_name: str, verbs=("todo-done", "todo-undo")) -> Dict[str, str]:
     """{line key: verb} of the ticks and unticks waiting in a zone's outbox, for the page's rows."""
     out: Dict[str, str] = {}
     for path, env, held in _envelopes(Path(ws) / "Zones" / zone_name):
         req = env.get("request") if env else None
-        if not held and isinstance(req, dict) and req.get("verb") in ("todo-done", "todo-undo") and isinstance(req.get("key"), str):
+        if not held and isinstance(req, dict) and req.get("verb") in verbs and isinstance(req.get("key"), str):
             out[req["key"]] = req["verb"]
     return out
 

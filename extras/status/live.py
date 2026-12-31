@@ -521,8 +521,9 @@ class Builder:
             ob = status.outbox_mod()
             for z in doc.get("zones", []):
                 waits = ob.pending_marks(self.ws, z["zone"]) if role == "roaming" else {}
+                nexts = ob.pending_next(self.ws, z["zone"]) if role == "roaming" else {}
                 for row in [r for g in z.get("groups", []) for r in g.get("rows", [])] + list(z.get("done", [])):
-                    row["waits"] = waits.get(row.get("key"), "")
+                    row["waits"], row["waitsNext"] = waits.get(row.get("key"), ""), nexts.get(row.get("key"), "")
                 held = [dict(h, role=role) for h in ob.held_requests(self.ws, z["zone"])]
                 if held:
                     z["held"] = held

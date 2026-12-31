@@ -542,6 +542,28 @@ def drop_done(mod, workspace: Path, zone: Path, before: bytes, done: list, pages
     return len(gone)
 
 
+def keep_marks(mod, zone: Path, before: bytes) -> None:
+    """The mark of a thread's next step, `#next`, is the user's (#1082): the call neither gives it nor takes it. A line the call marked
+    loses the mark, and a line that lost it, found by its words, gets it back. A mark that a tool changed meanwhile, as a press in the app
+    does, is in the zone's record of keys, and stays as the tool left it."""
+    if not callable(getattr(mod, "steps_tool", None)):          # a todo skill older than the mark
+        return
+    steps, names, lines = mod.steps_tool(), mod.thread_index(zone), mod.read(zone)
+    had = [l for l in before.decode("utf-8", errors="replace").split("\n") if steps.tagged(l)]
+    moved = steps.moved_in(steps.read_ledger(zone))
+    now = list(lines)
+    for i, line in enumerate(lines):
+        if not steps.is_open(line):
+            continue
+        was = next((l for l in had if mod.same_line(line, l, names)), None)
+        if steps.tagged(line) and was is None and steps.key(line) not in moved.values():
+            now[i] = steps.tag_off(line)
+        elif not steps.tagged(line) and was is not None and steps.key(steps.reopened(was)) not in moved and not steps.waiting(lines, i):
+            now[i] = steps.tag_on(line)
+    if now != lines:
+        mod.write(zone, now)
+
+
 def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int, int, str]:
     """(exit code, lines changed, what to log) for one zone."""
     todo = zone / "Todo.md"
@@ -578,6 +600,7 @@ def sweep_zone(workspace: Path, zone: Path, tier: str, today: str) -> Tuple[int,
                 else:
                     leave = False
         else:
+            keep_marks(mod, zone, before)
             added, folded = found
             if done:
                 again = drop_done(mod, workspace, zone, before, done, [p for p in fresh if p not in left])

@@ -43,11 +43,15 @@ ALSO = re.compile(r"\s*\(also in ((?:[^()]|\([^()]*\))*)\)")
 MDLINK = re.compile(r"\[([^\]]*)\]\(([^)\s]*)\)")
 # A tag holds a character that is not a digit, as in Obsidian: `#351` and `#351,` are text.
 TAG = re.compile(r"(?<!\S)#(?!\d+(?![\w/-]))[^\s#]+")
+# The mark of a thread's next step (#1082): System/tools/next_step.py's expression, held equal by a test. Any other form is the user's own tag.
+NEXT = re.compile(r"(?<!\S)#next(?!\S)")
+MARKED = "to mark a line as the next step, use Mark as next: #next is not written with a line's words"
 # What the walk leaves out when no garrick_lib with live_files() can be found:
 # the folders this file skipped before the check's walk was shared with it.
 SKIP_DIRS = {"archive", "_template", ".obsidian", ".git", ".trash"}
 HERE = Path(__file__).resolve().parent
 LEDGER = ".todo-seen.json"
+MOVED = "moved"            # in it, the keys a line had before a mark came or went, as next_step.py writes them
 SECTIONS = ("Inbox", "This week", "Waiting on", "Soon", "Someday")
 
 
@@ -61,14 +65,15 @@ def same_action(line):
     label and the tags, since a line against another thread or carrying
     another tag is another action; and the text, read as it would be heard:
     one space between words, no case, no trailing stop. The Tasks fields are
-    left out, because a date says when to do a thing and not what to do, and
-    so are the `· [src]` and `(also in …)` the todo skill writes, which say
-    where it came from. The todo skill's rule is that two lines are the same
+    left out, because a date says when to do a thing and not what to do, so
+    is the tag `#next`, which says the same of a line, and so are the
+    `· [src]` and `(also in …)` the todo skill writes, which say where it
+    came from. The todo skill's rule is that two lines are the same
     action when they share the thread, the person and the thing to deliver,
     whatever the wording; this is as near to that as a comparison gets."""
     body = line[6:] if line.startswith(("- [ ] ", "- [x] ")) else line
     body = ALSO.sub("", SRC.sub("", body))
-    body = DATE.sub("", PRIORITY.sub("", body))
+    body = NEXT.sub("", DATE.sub("", PRIORITY.sub("", body)))
     return re.sub(r"\s+", " ", body).strip().rstrip(".!").casefold()
 
 
@@ -268,6 +273,16 @@ def _save(path, lines):
     os.replace(tmp, path)
 
 
+def moved(zone_dir):
+    """Old key -> new key, for the lines of Todo.md whose mark came or went, until each is archived."""
+    try:
+        with open(os.path.join(zone_dir, LEDGER), encoding="utf-8") as f:
+            found = json.load(f).get(MOVED)
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {a: b for a, b in found.items() if isinstance(a, str) and isinstance(b, str)} if isinstance(found, dict) else {}
+
+
 def live_key(zone_dir, rel, k, reopen=False):
     """`k` itself if a line in the note still has that key, or None: the
     precheck operations.py declares for the Todo verbs, answered with the
@@ -293,17 +308,23 @@ def _reopened(line):
     return re.sub(r" ✅️? *\d{4}-\d{2}-\d{2}", "", "- [ ] " + line[6:]).rstrip()
 
 
-def _rekey(zone_dir, old, new):
+def _rekey(zone_dir, old, new, day=None):
     """Carry a line's first-seen date to its new text, so an edit made from
-    the page does not restart its 14 days in the Inbox."""
+    the page does not restart its 14 days in the Inbox. `day` starts them on
+    that day instead: the line lost its `#next`, which kept it from expiring."""
     ledger = os.path.join(zone_dir, LEDGER)
     try:
         with open(ledger) as f:
             seen = json.load(f)
     except (OSError, ValueError):
         return
-    if old in seen:
-        seen[new] = seen.pop(old)
+    led = seen.get(MOVED) if isinstance(seen.get(MOVED), dict) else {}
+    if old in seen or day or old in led.values():
+        first = seen.pop(old, None)
+        if day or first:
+            seen[new] = day or first
+        if day or old in led.values():                  # the way from a key it had before the mark came or went goes on to the new one
+            seen[MOVED] = dict({a: b for a, b in led.items() if a != new}, **{old: new})
         with open(ledger + ".new", "w") as f:
             json.dump(dict(sorted(seen.items())), f, indent=0)
         os.replace(ledger + ".new", ledger)
@@ -375,6 +396,9 @@ def reword(zone_dir, rel, k, text):
     tags = TAG.findall(rest)
     dates = [x.group(1) for x in DATE.finditer(rest)]
     prio = [x.group(1) for x in PRIORITY.finditer(rest)]
+    was_next = bool(NEXT.search(rest))
+    if NEXT.search(new_text) and not was_next:
+        raise ValueError(MARKED)                        # a mark is one per thread, and the note's row goes with it
     keep = []
     if not SOURCE.search(new_text):
         keep += sources
@@ -382,10 +406,12 @@ def reword(zone_dir, rel, k, text):
         keep += [x for x in sources if x not in new_text]
     if not ALSO.search(new_text):
         keep += also
-    keep += [t for t in tags if t not in new_text]
+    keep += [t for t in tags if (not NEXT.search(new_text) if t == "#next" else t not in new_text)]
     fields = ([] if PRIORITY.search(new_text) else prio) + ([] if DATE.search(new_text) else dates)
     new = "- [ ] " + prefix + " ".join([new_text] + keep + fields)
     new = fields_last(re.sub(r"\s+$", "", new))
+    if was_next and parse(new)["waiting"]:              # what somebody else is to do is never the next step
+        new = re.sub(r"\s*" + NEXT.pattern, "", new).rstrip()
     if new == old:
         raise ValueError("the line already says that")
     mine = _same(new)
@@ -393,7 +419,7 @@ def reword(zone_dir, rel, k, text):
         raise ValueError("that line is already in the list")
     lines[i] = new
     _save(path, lines)
-    _rekey(zone_dir, k, key(new))
+    _rekey(zone_dir, k, key(new), dt.date.today().isoformat() if was_next and not NEXT.search(new) else None)
     return _shown(old), _shown(new), key(new)
 
 
@@ -500,6 +526,8 @@ def add(zone_dir, text, label=None, date=None, today=None):
     text = re.sub(r"^-\s*\[[ xX]\]\s*", "", text)
     if not text:
         raise ValueError("there is no text")
+    if NEXT.search(text):
+        raise ValueError(MARKED)
     line = "- [ ] " + ("[[%s]]: " % label if label else "") + text
     waiting = parse(line)["waiting"]
     if date:

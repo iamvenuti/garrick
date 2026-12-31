@@ -494,6 +494,7 @@ def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = 
         for z in doc["zones"]:
             zname = z["zone"]
             waits = outbox_mod().pending_marks(ws, zname) if role == "roaming" else {}
+            nexts = outbox_mod().pending_next(ws, zname) if role == "roaming" else {}
             held = [dict(h, role=role) for h in outbox_mod().held_requests(ws, zname)] if role in ("server", "roaming") else []
 
             def row(t):
@@ -501,7 +502,7 @@ def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = 
                 plain = {k: v for k, v in t.items() if k not in ("note", "when", "api")}
                 plain["also"] = [tuple(a) for a in t["also"]]
                 when = dt.date.fromisoformat(t["when"]) if t["when"] else None
-                return dict(plain, when=when, label=t["label"], waits=waits.get(t["key"], ""),
+                return dict(plain, when=when, label=t["label"], waits=waits.get(t["key"], ""), waitsNext=nexts.get(t["key"], ""),
                             link=link.attrs(note) if note else "", zone=zname,
                             alpha=("%s\u0001%s" % (t["label"] or ("￿" if t["unsure"] else ""), plain_text(t["text"]))).casefold())
 
@@ -566,7 +567,8 @@ def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws:
     `flagged`, how many; and `urgent`, late or flagged.
 
     The actions are the zone's own task lines, the ones the Todo tab shows: a
-    line in `Todo.md` whose `[[label]]` names the thread, and any line in the
+    line in `Todo.md` that belongs to the thread's note (`belongs`, which
+    work.py decides: a name two notes share is neither's), and any line in the
     thread's own folder. Urgency is the action's and never the row's age. A
     thread nobody has touched for seven weeks is often simply slow, or
     waiting on somebody; a thread with nothing open at all is not urgent
@@ -581,11 +583,11 @@ def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws:
         for a in per_zone.get(zone, []):
             if a["file"] != "Todo.md":
                 folders.setdefault(Path(a["file"]).parent.as_posix(), []).append(a)
-            elif a["label"]:
-                labels.setdefault(a["label"].casefold(), []).append(a)
+            elif a["belongs"]:
+                labels.setdefault(a["belongs"], []).append(a)
         for r in data["rows"] + data["parked"] + data.get("hubs", []):
             mine, seen = [], set()
-            for a in labels.get(r["thread"].casefold(), []) + folders.get(Path(r["rel"]).parent.as_posix(), []):
+            for a in labels.get(r["note"].relative_to(ws).as_posix(), []) + folders.get(Path(r["rel"]).parent.as_posix(), []):
                 if (a["file"], a["key"]) not in seen:
                     seen.add((a["file"], a["key"]))
                     mine.append(a)

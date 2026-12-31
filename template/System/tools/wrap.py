@@ -7,9 +7,9 @@
 The threads skill's *Wrap* gathers what the session did and decided, runs the
 wall check's questions with the user, and writes the words. This tool takes
 those words as one JSON object and does every step that needs no judgment, in
-this order: the lock (`wrap_lock.py`), the Resume here block, the dated entry,
-`updated:`, the checkpoint folded in, the Todo ticks and new lines, the history
-mover, the Todo archive, staging by literal path, one commit through the zone's
+this order: the lock (`wrap_lock.py`), the Todo ticks, the new lines and the mark
+of the next step, the Resume here block, the dated entry, `updated:`, the
+checkpoint folded in, the history mover, the Todo archive, staging by literal path, one commit through the zone's
 own hooks, the finish record, and the lock's end.
 
 The input, one JSON object on standard input. A request file, `.wrap-<eight random letters and digits>.json`
@@ -28,10 +28,15 @@ fails the wrap with nothing written.
                "rows": {"Live artifact": "", "Rebuild with": "",
                         "Next action": "", "Keep in mind": "",
                         "Waiting on": "", "Deadline": ""}}
-              all six rows, each one line, none empty
+              all six rows, each one line, none empty (with `next`, no Next action)
     entry     the dated entry's text, without its date; the tool puts     required
               today's date in front
     message   the commit message: what changed, one line                 required
+    next      the thread's next step, when it is a to-do: the words of an    optional
+              open line of this thread, or of one `todo` adds. The tool marks the line
+              (`#next`), and writes the Next action row itself, so leave that row out,
+              or give `Start: <the small first step>` in it. Without `next` the row is a
+              plain step, on no list, and the thread's lines lose the mark
     todo      {"add": ["<action line>", ...], "tick": ["<words of an open line>", ...]}
               a line to tick must be the only open line that says it
     checkpoint  "folded", once the note's `### Checkpoint` block has been read and folded into
@@ -94,14 +99,16 @@ import garrick_lib as gl  # noqa: E402
 import history as hist  # noqa: E402
 import wrap_lock as wl  # noqa: E402
 try:
+    import next_step as ns  # noqa: E402
     import work  # noqa: E402
 except ImportError:  # a tools folder an update left half copied: every wrap fails, nothing written
     work = None
 
 OUTCOMES = ("saved", "refused", "conflict", "failed")
 ROWS = ("Live artifact", "Rebuild with", "Next action", "Keep in mind", "Waiting on", "Deadline")
+NEXT_ROW = "Next action"
 REQUIRED = ("zone", "project", "resume", "entry", "message")
-ALLOWED = REQUIRED + ("thread", "todo", "checkpoint", "memory", "lock")
+ALLOWED = REQUIRED + ("thread", "next", "todo", "checkpoint", "memory", "lock")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 MAX_LINE = 200                  # the length check.py warns about for a Todo line
@@ -187,10 +194,14 @@ def check_input(data) -> dict:
     resume = data["resume"]
     if not isinstance(resume, dict) or set(resume) != {"stands", "rows"} or not isinstance(resume["rows"], dict):
         raise failed("resume must hold stands and rows, and nothing else")
-    if set(resume["rows"]) != set(ROWS):
+    out["next"] = one_line(data["next"], "next", MAX_LINE) if data.get("next") is not None else ""
+    given = dict(resume["rows"])
+    if out["next"] and (given.get(NEXT_ROW) is None or not str(given[NEXT_ROW]).strip()):
+        given[NEXT_ROW] = "To-do: " + out["next"]                  # the tool writes this row, from the line itself (settle())
+    if set(given) != set(ROWS):
         raise failed("resume rows must be exactly: %s" % ", ".join(ROWS))
     out["stands"] = prose(resume["stands"], "resume stands")
-    out["rows"] = {k: one_line(resume["rows"][k], "the %s row" % k) for k in ROWS}
+    out["rows"] = {k: one_line(given[k], "the %s row" % k) for k in ROWS}
     out["entry"] = prose(data["entry"], "entry")
     out["message"] = one_line(data["message"], "message", 300)
     todo = data.get("todo") or {}
@@ -231,7 +242,7 @@ def resume_note(root: Path, zone: str, project: str, thread: Optional[str]) -> O
     a project that keeps its resume point there. The one place this tool decides it, and it asks the one reader of the
     piece of work (`work.py`), so a change to the unit of work is made there."""
     if work is None:
-        raise Stop("failed", "the reader of the pieces of work (System/tools/work.py) is missing; update Garrick, then wrap again")
+        raise Stop("failed", "the reader of the pieces of work (System/tools/work.py, next_step.py) is missing; update Garrick, then wrap again")
     found = [w for w in work.pieces(root, zone=zone) if w.project == project and w.kind == "piece"]
     if thread:
         for w in found:
@@ -329,6 +340,102 @@ def todo_ticks_after(text: str, job: dict, today: datetime.date) -> str:
     return "\n".join(lines)
 
 
+def settle(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) -> None:
+    """The next step this wrap leaves, found and checked before anything is written (#1082): `job["next"]` becomes the words of the one
+    line it names, among the thread's open lines after this wrap's ticks and the lines it adds, and the row says that line. A row that
+    says something else is refused, because the note and the list would then disagree. With no `next` the row is a plain step; one that an
+    older chat copied from the note, `To-do: <words of an open line>`, still means that line."""
+    todo_md = zone / "Todo.md"
+    row = job["rows"][NEXT_ROW]
+    if not todo_md.is_file():
+        if job["next"]:
+            raise failed("the %s zone has no Todo.md, so next names no line" % job["zone"])
+        job["rows"][NEXT_ROW] = ns.TODO_ROW.sub("", row, count=1) or "none"
+        return
+    lines = todo_ticks_after(todo_md.read_text(encoding="utf-8"), job, today).split("\n")
+    owners = work.Owners(root, zone)
+    mine = [l for i, l in enumerate(lines) if ns.is_open(l) and owners.of_line(l) == note and not ns.waiting(lines, i)]
+    held = [l for i, l in enumerate(lines) if ns.is_open(l) and owners.of_line(l) == note and ns.waiting(lines, i)]
+    new = [l if l.startswith("- [ ] ") else "- [ ] " + l for l in (ns.untagged(a) for a in job["add"])]
+    new = [l for l in new if owners.of_line(l) == note]
+    held += [l for l in new if ns.WAITS.search(l)]
+    for l in new:                                                 # an added line that is open already merges into it: one line, not two
+        if not ns.WAITS.search(l) and not any(ns.same(ns.words(l), ns.words(m)) for m in mine):
+            mine.append(l)
+
+    def named(words: str, among: List[str]) -> List[str]:
+        words = ns.words(words if words.startswith("- [") else "- [ ] " + words)
+        return [ns.words(l) for l in among if ns.same(ns.words(l), words)] or \
+            [ns.words(l) for l in among if words and words.casefold() in ns.words(l).casefold()]
+    if not job["next"]:
+        if ns.is_todo_row(row):
+            said = ns.TODO_ROW.sub("", row, count=1)
+            line = next((ns.words(l) for l in mine if ns.start_after(row, ns.words(l)) is not None), "")
+            if not line:
+                job["rows"][NEXT_ROW] = said or "none"                       # no line says it, so it is a plain step, and no words are lost
+                return
+            job["next"] = line
+        else:
+            return
+    want = job["next"]
+    if any(gl.same_action("- [ ] " + ns.words(t)) == gl.same_action("- [ ] " + ns.words(want)) for t in job["tick"]):
+        raise failed("next names a line this wrap ticks: %s. Name the line that comes after it, or leave next out" % want[:80])
+    hit = named(want, mine)
+    if not hit:
+        if named(want, held):
+            raise failed("next names a line you are waiting on: %s. What somebody else is to do is never your next step: name a line of yours, or "
+                         "leave next out and write the step in the Next action row" % want[:80])
+        raise failed("no open line of %s in Todo.md says what next names: %s. Give the words of one of its lines, or add the line under todo"
+                     % (name_of(job), want[:80]))
+    if len(hit) > 1:
+        raise failed("%d open lines of %s say what next names: %s. Give more of the line" % (len(hit), name_of(job), want[:80]))
+    body = ns.TODO_ROW.sub("", row, count=1).strip()
+    start = body[len("Start:"):].strip() if body.startswith("Start:") else ns.start_after(row, hit[0])
+    if start is None:
+        start = ns.start_after(row, ns.words("- [ ] " + want))
+    if start is None:
+        raise failed("the Next action row says something other than next. Leave the row out, or write only Start: and the small first step in it")
+    job["next"] = hit[0]
+    job["rows"][NEXT_ROW] = one_line(ns.row_for(hit[0], start), "the %s row" % NEXT_ROW)
+
+
+def mark(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) -> List[str]:
+    """The mark on the line `settle()` found, and off every other line of the thread, in Todo.md as this wrap has just written it."""
+    path = zone / "Todo.md"
+    lines = path.read_text(encoding="utf-8").split("\n")
+    owners = work.Owners(root, zone)
+    if job["next"]:
+        hit = [i for i, l in enumerate(lines) if ns.is_open(l) and owners.of_line(l) == note and not ns.waiting(lines, i)
+               and ns.same(ns.words(l), job["next"])]
+        if not hit:
+            raise failed("the line next names is not on the list: %s. It was done, expired or retired lately; write it as a new line that starts "
+                         "with again after, or leave next out" % job["next"][:80])
+        changed = ns.choose(lines, owners, note, hit[0])
+    else:
+        changed = ns.take_off(lines, owners, note)
+    if not changed:
+        return []
+    path.write_text("\n".join(lines), encoding="utf-8")
+    ns.record(zone, changed, today)
+    lost = [ns.words(b) for b, a in changed if ns.is_open(a) and ns.tagged(b) and not ns.tagged(a)]
+    return ["No longer marked as next, and still on the list: %s." % "; ".join(w[:80] for w in lost)] if lost else []
+
+
+def full_links(root: Path, zone: Path, job: dict, note: Path) -> None:
+    """Each line to add whose thread's name fits two notes gets the whole path of its own (#1082): this wrap's, where its name is the one
+    meant; one that fits only others is refused with the links to choose from, since a line that belongs to nobody is lost to its thread."""
+    owners = work.Owners(root, zone)
+    for i, line in enumerate(job["add"]):
+        m = THREAD_LINK.match(line)
+        fits = owners.fits(m.group(1)) if m else []
+        if len(fits) < 2:
+            continue
+        if note not in fits:
+            raise failed("[[%s]] fits %d notes, so nobody can tell whose this line is: write it as %s" % (
+                m.group(1), len(fits), " or ".join("[[%s]]" % owners.link_for(n) for n in fits)))
+        job["add"][i] = line[:m.start(1)] + owners.link_for(note) + line[m.end(1):]
+
+
 THREAD_LINK = re.compile(r"^(?:- \[ \] )?\[\[([^\]]*)\]\]:")
 PARTY_LINE = re.compile(r"^(?:- \[ \] )?([^:\[\]]{1,60}):(?= )")
 
@@ -361,8 +468,12 @@ def add_todo_lines(root: Path, zone: Path, job: dict, today: datetime.date, todo
             plan["thread"] = label
         elif party:
             plan["party"] = party
-        got = todo.distil(root, zone, plan, today)
-        if got["counts"]["added"] + got["counts"]["merged"] < len(lines):    # nothing is half written: transact puts it all back
+        try:
+            got = todo.distil(root, zone, plan, today)
+        except SystemExit as exc:                        # the script's own way to say that it cannot run here
+            raise failed(str(exc).replace("todo: ", "", 1))
+        lately = sum(1 for n in got["notes"] if "was not added again" in n)         # done, expired or retired lately: said, and not added
+        if got["counts"]["added"] + got["counts"]["merged"] + lately < len(lines):    # nothing is half written: transact puts it all back
             raise failed(older)
         notes += got["notes"]
     return notes
@@ -581,6 +692,9 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
                 raise failed("%s leads out of the %s zone, so nothing was written" % (place.name, job["zone"]))
         if (job["add"] or job["tick"]) and not todo_path.is_file():
             raise failed("the %s zone has no Todo.md" % job["zone"])
+        full_links(root, zone, job, note)
+        settle(root, zone, job, note, today)
+        new_text = new_note_text(text, job, today)
         todo = todo_module(root) if todo_path.is_file() else None
         if todo_path.is_file() and todo is None:
             raise failed("the todo skill is not here, so the list cannot be archived")
@@ -661,26 +775,30 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     history_dir = note.parent / hist.FOLDER
     snap.take_folder(archive_dir)
     snap.take_folder(history_dir)
+    snap.take(zone / ns.LEDGER)
     if todo_path.is_file():
         snap.take(todo_path)
-    # 1. the note: written only if it is still what was read
-    mine = new_text.encode("utf-8")
-    if not gl.write_if_unchanged(note, new_text, original):
-        raise Stop("conflict", "%s changed while the wrap was being written" % name_of(job))
-    # 2. the history mover, on the note just written
-    moved = hist.apply(root, note, today)
-    if moved.error:
-        raise failed("the older entries could not be moved to history: %s" % moved.error)
-    if moved.skipped:
-        notes.append("History: %s" % moved.skipped)
-    after_history = note.read_bytes()
-    # 3. the Todo ticks and new lines, then the archive of what was ticked before today
+    # 1. the Todo ticks, the new lines and the mark: the line the note will name is there before the note names it
     if todo is not None:
         before = todo_path.read_text(encoding="utf-8")
         changed = todo_ticks_after(before, job, today)
         if changed != before:
             todo_path.write_text(changed, encoding="utf-8")
         notes += add_todo_lines(root, zone, job, today, todo)
+        notes += mark(root, zone, job, note, today)
+    # 2. the note: written only if it is still what was read
+    mine = new_text.encode("utf-8")
+    if not gl.write_if_unchanged(note, new_text, original):
+        raise Stop("conflict", "%s changed while the wrap was being written" % name_of(job))
+    # 3. the history mover, on the note just written
+    moved = hist.apply(root, note, today)
+    if moved.error:
+        raise failed("the older entries could not be moved to history: %s" % moved.error)
+    if moved.skipped:
+        notes.append("History: %s" % moved.skipped)
+    after_history = note.read_bytes()
+    # 4. the archive of what was ticked before today
+    if todo is not None:
         archived = todo.archive(zone, today)
         if archived:
             notes.append("%d done line%s moved to the archive." % (archived, "" if archived == 1 else "s"))
@@ -688,7 +806,7 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     cap = hist.limits(root)["resume-max-words"]
     if words > cap:
         notes.append("The Resume block is %d words, over its %d. Want a shorter one?" % (words, cap))
-    # 4. what changed, by name
+    # 5. what changed, by name
     places = [in_zone, "Todo.md"] + [p.relative_to(zone).as_posix() for p in snap.changed()]       # the files it wrote, by name
     files = changed_among(zone, places)
     if before_commit is not None:

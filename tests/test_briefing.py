@@ -75,7 +75,7 @@ def workspace(root: Path) -> Path:
     (quiet), Rebate (parked, changed), Old Terms (done, quiet); Birch
     Entry with Launch (changed only on its Todo line). Personal, untouched."""
     write(root / "System" / "rules.md", "# Rules\n")
-    for tool in ("briefing.py", "next_up.py", "garrick_lib.py", "history.py", "work.py"):
+    for tool in ("briefing.py", "next_up.py", "garrick_lib.py", "history.py", "work.py", "next_step.py"):
         write(root / "System" / "tools" / tool, (REPO / "template" / "System" / "tools" / tool).read_text(encoding="utf-8"))
     write(root / "System" / "skills" / "todo" / "todo.py",
           (REPO / "template" / "System" / "skills" / "todo" / "todo.py").read_text(encoding="utf-8"))
@@ -253,12 +253,14 @@ class BriefingTest(unittest.TestCase):
         self.assertFalse(freight["checkpoint"]["stale"])
         self.assertEqual(["Acme/Threads/Freight/Freight.md"], freight["uncommitted"])    # written, not committed
 
-    def test_two_threads_of_one_name_say_a_bare_link_could_be_either(self):
+    def test_a_bare_link_that_fits_two_threads_is_under_neither_and_is_said(self):
         write(self.root / "Zones" / "Work" / "Birch Entry" / "Threads" / "Pricing" / "Pricing.md", note())
-        found = [t for t in self.gather(days=7, threads=["Pricing"])["threads"]]
-        self.assertEqual(2, len(found))
-        for t in found:
-            self.assertTrue(all(x.get("either") for x in t["todo"]["ticked"]), t["project"])
+        got = self.gather(days=7, threads=["Pricing"])
+        self.assertEqual(2, len(got["threads"]))
+        for t in got["threads"]:
+            self.assertEqual([], t["todo"]["ticked"], t["project"])
+        self.assertEqual([("Pricing", ["Acme, Pricing", "Birch Entry, Pricing"])], [(u["link"], u["fits"]) for u in got["thread_unknown"]])
+        self.assertTrue(got["thread_unknown"][0]["ticked"])
 
     def test_without_history_entries_go_by_their_date(self):
         os.rename(str(self.root / "Zones" / "Work" / ".git"), str(self.root / "Zones" / "Work" / "git-away"))

@@ -86,7 +86,7 @@ would change has changes not committed, or a cmux tab is mid-turn in it.
 `layout` switches a whole project between one job and separate jobs. `--split` makes it separate jobs: it gives
 each top-level file to the one thread that names it and sets `layout: thread-first`. `--join` makes it one job: it
 moves each thread's `Sources/` and `Deliverables/` into the project's, and gives the hub a Resume here block back,
-opening with the Next action of the thread named by `--resume-from` (the thread touched last when none is named).
+whose Next action is to open the thread named by `--resume-from` (the thread touched last when none is named).
 A project that is one job but has a thread holding papers of its own is mended by the same `--join`, which moves those
 papers up and changes no note but the links. A file moves only when it can go without a guess: on a split, when exactly
 one thread note names it (and no other note of the project does); on a join, when its name is free in the project's
@@ -1347,6 +1347,9 @@ def cmd_rename(root, args, today):
     prefixes = [(rel_old, rel_new)]
     heads = ("", f"{zone_dir.name}/", f"Zones/{zone_dir.name}/")
     moved = zone_dir / rel_new
+    names = todo_owners(root, zone_dir)                          # whose each line of the list is, before the folder moves
+    taken = any(n != note and n.stem.casefold() == new.casefold() for n in names.places)
+    head = f"[[{rel_new}/{new}|{new}]]" if taken else f"[[{new}]]"
     touched = set()
     what = f"{project_dir.name}, {old}" if is_thread else old
     new_note = moved / f"{new}.md"
@@ -1354,6 +1357,9 @@ def cmd_rename(root, args, today):
     def rewritten(path, text):
         """One note as the rename leaves it: `path` is where the note is once the folder has moved. The write below
         and the plan (--plan) both ask this, so what a plan lists is what the rename writes."""
+        if path == zone_dir / "Todo.md":                     # a short link that is this work's follows it, in full where the new name fits two (#1082)
+            text = re.sub(r"(?m)^(\s*- \[[ xX]\] )(\[\[([^\]/]+)\]\])(?=:)",
+                          lambda m: m.group(1) + (head if names.find(m.group(3)) == note else m.group(2)), text)
         changed = relink(text, swaps, prefixes, old, new, heads)
         if not is_thread and moved in path.parents:
             # `parent:` names the project only in a thread's own note and a note at the project's
@@ -1920,7 +1926,7 @@ def resume_choices(zone_dir, project_dir):
     """The threads' Next actions, as (thread, text), most recently touched first: what a Join offers to open the hub's
     Resume here block with. The first is the one chosen when nothing else is said."""
     found = sorted(thread_dirs_of(project_dir), key=lambda t: touched_key(zone_dir, t), reverse=True)
-    return [(t.name, next_action_of((t / f"{t.name}.md").read_text(encoding="utf-8", errors="replace"))) for t in found]
+    return [(t.name, re.sub(r"(?i)^to-?do:\s*", "", next_action_of((t / f"{t.name}.md").read_text(encoding="utf-8", errors="replace")))) for t in found]
 
 
 def through_a_link(project_dir, path):
@@ -2072,12 +2078,12 @@ def cmd_layout(root, args, today):
     if join and not was_split and not any((t / k).is_dir() for t in threads for k in PAPERS):
         raise Refusal(f"{pname} is one job already.")
     if args.resume_from and not join:
-        raise Refusal("--resume-from is for --join: it names the thread whose Next action opens the hub's Resume here block.")
+        raise Refusal("--resume-from is for --join: it names the thread the hub's Next action opens.")
     choices = resume_choices(zone_dir, project_dir) if join else []
     if join and args.resume_from and args.resume_from.casefold() not in [n.casefold() for n, _ in choices]:
         raise Refusal(f"{args.resume_from} is not a thread of {pname}.")
     chosen = next((n for n, _ in choices if n.casefold() == (args.resume_from or "").casefold()), choices[0][0] if choices else "")
-    next_action = dict(choices).get(chosen, "")
+    next_action = f"Open {chosen}" if chosen else ""                # its step stays with the thread, marked or plain (#1082): never copied
     opens = join and was_split and not hub_keeps_resume_block(hub)
     moves, left, what = plan_layout(zone_dir, project_dir, split=split, join=join)
     if any(not (a.startswith(prefix) and b.startswith(prefix)) for a, b in moves):
@@ -2090,7 +2096,7 @@ def cmd_layout(root, args, today):
     if split and hub_keeps_resume_block(hub):
         lines.append("The hub still holds a Resume here block, and separate jobs hold none: move it into a thread, or close it as an Outcome.")
     if opens:
-        lines.append(f"The hub gets a Resume here block back, opening with the Next action of {chosen}." if chosen
+        lines.append(f"The hub gets a Resume here block back, and its Next action is to open {chosen}." if chosen
                      else "The hub gets a Resume here block back.")
     if getattr(args, "check", False):
         if getattr(args, "json", False):                              # the plan as data, for the page's dialog: still writes nothing
@@ -2232,22 +2238,25 @@ def cmd_layout(root, args, today):
     return "\n".join(lines)
 
 
-def open_lines(zone_dir, paths, bare):
-    """The open lines of the zone's Todo.md that link to one of `paths` (from
-    the zone's top, without .md), or to one of `bare`, names that no other
-    note in the zone has."""
+def todo_owners(root, zone_dir):
+    """Whose each line of the zone's list is: work.py's one answer. Loaded only by what asks, a rename and a deletion."""
+    import work
+    return work.Owners(root, zone_dir)
+
+
+def open_lines(root, zone_dir, folder):
+    """The open lines of the zone's Todo.md that belong to a note in `folder`, by their link (#1082): one that only names it in its
+    words is another thread's, or nobody's, and stays, as does one whose name fits two notes."""
     todo = zone_dir / "Todo.md"
     if not todo.is_file():
         return []
-    heads = ("", f"{zone_dir.name}/", f"Zones/{zone_dir.name}/")
+    names = todo_owners(root, zone_dir)
     out = []
     for line in todo.read_text(encoding="utf-8").splitlines():
-        if not re.match(r"\s*- \[ \]", line):
-            continue
-        targets = [t.split("|")[0].split("#")[0].strip().removesuffix(".md")
-                   for t in re.findall(r"\[\[([^\]]+)\]\]", line)]
-        if any(t in bare or any(t == h + p for h in heads for p in paths) for t in targets):
-            out.append(line)
+        if re.match(r"\s*- \[ \]", line):
+            note = names.of_line(line.strip())
+            if note is not None and folder in note.parents:
+                out.append(line)
     return out
 
 
@@ -2259,10 +2268,7 @@ def cmd_delete(root, args, today):
     files = [Path(d) / f for d, _, fs in os.walk(folder) for f in fs if ".git" not in Path(d).parts]
     threads = children(project_dir / "Threads") if not is_thread else []
     rel = folder.relative_to(zone_dir).as_posix()
-    paths = {f"{rel}/{name}"} | {f"{rel}/Threads/{t}/{t}" for t in threads}
-    stems = [n.stem.lower() for n in zone_notes(zone_dir)]
-    bare = {n for n in {name} | set(threads) if stems.count(n.lower()) <= 1}
-    lines = open_lines(zone_dir, paths, bare)
+    lines = open_lines(root, zone_dir, folder)
     hub = project_dir / f"{project_dir.name}.md"
     hub_line = None
     if is_thread and hub.is_file():
@@ -2894,7 +2900,7 @@ def main(argv=None):
     ly.add_argument("--join", action="store_true",
                     help="one job: each thread's Sources/ and Deliverables/ move into the project's")
     ly.add_argument("--resume-from", dest="resume_from",
-                    help="with --join: the thread whose Next action opens the hub's Resume here block "
+                    help="with --join: the thread that the hub's Next action opens "
                          "(the one touched last when not said)")
     ly.add_argument("--json", action="store_true", help="with --check: the plan as JSON, for the status page's dialog")
     d = sub.add_parser("delete", help="delete a project or a thread; without --confirm, only say what would go")

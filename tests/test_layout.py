@@ -650,11 +650,11 @@ class TestJoin(LayoutFiles):
         self.assertTrue(names and all(n.startswith("Acme/") for n in names), names)
         self.assertEqual([], [f for f in self.findings() if "Acme" in f.path and f.check in ("projects", "threads")])
 
-    def test_the_hub_gets_a_resume_block_that_opens_with_the_chosen_threads_next_action(self):
+    def test_the_hub_gets_a_resume_block_whose_next_action_opens_the_chosen_thread(self):
         self.layout("--join")
         text = self.hub_text("Acme")
         self.assertIn("### Resume here", text)
-        self.assertIn("| Next action | chase the freight sheet |", text)           # the thread touched last
+        self.assertIn("| Next action | Open Freight |", text)           # the thread touched last; its own step stays with it (#1082)
         self.assertIn("| Next action | send the pricing deck to Dana |", (self.p / "Pricing.md").read_text())   # the others stay as they are
         self.assertIn("| Next action | chase the freight sheet |", (self.f / "Freight.md").read_text())
         self.assertIn("| `Sources/` |", text)
@@ -663,7 +663,7 @@ class TestJoin(LayoutFiles):
     def test_the_user_can_choose_which_threads_next_action_opens_it(self):
         r = self.layout("--join", "--resume-from", "Pricing")
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("| Next action | send the pricing deck to Dana |", self.hub_text("Acme"))
+        self.assertIn("| Next action | Open Pricing |", self.hub_text("Acme"))
         r = self.layout("--join", "--resume-from", "Nobody", "--check")
         self.assertEqual(1, r.returncode)
 
@@ -1095,7 +1095,7 @@ class HubBesideThreads(unittest.TestCase):
         self.root = Path(self._tmp.name).resolve() / "Workspace"
         build_workspace(self.root)
         write(self.root / "System" / "rules.md", "# Rules\n")
-        for tool in ("next_up.py", "garrick_lib.py", "briefing.py", "work.py"):
+        for tool in ("next_up.py", "garrick_lib.py", "briefing.py", "work.py", "next_step.py"):
             write(self.root / "System" / "tools" / tool, (TOOLS / tool).read_text(encoding="utf-8"))
         self.work = self.root / "Zones" / "Work"
         self.hub = self.work / "Acme Review" / "Acme Review.md"

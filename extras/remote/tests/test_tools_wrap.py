@@ -102,6 +102,19 @@ class TestAWrapIsAWrapAtTheMac(WrapCase):
         self.assertEqual("Acme Review, Pricing: draft sent", git(self.work, "log", "-1", "--format=%s").strip())
         self.assertEqual("", git(self.work, "status", "--porcelain").strip())
 
+    def test_next_marks_the_line_and_the_tool_writes_the_row(self):
+        """#1082: `next` with the row empty, left out or a small first step; without it the step is a plain one, as an older chat sends it."""
+        rows = dict(WORDS["resume"]["rows"])
+        for step, want in (("", "To-do: fill in the tier-two volume"), ("Start: open the sheet", "Start: open the sheet")):
+            _, got = self.do_wrap(next="fill in the tier-two volume", resume={"stands": "Fine %s" % step, "rows": dict(rows, **{"Next action": step})},
+                                  todo={"add": ["[[Pricing]]: fill in the tier-two volume"]}, entry="Again %s." % step)
+            self.assertEqual("saved", got.get("state"), got)
+            text = (self.work / "Todo.md").read_text(encoding="utf-8")
+            self.assertEqual(1, text.count("#next"), text)
+            self.assertIn(want, (self.work / TH).read_text(encoding="utf-8"))
+        self.assertIsNotNone(wrap_verb.shape(words(next=3)) or None)
+        self.assertEqual("", wrap_verb.shape(words(next="x")))
+
     def test_the_receipt_names_the_commit_and_the_core_record_is_the_remote_ones(self):
         op, out = self.do_wrap()
         self.assertEqual("saved", out["state"], out)

@@ -1401,7 +1401,7 @@ def _label_for(zone: Path, project: str, thread: Optional[str]) -> str:
     for _, dirnames, files in os.walk(str(zone)):
         dirnames[:] = [d for d in dirnames if not d.startswith((".", "_")) and d != "archive"]
         same += sum(1 for f in files if f.lower() == (name + ".md").lower())
-    if same <= 1:
+    if same <= 1 and _todo_module().thread_index(zone).find(name) == note:       # a project in System/ may have the name too
         return name
     return "%s|%s" % (note.relative_to(zone).with_suffix("").as_posix(), name)
 
@@ -1424,6 +1424,7 @@ def add_todo(zone: Path, label: str, text: str, source: Tuple[str, str]) -> bool
     `- [ ] [[Thread]]: text · [title](path)`. False when the list already holds the action."""
     tl = _todo_module()
     lines = tl.read(zone)
+    text = tl.steps_tool().untagged(text)             # what a note asks for is a line; only the user marks one as next
     line = "- [ ] [[%s]]: %s · [%s](%s)" % (label, text, source[0].replace("]", ")").replace("[", "("),
                                           source[1].replace(" ", "%20"))
     mine = _plain(line)

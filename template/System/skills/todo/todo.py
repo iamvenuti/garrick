@@ -67,6 +67,14 @@ distil   Applies, or proposes, the changes one thread's material makes to its
 proposals Prints the proposals waiting for the zone, and with `--drop <id>`
          (more than once if needed) takes applied ones out.
 
+next     Marks one line as its thread's next step (`#next`), takes the mark off the thread's other lines, and writes the line
+         in the Next action row of its note: `--thread <link>` with `--line <words of an open line>`, or `--text <words>`,
+         which adds the line to the Inbox when none says it; `--start <small first step>` goes after it in the row. With
+         `--none` it takes the thread's mark off, a ticked line's too, and leaves the note. The commit is left to the caller.
+review   Lists the zone's threads whose Next action row is a step that no line holds and that names neither the assistant nor
+         another person, for the user to say which are to-dos (#1082). It changes nothing. `--result done` or `declined`
+         keeps that the user went through them, in System/garrick-settings.json, and the check asks no more. Never headless.
+
 followup Looks, with no assistant, for the reply to each open Waiting on line
          whose `⏳` day is today or past (the Follow up section of SKILL.md).
          For each such line no follow-up has looked at since it last changed:
@@ -222,27 +230,58 @@ def inbox_order(root: Path, zone: str) -> str:
     return "thread" if setting(root, "todo-inbox-order", zone) == "thread" else "first-seen"
 
 
+_TOOLS: Dict[str, object] = {}
+
+
+def tool(name: str, needs: str):
+    """A module of System/tools beside this skill: `work` says whose line a line is (`Owners`), `next_step` what the tag `#next` and the
+    Next action row say. One that is missing, or older than this script, ends the run: a guess could move a line of another thread."""
+    if name not in _TOOLS:
+        import importlib.util
+        path = HERE.parents[1] / "tools" / (name + ".py")
+        full = "garrick_todo_%s_%s" % (name, hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:8])
+        try:
+            spec = importlib.util.spec_from_file_location(full, str(path))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[full] = mod
+            spec.loader.exec_module(mod)
+        except Exception:
+            sys.modules.pop(full, None)
+            mod = None
+        if not callable(getattr(mod, needs, None)):
+            raise SystemExit("todo: System/tools/%s.py is missing or older than this script; finish the update, then run it again" % name)
+        _TOOLS[name] = mod
+    return _TOOLS[name]
+
+
+def steps_tool():
+    return tool("next_step", "tag_off")
+
+
 def read_seen(zone: Path) -> Dict[str, str]:
-    try:
-        seen = json.loads((zone / LEDGER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return seen if isinstance(seen, dict) else {}
+    """The zone's ledger: the day each open line was first seen, by its key, and under `moved` the keys next_step.py records."""
+    return steps_tool().read_ledger(zone)
 
 
 def write_seen(zone: Path, seen: Dict[str, str]) -> None:
-    tmp = zone / (LEDGER + ".new")
-    tmp.write_text(json.dumps(dict(sorted(seen.items())), indent=0) + "\n", encoding="utf-8")
-    os.replace(tmp, zone / LEDGER)
+    steps_tool().write_ledger(zone, seen)
+
+
+def without_moves(seen: dict, lines: List[str]) -> dict:
+    """The ledger with the recorded keys that lead to no line of the list taken out."""
+    steps = steps_tool()
+    kept = steps.kept_moves(steps.moved_in(seen), lines)
+    seen = {k: v for k, v in seen.items() if k != steps.MOVED}
+    return dict(seen, **{steps.MOVED: kept}) if kept else seen
 
 
 def carry_seen(zone: Path, old: str, new: str) -> None:
     """A line given new words keeps the day it was first seen (the keys are key()'s), so rewording it does not start
     its expiry again. A ledger that does not hold the old line is left as it is."""
     seen = read_seen(zone)
-    if old != new and old in seen:
-        seen[new] = seen.pop(old)
-        write_seen(zone, seen)
+    after = steps_tool().carried(seen, old, new)
+    if after != seen:
+        write_seen(zone, after)
 
 
 def expire_days(root: Path, zone: str, given: Optional[int]) -> int:
@@ -269,17 +308,17 @@ def expire(root: Path, zone: Path, today: datetime.date, days: Optional[int] = N
             first = datetime.date.fromisoformat(seen[key(lines[i])])
         except ValueError:
             continue
-        if (today - first).days >= limit and not safe.search(lines[i]):
+        if (today - first).days >= limit and not safe.search(lines[i]) and not steps_tool().tagged(lines[i]):
             gone.append(i)
     if gone:
         gone = with_steps(lines, sorted(gone))
-        moved = [lines[i] for i in gone]
+        moved = [lines[i] for i in gone]                                    # none holds #next: a thread's next step does not expire
         keep_out(zone, "Todo-expired-%d.md" % today.year, "%s: actions nobody triaged, %d" % (zone.name, today.year),
                  ["<!-- %s -->" % today.isoformat()] + moved)
         lines = [l for i, l in enumerate(lines) if i not in set(gone)]
         write(zone, lines)
-    live = {key(l) for l in lines if l.startswith("- [ ] ")}
-    write_seen(zone, {k: v for k, v in seen.items() if k in live})
+    live = {key(l) for l in lines if l.startswith("- [ ] ")} | {steps_tool().MOVED}
+    write_seen(zone, without_moves({k: v for k, v in seen.items() if k in live}, lines))
     return len(gone)
 
 
@@ -296,6 +335,7 @@ def archive(zone: Path, today: datetime.date) -> int:
         return 0
     n = len(gone)
     for i in gone:
+        lines[i] = steps_tool().tag_off(lines[i])          # a line put away is nobody's next step
         if not DONE.search(lines[i]):          # ticked by hand with no date: it gets the day it was put away, so `finished` still finds it
             lines[i] = lines[i].rstrip() + " ✅ " + today.isoformat()
     by_year: Dict[int, List[str]] = {}
@@ -305,7 +345,11 @@ def archive(zone: Path, today: datetime.date) -> int:
     gone = with_steps(lines, gone)
     for year, moved in sorted(by_year.items()):
         keep_out(zone, "Todo-%d.md" % year, "%s: done, %d" % (zone.name, year), moved)
-    write(zone, [l for i, l in enumerate(lines) if i not in set(gone)])
+    left = [l for i, l in enumerate(lines) if i not in set(gone)]
+    write(zone, left)
+    seen = read_seen(zone)
+    if without_moves(seen, left) != seen:
+        write_seen(zone, without_moves(seen, left))
     return n
 
 
@@ -420,9 +464,8 @@ def tidy(zone: Path, by: str = "first-seen") -> int:
         if line.startswith(("- [ ] ", "- [x] ")):
             new = fields_last(line)
             if new != line:
-                if key(line) in seen:                                   # the move does not restart its days
-                    seen.setdefault(key(new), seen.pop(key(line)))
-                    rekeyed = True
+                after = steps_tool().carried(seen, key(line), key(new))     # the move does not restart its days
+                rekeyed, seen = rekeyed or after != seen, after
                 lines[i] = new
                 changed += 1
     if rekeyed:
@@ -618,62 +661,37 @@ def words(line: str) -> str:
     return re.sub(r"\s+", " ", text).strip().rstrip(".!").casefold()
 
 
-def same_line(a: str, b: str) -> bool:
+def same_line(a: str, b: str, names=None) -> bool:
     """Whether two task lines say the same thing for the same thread: the thread link and the words, whatever
-    sources, tags or dates they carry."""
+    sources, tags or dates they carry. With `names` (thread_index) two forms of one thread's link are one."""
+    if names is not None:
+        return thread_of(a, names) == thread_of(b, names) and same_line("- [ ] " + THREAD_PREFIX.sub("", a[6:]), "- [ ] " + THREAD_PREFIX.sub("", b[6:]))
     strip = lambda l: re.sub(r"\s+", " ", BLOCKS.sub("", TAG.sub("", DATE.sub("", PRIORITY.sub("", ALSO.sub("", SOURCE.sub("", l[6:]))))))).strip().rstrip(".!").casefold()
     return strip(a) == strip(b)
 
 
-def thread_index(zone: Optional[Path]) -> Dict[str, List[str]]:
-    """The zone's thread names: each folder name under `<Project>/Threads/`, case-folded, with the projects
-    that have a thread of it. Reads this zone's own folder only; `{}` for none."""
-    found: Dict[str, List[str]] = {}
-    if zone is None:
-        return found
-    try:
-        projects = sorted(p for p in Path(zone).iterdir() if p.is_dir() and not p.name.startswith("."))
-    except OSError:
-        return found
-    for project in projects:
-        try:
-            threads = [t for t in (project / "Threads").iterdir() if t.is_dir()]
-        except OSError:
-            continue
-        for thread in threads:
-            found.setdefault(thread.name.casefold(), []).append(project.name.casefold())
-    return found
+def thread_index(zone: Optional[Path]):
+    """Whose line each link of this zone's list names: work.py's `Owners`, the one answer every reader uses (#1082). None for no zone."""
+    return None if zone is None else tool("work", "Owners").Owners(Path(zone).parent.parent, Path(zone))
 
 
-def thread_key(target: str, index: Optional[Dict[str, List[str]]] = None) -> str:
-    """The one name of a thread, from a link target in either form, case-folded: `project/threads/name` for a
-    long link (`Acme/Threads/Pricing/Pricing`, or the note's path without the file name), and for a short
-    one (`Pricing`) when exactly one project of the zone has a thread of that name. A short name that two
-    projects share stays short, so it matches no long form: it fails closed."""
-    target = target.strip().casefold()
-    parts = [p for p in target.split("/") if p]
-    if "threads" in parts[:-1]:
-        at = parts.index("threads")
-        if at >= 1:
-            return "%s/threads/%s" % ("/".join(parts[:at]), parts[at + 1])
-        return target
-    if len(parts) == 1 and index:
-        owners = index.get(parts[0], [])
-        if len(owners) == 1:
-            return "%s/threads/%s" % (owners[0], parts[0])
-    return target
+def thread_key(target: str, index=None) -> str:
+    """The one name of what a link leads to: its note's path where it leads to one note, in whatever form the link is written; else the
+    link's own words, folded, so that a name two threads share, or one that leads nowhere, matches neither thread's lines."""
+    note = index.find(target) if index is not None else None
+    return note.as_posix() if note else "/".join(tool("work", "Owners").link_parts(target))
 
 
-def thread_of(line: str, index: Optional[Dict[str, List[str]]] = None) -> str:
+def thread_of(line: str, index=None) -> str:
     """The name of the thread a line opens with (see `thread_key`), or "" for a line that opens with none.
     Two projects' threads of one name never share it."""
     m = TASK_LINK.match(line)
     return thread_key(m.group(1), index) if m else ""
 
 
-def target_of(label: str, index: Optional[Dict[str, List[str]]] = None) -> str:
+def target_of(label: str, index=None) -> str:
     """The same name, from the link label a plan gives (`Pricing`, `[[Acme/Threads/Pricing/Pricing|Pricing]]`)."""
-    return thread_key(label.strip().strip("[]").split("|", 1)[0].split("#", 1)[0], index)
+    return thread_key(label, index)
 
 
 def spoken(n: int) -> str:
@@ -699,10 +717,11 @@ def reword_line(line: str, text: str) -> str:
         keep += [x.group(0).strip() for x in SOURCE.finditer(rest) if x.group(0).strip() not in new_text]
     if not ALSO.search(new_text):
         keep += [x.group(0).strip() for x in ALSO.finditer(rest)]
-    keep += [t for t in TAG.findall(rest) if t not in new_text]
+    keep += [t for t in TAG.findall(rest) if t == "#next" or t not in new_text]
     fields = ([] if PRIORITY.search(new_text) else [x.group(1) for x in PRIORITY.finditer(rest)])
     fields += ([] if DATE.search(new_text) else [x.group(1) for x in DATE.finditer(rest)])
-    return fields_last("- [ ] " + prefix + " ".join([new_text] + keep + fields))
+    new = fields_last("- [ ] " + prefix + " ".join([new_text] + keep + fields))
+    return steps_tool().tag_off(new) if WAITING_TAG.search(new) else new        # what somebody else is to do is never a next step
 
 
 def read_proposals(zone: Path) -> List[dict]:
@@ -760,6 +779,172 @@ def find_line(lines: List[str], said: str, pool: List[int]) -> Tuple[Optional[in
     return found[0], ""
 
 
+# ---- the next step of a thread (#1082)
+
+REVIEW = "next-review"                             # in System/garrick-settings.json: {"<Zone>": "done" | "declined"}
+RESULTS_KEPT = ("done", "declined")
+ASSISTANTS = ("assistant", "the assistant", "your assistant", "claude", "codex", "garrick", "the agent", "agent")
+MINE = ("you", "me", "i", "the user")
+HEAD = re.compile(r"^(?P<who>(?:the |your )?[^\W\d_][\w'’.-]*(?: (?:&|[^\W\d_][\w'’.-]*)){0,3})\s*:\s+(?P<rest>\S.*)$")
+WAITS_FOR = re.compile(r"^(?:when|once|after|until|if|wait(?:ing)? (?:for|on)|as soon as)\s+(?P<rest>.+)$", re.I)
+ACTS = re.compile(r"^(?:to |will |should |must |is to |has to |sends?\b|repl(?:y|ies)\b|answers?\b|confirms?\b|signs?\b|decides?\b|reviews?\b|runs?\b|drafts?\b|writes?\b)", re.I)
+
+
+def note_of(names, label: str) -> Path:
+    """The one note a link given on the command line leads to, or the reason there is none, as an exit."""
+    fits = names.fits(label)
+    if len(fits) > 1:
+        raise SystemExit("todo: %s fits %d notes: say %s" % (label, len(fits), " or ".join(names.link_for(n) for n in fits)))
+    note = names.find(label)
+    if note is None:
+        raise SystemExit("todo: %s leads to no thread or project here" % label)
+    return note
+
+
+def next_for(root: Path, zone: Path, label: str, said: Optional[str], today: datetime.date, start: str = "", add: bool = False) -> dict:
+    """`next`: the mark on one line of a thread, with the row that says it, or, with no words, off all of them. Everything is checked
+    first; then the list, the ledger and the note are written, and one failure puts all three back."""
+    steps, names = steps_tool(), thread_index(zone)
+    note = note_of(names, label)
+    lines, before = read(zone), (zone / "Todo.md").read_bytes()
+    had = read_seen(zone)
+    text = note.read_bytes()
+    out = {"zone": zone.name, "thread": names.name(note), "added": False}
+    if said is None:
+        changed, now = steps.take_off(lines, names, note), None
+        out["say"] = "%s: %s" % (out["thread"], "%d mark%s taken off." % (len(changed), "" if len(changed) == 1 else "s") if changed else "no line was marked.")
+    else:
+        if zone not in note.parents:
+            raise SystemExit("todo: %s is kept in System/, so its next step stays in its note" % out["thread"])
+        if str(tools_front(root, note).get("status") or "").strip().lower() == "done":
+            raise SystemExit("todo: %s is finished, so it has no next step" % out["thread"])
+        said = re.sub(r"\s+", " ", steps.untagged(said)).strip()
+        pool = [i for i, l in enumerate(lines) if steps.is_open(l) and names.of_line(l) == note]
+        i, why = find_line(lines, said, pool)
+        if i is None and add and why.startswith("no open"):
+            line = "- [ ] [[%s]]: %s" % (names.link_for(note), said)
+            if steps.WAITS.search(line) or not steps.words(line):
+                raise SystemExit("todo: a line you are waiting on, or one with no words, is never the next step")
+            lines = _insert_inbox(lines, [line])
+            i, out["added"] = lines.index(line), True
+        if i is None:
+            raise SystemExit("todo: %s: %s" % (said[:60], why))
+        if steps.waiting(lines, i):
+            raise SystemExit("todo: a line you are waiting on is never the next step")
+        words_ = steps.words(lines[i])
+        now = steps.with_row(text.decode("utf-8"), steps.row_for(words_, " ".join((start or "").split())))
+        if now is None:
+            raise SystemExit("todo: %s has no Resume here block to write the next step in" % out["thread"])
+        changed = steps.choose(lines, names, note, i)
+        out["say"] = "Next for %s: %s." % (out["thread"], words_.rstrip("."))
+    try:
+        if changed:
+            write(zone, lines)
+            steps.record(zone, changed, today)
+        if now is not None and now.encode("utf-8") != text:
+            note.write_text(now, encoding="utf-8")
+    except OSError:
+        (zone / "Todo.md").write_bytes(before)
+        note.write_bytes(text)
+        write_seen(zone, had)
+        raise SystemExit("todo: a file could not be written, so nothing changed")
+    return out
+
+
+def tools_front(root: Path, note: Path) -> dict:
+    lib = tools_lib(root)
+    return lib.parse_frontmatter(note) if lib else {}
+
+
+def others_of(root: Path) -> Tuple[set, set]:
+    """(the names of other people and parties in System/context.md, the user's own names), folded: a first name alone counts."""
+    lib = tools_lib(root)
+    ctx = lib.load_context(root) if lib else {}
+    view = tool("view_work", "known_owners")
+    me = view.user_name(root)
+    mine = {n.casefold() for n in [me, me.split()[0] if me else ""] if n} | set(MINE)
+    known = view.known_owners(ctx) | {str(a).casefold() for a in (ctx.get("aliases") or {})}
+    return known - mine, mine
+
+
+def whose(step: str, others: set, mine: set) -> str:
+    """Who a Next action row gives the step to: "" for the user, "assistant", or "other". A name after the verb, as in "Send Dana the
+    sheet", is whom the user owes, so the step is the user's. A row that waits for somebody else to act first is the other's."""
+    text = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", r"\1", step).strip()
+    head = HEAD.match(text)
+    if head:
+        who = re.sub(r"['’]s( turn)?$", "", head.group("who")).casefold()
+        if who in ASSISTANTS:
+            return "assistant"
+        if who in others:
+            return "other"
+        if who in mine:
+            text = head.group("rest")
+    low = text.casefold()
+    for name in sorted(ASSISTANTS, key=len, reverse=True):
+        if low.startswith(name + " ") and ACTS.match(text[len(name) + 1:]):
+            return "assistant"
+    wait = WAITS_FOR.match(text)
+    begins = lambda t: any(t.casefold().startswith(n) and not t[len(n):len(n) + 1].isalnum() for n in others)      # noqa: E731
+    if wait and begins(wait.group("rest")):
+        return "other"
+    if any(low.startswith(n + " ") and ACTS.match(text[len(n) + 1:]) for n in others):
+        return "other"
+    return ""
+
+
+def review_rows(root: Path, zone: Path) -> List[dict]:
+    """The live threads of a zone whose Next action row is a step of the user's that no open line of the thread holds: each {"thread",
+    "link", "note", "step", "lines"}, `lines` being what the thread has on the list, since a line may say the step in other words and only
+    the user can tell."""
+    steps, names, work = steps_tool(), thread_index(zone), tool("work", "Owners")
+    lines = read(zone) if (zone / "Todo.md").is_file() else []
+    others, mine = others_of(root)
+    out = []
+    for piece in work.pieces(root, zone.name):
+        if piece.kind == "heading" or piece.status in ("done", "parked") or piece.hub_status in ("done", "parked"):
+            continue
+        row = steps.row_of(piece.note.read_text(encoding="utf-8", errors="replace"))
+        said = steps.TODO_ROW.sub("", row or "", count=1).strip()
+        if steps.is_nothing(said) or whose(said, others, mine):
+            continue
+        held = [l for l in lines if steps.is_open(l) and names.of_line(l) == piece.note]
+        plain_said = steps.words("- [ ] " + said)
+        if any(steps.start_after(said, steps.words(l)) is not None or steps.same(steps.words(l), plain_said) for l in held):
+            continue
+        out.append({"thread": names.name(piece.note), "link": names.link_for(piece.note), "note": piece.note.relative_to(root).as_posix(),
+                    "step": said, "lines": [steps.words(l) for l in held]})
+    return out
+
+
+def review_result(root: Path, zone: str) -> str:
+    """What the user said to the review of this zone: "done", "declined", or "" when nobody asked yet."""
+    try:
+        kept = json.loads((root / "System" / "garrick-settings.json").read_text(encoding="utf-8")).get(REVIEW)
+    except (OSError, ValueError, AttributeError):
+        return ""
+    value = kept.get(zone) if isinstance(kept, dict) else ""
+    return value if value in RESULTS_KEPT else ""
+
+
+def keep_review(root: Path, zone: str, result: str) -> None:
+    """Write the result beside the other settings, and nothing else of the file; one that does not read is never written over."""
+    path = root / "System" / "garrick-settings.json"
+    data: dict = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict):
+            raise SystemExit("todo: System/garrick-settings.json does not read, so the result was not kept: mend it first")
+    kept = data.get(REVIEW) if isinstance(data.get(REVIEW), dict) else {}
+    data[REVIEW] = dict(kept, **{zone: result})
+    tmp = path.with_name(path.name + ".new")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def number(n: int, what: str) -> str:
     return "%s %s" % (spoken(n), what)
 
@@ -769,6 +954,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
     caller says aloud, the proposals made and a spoken line. Writes nothing with `dry`."""
     if not isinstance(plan, dict):
         raise SystemExit("todo: the changes are not a JSON object")
+    steps = steps_tool()
     thread = plan.get("thread") if isinstance(plan.get("thread"), str) and plan.get("thread").strip() else None
     party = plan.get("party") if isinstance(plan.get("party"), str) and plan.get("party").strip() else None
     source = plan.get("source") if isinstance(plan.get("source"), str) and plan.get("source").strip() else ""
@@ -787,6 +973,10 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
     counts = {"ticked": 0, "reworded": 0, "added": 0, "merged": 0, "retired": 0, "proposed": 0}
     notes: List[str] = []
     proposals: List[dict] = []
+    if label and len(names.fits(label)) > 1:                 # it belongs to neither: nothing is written until the link says which
+        notes.append("%s fits %d notes here, so nothing was changed. Give the thread as %s" % (
+            label, len(names.fits(label)), ", or as ".join("[[%s]]" % names.link_for(n) for n in names.fits(label))))
+        return {"zone": zone.name, "counts": counts, "notes": notes, "proposed": [], "say": say(label, counts), "open": 0}
     moved_out: List[str] = []
     gone: set = set()
     rekeyed: List[Tuple[str, str]] = []                     # (the key before, the key after) of each line given new words
@@ -833,7 +1023,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
         if i is None:
             notes.append("changed: %s: %s" % (str(item.get("line"))[:40], why))
             continue
-        new = reword_line(lines[i], item["text"])
+        new = reword_line(lines[i], steps.untagged(item["text"]))        # the mark is not a word: the line keeps the one it has
         if new == lines[i].rstrip():
             notes.append("changed: %s: already says that" % str(item.get("line"))[:40])
         elif not direct(i):
@@ -842,7 +1032,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
                  for j, l in enumerate(lines)):
             notes.append("changed: %s: another line says that" % str(item.get("line"))[:40])
         else:
-            rekeyed.append((key(lines[i]), key(new)))
+            rekeyed.append((lines[i], new))
             lines[i] = new
             counts["merged" if item.get("merge") else "reworded"] += 1
     for item in plan.get("retired") or []:                # 4, before 3, so the cap sees the room it makes
@@ -861,7 +1051,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
             reason = " ".join(reason.split())
             reason = reason if reason.lower().startswith("superseded by") else "superseded by " + reason
             block = with_steps(lines, [i])
-            first = lines[i].rstrip() + " · " + reason
+            first = steps.tag_off(lines[i]).rstrip() + " · " + reason
             moved_out += [first] + [lines[j] for j in block[1:]]
             gone.update(block)
             counts["retired"] += 1
@@ -881,9 +1071,9 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
         return when is not None
     for a in adds:                                         # 3. what is new
         if isinstance(a.get("line"), str):                 # a line already written, as the wrap gives it
-            line = a["line"].strip()
+            line = steps.untagged(a["line"]).strip()
             line = line if line.startswith("- [ ] ") else "- [ ] " + line
-            if any(l.startswith("- [ ] ") and i not in gone and same_line(l, line) for i, l in enumerate(lines)) \
+            if any(l.startswith("- [ ] ") and i not in gone and same_line(l, line, names) for i, l in enumerate(lines)) \
                     or any(same_line(p, line) for p in pending):
                 counts["merged"] += 1
                 notes.append("A line was already on the list: %s" % line[6:86])
@@ -893,7 +1083,7 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
                 pending.append(line)
                 counts["added"] += 1
             continue
-        text = re.sub(r"\s+", " ", a["text"]).strip()
+        text = re.sub(r"\s+", " ", steps.untagged(a["text"])).strip()
         waiting = bool(a.get("waiting"))
         if waiting:
             blocked = a.get("blocks")
@@ -911,14 +1101,15 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
         if any(words(p) == words(line) and p.startswith("- [ ] " + prefix) for p in pending):
             counts["merged"] += 1
             continue
-        same = [i for i, l in enumerate(lines) if l.startswith("- [ ] " + prefix) and i not in gone and words(l) == words(line)]
+        same = [i for i, l in enumerate(lines) if (l.startswith("- [ ] ") and thread_of(l, names) == mine if mine else l.startswith("- [ ] " + prefix))
+                and i not in gone and words(l) == words(line)]
         if same:                                           # a repeat: its source goes on the line, nothing is added
             i = same[0]
             if not source or source in lines[i]:
                 counts["merged"] += 1
             elif direct(i):
                 new = fields_last(lines[i].rstrip() + " (also in %s)" % source)
-                rekeyed.append((key(lines[i]), key(new)))
+                rekeyed.append((lines[i], new))
                 lines[i] = new
                 counts["merged"] += 1
             else:
@@ -947,7 +1138,10 @@ def distil(root: Path, zone: Path, plan: dict, today: datetime.date, yes: bool =
                      ["<!-- %s retired -->" % today.isoformat()] + moved_out)
         write(zone, lines)
         for before, after in rekeyed:
-            carry_seen(zone, before, after)
+            if steps.tagged(before) and not steps.tagged(after):             # it became a Waiting on line, and lost the mark
+                steps.record(zone, [(before, after)], today)
+            else:
+                carry_seen(zone, key(before), key(after))
     if proposals:
         have = {p["id"] for p in read_proposals(zone)}
         write_proposals(zone, read_proposals(zone) + [p for p in proposals if p["id"] not in have])
@@ -1344,7 +1538,8 @@ def zone_of(root: Path, name: str) -> Path:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Expire, archive and tidy a zone's Todo.md.")
-    ap.add_argument("command", choices=("expire", "archive", "tidy", "all", "oldest", "finished", "digest", "distil", "proposals", "followup"))
+    ap.add_argument("command", choices=("expire", "archive", "tidy", "all", "oldest", "finished", "digest", "distil", "proposals", "followup",
+                                        "next", "review"))
     ap.add_argument("--answers", help="followup: the judgement's answers as JSON, or - for standard input")
     ap.add_argument("--changes", help="distil: the JSON file of changes, or - for standard input")
     ap.add_argument("--yes", action="store_true", help="distil: the user has seen the before and after of the lines they moved, and agreed")
@@ -1356,6 +1551,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--today", help="YYYY-MM-DD, for tests")
     ap.add_argument("--count", type=int, default=3, help="how many lines `oldest` prints (default 3)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--thread", help="next: the thread or project, as a link names it")
+    ap.add_argument("--line", help="next: the words of the open line to mark")
+    ap.add_argument("--text", help="next: the words of the line to mark, added to the Inbox when no line says them")
+    ap.add_argument("--start", default="", help="next: the small first step the Next action row says after the line")
+    ap.add_argument("--none", action="store_true", help="next: take the thread's mark off")
+    ap.add_argument("--result", choices=RESULTS_KEPT, help="review: keep what the user said, so that it is not asked again")
     a = ap.parse_args(argv)
     root = Path(a.root).expanduser().resolve() if a.root else HERE.parents[2]
     zone = zone_of(root, a.zone)
@@ -1388,6 +1589,26 @@ def main(argv: Optional[List[str]] = None) -> int:
         out = followup(root, zone, today)
         print(json.dumps(out, ensure_ascii=False) if a.json else "%s: %d due, %d to judge, %d no sign, %d replies found." % (
             zone.name, out["due"], len(out["pending"]), out["no_sign"], out["delivered"] + out["in_part"]))
+        return 0
+    if a.command == "next":
+        if not a.thread or sum(x is not None for x in (a.line, a.text)) + a.none != 1:
+            raise SystemExit("todo: next needs --thread, and one of --line, --text and --none")
+        out = next_for(root, zone, a.thread, None if a.none else a.line if a.line is not None else a.text, today, a.start, add=a.text is not None)
+        print(json.dumps(out, ensure_ascii=False) if a.json else out["say"])
+        return 0
+    if a.command == "review":
+        if os.environ.get("GARRICK_HEADLESS") == "1" or os.environ.get("GARRICK_BACKGROUND") == "1":
+            raise SystemExit("todo: the review asks the user, so it never runs with nobody there")
+        if a.result:
+            keep_review(root, zone.name, a.result)
+            print(json.dumps({"zone": zone.name, "result": a.result}) if a.json else "%s: the review is kept as %s." % (zone.name, a.result))
+            return 0
+        found = review_rows(root, zone)
+        if a.json:
+            print(json.dumps({"zone": zone.name, "result": review_result(root, zone.name), "rows": found}, ensure_ascii=False))
+        else:
+            print("\n".join("%s: %s%s" % (r["thread"], r["step"], " [on the list: %s]" % "; ".join(r["lines"]) if r["lines"] else "") for r in found)
+                  if found else "%s: every next step is on the list, or is not yours." % zone.name)
         return 0
     if a.command == "distil":
         if not a.changes:

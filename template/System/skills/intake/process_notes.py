@@ -285,10 +285,10 @@ def excerpt(root: Path, place: dict) -> dict:
     todo = []
     try:
         tl = intake._todo_module()
-        label = (place["thread"] or place["project"]).casefold()
+        owners = tl.thread_index(zone)
+        mine = place["folder"] / (place["folder"].name + ".md")
         for line in tl.read(zone):
-            low = line.casefold()
-            if line.startswith("- [ ] ") and (("[[%s]]" % label) in low or ("|%s]]" % label) in low):
+            if line.startswith("- [ ] ") and owners.of_line(line) == mine:
                 todo.append({"key": tl.key(line), "line": line[6:][:200]})
     except (OSError, ImportError):
         pass
@@ -412,7 +412,10 @@ def apply_changes(text: str, changes: List[dict], source: str, today: str) -> Op
             at = next((k for k in range(span[0], span[1]) if row.match(lines[k])), None)
             if at is None:
                 return None
-            cell = "%s (%s)" % (c["text"].replace("|", "/"), source)
+            said = c["text"].replace("|", "/")
+            if c["kind"] == "next_action":                         # a plain step: only a marked line of the list is a to-do (#1082)
+                said = re.sub(r"(?i)^\s*to-?do:\s*", "", said) or said
+            cell = "%s (%s)" % (said, source)
             lines[at] = "| %s | %s |" % (ROWS[c["kind"]], cell)
             entries.append("%s: %s" % (ROWS[c["kind"]], c["text"]))
         else:
@@ -439,6 +442,17 @@ def tick(zone: Path, keys: List[str], today: str) -> List[str]:
     if done:
         tl.write(zone, lines)
     return done
+
+
+def unmark(zone: Path, note: Path, today: str) -> bool:
+    """The thread's next step is the note's words now, so no line of its list is marked as next any more. Each stays on the list."""
+    tl = intake._todo_module()
+    steps, lines = tl.steps_tool(), tl.read(zone)
+    changed = steps.take_off(lines, tl.thread_index(zone), note)
+    if changed:
+        tl.write(zone, lines)
+        steps.record(zone, changed, datetime.date.fromisoformat(today))
+    return bool(changed)
 
 
 def commit(zone: Path, files: List[Path], message: str) -> Optional[str]:
@@ -520,6 +534,9 @@ def process_item(root: Path, state: dict, it: dict, judgment: dict, base: str, s
                 applied.append("todo")
                 if todo_file not in files:
                     files.append(todo_file)
+            # last: the keys to tick are those of the lines as the assistant saw them, mark and all
+            if "next_action" in applied and todo_file.is_file() and unmark(zone, target, today) and todo_file not in files:
+                files.append(todo_file)
     rec.update({"state": "written", "zone": place["zone"], "place": place["said"], "class": cls, "applied": applied,
                 "note": done["note"].relative_to(root).as_posix(), "files": [f.relative_to(root).as_posix() for f in files],
                 "source": it["file"], "at": now_iso()})

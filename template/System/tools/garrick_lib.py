@@ -3068,14 +3068,17 @@ _TASKS_ALSO_RE = re.compile(r"\s*" + _ALSO_IN)
 TODO_ALSO_RE = re.compile(r"\s*·?\s*" + _ALSO_IN)
 
 
+_NEXT_TAG_RE = re.compile(r"(?<!\S)#next(?!\S)")     # the mark of a thread's next step (next_step.py): it says when, not what
+
+
 def same_action(line: str) -> str:
     """Two lines that say the same thing read the same way: one space between
-    words, no case, no trailing stop, and the Tasks fields, the `· [src]` and
-    the `(also in …)` left out, because a date says when to do a thing and not
-    what to do."""
+    words, no case, no trailing stop, and the Tasks fields, the `· [src]`,
+    the `(also in …)` and the tag `#next` left out, because a date or a mark
+    says when to do a thing and not what to do."""
     body = line[6:] if line.startswith(("- [ ] ", "- [x] ")) else line
     body = _TASKS_ALSO_RE.sub("", _TASKS_SRC_RE.sub("", body))
-    body = _TASKS_DATE_RE.sub("", _TASKS_PRIORITY_RE.sub("", body))
+    body = _NEXT_TAG_RE.sub("", _TASKS_DATE_RE.sub("", _TASKS_PRIORITY_RE.sub("", body)))
     return re.sub(r"\s+", " ", body).strip().rstrip(".!").casefold()
 
 

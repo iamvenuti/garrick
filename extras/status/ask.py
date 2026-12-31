@@ -218,7 +218,8 @@ zone as `<zone>`, a name only.
 question about what to do, what is due or overdue, what you owe someone or
 what you wait on comes back from the command session as a find with route
 `actions`. Garrick reads the zones' Todo lists through the todo skill's own
-reader, and each live thread's Next action, Waiting on and Deadline rows,
+reader, and each live thread's next step when the request names next actions,
+or its Waiting on row when it asks what is waited on,
 keeps what falls inside the find's place, the parties the request names and
 its period, orders them as the digest does, and says them itself
 (Asker.listed()): ten at most in the window, for a period its own items
@@ -2157,8 +2158,8 @@ class Asker:
 
     def listed(self, request: str, find: dict, named, names, today: Optional[dt.date], asked: int = 0) -> dict:
         """What the user owes, or waits on, said by Garrick itself (#316):
-        the open Todo lines and the live threads' Next action, Waiting on and
-        Deadline rows, inside the find's place, the parties the request
+        the open Todo lines, or each live thread's next step when the question
+        names next actions (ask_scope.kinds_asked(), #1082), inside the find's place, the parties the request
         names and its period, in the digest's order (ask_scope.actions()).
         The window lists MOST_ACTIONS at most, for a period its own items
         after MOST_LATE overdue lines (ask_scope.listing()), and `say`, for
@@ -2183,7 +2184,8 @@ class Asker:
         except sc.Refused as e:
             raise Bad(str(e))
         self.progress("Reading the Todo lists")
-        found = sc.actions(self.ws, where, names, self.ctx, lib, day)
+        # to-dos, unless the words name next actions (#1082); what is waited on is the lines and the threads' own rows
+        found = sc.actions(self.ws, where, names, self.ctx, lib, day, "both" if where.waiting else sc.kinds_asked(request))
         period = bool(where.until) and not where.waiting
         shown, rest = sc.listing(found, period, today=day)
         claims, cited_ = [], []

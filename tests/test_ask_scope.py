@@ -2112,15 +2112,16 @@ class TestActions(AnswerCase):
             "Due tomorrow: Renew the passport (in Personal).",
             "Due tomorrow: Send the sizing deck (Market Sizing, in Work).",
             "Chase yesterday: Dana to confirm the volumes (Pricing, in Work).",
-            "Next, deadline tomorrow: Call Theo about the volumes (Market Sizing, in Work).",
-        ], self.texts(out))
+        ], self.texts(out))                                               # to-dos alone (#1082): a next step is given when the words ask for one
+        self.assertEqual(["Next, deadline tomorrow: Call Theo about the volumes (Market Sizing, in Work)."],
+                         self.texts(self.asker().ask("What next actions are due tomorrow?", today=self.TODAY))[-1:])
         self.assertNotIn("MEETINGACTION", json.dumps(out))
         self.assertNotIn("rate card", json.dumps(out))                    # past the period
         self.assertNotIn("Invoice", json.dumps(out))                      # no date, and a period was named
-        self.assertEqual(["haiku"], [p["model"] for p in self.procs()])  # no answer session
+        self.assertEqual({"haiku"}, {p["model"] for p in self.procs()})  # no answer session
         self.assertFalse(any("<records " in m for m in self.msgs()))
         src = out["sources"]
-        self.assertEqual(["a1", "a2", "a3", "a4", "a5"], [s["id"] for s in src])
+        self.assertEqual(["a1", "a2", "a3", "a4"], [s["id"] for s in src])
         self.assertEqual("Zones/Work/Acme Review/Threads/Pricing/Pricing.md", src[0]["path"])
         self.assertEqual("Zones/Personal/Todo.md", src[1]["path"])
         self.assertIn("place", src[0])                                   # a thread's note opens as its row

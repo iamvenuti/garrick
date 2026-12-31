@@ -729,7 +729,7 @@ class TestApp(unittest.TestCase):
 
     def test_the_menu_bar(self):
         swift = app_source.read(self.APP)
-        self.assertIn("statusItem == nil }", swift)                           # with the icon, closing the window keeps the app
+        self.assertIn("DockRules.quits(resident: resident, keeps: dockKeeps())", swift)                           # with the icon, closing the window keeps the app
         self.assertIn("RegisterEventHotKey(", swift)                          # a hotkey without Accessibility permission
         dictation = app_source.read(self.APP, only="AppDictation.swift")        # the dictation file: the one place that presses a key
         self.assertEqual(swift.count("AXIsProcessTrusted"), dictation.count("AXIsProcessTrusted"))   # asked for only to press a dictation key
@@ -777,7 +777,8 @@ class TestApp(unittest.TestCase):
         self.assertIn("guard !query.isEmpty else { return nil }", first[:first.index("\n\t}\n")])
         self.assertIn(".onSubmit {\n\t\t\t\t\t\tif let open = first() { model.perform(open) }\n\t\t\t\t\t}", view)
         self.assertIn("func takeAway()", swift)                                # neither icon nor panel: the window comes back
-        self.assertIn("edgePanel == nil && statusItem == nil }", swift)
+        self.assertIn("var resident: Bool { statusItem != nil || edgePanel != nil }", swift)
+        self.assertIn("DockRules.quits(resident: resident, keeps: dockKeeps())", swift)
 
     def test_the_inbox_row_is_a_status_line_empty_and_a_button_otherwise(self):
         """#311: empty, "Inbox empty", with nothing to run, in the panel and the
@@ -867,7 +868,7 @@ class TestApp(unittest.TestCase):
         self.assertIn("if !outOfSight { if afterUpdate { window.orderFront(nil) } else { showWindow() } }", swift)
         self.assertRegex(swift, r'let afterUpdate = .*"--after-update"')
         self.assertIn("event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)", swift)
-        self.assertIn("if !hasVisibleWindows { showWindow() }", swift)          # and a second one, while it runs
+        self.assertIn("if DockRules.opens(anyWindow: hasVisibleWindows, mainWindow: window.isVisible, keeps: dockKeeps()) { showWindow() }", swift)          # and a second one, while it runs
         self.assertNotIn('print("saved menu: "', swift)                           # --check is retired with the page (0.97.0, decision 7)
         self.assertIn('print("--check is retired: Garrick.app has no page to check (0.97.0).', swift)
 
@@ -880,8 +881,8 @@ class TestApp(unittest.TestCase):
         self.assertIn("app.setActivationPolicy(checking ? .prohibited : .regular)", swift)
         self.assertNotIn("startHidden ? .accessory", swift)
         launch = swift[swift.index("	func applicationDidFinishLaunching("):swift.index("	func applicationShouldTerminateAfterLastWindowClosed(")]
-        self.assertEqual(1, launch.count("setActivationPolicy"))
-        self.assertLess(launch.index("if outOfSight { NSApp.setActivationPolicy(.accessory) }"), launch.index("window = NSWindow("))   # first thing
+        self.assertEqual((0, 1), (launch.count("setActivationPolicy"), launch.count("leaveDock()")))
+        self.assertLess(launch.index("if outOfSight { leaveDock() }"), launch.index("window = NSWindow("))   # first thing
         self.assertNotIn("WKWebView(", launch)                                  # the window holds no web view (0.97.0, P7b)
 
     def test_the_app_says_what_it_filled_its_menu_with(self):

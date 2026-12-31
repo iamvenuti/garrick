@@ -121,7 +121,7 @@ class Text(unittest.TestCase):
     def test_only_the_harness_runs_it(self):
         """A run outside install_sh_case.py would reach this Mac: Apple's installer, the real home, the app."""
         known = {"tests/install_sh_case.py", "tests/test_install_sh.py", "tests/acceptance/run.py",      # through the harness
-                 "tests/test_release_script.py", "tools/release_script.py", "tests/shard.py", "tests/test_outside_parts.py"}      # read or name it only
+                 "tests/test_release_script.py", "tools/release_script.py", "tests/shard.py", "tests/test_outside_parts.py", "tests/test_docs.py"}      # read or name it only
         found = {p.relative_to(REPO).as_posix() for top in ("tests", "tools", "examples", ".github", "template", "extras")
                  for p in (REPO / top).rglob("*") if p.suffix in (".py", ".sh", ".yml", ".yaml", ".swift") and p.is_file()
                  and re.search(r"(?<![\w-])install\.sh\b", p.read_text(encoding="utf-8", errors="replace"))}

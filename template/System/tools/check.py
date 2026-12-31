@@ -7231,7 +7231,7 @@ def check_connector_tools(ws: Workspace) -> List[Finding]:
 # and leaves its digest here behind.
 GUARD_RELEASE = {
     "zone_guard.py": "c78a9f7a3a602dc7aaefc46d448397323897629ce2b6a9374c0cffc1563ef799",
-    "read_guard.py": "94da4773e53eae7e971c79e85aa4b83383bc2bc24febd0adf7b719999df22bbe",
+    "read_guard.py": "f620a42cfd522a71fe9b510eaa6c4834b3112f623fb45f8eb8a44b7ba1ab42ae",
 }
 GUARD_NAMES = {"zone_guard.py": "the zone guard", "read_guard.py": "the read guard"}
 GUARD_SETTINGS = (".claude/settings.json", ".codex/hooks.json")

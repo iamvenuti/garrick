@@ -19,7 +19,9 @@ every other enforcement point asks.
   several zones, is refused with a pointer to `recall.py search`. A Bash command
   gets the same decision for the plain path words in it; a command that cannot
   be read that way is allowed and logged as unread, because a shell command
-  cannot be parsed completely.
+  cannot be parsed completely. A command refused that way goes ahead when all of
+  it is on the short list under "ordinary work": going to a folder, a git command
+  that prints no name of a note, a plain listing of a top folder, a Recall search.
 - PostToolUse, on a connector's tool (Gmail, Calendar, any pattern in the
   settings): each result is labelled by the addresses on it, matched against
   the Parties table as the intake skill matches a mail, and decided. A refused
@@ -473,6 +475,486 @@ def shell_paths(command, cwd):
     return out, unread
 
 
+# ------------------------------------------------------------------ ordinary work
+
+# What goes ahead although a word in it names a folder over several zones. The list is written out: a command, an option or a
+# piece of shell that is not here is never guessed at, and the call is judged by its path words alone, as before. Every part of
+# a command has to be on the list, and each is judged from the folder the `cd` before it leads to.
+OPERATORS = ("&&", "||", ";", "|", "\n")
+QUIET_REDIRECT = re.compile(r"(?:2>&1|[12]?>[ \t]*/dev/null)(?=[\s;|&]|$)")
+GIVEN_TEXT = re.compile(r"\$\(cat <<'([A-Za-z_]+)'\n")
+LS_LETTERS = "laA1htrFpdG"
+GREP_LETTERS = {"grep": "rnilcEFwHhvosI", "rg": "nilcwFov"}
+COUNTED = {"head": "nc", "tail": "nc", "grep": "mABC", "rg": "mABC"}      # options that take a number
+READER_LETTERS = {"cat": "nbs", "head": "q", "tail": "q", "wc": "lwcm"}
+# git, by the repository it works in. The workspace's own holds System and the root's files, and no note. The wikis' holds the
+# Meetings pages, whose file names hold people and parties: `status` and `pull` print them, and so does `commit`, of the files
+# it takes and, with nothing staged, of every changed file (`-q` too). A repository of the session's own zone, or of an open
+# one, may be read as well.
+GIT_ROOT = ("status", "add", "commit", "push", "pull", "fetch")
+GIT_WIKIS = ("add", "push", "fetch")
+GIT_OWN = ("log", "show", "diff")
+GIT_OPTIONS = {
+    "status": ("-s", "--short", "--porcelain", "-b", "--branch", "-sb"),
+    "add": ("-A", "--all", "-u", "--update"),
+    "commit": ("-q", "--quiet", "-a", "--all"),
+    "push": ("-q", "--quiet", "-u", "--set-upstream"),
+    "pull": ("-q", "--quiet", "--ff-only", "--rebase", "--no-rebase"),
+    "fetch": ("-q", "--quiet", "--all", "-p", "--prune", "--tags"),
+}
+REMOTE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+SEARCH_FLAGS = ("--sessions", "--archived", "--raw", "--json")
+SEARCH_VALUES = ("--scope", "--after", "--zone", "--wiki", "--limit", "--pack")
+
+
+class NotOrdinary(Exception):
+    """This command, or a part of it, is not on the list. `path` is what it names behind a wall, when that is why."""
+
+    def __init__(self, path=None):
+        super().__init__("not on the list")
+        self.path = path
+
+
+class Word(str):
+    """A word as the shell hands it over. `wild` when an unquoted wildcard is in it, so the shell may put names in its place."""
+    wild = False
+
+
+class Part:
+    """One simple command: the operator before it, its words, and the files it reads through `<`."""
+
+    def __init__(self, before):
+        self.before, self.words, self.inputs = before, [], []
+
+
+def shell_parts(command):
+    """The simple commands of a line, in order. Raises NotOrdinary for anything but plain and quoted words, the operators
+    `&&`, `||`, `;`, `|` and a new line, `< file`, and output that is dropped or joined to the other: no variable, no
+    substitution (but a fixed text through `$(cat <<'EOF'`), no group, brace, background job, comment or other redirect."""
+    parts, now = [], Part("")
+    text, wild, started, into = "", False, False, None
+    i, n = 0, len(command)
+
+    def close():
+        nonlocal text, wild, started, into
+        if started:
+            word = Word(text)
+            word.wild = wild
+            (now.words if into is None else into).append(word)
+            into = None
+        text, wild, started = "", False, False
+
+    while i < n:
+        c = command[i]
+        if c in " \t":
+            close()
+            i += 1
+        elif command.startswith("\\\n", i):
+            i += 2
+        elif c == "\\":
+            if i + 1 >= n:
+                raise NotOrdinary()
+            text, started, i = text + command[i + 1], True, i + 2
+        elif c == "'":
+            end = command.find("'", i + 1)
+            if end < 0:
+                raise NotOrdinary()
+            text, started, i = text + command[i + 1:end], True, end + 1
+        elif c == '"':
+            got, i = double_quoted(command, i + 1)
+            text, started = text + got, True
+        elif not started and QUIET_REDIRECT.match(command, i):
+            if into is not None:
+                raise NotOrdinary()
+            i = QUIET_REDIRECT.match(command, i).end()
+        elif c == "<":
+            if started or into is not None or command[i + 1:i + 2] in ("<", ">", "&", "("):
+                raise NotOrdinary()
+            into, i = now.inputs, i + 1
+        elif c in "&|;\n":
+            close()
+            op = command[i:i + 2] if command[i:i + 2] in ("&&", "||") else c
+            if op not in OPERATORS or into is not None:
+                raise NotOrdinary()
+            i += len(op)
+            if now.words:
+                parts.append(now)
+                now = Part(op)
+            elif now.inputs or op != "\n":
+                raise NotOrdinary()
+        elif c in "$`(){}>" or ord(c) < 32 or ord(c) == 127:
+            raise NotOrdinary()
+        elif not started and c in "#=+!^":
+            raise NotOrdinary()
+        elif not started and c == "~":
+            if command[i + 1:i + 2] not in ("", "/", " ", "\t", "\n", ";", "&", "|"):
+                raise NotOrdinary()
+            text, started, i = os.path.expanduser("~"), True, i + 1
+        else:
+            wild = wild or c in "*?["
+            text, started, i = text + c, True, i + 1
+    close()
+    if into is not None:
+        raise NotOrdinary()
+    if now.words:
+        parts.append(now)
+    elif now.inputs or now.before not in ("", ";", "\n"):
+        raise NotOrdinary()
+    return parts
+
+
+def double_quoted(command, i):
+    """(text, index after the closing quote) for what follows a double quote."""
+    text, n = "", len(command)
+    while i < n:
+        c = command[i]
+        if c == '"':
+            return text, i + 1
+        if c == "\\" and command[i + 1:i + 2] and command[i + 1] in '"\\$`\n':
+            text += "" if command[i + 1] == "\n" else command[i + 1]
+            i += 2
+            continue
+        given = GIVEN_TEXT.match(command, i)
+        if given:
+            got, i = given_text(command, given)
+            text += got
+            continue
+        if c in "$`":
+            raise NotOrdinary()
+        text += c
+        i += 1
+    raise NotOrdinary()
+
+
+def given_text(command, given):
+    """(text, index after it) for `$(cat <<'EOF'`, the way a commit message is given: a fixed text the shell reads nothing in.
+    An old bash looks for the end of `$(` with no regard for the here-document, so a text with a quote, a backslash or an
+    uneven bracket is not read here."""
+    end = re.compile(r"^%s\n[ \t]*\)" % given.group(1), re.M).search(command, given.end())
+    if not end:
+        raise NotOrdinary()
+    body, depth = command[given.end():end.start()], 0
+    if re.search(r"^%s$" % given.group(1), body, re.M) or re.search(r"[\"'`\\$]", body):
+        raise NotOrdinary()
+    for c in body:
+        depth += (c == "(") - (c == ")")
+        if depth < 0:
+            raise NotOrdinary()
+    if depth:
+        raise NotOrdinary()
+    return body, end.end()
+
+
+class Ordinary:
+    """Judges a whole command against the list. `run()` returns when all of it is ordinary work, else raises NotOrdinary.
+    `reached` then holds the folders a `cd` led to for the part that stopped it, and what that part named behind a wall."""
+
+    def __init__(self, lib, root, ctx, scope, folder):
+        self.lib, self.root, self.ctx, self.scope, self.folder = lib, root, ctx, scope, folder
+        self.blind = zg.case_blind(root)
+        walled = ctx.get("zone_walled") or {}
+        self.reached = set()
+        self.others = {z.casefold() for z in walled if walled[z] and z != scope["zone"]} | {"meetings"}
+
+    # -- places
+
+    def names(self, path):
+        return zg.parts(self.root, path, self.blind)
+
+    def clear(self, path, whole=True):
+        """Whether the session may read `path`, all that is under it included, as the path itself in a command would be
+        judged. A folder that holds the workspace or the guard's own folder is never clear."""
+        for real, searching in both(path, whole and os.path.isdir(path)):
+            if inside(self.folder, real) or inside(real, self.folder) or (real != self.root and inside(real, self.root)):
+                return False
+            if judge(self.lib, self.root, self.ctx, self.scope, real, searching)[0] != ALLOW:
+                return False
+        return True
+
+    def need(self, base, word):
+        """The path `word` names from `base`, once it is known to be clear."""
+        path = os.path.join(base, word)
+        if word.wild or not self.clear(path):
+            raise NotOrdinary(os.path.realpath(path))
+
+    def need_value(self, base, word):
+        """An argument that may be a path or not: judged as one when it has a slash or names something that is there. The bare
+        name of another walled zone, or of Meetings, is refused too."""
+        if word.wild:
+            raise NotOrdinary()
+        for one in {str(word), word.split("=", 1)[-1]}:
+            if one.casefold() in self.others:
+                raise NotOrdinary()
+            if one and ("/" in one or one in (".", "..") or os.path.lexists(os.path.join(base, one))):
+                self.need(base, Word(one))
+
+    # -- the line
+
+    def run(self, command, cwd):
+        """`where` is every folder the next part may run in, and `seen` every one a part of this list may have been in: after
+        `;` or `||` a `cd` before it may not have run. A folder is (as the shell writes it, as it really is)."""
+        parts = command if isinstance(command, list) else shell_parts(command)
+        start = (os.path.abspath(cwd), os.path.realpath(cwd))
+        where, seen = {start}, {start}
+        for i, part in enumerate(parts):
+            piped = part.before == "|"
+            in_pipe = piped or (i + 1 < len(parts) and parts[i + 1].before == "|")
+            if part.before in (";", "\n", "||"):
+                where = set(seen)
+                if part.before != "||":
+                    seen = set(where)
+            first = part.before in ("", ";", "\n")
+            if part.words[0] == "cd":
+                if in_pipe or part.inputs:
+                    raise NotOrdinary()
+                where = {self.cd(part.words, folder) for folder in where}
+                seen = set(where) if first else seen | where
+                continue
+            for folder in where:
+                try:
+                    self.part(part, folder[1], piped)
+                except NotOrdinary as stop:
+                    if where != {start}:
+                        self.reached = ({real for _, real in where} | {stop.path}) - {None, start[1]}
+                    raise
+
+    def cd(self, words, folder):
+        """The folder `cd` leads to. It has to be there, so that what follows never runs in the one before. The shell takes
+        `..` off the path as written, and the disk as it really is: where a link makes them differ, the command is not read."""
+        if len(words) != 2 or words[1].wild or not words[1] or words[1].startswith("-") or os.environ.get("CDPATH"):
+            raise NotOrdinary()
+        written = os.path.normpath(os.path.join(folder[0], words[1]))
+        real = os.path.realpath(written)
+        if real != os.path.realpath(os.path.join(folder[1], words[1])) or not os.path.isdir(real) or not os.access(real, os.X_OK):
+            raise NotOrdinary()
+        if inside(self.folder, real):
+            raise NotOrdinary()
+        return written, real
+
+    def part(self, part, here, piped):
+        name, args = part.words[0], part.words[1:]
+        if name.wild:
+            raise NotOrdinary()
+        for word in part.inputs:
+            if name != "python3" and name not in READER_LETTERS:
+                raise NotOrdinary()
+            self.need(here, word)
+        if name == "git":
+            self.git(args, here)
+        elif name == "ls":
+            self.ls(args, here)
+        elif name == "python3":
+            self.python(args, here)
+        elif name in ("grep", "rg"):
+            self.grep(name, args, here, piped)
+        elif name in READER_LETTERS:
+            _, files = self.options(name, args, READER_LETTERS[name])
+            if not files and not piped and not part.inputs:
+                raise NotOrdinary()
+            for word in files:
+                self.need(here, word)
+        elif name == "echo":
+            for word in args:
+                if word.wild or "/" in word:
+                    self.need(here, word)
+        elif name not in ("pwd", "true") or args:
+            raise NotOrdinary()
+
+    # -- the commands
+
+    def options(self, name, args, letters):
+        """(the letters given, the operands), or NotOrdinary for an option that is not in `letters`."""
+        given, rest, i, ended = set(), [], 0, False
+        while i < len(args):
+            word = args[i]
+            i += 1
+            if ended or word == "-" or not word.startswith("-"):
+                rest.append(word)
+            elif word == "--":
+                ended = True
+            elif word.wild:
+                raise NotOrdinary()
+            elif name in ("head", "tail") and re.fullmatch(r"-\d+", word):
+                pass
+            elif re.fullmatch(r"-[%s]\d+" % COUNTED.get(name, "\0"), word):
+                pass
+            elif len(word) == 2 and word[1] in COUNTED.get(name, ""):
+                if i >= len(args) or not re.fullmatch(r"\+?\d+", args[i]):
+                    raise NotOrdinary()
+                i += 1
+            elif all(c in letters for c in word[1:]):
+                given |= set(word[1:])
+            else:
+                raise NotOrdinary()
+        return given, rest
+
+    def ls(self, args, here):
+        """One level of the workspace's top folder, of `Zones` or of `Wikis`, or a place the session may read."""
+        _, folders = self.options("ls", args, LS_LETTERS)
+        for word in folders or [Word(".")]:
+            if word.wild:
+                raise NotOrdinary()
+            real = os.path.realpath(os.path.join(here, word))
+            if self.names(real) not in ([], ["Zones"], ["Wikis"]):
+                self.need(here, word)
+
+    def grep(self, name, args, here, piped):
+        """A search that names each place it looks in, or that reads what is piped to it."""
+        given, rest = self.options(name, args, GREP_LETTERS[name])
+        if not rest or rest[0].wild:
+            raise NotOrdinary()
+        if len(rest) == 1 and (name == "rg" or not piped or "r" in given):
+            raise NotOrdinary()
+        for word in rest[1:]:
+            self.need(here, word)
+
+    def python(self, args, here):
+        """Garrick's own tools, by their path in this workspace's System/. A Recall search takes any words: Recall keeps the
+        walls itself. It takes its scope from the folder it runs in, so it never runs in one behind a wall."""
+        if not args or args[0].wild or args[0].startswith("-"):
+            raise NotOrdinary()
+        script = os.path.normpath(os.path.join(here, args[0]))
+        names = self.names(script)
+        held = os.path.join(os.path.realpath(os.path.dirname(script)), os.path.basename(script))
+        if (not names or names[0] != "System" or not script.endswith(".py") or not os.path.isfile(script)
+                or os.path.realpath(script) != held or os.path.realpath(os.path.join(here, args[0])) != held):
+            raise NotOrdinary()
+        if self.names(here) != [] and not self.clear(here):
+            raise NotOrdinary()
+        if names == ["System", "tools", "recall.py"] and args[1:2] == ["search"]:
+            return self.recall_search(args[2:])
+        for word in args[1:]:
+            self.need_value(here, word)
+
+    def recall_search(self, args):
+        words, i = 0, 0
+        while i < len(args):
+            word = args[i]
+            i += 1
+            if word.wild:
+                raise NotOrdinary()
+            if word in SEARCH_FLAGS or word.split("=", 1)[0] in SEARCH_VALUES and "=" in word:
+                continue
+            if word in SEARCH_VALUES:
+                if i >= len(args) or args[i].wild or args[i].startswith("-"):
+                    raise NotOrdinary()
+                i += 1
+            elif word.startswith("-"):
+                raise NotOrdinary()
+            else:
+                words += 1
+        if words != 1:
+            raise NotOrdinary()
+
+    def git(self, args, here):
+        """git, with `-C` and no other option before the command: `-c`, `--git-dir` and the rest can make it run or read
+        anything."""
+        at = here
+        while args[:1] in (["-C"], ["--no-pager"]):
+            if args[0] == "--no-pager":
+                args = args[1:]
+                continue
+            if len(args) < 2 or args[1].wild or not args[1]:
+                raise NotOrdinary()
+            at, args = os.path.realpath(os.path.join(at, args[1])), args[2:]
+        if not args or args[0].wild:
+            raise NotOrdinary()
+        does, args = args[0], args[1:]
+        names = self.names(at)
+        if names is None or (names[:1] == ["Zones"] and len(names) > 1):
+            if not self.clear(at):
+                raise NotOrdinary()
+            allowed, own = GIT_ROOT + GIT_OWN, True
+        elif names[:1] == ["Wikis"]:
+            allowed, own = GIT_WIKIS, False
+        else:
+            allowed, own = GIT_ROOT, False
+            if any(os.path.lexists(os.path.join(self.root, *names[:k], ".git")) for k in range(1, len(names) + 1)):
+                raise NotOrdinary()                   # a repository of its own below the top folder: not known here
+        if does not in allowed:
+            raise NotOrdinary()
+        if own and does in GIT_OWN + ("status",):
+            return self.git_own(args, at, here)
+        self.git_args(does, args, at, here, allowed is GIT_WIKIS)
+
+    def git_own(self, args, at, here):
+        for word in args:
+            if word.startswith(("--output", "--no-index", "-O")):
+                raise NotOrdinary()
+            self.need_value(at, word)
+            self.need_value(here, word)
+
+    def git_args(self, does, args, at, here, wikis):
+        ended, message, i = False, does != "commit", 0
+        while i < len(args):
+            word = args[i]
+            i += 1
+            if not ended and word == "--":
+                ended = True
+            elif not ended and does == "commit" and re.fullmatch(r"-[aq]*m", word):
+                if i >= len(args) or args[i].wild:
+                    raise NotOrdinary()
+                message, i = True, i + 1
+            elif not ended and word.startswith("-"):
+                if word not in GIT_OPTIONS[does] or (wikis and does == "add"):
+                    raise NotOrdinary()
+            elif does in ("push", "pull", "fetch"):
+                if not REMOTE_NAME.fullmatch(word):
+                    raise NotOrdinary()
+            else:
+                self.git_path(word, at, here)
+        if not message:
+            raise NotOrdinary()                       # git would open an editor
+
+    def git_path(self, word, at, here):
+        """A file or a folder given to git: from the folder git works in, and from the one the shell is in, which is where it
+        puts names in the place of a wildcard."""
+        if word.startswith(":") or not word:
+            raise NotOrdinary()
+        cut = re.search(r"[*?\[]", word)
+        if cut:
+            if ".." in word[cut.start():]:
+                raise NotOrdinary()
+            word = Word(word[:cut.start()].rpartition("/")[0] or ".")
+        for base in (at, here):
+            if base != self.root or word != ".":
+                self.need(base, Word(word))
+            elif cut:
+                raise NotOrdinary()
+
+
+def ordinary(event, lib, root, ctx, scope, folder):
+    """(whether the whole command is ordinary work, and if not, the places a `cd` in it led the part that stopped it to)."""
+    given = event.get("tool_input") or {}
+    cwd = event.get("cwd") or os.getcwd()
+    command = given.get("command") or given.get("cmd") or ""
+    where = given.get("workdir")
+    if where and (not isinstance(where, str) or os.path.realpath(os.path.join(cwd, where)) != os.path.realpath(cwd)):
+        return False, set()                           # a folder of its own that the rest of the guard does not read
+    if isinstance(command, list):
+        words = [str(c) for c in command]
+        if len(words) == 3 and os.path.basename(words[0]) in ("bash", "sh", "zsh") and words[1] in ("-c", "-lc"):
+            command = words[2]
+        elif not words or any(re.search(r"[*?\[$`~&|;<>(){}\n]", w) for w in words):
+            return False, set()                       # nothing says whether a shell will read these
+        else:
+            command = [Part("")]
+            command[0].words = [Word(w) for w in words]
+    line = Ordinary(lib, root, ctx, scope, folder)
+    try:
+        line.run(command, cwd)
+    except NotOrdinary:
+        return False, line.reached
+    return True, set()
+
+
+def moved_to(event, scope):
+    """The folder the call runs in, unless the session was opened there: an earlier `cd` led to it, and a command with no path in
+    it reads that folder all the same. A session opened in a folder over several zones is judged there as it always was."""
+    here = os.path.realpath(event.get("cwd") or os.getcwd())
+    return set() if here == home_of(event) and scope["kind"] == "other" else {here}
+
+
 def pre(event, lib, root, ctx, scope, folder):
     tool = event.get("tool_name")
     if tool not in READ_TOOLS and tool not in SHELL_TOOLS:
@@ -490,6 +972,15 @@ def pre(event, lib, root, ctx, scope, folder):
             continue
         if not named or RANK[verdict] > RANK[worst]:
             worst, kind, what, named = verdict, why, path, True
+    if tool in SHELL_TOOLS:
+        fine, reached = ordinary(event, lib, root, ctx, scope, folder)
+        if fine:
+            worst, kind, unread = ALLOW, "ok", False
+        elif worst == ALLOW:
+            for path in sorted(reached | moved_to(event, scope)):
+                verdict, why = judge(lib, root, ctx, scope, path, True)
+                if RANK[verdict] > RANK[worst]:
+                    worst, kind, what, named = verdict, why, path, True
     if worst == DENY and kind == "wall" and cross == "ask":
         worst = CONFIRM
     if worst == ALLOW and unread:

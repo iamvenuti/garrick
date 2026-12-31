@@ -571,7 +571,7 @@ KEPT = {
     "template/System/skills/todo/reference/sweep.md": (
         "never an `obsidian:` link; one written before as `[[<slug>]]` or `obsidian:` stays as it is.",),
     "template/System/skills/nurture/SKILL.md": (
-        "an `obsidian://` link, in a live note, written as a relative link to the one file it leads to, on a yes",),
+        "an `obsidian:` link, in a live note, written as a relative link to the one file it leads to, on a yes",),
     "template/System/skills/update/SKILL.md": (
         "removes the retired Obsidian plugin where it is unchanged", "remove the retired Obsidian plugin"),
 }

@@ -57,17 +57,28 @@ class Fill(unittest.TestCase):
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             return tool.main([str(a) for a in args]), err.getvalue()
 
-    def test_only_the_two_lines_change_and_the_hash_is_the_zips(self):
+    def test_only_the_three_lines_change_and_they_are_the_zips(self):
         z, out = self.zip(), self.tmp / "install.sh"
         self.assertEqual((0, ""), self.run_tool("0.115.0", z, out))
         before, after = self.text.split("\n"), out.read_text(encoding="utf-8").split("\n")
         self.assertEqual(len(before), len(after))
-        self.assertEqual(["  version='0.115.0'", "  sha256='%s'" % hashlib.sha256(z.read_bytes()).hexdigest()],
+        self.assertEqual(["  version='0.115.0'", "  sha256='%s'" % hashlib.sha256(z.read_bytes()).hexdigest(), "  megabytes='10'"],
                          [b for a, b in zip(before, after) if a != b])
         self.assertEqual((0, ""), self.run_tool("0.115.0", z, out, "--check"))
 
+    def test_the_size_it_names_is_the_zips_whatever_that_is(self):
+        """The README's recording makes the zip larger at the last moment: the release must not stop on a number in the script."""
+        for size, said in ((12_400_000, "12"), (15_700_000, "16"), (1_000, "1")):
+            z, out = self.zip(size=size), self.tmp / ("install-%s.sh" % said)
+            self.assertEqual((0, ""), self.run_tool("0.115.0", z, out))
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("\n  megabytes='%s'\n" % said, text)
+            out.write_text(text.replace("megabytes='%s'" % said, "megabytes='99'"))
+            self.assertEqual(1, self.run_tool("0.115.0", z, out, "--check")[0])
+        self.assertNotRegex(self.text, r"[0-9]+ MB", "the size stands nowhere by hand")
+
     def test_it_refuses_a_placeholder_that_is_not_there_exactly_once(self):
-        for word in ("{{VERSION}}", "{{SHA256}}"):
+        for word in ("{{VERSION}}", "{{SHA256}}", "{{MEGABYTES}}"):
             for script in (self.text.replace(word, "x"), self.text + "# " + word + "\n", self.text.replace("'%s'" % word, '"%s"' % word)):
                 code, said = self.run_tool("0.115.0", self.zip(script), self.tmp / "out")
                 self.assertEqual(1, code)
@@ -79,7 +90,7 @@ class Fill(unittest.TestCase):
         for version, kw in (("v0.115.0", {}), ("0.115", {}), ("0.115.0", {"version": "commit: $Format:%h$\n"}),
                             ("0.115.0", {"extra": ("elsewhere/x",)}), ("0.115.0", {"extra": ("garrick/../x",)}),
                             ("0.115.0", {"drop": ("garrick/install.py",)}), ("0.115.0", {"drop": ("garrick/install.sh",)}),
-                            ("0.115.0", {"size": 14_000_000}), ("0.115.0", {"script": self.text + "if\n"})):
+                            ("0.115.0", {"script": self.text + "if\n"})):
             self.assertEqual(1, self.run_tool(version, self.zip(**kw), self.tmp / "out")[0], (version, kw.keys()))
         self.assertFalse((self.tmp / "out").exists())
 

@@ -13,9 +13,10 @@
 # All of it is one function, called on the last line, so half a download runs nothing.
 
 garrick_install() {
-  # Filled in for each release by tools/release_script.py. The copy in the repository has neither.
+  # Filled in for each release by tools/release_script.py. The copy in the repository has none of the three.
   version='{{VERSION}}'
   sha256='{{SHA256}}'
+  megabytes='{{MEGABYTES}}'
 
   # What it uses of macOS. The tests replace these lines, and no other.
   curl=/usr/bin/curl
@@ -149,6 +150,7 @@ garrick_install() {
   named=yes
   case $version in *[!0-9.]*) named='' ;; [0-9]*.[0-9]*.[0-9]*) ;; *) named='' ;; esac
   case $sha256 in *[!0-9a-f]*) named='' ;; esac
+  case $megabytes in ''|*[!0-9]*) named='' ;; esac
   { [ -n "$named" ] && [ "${#sha256}" = 64 ]; } ||
     stop 'This copy of install.sh names no release. The one that does is at' "  $releases/latest/download/install.sh"
 
@@ -157,7 +159,7 @@ garrick_install() {
   say '' "This installs Garrick $version on this Mac. When you press Return, it will:" ''
   [ -z "$missing" ] ||
     say "  - ask Apple's installer for the command line tools, git and Python, which this Mac does not have;"
-  say '  - download Garrick from github.com/iamvenuti/garrick, about 10 MB, into a temporary folder that it removes at the end;' \
+  say "  - download Garrick from github.com/iamvenuti/garrick, about $megabytes MB, into a temporary folder that it removes at the end;" \
       "  - run Garrick's installer, which puts your workspace in $shown and the Garrick app in ~/Applications;" \
       "  - if Claude Code or cmux is on this Mac, add Garrick's band or sidebar to its settings, and keep a copy of" \
       '    Garrick in ~/Library/Application Support/Garrick.' '' \

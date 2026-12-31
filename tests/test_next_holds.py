@@ -6,6 +6,7 @@ import errno
 import os
 import subprocess
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -18,6 +19,7 @@ import test_owners as own
 import test_wrap_tool as base
 from test_notes_process import answer
 from test_owners import REPO, todo, write
+from test_wrap_tool import commit_all
 from test_page_action import git, pa, question, tl
 
 import next_step as ns
@@ -158,7 +160,8 @@ class TestTheLock(review.Review):
         self.thread("Acme", "Fence", step="Birch & Co: send them the offer")
         self.thread("Acme", "Gate", step="the assistant: draft the memo")
         r = self.cli("review")
-        self.assertIn("Left out, as somebody else's: Acme, Fence: Birch & Co: send them the offer", r.stdout, r.stderr)
+        self.assertIn("Acme, Fence: Birch & Co: send them the offer [perhaps somebody else's]", r.stdout, r.stderr)
+        self.assertNotIn("every next step is on the list", r.stdout)
         self.assertIn("Left out, as the assistant's: Acme, Gate: the assistant: draft the memo", r.stdout)
 
     def test_the_check_asks_once_for_a_zone_whose_only_row_was_taken_for_somebody_elses(self):
@@ -167,6 +170,7 @@ class TestTheLock(review.Review):
         self.assertEqual([], own.check.next_review_findings(ws, self.zone))
         self.thread("Acme", "Fence", step="Birch & Co: send them the offer")
         self.assertIn("1 thread has a next action", own.check.next_review_findings(ws, self.zone)[0].message)
+        self.assertEqual([("Birch & Co: send them the offer", "other")], [(r["step"], r["whose"]) for r in todo.review_rows(self.root, self.zone)])
         self.assertEqual(0, self.cli("review", "--result", "declined").returncode)
         self.assertEqual([], own.check.next_review_findings(ws, self.zone))
 
@@ -266,8 +270,69 @@ class TestAnotherSessionsSave(wraps.NextCase):
         data = wraps.payload(next="Book the room")
         data["resume"]["rows"]["Next action"] = ""
         got = wraps.wrap.run(self.root, data, today=base.TODAY, before_commit=other)
-        self.assertEqual(("failed", "Failed: a file could not be read or written: No space left on device."), (got["outcome"], got["say"]))
+        self.assertEqual(("failed", "Failed: a file could not be read or written: No space left on device. Still on the list, because it was saved meanwhile: "
+                          "Book the room (marked as next)."), (got["outcome"], got["say"]))
         self.assertIn("- [ ] Dana: added meanwhile", self.lines())
+
+
+class TestACommitThatIsLost(wraps.NextCase):
+    """The app commits in the zone while the wrap does: git gives one of them the branch, and holds the index until that one is done."""
+    ADDED = "[[Pricing]]: Ring the printer"
+
+    def lost(self, other=lambda: None, **over):
+        real, lock = wraps.wrap.git, self.work / ".git" / "index.lock"
+
+        def run(repo, *args):
+            if args[0] != "commit":
+                return real(repo, *args)
+            other()
+            lock.write_bytes(b"")
+            timer = threading.Timer(0.6, lock.unlink)
+            timer.start()
+            self.addCleanup(timer.join)
+            return subprocess.CompletedProcess(args, 128, "", "fatal: cannot lock ref 'HEAD': is at 1 but expected 2")
+        with mock.patch.object(wraps.wrap, "git", run):
+            return self.go(None, "Book the room", todo={"add": [self.ADDED]}, **over)
+
+    def staged(self):
+        return git(self.work, "diff", "--cached", "--name-only").split()
+
+    def press(self):
+        """The app's tick, on the list as the wrap has just written it, in a commit of its own."""
+        todo = self.work / "Todo.md"
+        todo.write_text(todo.read_text(encoding="utf-8").replace("- [ ] Dana: ring her", "- [x] Dana: ring her ✅ 2026-11-22"), encoding="utf-8")
+        git(self.work, "commit", "-q", "-m", "a press", "--", "Todo.md")
+
+    def test_nothing_of_the_wrap_stays_staged_and_every_file_is_back(self):
+        got = self.lost()
+        self.assertEqual("failed", got["outcome"], got)
+        self.assertEqual([], self.staged())
+        self.assertEqual(self.held, {p: p.read_bytes() for p in self.held})
+        self.assertNotIn("on the list", got["say"])
+
+    def test_the_lines_that_the_app_committed_are_named(self):
+        got = self.lost(self.press)
+        self.assertEqual("failed", got["outcome"], got)
+        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
+        self.assertIn("- [x] Dana: ring her ✅ 2026-11-22", self.lines())
+        self.assertIn("Still on the list, because it was saved meanwhile: Book the room (marked as next); Ring the printer.", got["say"])
+
+    def test_what_was_staged_before_the_wrap_stays_staged_as_it_was(self):
+        write(self.thread, self.thread.read_text(encoding="utf-8") + "\nA line of the user's own.\n")
+        git(self.work, "add", "-A")
+        before = git(self.work, "ls-files", "-s")
+        got = self.lost()
+        self.assertEqual("failed", got["outcome"], got)
+        self.assertEqual(before, git(self.work, "ls-files", "-s"))
+
+    def test_a_done_line_is_on_the_list_or_in_the_archive_whatever_happens(self):
+        self.list("- [ ] [[Pricing]]: Book the room", "- [ ] Dana: ring her")
+        todo = self.work / "Todo.md"
+        write(todo, todo.read_text(encoding="utf-8") + "\n- [x] [[Pricing]]: Paid the invoice ✅ 2026-11-20\n")
+        commit_all(self.work, "a done line")
+        self.lost(self.press)
+        text = todo.read_text(encoding="utf-8") + "".join(p.read_text(encoding="utf-8") for p in (self.work / "archive").glob("*.md"))
+        self.assertEqual(1, text.count("Paid the invoice"))
 
 
 class TestASecondThreadOfTheName(names.TestTheListFollows):

@@ -63,7 +63,7 @@ class Review(Base):
 
     def row(self, step):
         self.thread("Acme", "Fence", step=step)
-        return [r["step"] for r in todo.review_rows(self.root, self.zone)]
+        return [r["step"] for r in todo.review_rows(self.root, self.zone) if not r["whose"]]
 
     def cli(self, *args, **env):
         e = dict({k: v for k, v in os.environ.items() if k not in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND")}, **env)

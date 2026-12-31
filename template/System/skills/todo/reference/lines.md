@@ -53,9 +53,9 @@ Before 0.117.0 a next action stood in its note alone. This goes through a
 zone's once, with the user there, and never in a job.
 
 1. `python3 System/skills/todo/todo.py review --zone <Zone>` lists each step
-   that no line holds. It changes nothing. Under them, one short line each, it
-   names those it left out: the assistant's, somebody else's, or done lately,
-   with the day. Show these too, and ask whether one is still the user's.
+   that no line holds. It changes nothing. One that reads as somebody else's
+   says so: ask about it too. Under them, one short line each, it names those
+   it left out: the assistant's, or done lately, with the day. Show these too.
    None of either: say so and go to step 4.
 2. Show the listed ones, a few at a time, and ask which the user would still need a
    reminder of if they never reopened the thread. Where the listing shows

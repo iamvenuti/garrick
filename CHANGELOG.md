@@ -24,6 +24,7 @@ You can now install Garrick by pasting one line into Terminal. It checks for git
 ### Fixed
 
 - When you start a session on a file from Finder and its cmux tab can't take the file, Garrick's window now comes to the front with the reason (#1064). Before, the window stayed behind cmux.
+- When Claude does not start, *Resume* copies the words before it says that they are on the clipboard. It said so before without copying them.
 
 ## [0.114.0] - 2026-12-30
 

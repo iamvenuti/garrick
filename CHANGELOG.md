@@ -8,7 +8,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 There is less to read and decide. Settings shows the few things a person changes, and folds the rest. Keeping zones apart when your assistant reads is one switch, and it now lets ordinary work through, so it can stay on. The interview asks three questions, the Status tab opens with only what needs attention, and the long pages of the documentation are short ones.
 
-**What to do once, after the update.** Nothing. If you use a phone with Garrick, the *Pause* button of Remote access is gone: *Turn off* does its work, and *Turn on* brings your connections back. If you liked the full Status tab, tick *Show everything* on it.
+**What to do once, after the update.** If you had the read guard on, choose *Update the hooks* in the update's report: until then the older one runs. Otherwise nothing. If you use a phone with Garrick, the *Pause* button of Remote access is gone: *Turn off* does its work, and *Turn on* brings your connections back. If you liked the full Status tab, tick *Show everything* on it.
 
 ### Added
 
@@ -29,7 +29,7 @@ There is less to read and decide. Settings shows the few things a person changes
 ### Fixed
 
 - In Remote access, unticking *Write* and then *Read* quickly could turn *Write* back on.
-- A settings file that Garrick can't read is never written over. Every change is refused until the file is repaired.
+- Settings never writes over a settings file that Garrick can't read. Every change is refused until the file is repaired.
 - A project whose rows the interview or "fill in my resume points" filled in no longer counts as wrapped in *Start here*.
 
 ## [0.115.0] - 2026-12-31

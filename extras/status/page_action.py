@@ -2325,7 +2325,7 @@ def short_of(result: dict, latest: str) -> tuple:
     needs = short.get("needs")
     if not isinstance(short.get("line"), str) or not isinstance(needs, list) or \
             not all(isinstance(n, dict) and isinstance(n.get("say"), str) and n["say"] for n in needs):
-        return "Garrick is now %s." % latest, [{"say": "Look at the details, to see whether something is left for you.", "act": ""}]
+        return "Garrick is now %s." % latest, [{"say": "Choose Copy the report and read it, to see whether something is left for you.", "act": ""}]
     known = lambda n: n.get("act") in REPORT_ACTS      # a button this app has not got: what to say to the assistant takes its place
     return short["line"], [{"say": n["say"], "act": n["act"]} if known(n) else
                            {"say": ("%s %s" % (n["say"], n.get("word") or "")).strip(), "act": ""} for n in needs]

@@ -462,10 +462,26 @@ def known_services(ws: Path):
     return None
 
 
-def waiting_services(lines: List[dict], kind: Callable[[str], str]) -> List[dict]:
+def waiting_services(lines: List[dict], kind: Callable[[str], str], refused: Callable[[str], bool] = lambda name: False) -> List[dict]:
     """The services the assistant used that are not checked and wait for an answer, as [{"name", "known"}]: `known` is True for
-    one Garrick knows holds messages. A service Garrick knows holds nobody's messages is never here."""
-    return [{"name": l["name"], "known": kind(l["name"]) == "check"} for l in lines if not l["choice"] and kind(l["name"]) != "leave"]
+    one Garrick knows holds messages. A service Garrick knows holds nobody's messages is never here. One whose name takes no answer
+    (`refused`: a name of one or two letters, or one whose pattern takes in another service) has `short` too and comes last, so that it never stands before one that can be answered."""
+    out = [{"name": l["name"], "known": kind(l["name"]) == "check"} for l in lines if not l["choice"] and kind(l["name"]) != "leave"]
+    short = [dict(w, short=True) for w in out if refused(w["name"])]
+    return [w for w in out if not refused(w["name"])] + short
+
+
+def takes_no_answer(state: dict, seen: List[str], name_of: Callable[[str], str], matches: Callable[[List[str], str], bool]) -> Callable[[str], bool]:
+    """Whether both answers to the question about a service would be refused, by the function that stores an answer."""
+    def refused(name: str) -> bool:
+        for choice in ("check", "leave"):
+            try:
+                service_choice(state["tools"], state["skip"], seen, name, choice, False, name_of, matches)
+                return False
+            except ServiceRefused:
+                pass
+        return True
+    return refused
 
 
 def answered_services(lines: List[dict], seen: List[str], name_of: Callable[[str], str], kind: Callable[[str], str]) -> List[dict]:
@@ -627,8 +643,9 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
         if state["mode"] == "enforce" and state["services"] is not None:
             known = known_services(ws)
             kind = known.kind if known is not None else (lambda name: "")
-            state["waiting"] = waiting_services(state["services"], kind)
-            state["answered"] = answered_services(state["services"], seen_tools(lib), lib.service_name, kind)
+            seen = seen_tools(lib)
+            state["waiting"] = waiting_services(state["services"], kind, takes_no_answer(state, seen, lib.service_name, lib.tool_matches))
+            state["answered"] = answered_services(state["services"], seen, lib.service_name, kind)
     except Exception:
         pass
     try:

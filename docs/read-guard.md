@@ -71,7 +71,7 @@ Settings says what the guard did: "Stopped in the last 7 days: 2 files and 1 mai
 |---|---|
 | "You turned this on, but your assistant's settings no longer hold it. Nothing is stopped now." | *Turn it on again* |
 | "This check comes from another version of Garrick, so Garrick cannot tell whether it works." | *Update the hooks* |
-| "Garrick cannot read your settings file." | Ask your assistant to look at `System/garrick-settings.json`. Until then, mail and calendar results are checked as if the guard were on |
+| "Garrick cannot read your settings file." | Ask your assistant to look at `System/garrick-settings.json`. Until then, notes and files from another walled zone are not stopped, and mail and calendar results are checked as if the guard were on |
 
 ## What it does not cover
 

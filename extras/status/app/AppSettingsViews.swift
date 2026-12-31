@@ -1301,7 +1301,8 @@ struct WallsSettingsView: View {
 					}
 				}
 			} else {
-				SRow("rg-on", WallsSettingsView.keep, hint: mode == "enforce" ? "Your assistant can't open notes or mail from another walled zone." : WallsSettingsView.whenOnSays, help: WallsSettingsView.limit, strong: true) {
+				// With a settings file that does not read, the hook stops no file: the row says nothing it cannot hold, and the note under it says what is so.
+				SRow("rg-on", WallsSettingsView.keep, hint: st["unreadable"] as? Bool == true ? "" : mode == "enforce" ? "Your assistant can't open notes or mail from another walled zone." : WallsSettingsView.whenOnSays, help: WallsSettingsView.limit, strong: true) {
 					Check(id: "rg-on", label: WallsSettingsView.keep, on: mode == "enforce") { m.setGuard("mode", $0 ? "enforce" : "off") }
 				}
 			}
@@ -1329,7 +1330,7 @@ struct WallsSettingsView: View {
 			if let said = m.said["hooks"] { Note(id: "rg-hooks", text: said, bad: m.bad.contains("hooks")) }
 		}
 		if st["unreadable"] as? Bool == true {
-			Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. Until it can, mail and calendar results are checked as if this were on.", bad: true)
+			Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. Until it can, notes and files from another walled zone are not stopped. Mail and calendar results are checked as if this were on.", bad: true)
 		}
 		if mode != "off", let p = st["problem"] as? String, !p.isEmpty {
 			Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
@@ -1362,10 +1363,15 @@ struct WallsSettingsView: View {
 					Text(verbatim: "Does \(name) hold your mail, calendar or messages?").bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-question")
 					Text(verbatim: "Until you answer, \(name) is not checked.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-unchecked")
 				}
-				Text(WallsSettingsView.noAddress).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-no-address")
-				HStack(spacing: 8) {
-					Act(id: "rg-yes", title: first["known"] as? Bool == true ? "Check it" : "Yes") { m.answerService(name, "check") }
-					Act(id: "rg-no", title: first["known"] as? Bool == true ? "Do not check it" : "No") { m.answerService(name, "leave") }
+				if first["short"] as? Bool == true {        // an answer would take in other services: only services like it are left, since they come last
+					Text(verbatim: "Garrick can't tell it from other services by its name. Give the connection a longer name in your assistant, and Garrick asks again.")
+						.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-short")
+				} else {
+					Text(WallsSettingsView.noAddress).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-no-address")
+					HStack(spacing: 8) {
+						Act(id: "rg-yes", title: first["known"] as? Bool == true ? "Check it" : "Yes") { m.answerService(name, "check") }
+						Act(id: "rg-no", title: first["known"] as? Bool == true ? "Do not check it" : "No") { m.answerService(name, "leave") }
+					}
 				}
 				if waiting.count > 1 {
 					Text(verbatim: "Also not checked yet: " + waiting.dropFirst().compactMap { $0["name"] as? String }.joined(separator: ", ") + ".")

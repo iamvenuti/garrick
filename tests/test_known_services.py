@@ -96,6 +96,16 @@ class TestTheQuestion(GuardOn):
         self.turn("enforce")
         self.assertEqual([{"name": "Birch Recorder", "known": False}], self.state()["waiting"])
 
+    def test_a_service_whose_name_takes_no_answer_comes_last_and_says_so(self):
+        """`db` stands before Notion in the log: it was asked about first, both answers were refused, and Notion's question never came."""
+        self.assistants(codex=False)
+        self.seen("mcp__db__query", "mcp__Notion__search")
+        self.turn("enforce")
+        self.assertEqual([{"name": "Notion", "known": False}, {"name": "db", "known": False, "short": True}], self.state()["waiting"])
+        self.assertFalse(self.go({"verb": "connected-service", "service": "db", "choice": "check"})["ok"])
+        self.assertTrue(self.go({"verb": "connected-service", "service": "Notion", "choice": "leave"})["ok"])
+        self.assertEqual(["db"], [w["name"] for w in self.state()["waiting"]])
+
     def test_an_answer_ends_the_question_and_can_be_changed(self):
         self.assistants(codex=False)
         self.seen(*self.TOOLS)

@@ -1048,6 +1048,13 @@ def case_settings_walls_keeps_the_faults_in_front(d, fx, base):
             view(d, "walls", 690)
             items = ax_wait(d, ident)
             assert words in txt(items[ident]), txt(items[ident])
+            if st.get("unreadable"):        # the hook stops no file then: the page says so, and never the opposite
+                assert "notes and files from another walled zone are not stopped" in txt(items[ident]), txt(items[ident])
+                assert "can't open notes" not in " ".join(txt(i) for i in items.values())
+        feed(d, guard_doc(fx, "enforce", waiting=[{"name": "db", "known": False, "short": True}]))
+        view(d, "walls", 690)
+        items = ax_wait(d, "set-rg-short")
+        assert "longer name" in txt(items["set-rg-short"]) and "set-rg-yes" not in items and "set-rg-no" not in items
         doc = guard_doc(fx, "enforce", waiting=WAITING)
         doc["machine"]["role"] = "roaming"
         feed(d, doc)

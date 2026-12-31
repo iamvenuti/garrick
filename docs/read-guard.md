@@ -17,6 +17,8 @@ It is optional and off until you turn it on: in Garrick.app, open Settings, then
 
 A laptop copy says "This is set on the home server."
 
+<a id="connected-services"></a>
+
 ### Which services does it check?
 
 Mail, calendars and chats that Garrick knows by name, such as Gmail, Outlook and Slack, are checked from the moment you turn the guard on. It leaves alone its own tools and those that hold nobody's messages, such as a browser. For any other service that your assistant has used, it asks, one at a time: "Does Birch Recorder hold your mail, calendar or messages?"

@@ -8,6 +8,8 @@ What is in a walled zone is to stay in that zone. If you prepare something for o
 
 A new zone starts with its wall on. An **open** zone's material can be used anywhere.
 
+<a id="what-a-wall-cant-do"></a>
+
 ## What is a lock, and what is a habit
 
 A wall is a strong habit, with a few locks. It can't catch everything.

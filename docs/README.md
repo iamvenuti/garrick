@@ -40,6 +40,8 @@ To install Garrick, open [Desktop first steps](first-steps.md). To begin once it
 - [Update Garrick](use/update.md): bring in a newer one.
 - [When something goes wrong](use/when-wrong.md): what to press first.
 
+<a id="advanced"></a>
+
 # Reference
 
 Your assistant answers from these pages. Ask it, or look it up yourself. [One line for each](reference.md) says what it answers.

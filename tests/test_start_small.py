@@ -93,13 +93,13 @@ class TestStartSmall(unittest.TestCase):
         for figure in ("8,000 characters", "800 words", "4,000 words", "450 words"):
             self.assertNotIn(figure, before, figure)
 
-    def test_the_stage_table_and_the_readme_name_five_stages(self):
+    def test_the_stage_table_and_the_docs_front_page_name_five_stages(self):
         text = PAGE.read_text(encoding="utf-8")
         stages = re.findall(r"(?m)^\| \[([^\]]+)\]\(#[a-z-]+\) \|", text)
         self.assertEqual(["Start small", "Take in", "Keep true", "Use within walls", "Let fade"], stages)
         self.assertIn("five stages", text)
-        readme = (REPO / "README.md").read_text(encoding="utf-8")
-        line = readme.split("five stages")[1].split("\n")[0]
+        front = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
+        line = front.split("five stages")[1].split("\n")[0]
         for name in ("start small", "take in", "keep true", "use within walls", "let fade"):
             self.assertIn(name, line)
 

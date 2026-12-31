@@ -436,6 +436,11 @@ final class NativeWork {
 		}
 		overview.onCopy = { [weak self] in self?.shared.say("Copied the request. Paste it to your assistant.") }
 		overview.onGuide = { [weak app] place in app?.openGuide(at: place) }
+		overview.onSetup = { [weak app] key in               // the case and the key, never a folder or words (#1065): page_action.py's session-url makes the link
+			if workActions.app == nil { workActions.app = app }
+			workActions.send(["verb": "session-url", "key": key, "do": "setup"])
+		}
+		overview.onGet = { [weak app] url in if driving { app?.heard.append("session:get " + url.absoluteString) } else { NSWorkspace.shared.open(url) } }
 		overview.onRecord = { [weak app] what in
 			if workActions.app == nil { workActions.app = app }
 			workActions.act(["verb": "first-steps", "done": what], say: "", lines: nil)
@@ -510,6 +515,7 @@ final class NativeWork {
 		work.apply(doc)
 		threads.apply(doc)
 		overview.take(FirstSteps(doc["steps"]))
+		overview.take(setup: doc["setup"] as? Bool)
 		threads.dropGoneCard()
 		threads.refreshOffers()
 		if !threadsEnabled {

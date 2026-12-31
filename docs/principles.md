@@ -24,7 +24,7 @@ So an update never has to merge your words into Garrick's. It replaces Garrick's
 
 Garrick keeps conversations together in `Wikis/Meetings/`. The walls apply where material is used, not where it is stored. Each Meetings page names its zone. The flag lives in one column of the Zones table in `System/context.md`. You meet the wall only as a refusal that names the fix: "leave the material out, or take the link out".
 
-Different folders inside one zone do not make a wall; a walled zone does. To keep two clients apart, give each its own zone.
+Different folders inside one zone do not make a wall; a walled zone does. To keep two clients apart, give each its own zone. Walls are for people who hold confidences: advisors, account managers, people who work with partners under NDA, and members of a team with separate internal projects. For two internal projects to have a wall, put each in its own walled zone, even if both belong to one company. A party tag is an index and holds nothing back.
 
 ### The threat model
 

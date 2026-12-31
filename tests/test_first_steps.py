@@ -161,6 +161,66 @@ class EachStep(WorkspaceCase):
         self.assertIsNone(self.steps()["meeting"])
 
 
+OLD_RECORD = """# How I work here
+
+Checked 5 October 2026 by the setup skill. Say "check my setup" after installing or removing a tool.
+
+- **Assistant**: Claude, in its desktop app.
+- **Replies**: typed.
+- **Notes in Obsidian**: yes, the workspace is a vault.
+"""
+
+
+class SetUp(WorkspaceCase):
+    """*Set up Garrick* (#1065): a value of its own beside the steps, never a sixth step."""
+
+    def said(self):
+        code = "import json, sys; sys.path.insert(0, sys.argv[1] + '/System/tools'); import view; print(json.dumps(view.set_up(sys.argv[1])))"
+        out = subprocess.run([sys.executable, "-B", "-c", code, str(self.ws)], capture_output=True, text=True, env=case_env(self.base))
+        self.assertEqual(0, out.returncode, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_a_new_install_ships_no_record_and_is_not_set_up(self):
+        self.assertIs(False, self.said())
+        self.assertEqual(NOTHING, self.steps(), "the five steps hold a sixth")
+
+    def test_the_record_of_this_release_or_of_an_older_one_counts_as_done(self):
+        record = self.ws / "System" / "setup.md"
+        for text in (OLD_RECORD, OLD_RECORD.replace("- **Notes in Obsidian**: yes, the workspace is a vault.\n", "- **Told of a new Garrick**: not asked.\n"),
+                     "# How I work here\n\nMostly by voice.\n"):
+            record.write_text(text, encoding="utf-8")
+            self.assertIs(True, self.said())
+        record.write_text(" \n", encoding="utf-8")
+        self.assertIs(False, self.said(), "an empty file is no record")
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "a file that cannot be read")
+    def test_a_record_that_cannot_be_read_is_unknown_and_never_not_done(self):
+        record = self.ws / "System" / "setup.md"
+        record.write_text(OLD_RECORD, encoding="utf-8")
+        record.chmod(0)
+        self.addCleanup(record.chmod, 0o644)
+        self.assertIsNone(self.said())
+        record.chmod(0o644)
+        record.unlink()
+        record.mkdir()
+        self.assertIsNone(self.said())
+
+    def test_the_helper_gives_it_beside_the_steps_and_an_older_core_gives_none(self):
+        work = ForTheApp.builder(self)
+        doc = work._work()
+        self.assertEqual((NOTHING, False), (doc["steps"], doc["setup"]))
+        view = work.readers.view
+        self.addCleanup(setattr, view, "set_up", view.set_up)
+        del view.set_up
+        doc = work._work()
+        self.assertEqual(NOTHING, doc["steps"])
+        self.assertNotIn("setup", doc)
+
+    def test_the_record_builds_the_work_document_again(self):
+        path = Path(os.path.realpath(str(self.ws))) / "System" / "setup.md"
+        self.assertIn("work", live.Classifier(self.ws, self.base / "jobs").kinds(str(path)))
+
+
 class Recorded(WorkspaceCase):
     def record(self, done):
         try:
@@ -265,12 +325,12 @@ class TheWords(unittest.TestCase):
         self.assertEqual(5, len(self.steps), "the card lists five steps")
         self.notes = "".join(re.findall(r'"([^"]*)"', swift.split("let firstNotes = ", 1)[1].split("\n\n", 1)[0].split("\nfinal class", 1)[0]))
         self.page = (ROOT / "docs" / "first-session.md").read_text(encoding="utf-8")
-        self.detail = (ROOT / "docs" / "first-session-in-detail.md").read_text(encoding="utf-8")
+        self.detail = (ROOT / "docs" / "app" / "overview.md").read_text(encoding="utf-8")
+        self.assertEqual(1, self.detail.count("\n### The five first steps\n"))
+        self.detail = self.detail.split("\n### The five first steps\n", 1)[1].split("\n## ", 1)[0]
 
     def test_the_guide_gives_the_same_five_steps_in_the_same_words(self):
-        self.assertIn("\n## The five steps\n", self.detail)
-        section = self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0]
-        items = re.findall(r"^\d\. (.+)$", section, re.M)
+        items = re.findall(r"^\d\. (.+)$", self.detail, re.M)
         self.assertEqual(5, len(items))
         for (title, say, line, _), item in zip(self.steps, items):
             self.assertIn("**%s.**" % title, item)
@@ -283,11 +343,21 @@ class TheWords(unittest.TestCase):
         swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
         said = "Say these to your assistant."
         self.assertIn('Text("%s")' % said, swift)
-        self.assertIn(said, self.detail.split("\n## The five steps\n", 1)[1].split("\n## ", 1)[0])
+        self.assertIn(said, self.detail)
         self.assertEqual(["Say what you need to prepare", "Give Garrick one conversation", "Get a brief from Garrick", "Save where you stand", "Come back to it"],
                          [s[0] for s in self.steps])
         self.assertEqual(("with your own notes; Copy takes this sentence with sample notes after it", "Press Resume on the row of the work you saved."),
                          (self.steps[1][2], self.steps[4][2]))
+
+    def test_the_setup_row_is_no_sixth_step_and_its_words_and_buttons_can_be_told_apart(self):
+        """The design review of 0.115.0: no circle, no secondary grey on the words, and Copy a link beside an Open button and the button where it is alone."""
+        swift = app_source.read(ROOT / "extras" / "status" / "app", only="AppOverview.swift")
+        row = swift.split("\tvar setupRow: some View {", 1)[1].split("\n\tfunc row(", 1)[0]
+        self.assertNotIn("Image(", row)
+        self.assertNotIn("Not done", row)
+        self.assertNotIn(".secondary", row)
+        self.assertIn('.accessibilityElement(children: .contain).accessibilityLabel("Before the steps")', row)
+        self.assertIn("if o.setupWays.isEmpty { copy } else { copy.buttonStyle(.link) }", row)
 
     def test_the_first_day_page_says_the_cards_words_and_holds_its_sample_notes(self):
         for _, say, _, _ in self.steps:

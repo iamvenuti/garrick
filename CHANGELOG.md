@@ -4,6 +4,28 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.115.0] - 2026-12-31
+
+You can now install Garrick by pasting one line into Terminal. It checks for git and Python, downloads the newest release and starts the installer. When the app opens, *Start here* begins with a button that starts the setup in Claude or Codex. The README and the first pages of the documentation are shorter.
+
+**What to do once, after the update.** Nothing. The one-line command is for a new install; to update, say "update Garrick" as before.
+
+### Added
+
+- One command installs Garrick (#1065). It says what it will do and waits for Return. If Apple's command line tools are missing, it opens Apple's window for them and waits. It never uses `sudo`, and it leaves a folder that already holds something as it is. The ZIP still works. See [Desktop first steps](docs/first-steps.md).
+- *Start here* in the app opens with **Set up Garrick** until the setup is done (#1065). The button starts a new session in your Garrick folder, in Claude or Codex, with the words typed in, and you press Enter to send them. *Copy* is beside it for an assistant in Terminal. With neither app on your Mac, the line links to both downloads.
+- [The commands it asks to approve](docs/approvals.md) has a page of its own.
+
+### Changed
+
+- The README is about a third shorter, and a short animation of *Resume* stands above *Why Garrick* (#1062, #1066). The documentation has a [front page](docs/README.md) in the same order as the Guide in the app. The demo, the worked example, the wall exercise and the guided session are together in [Other ways in](docs/other-ways.md). What each extra needs, costs and sends is on that extra's page. Old links to the pages that moved still work.
+- Garrick no longer presents Obsidian as part of it (#1063). Setup doesn't ask about it, and its page is gone from the documentation. Your notes are still plain Markdown files, so a vault you open on them keeps working, and an update leaves its settings alone.
+
+### Fixed
+
+- When you start a session on a file from Finder and its cmux tab can't take the file, Garrick's window now comes to the front with the reason (#1064). Before, the window stayed behind cmux.
+- When Claude does not start, *Resume* copies the words before it says that they are on the clipboard. It said so before without copying them.
+
 ## [0.114.0] - 2026-12-30
 
 Garrick's menu in Finder now shows on files, so you can right-click a PDF in a project and start a session on it. The Status tab says when Garrick runs no backup and no nightly check. If you keep Garrick on two computers, the second one brings its band up to date after an update on the first.
@@ -2039,7 +2061,7 @@ Ask answers questions from your records, inside one scope and sealed from everyt
   ```
 
   The report gives each plist its own lines, with its own label, paths and arguments as you edited them. Each line sets a whole value, on the moved file, so a block pasted twice, or stopped half way and run again, ends as a block run once does, and a plist left part way through is reported again with what is still to do. For `garrick.nurture` the arguments also point at `nightly.py` and set `--timeout 3600`, in place of any time limit it had; for `garrick.status` the report gives only `launchctl bootout gui/$(id -u)/garrick.status` and `mv -n ~/Library/LaunchAgents/garrick.status.plist ~/Library/LaunchAgents/garrick.status.plist.retired`, to run once `gr-nightly` is loaded: launchd does not load a `.retired` file, and you may delete it. `plutil` keeps your other edits and drops the plist's opening XML comment. Nothing in the jobs folder is moved. Only what was Garrick's moves to the new name: the commands set `GARRICK_RENAMED_FROM` to the old name in the renamed plist, and only then do `job.py status` and the Garrick App read the old name's heartbeat, logs and assistant calls from before the rename (the first run under the new name, or before it the renamed plist's last change) under the new name, so its run strip keeps its two weeks and the old name gets no row of its own. A run under the old name after that, such as a job of yours called `backup` run by cron or a hook, is not Garrick's: it keeps its own row, red when it fails. The evening rebuild's row goes once `gr-nightly` is there, as a plist or a heartbeat, no plist runs `status`, and no `status` run has finished since the nightly's first run; deleting the `.retired` file changes nothing, and its runs are never the nightly's. The jobs card counts `gr-` names and labels as Garrick's, and still counts `garrick.` labels as Garrick's before the rename. `gr-` is reserved for Garrick's jobs: `job.py` runs a job of yours named `gr-…` but says, on standard error and in its log, that the name reads as Garrick's. The jobs log folder keeps its name, `~/Library/Logs/garrick-jobs`.
-- **Explore no longer reads Obsidian's graph colours** ([#292](https://github.com/iamvenuti/garrick/issues/292)). Settings › Explore's *Use Obsidian's graph colours* coloured a zone with the colour groups in its vault's `.obsidian/graph.json`, a file Obsidian rewrites and the installer leaves out of git, so the graph looked different depending on whether Obsidian was installed and how each vault was set up: a vault with no groups turned grey, a zone outside a vault and every wiki ignored the switch. The switch is gone, with the code that read `graph.json`, its parser for Obsidian's query syntax and the *Colours from Obsidian* line under the legend. Every place is coloured by its kinds, with Obsidian or without it, and *Reset view* resets only *Follow the zone in view*. A vault's *Excluded files* (`.obsidian/app.json`) still stay off the graph, since they say what to draw, not how. What a window saved for the old switch is ignored and dropped. [Obsidian](docs/extras/obsidian.md#making-the-graph-readable) says its colour groups colour Obsidian's own graph only.
+- **Explore no longer reads Obsidian's graph colours** ([#292](https://github.com/iamvenuti/garrick/issues/292)). Settings › Explore's *Use Obsidian's graph colours* coloured a zone with the colour groups in its vault's `.obsidian/graph.json`, a file Obsidian rewrites and the installer leaves out of git, so the graph looked different depending on whether Obsidian was installed and how each vault was set up: a vault with no groups turned grey, a zone outside a vault and every wiki ignored the switch. The switch is gone, with the code that read `graph.json`, its parser for Obsidian's query syntax and the *Colours from Obsidian* line under the legend. Every place is coloured by its kinds, with Obsidian or without it, and *Reset view* resets only *Follow the zone in view*. A vault's *Excluded files* (`.obsidian/app.json`) still stay off the graph, since they say what to draw, not how. What a window saved for the old switch is ignored and dropped. Obsidian says its colour groups colour Obsidian's own graph only.
 - **The docs say what *Needs attention* collects** ([#277](https://github.com/iamvenuti/garrick/issues/277)). [The Garrick App](docs/extras/status-page.md#what-it-shows) lists what puts a line on it, red and amber, and why its count differs from the Checks card's: all of the check's errors make one line, and the context debt is weighed from the full check, the wiki lint and the shared-file comparison.
 
 ### Fixed

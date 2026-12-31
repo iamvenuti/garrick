@@ -8,7 +8,7 @@ Tell your assistant, in your own words:
 
 > Help me prepare my next supplier call with Northwind Paper, for Acme.
 
-For a new supplier it asks one question, then makes a place for the work.
+For a new supplier it asks [one question](commands.md#when-you-ask-for-work-with-somebody-new), then makes a place for the work.
 
 ## 2. Give it one conversation
 
@@ -26,13 +26,13 @@ Correct what is wrong in its summary. Paste only text you may share with your as
 
 > Prepare a brief for the supplier call and save it.
 
-Check what it says was decided, what you owe and what to ask.
+Check what it says was decided, what you owe and what to ask. Review it before you share it: [the check has limits](principles.md#what-the-check-covers).
 
 ## 4. Save where you stand
 
 > Wrap it.
 
-Garrick saves where the work stands, the next step and your open actions.
+Garrick saves where the work stands, the next step and your open actions. It may [ask you to approve commands](approvals.md).
 
 ## 5. Open a fresh chat and resume
 
@@ -42,4 +42,4 @@ Tomorrow, press *Resume* on that row in the app. Your assistant tells you where 
 
 Say "interview me". Your assistant asks about your work, one question at a time, then proposes how to arrange it. Allow twenty minutes.
 
-More: [the first session in detail](first-session-in-detail.md), and [an example to play with](example.md).
+More: [how the steps tick themselves](app/overview.md#the-five-first-steps), and [an example](other-ways.md#the-example).

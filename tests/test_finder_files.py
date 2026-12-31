@@ -167,11 +167,18 @@ class TestTheAppsRoute(unittest.TestCase):
         self.assertEqual(1, swift.count("launchFiles(link.app"))
 
     def test_the_desk_is_sent_the_paths_and_never_the_words(self):
-        f = app_source.member(app_source.read(APP), "func launchFiles(")
+        f = app_source.member(app_source.read(APP), "func sendFiles(")
         sent = f[f.index("act(["):]
         self.assertIn('"files": files', sent)
         self.assertIn('"prompt": GarrickLink.phrase(for: folder)', sent)
         self.assertNotIn("words(", sent)
+
+    def test_a_link_with_files_that_is_refused_says_so_under_the_head(self):
+        """#1064: a launcher switched off or gone, or a folder that is no work, is a toast without files; with files its reason stays and the window comes."""
+        h = app_source.member(app_source.read(APP), "func handleLink(")
+        self.assertIn("link.files.isEmpty ? self.toast(why) : self.filesLeft(why, link.folder)", h)
+        self.assertEqual(4, h.count("return refuse("))
+        self.assertNotIn("return toast(", h)
 
     def test_the_extension_opens_and_reads_no_file(self):
         for name in ("GarrickFinder.swift", "GarrickShared.swift"):
@@ -279,6 +286,70 @@ class TestCmux(tc.CmuxCase):
         out = self.reply(req=req)
         self.assertEqual({"ok": False, "say": out["say"]}, out)
         self.assertIn("mid-turn; brought it forward and sent nothing", out["say"])
+
+    def opened(self, *args, sent=True):
+        """desk's own open, as page_action.py starts it, with cmux's coming to the front written into the stand-in's log: its verbs, in order."""
+        if self.log.is_file():
+            self.log.unlink()
+        with patch.object(tc.desk, "bring_forward", lambda: self.append(self.log, [{"argv": ["FRONT"]}])), patch.dict(os.environ, {"GARRICK_DESK_FRONT": "sent"} if sent else {}):
+            code, _, err = self.run_desk("open", str(self.pricing), "--prompt", self.words, "--front", *args)
+        return code, err, [" ".join(c["argv"][:2]) if c["argv"][0] == "rpc" else c["argv"][0] for c in self.calls()]
+
+    def test_a_busy_tab_with_a_file_is_not_said_to_have_been_brought_forward(self):
+        """cmux stays behind Garrick's window for a file no tab took, so the desk says only what it did (L3 of the 0.115.0 review)."""
+        self.state({"sessions": [self.session("a", self.pricing, tc.claude_rows(done=False), status="busy")]})
+        for sent, did in ((True, "selected it"), (False, "brought it forward")):
+            code, err, verbs = self.opened(sent=sent)
+            self.assertNotEqual(0, code)
+            self.assertIn("is mid-turn; %s and sent nothing" % did, err)
+            self.assertEqual(not sent, "FRONT" in verbs)
+
+    NOT_TAKEN = {"busy": (False, "busy", {}), "question": (True, "waiting", {}), "draft": (True, "idle", {"input": {"state": "draft", "draft_length": 4}}),
+                 "unreadable": (True, "idle", {"input": {"state": "weird"}}), "unsent": (True, "idle", {"submit_error": "no key"}),
+                 "unsure": (True, "idle", {"paste_error": "Error: lost connection"})}
+
+    def test_cmux_comes_in_front_only_once_a_tab_took_the_files(self):
+        """#1064. Every refusal leaves the app that asked in front, with the tab selected in cmux."""
+        ready = {"state": "empty", "draft_length": 0, "agent": "claude", "lifecycle": "idle", "waiting_on_human": False, "blocks_typing": False, "terminal": "ready"}
+        for word, (done, status, state) in self.NOT_TAKEN.items():
+            with self.subTest(word):
+                state = {k: dict(ready, **v) if k == "input" else v for k, v in state.items()}
+                self.state(dict({"sessions": [self.session("a", self.pricing, tc.claude_rows(done=done), status=status)]}, **state))
+                code, err, verbs = self.opened()
+                self.assertEqual((2, "desk-refusal: " + word), (code, err.splitlines()[0]))
+                self.assertNotIn("FRONT", verbs)
+                self.assertIn("rpc surface.focus", verbs)
+        s = self.session("a", self.pricing, tc.claude_rows())
+        self.state({"sessions": [s]})
+        with patch.object(self, "words", "x" * 200000):
+            code, err, verbs = self.opened()
+        self.assertEqual("desk-refusal: long", err.splitlines()[0])
+        self.assertNotIn("FRONT", verbs)
+        self.state({"sessions": [s], "takes_it": s["transcript_path"]})
+        self.assertEqual((0, "", ["sessions", "list-windows", "workspace", "rpc surface.focus", "rpc surface.input_state", "rpc terminal.paste", "FRONT"]), self.opened())
+        self.state({"workspaces": [{"id": "ws-work", "title": "Work"}]})
+        self.assertEqual("FRONT", self.opened()[2][-1])
+
+    def test_an_open_without_a_file_makes_the_calls_it_made(self):
+        """As in v0.114.0, call by call: cmux comes in front before the tab is asked, busy or idle."""
+        self.state({"sessions": [self.session("a", self.pricing, tc.claude_rows(done=False), status="busy")]})
+        self.assertEqual((2, ["sessions", "list-windows", "workspace", "rpc surface.focus", "FRONT"]), self.opened(sent=False)[::2])
+        s = self.session("a", self.pricing, tc.claude_rows())
+        self.state({"sessions": [s], "takes_it": s["transcript_path"]})
+        self.assertEqual((0, ["sessions", "list-windows", "workspace", "rpc surface.focus", "FRONT", "rpc surface.input_state", "rpc terminal.paste"]), self.opened(sent=False)[::2])
+
+    def test_only_an_open_with_files_asks_desk_to_wait(self):
+        """The word goes in the environment: a desk from before 0.115.0 passes over it and opens as it did."""
+        with_file = self.req()
+        without = {k: v for k, v in with_file.items() if k != "files"}
+        named = {"verb": "open", "zone": "Work", "project": "Acme Review", "thread": "Pricing"}
+        root = {"verb": "open", "folder": str(self.ws), "prompt": "process the inbox"}
+        for req, want in ((with_file, "sent"), (without, None), (named, None), (root, None)):
+            with self.subTest(req=req), patch.object(pa.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "opened", "")) as run:
+                pa.cmux_act(self.ws, req)
+                self.assertEqual(want, (run.call_args[1].get("env") or os.environ).get("GARRICK_DESK_FRONT"))
+                self.assertIn("--front", run.call_args[0][0])
+                self.assertFalse([a for a in run.call_args[0][0] if "FRONT" in a])
 
     def test_a_bad_file_or_a_file_with_no_folder_of_its_own_opens_nothing(self):
         good = self.req()

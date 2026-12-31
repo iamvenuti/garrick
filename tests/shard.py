@@ -177,7 +177,7 @@ for _key, _mods in (("extras/status/settings_guard.py", ["test_guard_hooks", "te
                     ("extras/status/page_action.py", ["test_guard_hooks"]),
                     ("update.py", ["test_guard_update", "test_hook_path"]),
                     ("docs/context.md", ["test_start_small"]),
-                    ("README.md", ["test_start_small", "test_docs", "test_docs_limits"]),
+                    ("README.md", ["test_start_small", "test_docs", "test_docs_limits", "test_using_the_app", "test_wrap"]),
                     ("template/System/tools/check.py", ["test_start_small"]),
                     ("template/System/tools/garrick_lib.py", ["test_start_small"]),
                     ("template/System/tools/history.py", ["test_start_small"])):
@@ -347,7 +347,7 @@ for _key in ("extras/status/status.py", "extras/status/app/AppExplore.swift", "t
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 # extras-0980 (#872): one manifest per extra, its loader, the check's extras region, the generated page and Settings' extras rows.
-for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", "docs/extras/every-extra.md", "tests/test_extra_manifest.py",
+for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", "docs/extras/index.md", "tests/test_extra_manifest.py",
              "extras/status/live.py", "template/System/skills/setup/SKILL.md",
              *("extras/%s/extra.json" % _n for _n in ("cmux", "fetch", "hooks", "jobs", "mods", "remote", "status"))):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_extra_manifest"]
@@ -377,6 +377,11 @@ for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/Garrick
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/page_action.py", "tests/test_finder_files.py", "tests/test_finder_files_swift.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_finder_files_swift"]
 TOUCH_MAP["tools/app_check_finder.py"] = ["test_app_check", "test_app_snapshot"]
+# install-01150 (#1065): the script a person pastes, the harness that keeps a run of it in, and the tool that fills the released copy.
+for _key in ("install.sh", "tests/install_sh_case.py", "tests/test_install_sh.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_sh"]
+for _key in ("install.sh", "tools/release_script.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_release_script"]
 
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
@@ -394,6 +399,7 @@ FULL_ONLY = {
 # skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
 # fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
 MACOS_ONLY = {
+    "test_install_sh",      # install-01150 (#1065): install.sh is for a Mac, and runs inside macOS's sandbox
     "test_finder_files_swift",      # finder-01140 (#1055): GarrickShared.swift compiled alone
     "test_live_quiet",      # live-01130 (#1047): file events through CoreServices, as test_live's
     "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
@@ -769,8 +775,12 @@ TOUCH_MAP["docs/decisions/internals/app.md"] = TOUCH_MAP["docs/decisions/"] + ["
 # 0.108.0 (G2, #957): the everyday pages.
 for _key in ("docs/everyday/", "docs/use/", "docs/map.md", "docs/architecture/solution.png", "docs/first-session.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page", "test_using_the_app"]
-TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_first_steps", "test_onboarding", "test_docs"]
+TOUCH_MAP["docs/first-session-in-detail.md"] = ["test_guide_page", "test_using_the_app", "test_docs"]
 TOUCH_MAP["extras/status/guide.py"] += ["test_update"]
+# 0.115.0 (docs-01150, #1066): the front pages' length, the Guide's order in docs/README.md, and every old address of a docs page.
+for _key in ("README.md", "docs/", "extras/status/guide.py", "extras/status/app/AppOverview.swift",
+             "template/System/skills/setup/SKILL.md", "install.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_docs_places"]
 # skills-01130 (#1041): the wrap's and the checkpoint's request file, which the tool reads and removes.
 for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/scaffold.py",
              "template/System/skills/threads/SKILL.md", "template/System/skills/threads/reference/", "tests/test_request_file.py"):

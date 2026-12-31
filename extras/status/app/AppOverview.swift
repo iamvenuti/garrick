@@ -85,8 +85,8 @@ struct FirstSteps: Equatable {
 }
 
 // A step's one line: its title, the words to say (none where the step is a button of Garrick's own), what stands after them or instead of them, and its
-// place in the Guide. docs/first-session-in-detail.md says
-// the same words in *The five steps*; tests/test_first_steps.py holds them together.
+// place in the Guide. docs/app/overview.md says
+// the same words in *The five first steps*; tests/test_first_steps.py holds them together.
 struct FirstStep {
 	let title: String, say: String?, line: String, guide: String
 }
@@ -102,12 +102,27 @@ let firstSteps = [
 	FirstStep(title: "Come back to it", say: nil, line: "Press Resume on the row of the work you saved.", guide: "guide-first-session--5-open-a-fresh-chat-and-resume"),
 ]
 
+// *Set up Garrick*, the line above the five steps (#1065). It is no step: the card and the core read the five by their number. page_action.py holds
+// the same words for the link, and a test keeps the two the same.
+let setupWords = "Set up Garrick"
+let setupApps: [(key: String, name: String, get: String, page: String)] = [
+	("claude", "Claude", "Get Claude", "https://claude.com/download"),
+	("codex", "Codex", "Get ChatGPT", "https://learn.chatgpt.com/docs/app")]
+var workspacePlace: String { (workspace.path as NSString).abbreviatingWithTildeInPath }
+
 // The invented supplier's call to paste in step 2; docs/first-session.md holds the same words.
 let firstNotes = "Call with Northwind Paper for Acme. They hold the price to March if Acme orders 40 pallets a quarter. "
 	+ "Delivery moves to Wednesdays. I owe Acme a comparison of both offers by Friday."
 
 final class OverviewModel: ObservableObject {
 	@Published var steps: FirstSteps?
+	// Whether "Set up Garrick" was done, as the helper says beside the steps: nil where the core says nothing of it or cannot read it, and the card is then
+	// as it was without the line. Done, the line is gone: the five steps are the card's own.
+	@Published var setup: Bool?
+	@Published var setupSaid = ""                   // what came of the line's last press, said in the line: the window draws no toast
+	var onSetup: (String) -> Void = { _ in }        // the assistant app pressed, "claude" or "codex"
+	var onGet: (URL) -> Void = { _ in }             // where to get one, opened in the browser
+	var linkTaken = true                            // --drive: whether the app of a new session's link takes it
 	// Whether this workspace's card began on a workspace with nothing wrapped: it then stays through the wrap, until it is done or closed. Kept in the app's
 	// settings by the workspace's path; a workspace first seen with a wrapped piece of work is never marked, so it never shows the card.
 	@Published var stepsNew = defaults.string(forKey: "steps.new") == workspace.path
@@ -134,6 +149,7 @@ final class OverviewModel: ObservableObject {
 		if let saved = OverviewLayout.from(saved: defaults.string(forKey: "overview.layout")) { layout = saved }
 		imported = defaults.string(forKey: "overview.imported") == "1" || defaults.string(forKey: "overview.layout") != nil
 		folded = Set((defaults.stringArray(forKey: "overview.folded") ?? []))
+		sharedState.watch("start-here", [.launch]) { [weak self] in if self?.setup == false { self?.objectWillChange.send() } }      // an assistant app installed, or its switch
 	}
 
 	func save() {
@@ -157,6 +173,43 @@ final class OverviewModel: ObservableObject {
 		if steps != now { steps = now }          // and one that says the same steps redraws nothing
 		if now.all { if stepsNew { stepsNew = false; defaults.removeObject(forKey: "steps.new") } }
 		else if now.wrapped == false && now.closed != true && !stepsNew { stepsNew = true; defaults.set(workspace.path, forKey: "steps.new") }
+	}
+
+	func take(setup now: Bool?) {
+		guard setup != now else { return }
+		setup = now
+		setupSaid = ""
+	}
+
+	// The assistant apps the line has a button for: on this Mac and switched on in Settings, as *Resume* offers them.
+	var setupWays: [String] { setupApps.map(\.key).filter(sharedState.launch.launchers.contains) }
+
+	// The line's own words: what a button does, or why there is none.
+	var setupLine: String {
+		if !setupSaid.isEmpty { return setupSaid }
+		if !setupWays.isEmpty { return "Opens a new session in this workspace with the words typed in. Press Enter there to send them." }
+		let here = defaults.stringArray(forKey: kInstalled) ?? [], off = setupApps.filter { here.contains($0.key) }.map(\.name)
+		let paste = "copy the words and paste them into a new session in \(workspacePlace)."
+		if off.isEmpty { return "You need Claude\u{2019}s desktop app, or Codex in the ChatGPT desktop app. With an assistant in Terminal, " + paste }
+		return off.joined(separator: " and ") + (off.count == 1 ? " is" : " are") + " switched off in Settings, under Opening work. Switch one on, or " + paste
+	}
+
+	// Where to get an assistant app: only where this Mac has none.
+	var setupGets: [String] { setupWays.isEmpty && (defaults.stringArray(forKey: kInstalled) ?? []).allSatisfy { k in !setupApps.contains { $0.key == k } } ? setupApps.map(\.key) : [] }
+
+	func copySetup() {
+		copied += 1
+		if !driving {
+			NSPasteboard.general.clearContents()
+			NSPasteboard.general.setString(setupWords, forType: .string)
+		}
+		setupSaid = "The clipboard now holds \u{201C}\(setupWords)\u{201D}. Paste it into a new session in \(workspacePlace)."
+	}
+
+	// The one line of the card marked as next: *Set up Garrick* while it is not done, then the first step not done, one that cannot be read included.
+	var next: String {
+		if setup == false { return "setup" }
+		return String((steps?.done.firstIndex { $0 != true } ?? 0) + 1)
 	}
 
 	// Start here. With no steps to read (an older workspace's core) it shows where the Overview has nothing, as it did.
@@ -486,12 +539,38 @@ struct ThoughtLeftView: View {
 struct StartHereView: View {
 	@ObservedObject var o: OverviewModel
 	var body: some View {
-		// The step to do next: the first not done, one that cannot be read included. Its title alone is semibold.
-		let next = o.steps?.done.firstIndex { $0 != true } ?? 0
 		VStack(alignment: .leading, spacing: 8) {
+			if o.setup == false { setupRow }
 			Text("Say these to your assistant.").font(.caption).foregroundColor(.secondary)
-			ForEach(firstSteps.indices, id: \.self) { i in row(i, next: i == next) }
+			ForEach(firstSteps.indices, id: \.self) { i in row(i, next: o.next == String(i + 1)) }
 		}
+	}
+
+	// *Set up Garrick*: a button for each assistant app, Copy always, and what came of the last press. It has no circle: it is not one of the steps.
+	var setupRow: some View {
+		HStack(alignment: .firstTextBaseline, spacing: 10) {
+			VStack(alignment: .leading, spacing: 4) {
+				VStack(alignment: .leading, spacing: 1) {
+					Text(setupWords).fontWeight(.semibold)
+					Text(o.setupLine).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("start-setup-line")
+				}
+				HStack(spacing: 8) {
+					ForEach(setupApps.filter { o.setupWays.contains($0.key) }, id: \.key) { app in
+						Button("Open in " + app.name) { o.onSetup(app.key) }.accessibilityLabel(setupWords + " in " + app.name)
+							.accessibilityIdentifier("start-setup-" + app.key).reportFrame("start-setup-" + app.key)
+					}
+					let copy = Button("Copy") { o.copySetup() }.accessibilityLabel("Copy the words " + setupWords)
+						.accessibilityIdentifier("start-setup-copy").reportFrame("start-setup-copy")
+					if o.setupWays.isEmpty { copy } else { copy.buttonStyle(.link) }
+					ForEach(setupApps.filter { o.setupGets.contains($0.key) }, id: \.key) { app in
+						Button(app.get) { if let url = URL(string: app.page) { o.onGet(url) } }.buttonStyle(.link).accessibilityHint("Opens in your browser")
+							.accessibilityIdentifier("start-get-" + app.key).reportFrame("start-get-" + app.key)
+					}
+				}.controlSize(.small)
+			}
+			Spacer(minLength: 8)
+		}
+		.accessibilityElement(children: .contain).accessibilityLabel("Before the steps").accessibilityIdentifier("start-setup").reportFrame("start-setup")
 	}
 
 	func row(_ i: Int, next: Bool) -> some View {

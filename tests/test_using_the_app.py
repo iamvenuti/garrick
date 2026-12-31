@@ -56,7 +56,7 @@ class TheWhyPage(unittest.TestCase):
         first = next(names for part, groups in GUIDE.PARTS if part == GUIDE.USE for _, names in groups)[0]
         self.assertEqual(APPROVED, first + ".md")
         page, readme = text_of(APPROVED), (REPO / "README.md").read_text(encoding="utf-8")
-        why = readme.split("\n## Why Garrick\n", 1)[1].split("\n![", 1)[0].strip()
+        why = readme.split("\n## Why Garrick\n", 1)[1].split("\n## ", 1)[0].strip()
         self.assertIn(why, page)
         headline = "**Leave any piece of work. Come back to the next action.**"
         for text in (page, readme):

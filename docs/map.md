@@ -16,13 +16,13 @@ Read: [Overview](app/overview.md), [Todo](app/todo.md), [Context](app/context.md
 
 The Claude or Codex app, cmux or a terminal. Each runs the same thing underneath: the harness, which is your assistant's own program. The harness does the work and calls the model, which runs in the cloud.
 
-Read: [Claude Code and Codex](harnesses.md), [cmux](extras/cmux.md), [Obsidian](extras/obsidian.md), [a desktop toolkit](extras/toolkit.md).
+Read: [Claude Code and Codex](harnesses.md), [cmux](extras/cmux.md), [a desktop toolkit](extras/toolkit.md).
 
 ## Agent framework
 
 Garrick's part of your assistant: the rules it follows, what it knows about you, the skills and tools it uses, and the guards that stop some mistakes. Every session loads them from your workspace. The wall check on a save is the exception: git runs it, not the harness.
 
-Read: [every command](commands.md), [what is enforced and what is asked](enforced.md), [the read guard](read-guard.md).
+Read: [every command](commands.md), [the commands it asks to approve](approvals.md), [what is enforced and what is asked](enforced.md), [the read guard](read-guard.md).
 
 ## Garrick runtime
 
@@ -58,4 +58,4 @@ Read: [remote access](extras/remote-access.md), [Telegram](extras/telegram.md), 
 
 Not a part of the picture: how to install Garrick, try it, update it and add to it.
 
-Read: [other ways in](other-ways.md), [first steps](first-steps.md), [set up in a terminal](terminal-setup.md), [a guided session](guided-session.md), [the first session in detail](first-session-in-detail.md), [the example](example.md), [try it safely](try-it-safely.md), [updating](updating.md), [add-ons](extras/index.md).
+Read: [other ways in](other-ways.md), [first steps](first-steps.md), [set up in a terminal](terminal-setup.md), [try it safely](try-it-safely.md), [updating](updating.md), [add-ons](extras/index.md).

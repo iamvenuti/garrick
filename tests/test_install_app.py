@@ -33,8 +33,8 @@ def installer():
 # A line that hands install.py to something to run, or calls its main.
 CALLS = re.compile(r"""install\.py["']|\bINSTALLER\b|\binstall(?:er)?\.main\(""")
 SAYS = re.compile(r"GARRICK_INSTALL_NO_PAGE|GARRICK_INSTALL_APP\b|\bNO_PAGE\b|\bAPP_TO\b")
-# Names the file only as a changed file, never runs it.
-MAPS_ONLY = {"tests/shard.py"}
+# Names the file only as a changed file, or as a member of a zip, never runs it.
+MAPS_ONLY = {"tests/shard.py", "tools/release_script.py", "tests/test_release_script.py"}
 
 
 def callers(root=REPO):
@@ -58,6 +58,22 @@ class TestNothingRunsTheInstallerUnguarded(unittest.TestCase):
             (Path(tmp) / "tools").mkdir()
             (Path(tmp) / "tools" / "x.py").write_text('subprocess.run([sys.executable, ROOT / "install.py"])\n')
             self.assertEqual(["tools/x.py"], [n for n, p in callers(Path(tmp)) if not SAYS.search(p.read_text())])
+
+
+class TestAPageIsNamedByItsTitle(unittest.TestCase):
+    def test_a_settings_file_that_does_not_read_sends_the_person_to_a_page_they_have(self):
+        """After the one-line install the folder with docs/ in it is gone: the page is in the workspace's own docs, by the same title."""
+        install = installer()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text("{ // mine\n}")
+            with self.assertRaises(install.InstallError) as said:
+                install.read_json_file(path, ".claude/settings.json")
+        words = str(said.exception)
+        self.assertNotIn("docs/", words)
+        self.assertIn('"The commands it asks to approve" in Garrick\'s documentation', words)
+        titles = [(REPO / "docs" / rel).read_text(encoding="utf-8").split("\n", 1)[0] for rel in install.docs_files() if rel.endswith(".md")]
+        self.assertIn("# The commands it asks to approve", titles)
 
 
 class Tty:

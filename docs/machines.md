@@ -49,7 +49,7 @@ Building needs Apple's command line tools (`xcode-select --install`). An app bui
 
 A laptop copy never edits `Todo.md`. In its Garrick app, the four Todo actions (tick, untick, reword, add) are written as requests in `Zones/<Zone>/Inbox/.outbox/`, and the row shows "waits for the server".
 
-A tick made by hand in Obsidian counts too. When the page refreshes, it compares the `Todo.md` the sync last delivered, which it keeps in the jobs folder outside the workspace, with the file, and turns each new `[x]` into a request. No launchd agent does this.
+A tick made by hand in any editor counts too. When the page refreshes, it compares the `Todo.md` the sync last delivered, which it keeps in the jobs folder outside the workspace, with the file, and turns each new `[x]` into a request. No launchd agent does this.
 
 On the server, the status extra's outbox duty (run by the Garrick app, and by the nightly job) applies each request through `page_action.py`, with the same lock, commit and wall check as a tick made there, and takes the file out once the request has really ended. If an identical request is still running when the server replays one, the file stays, with that request's id in it, until the first one ends: if it saves, the file goes; if it fails, the server applies the request on a later run. A request is never applied twice: if the record of the running request has been cleared away meanwhile, the file is removed and the replay names it rather than applying the request again, and if the server cannot write its record of actions at all, it applies nothing and keeps every file. Requests are applied in the order they were made, and each id once. You can also run `python3 System/status/outbox.py replay`.
 

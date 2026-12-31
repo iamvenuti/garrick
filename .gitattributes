@@ -1,5 +1,8 @@
 * text=auto
 
+# People paste this one into Terminal, whatever system the clone was made on.
+install.sh text eol=lf
+
 # Keep the language bar about the code, not the demo content or the slides.
 docs/** linguist-documentation
 presentation/** linguist-documentation

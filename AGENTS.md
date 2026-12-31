@@ -14,6 +14,7 @@ Instructions for any assistant working on this repository. This is the source of
 | `template/System/skills/` | Skills, one folder each. The installer links them for every assistant |
 | `template/Wikis/` | The two memories: `Meetings/` and `Knowledge/` |
 | `install.py` | The installer. `examples/acme.json` is a complete fictional config |
+| `install.sh` | What a person pastes into Terminal: it has Apple's tools installed, downloads `garrick.zip`, checks it and runs `install.py`. The copy here names no release; *Releasing* says how the published one is made. **Never run it to try it**: `tests/install_sh_case.py` runs it where it can reach nothing of this Mac |
 | `update.py` | `install.py --update`: brings an installed workspace up to this Garrick. It runs one wall step first, when the Zones table has no Walled column: it diffs the installed check and this Garrick's, installs nothing until a yes, then rewrites the tables. Runs from the newer download, never from the workspace; `System/tools/release.py update` downloads a release and runs it. Updates the extras a workspace has copied in, too |
 | `split.py` | `install.py --update --split`: moves a workspace's own text out of Garrick's instruction files, `System/rules.md` and each `AGENTS.md`, into the local file beside each (`rules.local.md`, `AGENTS.local.md`), and puts Garrick's back as shipped |
 | `release-hashes.json` | The fingerprint of every file each tagged release shipped, and each release's zone template, so an update knows a file still as an older Garrick wrote it, and the digest of each release's whole tree, so it knows an older copy of Garrick it set aside is still as shipped. *Releasing* has the step that rewrites it; a test fails until the result is committed |
@@ -21,7 +22,7 @@ Instructions for any assistant working on this repository. This is the source of
 | `examples/demo/` | The demo workspace. `build.py` installs it and replays a month of invented work from `content/` |
 | `examples/example-work/` | The worked example: one person's ordinary work, a zone of its own with a shared drive beside it. `build.py` builds it with dates relative to today, into a new workspace or one already installed; `install.py --example` adds it, and `System/tools/example.py` archives and restores it |
 | `extras/` | Optional tools outside core: the mail fetcher, scheduled jobs, and the status page with its Mac app. None is installed except the status page, which the installer puts in place; `EXTRAS` in `install.py` says where each goes in a workspace |
-| `docs/` | The user documentation. `docs/extras/` covers the extras |
+| `docs/` | The user documentation. `docs/README.md` is its front page, `docs/extras/` covers the extras |
 | `presentation/` | The introduction deck, one HTML file |
 | `tools/` | Development tools for this repository. Not shipped. `render.py` takes look-check screenshots of an HTML page, at several widths and themes, with a headless shell |
 | `tests/` | `python3 -m unittest discover -s tests`. CI runs it on `main` and on `release-*` pull requests in four Linux shards per Python, plus one macOS job per Python for the modules in `MACOS_ONLY` (`tests/shard.py`) and one for the remote access extra. A branch pull request runs on Linux only, so no macOS runner is waited for: the modules its files touch (`TOUCH_MAP`) on the system Python, or the Linux shards when it touches a file that needs the whole suite, and the run's summary names what was left for the release pull request. A release pull request's macOS jobs, and a push to `main`'s, run on the maintainer's own Mac when the repository variable `MAC_RUNNER` names its label, and on `macos-latest` when it is empty (`tools/ci-runner/`: hosted macOS runners can be hours away). `.github/workflows/rerun.yml` reruns a job of Tests, Acceptance or Wall diff that got no runner, up to three times; `python3 tests/shard.py 2/4 --jobs 3` runs one shard as CI does, by the times in `tests/shard-times.json` |
@@ -48,21 +49,30 @@ git tag -a v0.25.0 -m "Garrick 0.25.0"
 python3 update.py --release-hashes
 git add release-hashes.json
 git commit -m "Release hashes for 0.25.0"
-git push origin main v0.25.0
 git archive --format=zip --prefix=garrick/ -o /tmp/garrick.zip v0.25.0
-python3 tests/acceptance/run.py --candidate /tmp/garrick.zip --report /tmp/acceptance.md --strict   # stops on a failed or skipped step
-gh release create v0.25.0 /tmp/garrick.zip --title "Garrick 0.25.0" --notes-file <release-notes.md>
+python3 tools/release_script.py 0.25.0 /tmp/garrick.zip /tmp/install.sh     # the version, the zip's SHA-256 and its size, filled in
+python3 tests/acceptance/run.py --candidate /tmp/garrick.zip --script /tmp/install.sh --report /tmp/acceptance.md --strict   # stops on a failed or skipped step
+git push origin main v0.25.0
+gh release create v0.25.0 /tmp/garrick.zip /tmp/install.sh --title "Garrick 0.25.0" --notes-file <release-notes.md>
 ```
 
 Put the version in place of `v0.25.0` throughout. `--release-hashes` reads the clone's tags, so it runs once the tag exists, and the commit it produces lands after the tag, on `main`; a test fails until that commit is made.
 
-`garrick.zip` is the asset beginners download, and three things about it are fixed:
+A release has two assets, `garrick.zip` and `install.sh`, and both go up in the one `gh release create`, which publishes only when both are there. After it, download both from the tag's address and from `releases/latest/download/`, and compare them with the files you uploaded.
+
+`install.sh` is what the install page has people paste, and it downloads the zip of its own release by the tag:
+
+- **Made by `tools/release_script.py`** from the copy inside the zip, never by hand. It fills in the version, the zip's SHA-256 and its size in whole megabytes, and refuses a placeholder that is not there exactly once. `--check` says whether a script and a zip belong together.
+- **A zip made again needs an `install.sh` made again**: a zip with another SHA-256 beside the old script stops every install.
+- **The SHA-256 finds a damaged download.** It protects from nobody who can change the release, since both files come from the same place, and no page may claim more.
+
+`garrick.zip` is the asset for people who read the files first, and the one `install.sh` downloads. Three things about it are fixed:
 
 - **Built from the tag**, not the working tree, so git substitutes `VERSION`'s `$Format:%h$` through `export-subst` and a workspace installed from it stamps the release's commit.
 - **`--prefix=garrick/`**, so the download unpacks into a folder called `garrick`, the one the beginner pages tell people to `cd` into.
 - **Named `garrick.zip`**, because the docs send people to `https://github.com/iamvenuti/garrick/releases/latest/download/garrick.zip`, which GitHub resolves by asset name. `latest` follows the newest release, so a release published without the asset breaks that link for everyone.
 
-To add it to a release already published, `gh release upload v0.25.0 /tmp/garrick.zip`, or drag the file onto the release page. `tests/test_docs.py` holds the asset name and the folder against what the docs tell people to download.
+To add a missing file to a release already published, `gh release upload v0.25.0 /tmp/garrick.zip /tmp/install.sh`, or drag it onto the release page. `tests/test_docs.py` holds the asset name and the folder against what the docs tell people to download.
 
 ## Rules for this repository
 

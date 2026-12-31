@@ -543,6 +543,18 @@ def _zone_work(root: Path, zone: Path) -> dict:
 STEPS_FILE = ("System", "generated", "first-steps.json")     # what page_action.py's `first-steps` wrote: resumed, closed
 
 
+def set_up(root) -> Optional[bool]:
+    """Whether "Set up Garrick" was done (#1065), beside the five steps and none of them: True when System/setup.md holds the setup skill's
+    record, in this release's form or an older one's; False when it is not there or is empty; None where it cannot be read. A new install
+    ships none. Reads; never writes."""
+    try:
+        return bool((Path(root) / "System" / "setup.md").read_text(encoding="utf-8", errors="replace").strip())
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+
+
 def first_steps(root) -> dict:
     """The five first steps as the workspace shows them: `project` (a project exists), `meeting` (Meetings holds a
     page), `briefed` (a brief rests on a filed page: a saved one in a project's Deliverables, or a note with *The ask*,

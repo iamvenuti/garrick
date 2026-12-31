@@ -560,6 +560,10 @@ class Builder:
             doc["steps"] = self.readers.view.first_steps(self.ws)
         except Exception:
             doc.pop("steps", None)
+        try:                                    # and whether "Set up Garrick" was done (#1065): a core with none gives none, and the card has no line for it
+            doc["setup"] = self.readers.view.set_up(self.ws)
+        except Exception:
+            doc.pop("setup", None)
         try:
             if not self.readers.view.settings(self.ws, only=("flags",))["flags"].get("effort"):
                 return doc

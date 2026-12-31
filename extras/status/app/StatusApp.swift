@@ -136,21 +136,23 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	// switched on in Settings and installed, checked again here. One bad file, and nothing opens.
 	func handleLink(_ url: URL) {
 		guard !checking, let link = GarrickLink.parse(url, token: linkToken) else { return }
+		// With files, a refusal stays under the head and brings the window forward (#1064); without, it is said as before.
+		let refuse = { (why: String) in link.files.isEmpty ? self.toast(why) : self.filesLeft(why, link.folder) }
 		guard GarrickLink.openable(link.folder, workspace: workspace.path) != nil else {
-			return toast("Garrick opens only a project or a thread from Finder. Nothing was opened.")
+			return refuse("Garrick opens only a project or a thread from Finder. Nothing was opened.")
 		}
 		if let why = filesRefused(link.files, in: link.folder) { return filesLeft(why, link.folder) }
 		let name = link.app == "cmux" ? "cmux" : link.app.capitalized
 		guard launcherOn(link.app) else {
-			return toast("\(name) is switched off in Settings, under Opening work. Nothing was opened.")
+			return refuse("\(name) is switched off in Settings, under Opening work. Nothing was opened.")
 		}
 		guard openerInstalled(link.app) else {
-			return toast("\(name) is not installed here. Nothing was opened.")
+			return refuse("\(name) is not installed here. Nothing was opened.")
 		}
 		// launch() checks the folder lexically only. The folder and the files are checked once more, symlinks resolved, right
 		// before the opener gets them, and the opener gets the resolved path: nothing swapped in the meantime is opened.
 		guard let now = GarrickLink.openable(link.folder, workspace: workspace.path) else {
-			return toast("Garrick opens only a project or a thread from Finder. Nothing was opened.")
+			return refuse("Garrick opens only a project or a thread from Finder. Nothing was opened.")
 		}
 		if let why = filesRefused(link.files, in: now.path) { return filesLeft(why, now.path) }
 		guard link.files.isEmpty else { return launchFiles(link.app, now, link.files) }

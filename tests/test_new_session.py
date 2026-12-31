@@ -19,6 +19,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 sys.dont_write_bytecode = True
@@ -189,6 +190,50 @@ class TestTheLink(WorkspaceCase):
         self.assertEqual("Opening a new session in Codex", reply["say"])
 
 
+class TestSetUpGarrick(WorkspaceCase):
+    """The Start here card's *Set up Garrick* (#1065): one fixed case, in the workspace's own top folder. The page names the case and the key alone."""
+
+    def setup_url(self, key, **more):
+        return pa.act(self.root, dict(verb="session-url", key=key, do="setup", **more))
+
+    def test_the_link_opens_the_top_folder_with_the_words(self):
+        folder = quote(str(self.root.resolve()), safe="")
+        self.assertEqual("claude://code/new?folder=%s&q=Set%%20up%%20Garrick" % folder, self.setup_url("claude")["url"])
+        reply = self.setup_url("codex")
+        self.assertEqual("codex://threads/new?path=%s&prompt=Set%%20up%%20Garrick" % folder, reply["url"])
+        self.assertEqual("Set up Garrick", reply["prompt"])
+
+    def test_the_fallback_names_the_folder_by_its_place(self):
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp)}):
+            self.assertTrue(self.setup_url("claude")["fallback"].endswith(
+                "the clipboard now holds “Set up Garrick”. Paste it into a new session in ~/Workspace."))
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "elsewhere")}):
+            self.assertTrue(self.setup_url("claude")["fallback"].endswith("Paste it into a new session in %s." % self.root.resolve()))
+
+    def test_a_request_that_names_a_folder_or_words_or_another_case_is_refused(self):
+        for more in ({"folder": str(self.root)}, {"folder": str(self.thread("Acme Review", "Pricing"))}, {"folder": "/etc"}, {"folder": None}, {"prompt": "x"},
+                     {"q": "x"}, {"path": "/etc"}, {"zone": "Work"}, {"url": "claude://code/new?folder=/etc&q=x"}):
+            with self.subTest(more=more), self.assertRaises(pa.Refused):
+                self.setup_url("claude", **more)
+        for do in ("", "Setup", "open", None, 1, True, ["setup"]):
+            with self.subTest(do=do), self.assertRaises(pa.Refused):
+                pa.act(self.root, {"verb": "session-url", "key": "claude", "do": do})
+        for key in ("cmux", "finder", "", None):
+            with self.subTest(key=key), self.assertRaises(pa.Refused):
+                self.setup_url(key)
+
+    def test_the_top_folder_is_still_refused_for_every_other_way_in(self):
+        for more in ({"folder": str(self.root)}, {}):
+            with self.assertRaises(pa.Refused):
+                pa.act(self.root, dict({"verb": "session-url", "key": "claude"}, **more))
+
+    def test_the_card_says_the_words_the_link_carries_and_sends_no_folder(self):
+        swift = (APP / "AppOverview.swift").read_text(encoding="utf-8")
+        self.assertIn('let setupWords = "%s"\n' % pa.SETUP_WORDS, swift)
+        work = (APP / "AppWork.swift").read_text(encoding="utf-8")
+        self.assertIn('workActions.send(["verb": "session-url", "key": key, "do": "setup"])', work)
+
+
 class TestTheRefusals(WorkspaceCase):
     def refused(self, key, folder, **more):
         with self.assertRaises(pa.Refused):
@@ -354,6 +399,16 @@ class TestTheAppCode(unittest.TestCase):
         self.assertIn("GarrickSession.open(url, prompt: prompt", body)
         self.assertIn('"session-url"', src[src.index("func reading("):src.index("func acted(")])   # a read: no rebuild under the page
         self.assertNotIn("body[\"url\"]", src)            # the page's message never carries a link to open
+
+    def test_a_claude_that_does_not_start_leaves_the_words_on_the_clipboard_before_it_says_so(self):
+        """L2 of the 0.115.0 review. A driven app never starts Claude, so the order is read from the source."""
+        src = app_source.read(APP)
+        body = src[src.index("func openNewSession"):]
+        failed = body[body.index("guard error == nil else {"):body.index("awaitClaudeWindow(from: from)")]
+        says = '"\\(app) did not start. The clipboard now holds “\\(prompt)”. Paste it into a new session."'
+        self.assertIn(says, failed)
+        self.assertLess(failed.index("self.copyText(prompt)"), failed.index(says))
+        self.assertNotIn("fallback", failed)                       # its words say that Claude was opened
 
     def test_the_app_opens_claude_and_codex_by_their_link_and_never_runs_the_command_line_tool(self):
         src = app_source.read(APP)

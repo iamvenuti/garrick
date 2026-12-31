@@ -59,7 +59,7 @@ python3 System/tools/scaffold.py layout --zone Work --project "Acme" --join --re
 |---|---|---|
 | Moves | each file that exactly one thread note names, to that thread | each thread's `Sources/` and `Deliverables/` into the project's |
 | Leaves for you to place | a file that no thread names, or that two notes name | a file whose name is taken; nothing is renamed or overwritten |
-| Resume point | each thread keeps its own | the hub gets the Next action of the thread you name, else the one touched last |
+| Resume point | each thread keeps its own | the hub's Next action is to open the thread you name, else the one touched last; each thread keeps its own next step |
 
 A Join moves papers only: a working file such as `Notes/x.md` stays with its thread. Links and ledger rows follow what moved, and a file on a share keeps its destination. Nothing leaves the project. An update never changes a layout. When a project is one job but a thread keeps papers of its own, the check reports it and a Join mends it.
 

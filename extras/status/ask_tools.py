@@ -8,7 +8,7 @@ Ask session's `--mcp-config` and holding the only tools that session has:
     read(id)                                               the text of a record the server handed out
     places(zone?)                                          projects and threads, with status
     thread_state(place)                                    a thread's Resume here block
-    owed(period?, party?, waiting?)                        the Todo lines and Next actions Garrick builds
+    owed(period?, party?, waiting?, kind?)                 the to-dos, or the next actions when `kind` asks, as Garrick builds
     propose(action)                                        a proposal, never a result
 
     python3 ask_tools.py serve --workspace DIR --state DIR [--zone Z]
@@ -768,6 +768,12 @@ class Conversation:
         rid = self.hand(d)
         self.save()
         block = self.resume(d["body"]) or "(no Resume here block)"
+        step_of, _ = sc.next_steps(self.ws, zone)
+        row = sc.resume_rows(self.ws / note).get("Next action", "")
+        step = step_of(self.ws / note, row) if step_of else {"kind": "plain"}
+        if step["kind"] in ("todo", "start") or (step["kind"] == "none" and re.match(r"\s*To-do: ", row)):
+            # the row is what the note says; the list says which line is next now, and wins (#1082)
+            block += "\n\nNext step, from the to-do list: %s%s" % (step["said"], ". Start: " + step["start"] if step["start"] else "")
         return "%s\n\n%s" % (self.line(rid, d), self.part(inert(block), a))
 
     def period_end(self, text) -> Tuple[Optional[dt.date], str]:
@@ -806,7 +812,10 @@ class Conversation:
         zone = self.zone
         scope = sc.Scope("actions", zone, None, None, [], tags, every=zone is None and not tags,
                          until=until.isoformat() if until else None, waiting=bool(a.get("waiting")))
-        found = sc.actions(self.ws, scope, names, ctx, lib, dt.date.today())[:MOST_OWED]
+        kinds = a.get("kind") or ("both" if scope.waiting else "todos")
+        if kinds not in sc.ACTION_KINDS:
+            return "`kind` is one of: %s." % ", ".join(sc.ACTION_KINDS)
+        found = sc.actions(self.ws, scope, names, ctx, lib, dt.date.today(), kinds)[:MOST_OWED]
         # Every line is of its zone, which is what the wall tests: the party a line names only narrows the list.
         found = [dict(i, zones=[i["zone"]]) for i in found]
         found = self.fair(found, MOST_OWED, ctx, lib, sc)
@@ -818,7 +827,8 @@ class Conversation:
             rid = self.hand({"path": it["note"], "title": it["thread"] or it["project"] or "%s Todo list" % it["zone"],
                              "date": it["date"], "imported": "", "zones": [it["zone"]]})
             lines.append("[%s] %s%s (%s, %s)" % (rid, tidy(it["text"], 200), " — " + it["date"] if it["date"] else "",
-                                                 where, it["kind"]))
+                                                 where, it["kind"] + (", next" if it.get("next") and it["kind"] != "next" else "")
+                                                 + (", start: " + tidy(it["start"], 200) if it.get("start") else "")))
         self.save()
         return ("%d item%s." % (len(lines), "" if len(lines) == 1 else "s")) + ("\n" + "\n".join(lines) if lines else "")
 
@@ -925,9 +935,10 @@ def schemas() -> List[dict]:
          "inputSchema": obj({"zone": s})},
         {"name": "thread_state", "description": "A thread's or a project's Resume here block: where it stands, the next action, who it waits on.",
          "inputSchema": obj({"place": s, "offset": dict({"type": "integer"}, description="where to read on from, as a result's offset says")}, ["place"])},
-        {"name": "owed", "description": "What the user owes or waits on: the Todo lines and the threads' next actions, as Garrick builds the list.",
+        {"name": "owed", "description": "What the user owes or waits on, as Garrick builds the list: the to-dos, unless `kind` says `next_actions` "
+                                         "(one next step for each thread, only when the user asks for next actions) or `both`.",
          "inputSchema": obj({"period": dict(s, description="a date YYYY-MM-DD, today, tomorrow, this week or this month"),
-                             "party": s, "waiting": {"type": "boolean"}})},
+                             "party": s, "waiting": {"type": "boolean"}, "kind": {"type": "string", "enum": ["todos", "next_actions", "both"]}})},
         {"name": "propose", "description": "Propose an action: open, park or wake a project or thread, add a Todo line, or file a note (note-add). It is a proposal: "
                                             "nothing happens until Garrick has checked it and, where needed, the user has clicked it.",
          "inputSchema": obj({"action": {"type": "object", "properties": {

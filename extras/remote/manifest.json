@@ -58,6 +58,20 @@
    "reason": ""
   },
   {
+   "name": "todo-next",
+   "kind": "verb",
+   "disposition": "not-yet",
+   "release": "later",
+   "reason": ""
+  },
+  {
+   "name": "todo-not-next",
+   "kind": "verb",
+   "disposition": "not-yet",
+   "release": "later",
+   "reason": ""
+  },
+  {
    "name": "note-add",
    "kind": "verb",
    "disposition": "served",

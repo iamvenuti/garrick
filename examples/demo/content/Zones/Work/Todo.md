@@ -5,8 +5,8 @@ One line per action, starting with `- [ ]`. It then opens with the thread it is 
 ## Inbox
 
 - [ ] [[Freight Terms]]: Freight options brief, final, to Dana 📅 2026-10-02
-- [ ] [[Freight Terms]]: Test the pallet commitment against Dana's forecast 📅 2026-10-01
-- [ ] [[Supplier Map]]: Supplier map, second version with the new seal-kit quote 🛫 2026-10-09
+- [ ] [[Freight Terms]]: Test the pallet commitment against Dana's forecast #next 📅 2026-10-01
+- [ ] [[Supplier Map]]: Supplier map, second version with the new seal-kit quote #next 🛫 2026-10-09
 - [ ] Acme Corp: Invoice Acme for September 📅 2026-09-30
 
 ## Done

@@ -4,9 +4,9 @@ One line per action, starting with `- [ ]`. It then opens with the thread it is 
 
 ## Inbox
 
-- [ ] [[Carrier Choice]]: Volume forecast to Marta at Cobalt, once Iris confirms 📅 2026-10-02
+- [ ] [[Carrier Choice]]: Volume forecast to Marta at Cobalt, once Iris confirms #next 📅 2026-10-02
 - [ ] [[Carrier Choice]]: Chase Fernway for its written quote 📅 2026-09-30
-- [ ] [[Launch Plan]]: Launch plan: timing and budget after the board 🛫 2026-09-28
+- [ ] [[Launch Plan]]: Launch plan: timing and budget after the board #next 🛫 2026-09-28
 - [ ] [[Launch Plan]]: Questions for the distributor agreement, to Ruth before her first calls 📅 2026-10-07
 
 ## Done

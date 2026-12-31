@@ -12,7 +12,8 @@ Read `../SKILL.md` first: it says where things are, how to answer, and what may 
    each one's actions table. A thread's note is not read. Never the
    `### Checkpoint` block beside its Resume here block: what is in there is
    unconfirmed, and the wrap that folds it in files its lines. Its
-   `Next action` stays in the note, where the App and "what's open" read it.
+   `Next action` stays there too, until that wrap applies *One line, one
+   commitment* to it.
 4. **Keep only what someone can act on**: one named owner and a concrete
    verb. A row owned by "the team" or by nobody, or one that restates a
    decision, stays on its page.

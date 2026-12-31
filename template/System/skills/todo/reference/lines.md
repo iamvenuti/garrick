@@ -17,6 +17,11 @@ python3 System/status/page_action.py todo-date --zone <Zone> --line "<text>" --d
 python3 System/status/page_action.py todo-add  --zone <Zone> --text "<action>" [--target "<Project>/<Thread>"] [--date <YYYY-MM-DD>]
 ```
 
+"Make that my next step for X" is `todo-next`, and "that is not next any
+more" is `todo-not-next`, each with `--zone` and `--line`. The first marks the
+line and writes it in the note's Next action row; the second takes the mark
+off and leaves the note.
+
 Two more change a line's words or take it off the list, and Distil uses them:
 
 ```sh
@@ -41,3 +46,23 @@ reopens a line ticked today. Without the status page, edit the line by hand as
 the header says and commit `Todo.md` with the wall check, as a sweep does in
 step 8. A sweep itself (steps 1 to 8) is unchanged, and keeps writing by hand:
 it is many lines and one commit, and the page picks it up at the next rebuild.
+
+## Review: next steps that no list shows
+
+Before 0.117.0 a next action stood in its note alone. This goes through a
+zone's once, with the user there, and never in a job.
+
+1. `python3 System/skills/todo/todo.py review --zone <Zone>` lists each step
+   that no line holds. It changes nothing. Under them, one short line each, it
+   names those it left out: the assistant's, somebody else's, or done lately,
+   with the day. Show these too, and ask whether one is still the user's.
+   None of either: say so and go to step 4.
+2. Show the listed ones, a few at a time, and ask which the user would still need a
+   reminder of if they never reopened the thread. Where the listing shows
+   lines the thread has, one may say the same thing in other words: ask.
+3. For each yes, `python3 System/skills/todo/todo.py next --zone <Zone>
+   --thread "<link>" --text "<the action>"` adds the line and marks it, or
+   `--line "<its words>"` marks one that is there. A no changes nothing. Then
+   commit `Todo.md` and the notes it changed, by name.
+4. `python3 System/skills/todo/todo.py review --zone <Zone> --result done`, or
+   `declined` when the user does not want it, so that it is not asked again.

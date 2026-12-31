@@ -163,6 +163,8 @@ class TestEveryCommitPath(TestALockThatStays):
         skill = self.root / "System" / "skills" / "todo"
         skill.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
+        for name in ("work.py", "next_step.py"):
+            shutil.copy2(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
 
     def retire(self, via="page"):
         key = self.key("Invoice 1")

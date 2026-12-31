@@ -185,6 +185,10 @@ def done_on(zone_dir, paths: List[str], day) -> List[dict]:
             for rel, sec, line in scan(zone_dir, paths) if line.startswith("- [x] ") and stamp.search(line)]
 
 
+def is_open(t: dict) -> bool:
+    return t["line"].startswith("- [ ] ")
+
+
 def line_place(parts) -> tuple:
     """The project and the thread a line belongs to, from the note it points at or sits in (#596), given the note's
     path from its zone as parts: a thread's note, or any file in its folder, gives both; a project's hub, or a file in the
@@ -202,7 +206,11 @@ def zone_todo(zone: Path, root: Path, today, system: Dict[str, str], live_files:
     """One zone's Todo record: where its `Todo.md` is, its `## ` headings in order, its open actions and what was
     ticked `today`. Each action carries the note its line names or sits in (`note`, from the workspace), the name the
     page shows (`label`), and the project and thread of that note. `system` maps a lower-cased link target to a note of a
-    project kept in System/ (from the workspace)."""
+    project kept in System/ (from the workspace).
+
+    Whose line it is comes from work.py's `Owners`, the one answer (#1082): `belongs` is that note, or None. A name that fits two
+    notes belongs to neither, so the line reads as one whose thread is not known (`unsure`, with no label). `marked` says that the
+    line is its thread's next step (next_step.py), and `markable` that it could be."""
     zone = Path(zone)
     inside = zone.resolve()
     todo_md = zone / "Todo.md"
@@ -215,15 +223,40 @@ def zone_todo(zone: Path, root: Path, today, system: Dict[str, str], live_files:
         known.setdefault(Path(n).stem.lower(), Path(n).relative_to(root).as_posix())
     for name, n in system.items():
         known.setdefault(name, n)
+    work, steps = _sibling("work.py", "work"), _sibling("next_step.py", "next_step")
+    owners = work.Owners(root, zone)
+    shown = set(system.values())
+    finished: Dict[Path, bool] = {}
+
+    def is_finished(note: Path) -> bool:
+        if note not in finished:
+            finished[note] = str(work._lib().parse_frontmatter(note).get("status") or "").strip().lower() == "done"
+        return finished[note]
 
     def place(t: dict) -> dict:
+        t = dict(t, belongs=None, marked=False, markable=False)
         if t["file"] != "Todo.md":
             label, note = Path(t["file"]).stem, (zone / t["file"]).relative_to(root).as_posix()
-        elif t["target"]:
-            label = t["thread"]
-            note = known.get(t["target"].lower()) or known.get(t["target"].rsplit("/", 1)[-1].lower())
-        else:
+            mine = owners.of_file(t["file"])
+            t["belongs"] = mine.relative_to(root).as_posix() if mine else None
+        elif t["unsure"]:
             label, note = None, None
+        else:
+            why, mine = owners.look_line("- [ ] " + t["line"][6:])
+            if why == work.TWO:
+                label, note, t["unsure"] = None, None, True
+            elif mine is not None and (zone in mine.parents or mine.relative_to(root).as_posix() in shown):
+                label, note = t["thread"] or mine.stem, mine.relative_to(root).as_posix()
+                t["belongs"] = note
+                if zone in mine.parents and is_open(t) and not t["waiting"] and t["section"] != steps.WAITING_ON:
+                    t["marked"], t["markable"] = steps.tagged(t["line"]), not is_finished(mine)
+            elif t["target"]:
+                label = t["thread"]                                   # a note that is no piece of work, or none: the line is no thread's
+                note = known.get(t["target"].lower()) or known.get(t["target"].rsplit("/", 1)[-1].lower())
+                if note and root / note in owners.places:              # a path that leads nowhere is not tried again by its name
+                    note = None
+            else:
+                label, note = None, None
         project, tname = "", ""
         if note and not t["unsure"]:
             try:
@@ -248,11 +281,11 @@ def zone_todo(zone: Path, root: Path, today, system: Dict[str, str], live_files:
 API = 1
 # The tab's fields, by record, as the contract test freezes them: a field added or removed fails it.
 FIELDS = {
-    "tab": ("api", "today", "zones"),
+    "tab": ("api", "today", "marks", "zones"),
     "zone": ("zone", "file", "groups", "done", "open", "late", "undated", "follow_ups", "chase_days"),
     "group": ("name", "rows"),
     "row": ("file", "section", "line", "key", "text", "thread", "target", "unsure", "src", "also", "due", "scheduled", "priority",
-            "tags", "waiting", "note", "label", "project", "tname", "when", "field", "late", "done"),
+            "tags", "waiting", "note", "label", "project", "tname", "belongs", "marked", "markable", "when", "field", "late", "done"),
     "follow_up": ("key", "record", "source"),
 }
 FIELDS["tab"] += ("badge",)                 # what the Dock icon's number is made of (0.117.0, #1085): dock_counts()
@@ -336,7 +369,7 @@ def _row(t: dict, today: dt.date, done: bool) -> dict:
     when = _day(field)
     late = bool(when and (when <= today if t["waiting"] else when < today)) and not done
     out = {k: t[k] for k in ("file", "section", "line", "key", "text", "thread", "target", "unsure", "src", "also", "due",
-                             "scheduled", "priority", "tags", "waiting", "note", "label", "project", "tname")}
+                             "scheduled", "priority", "tags", "waiting", "note", "label", "project", "tname", "belongs", "marked", "markable")}
     out["also"] = [list(a) for a in t["also"]]
     out.update({"when": when.isoformat() if when else None, "field": field if when else "", "late": late, "done": done})
     out["badge"] = dock_sums(when, t["waiting"], today)
@@ -347,7 +380,8 @@ def _row(t: dict, today: dt.date, done: bool) -> dict:
 def tab(root, today: Optional[dt.date] = None, model: Optional[dict] = None) -> dict:
     """TAB: the Todo tab's document for the workspace at `root`, counting from `today` (the day it is, by default).
 
-        {"api": 1, "today": "2026-11-22", "zones": [ZONE, ...]}      # a zone with a Todo list, in the view model's order
+        {"api": 1, "today": "2026-11-22", "marks": true, "zones": [ZONE, ...]}      # a zone with a Todo list, in the view model's order;
+                                                                     # `marks`: these tools can mark a line as the next step (#1082)
 
         ZONE   {"zone": "Work", "file": "Zones/Work/Todo.md" | None,
                 "groups": [{"name": "Inbox", "rows": [ROW, ...]}, ...],    # the `## ` headings in order (an empty one is left
@@ -411,4 +445,4 @@ def tab(root, today: Optional[dt.date] = None, model: Optional[dict] = None) -> 
                       "done": [_row(t, today, True) for t in data["done"]], "open": len(rows),
                       "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if r["when"] is None),
                       "follow_ups": follow, "chase_days": chase_days(settings, z["name"])})
-    return {"api": API, "today": today.isoformat(), "zones": zones}
+    return {"api": API, "today": today.isoformat(), "marks": True, "zones": zones}

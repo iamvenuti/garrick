@@ -41,7 +41,10 @@ These are the rules in `System/rules.md` that this request carries out, word for
    ```
    Leave `--thread` out for a project that is one job. The reply gives `base`, `key`, the items with their ids, and one line to
    say. There is usually none, and then there is nothing to add.
-4. Reply in two sentences: **where it stands**, then **the next action**. Fold
+4. Reply in two sentences: **where it stands**, then **the next action**: the thread's
+   line marked `#next` in `Todo.md` when it has one, with the row's `Start:`;
+   else the row. A `To-do:` row with no marked line was done or let go: say
+   that no next step is chosen. Fold
    in who it is waiting on when it is blocked, and the deadline when it is
    close. When **Keep in mind** says more than nothing, add it as a third
    sentence: it is what the user had in their head when they left.

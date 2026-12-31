@@ -26,7 +26,7 @@ Dana Whitlock, at the [[Meetings/wiki/sources/260902-acme-kick-off|kick-off]] on
 |---|---|
 | Live artifact | `Deliverables/260911 - Supplier map.md`, the map with the three single-source parts marked |
 | Rebuild with | Owen's ERP export, `Sources/Acme supplier list.csv`, with the old system's duplicates removed; the method is at the top of the map |
-| Next action | Fold Owen's second seal-kit quote into a second version of the map; Sam's, once the quote is in |
+| Next action | To-do: Supplier map, second version with the new seal-kit quote. Start: fold in Owen's quote, once it is in |
 | Waiting on | Owen Pike, for the quote from a second seal-kit maker |
 | Deadline | 9 October for Owen's quote; a week's slip is survivable, the seal kits have two weeks of stock |
 

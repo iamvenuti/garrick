@@ -290,7 +290,7 @@ on. "Nobody" and "none" are answers, and only the user gives them.
 |---|---|
 | Live artifact | |
 | Rebuild with | |
-| Next action | <the action, and whose it is> |
+| Next action | <the action, and whose it is; `To-do: <its words>` for one that is a line of the list, which `todo.py next` writes> |
 | Keep in mind | |
 | Waiting on | |
 | Deadline | <the date, when one was given> |

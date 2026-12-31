@@ -352,7 +352,8 @@ class SweepBase:
         skill.mkdir(parents=True)
         shutil.copy(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
         (self.root / "System" / "tools").mkdir(exist_ok=True)
-        shutil.copy(REPO / "template" / "System" / "tools" / "garrick_lib.py", self.root / "System" / "tools" / "garrick_lib.py")
+        for name in ("garrick_lib.py", "work.py", "next_step.py"):
+            shutil.copy(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         sys.path.insert(0, str(REPO / "extras" / "jobs"))
         spec = importlib.util.spec_from_file_location("garrick_todo_sweep", str(REPO / "extras" / "jobs" / "todo_sweep.py"))
         self.job = importlib.util.module_from_spec(spec)
@@ -1115,7 +1116,8 @@ class FollowUpJobTest(unittest.TestCase):
         skill.mkdir(parents=True)
         shutil.copy(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
         (self.root / "System" / "tools").mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO / "template" / "System" / "tools" / "garrick_lib.py", self.root / "System" / "tools" / "garrick_lib.py")
+        for name in ("garrick_lib.py", "work.py", "next_step.py"):
+            shutil.copy(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         sys.path.insert(0, str(REPO / "extras" / "jobs"))
         spec = importlib.util.spec_from_file_location("garrick_todo_sweep_followup", str(REPO / "extras" / "jobs" / "todo_sweep.py"))
         self.job = importlib.util.module_from_spec(spec)

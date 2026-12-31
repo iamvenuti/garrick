@@ -21,7 +21,7 @@ You say it; your assistant does it. The whole procedure is in `System/skills/thr
 
 ## What does a wrap do?
 
-Your assistant writes what needs judgment: the *Resume here* block, the dated entry, and which to-do lines to add or tick. One command, `python3 System/tools/wrap.py`, does the rest: it locks the thread, writes the note and the to-do list, moves old entries to history and makes one commit through the zone's wall check. The steps did not change; only who carries them out.
+Your assistant writes what needs judgment: the *Resume here* block, the dated entry, which to-do lines to add or tick, and which of them is next. One command, `python3 System/tools/wrap.py`, does the rest: it locks the thread, writes the note and the to-do list, moves old entries to history and makes one commit through the zone's wall check. The steps did not change; only who carries them out.
 
 A wrap asks nothing. What you say with it goes in as said: "wrap it, I was leaning towards the lower tier". Claude Code runs it in the background, so you can leave. A second wrap of the same thread cannot start while one runs.
 
@@ -37,6 +37,15 @@ The command ends in one of these. Anything but *saved* puts every file back.
 | *failed* | The reason, in plain words | Fix that, wrap again |
 
 A wrap writes only the thread's note (or the hub), the zone's `Todo.md` and `archive/`, the note's history files, and a pointer in your assistant's memory. That pointer is made of names and a path alone, because every zone's sessions load it.
+
+## Where does the next step go?
+
+| The next step | What the wrap does |
+|---|---|
+| Is yours to remember | Marks one line of the list `#next`, and writes `To-do: <the line>` in the note |
+| Is for your assistant, for somebody else, or only matters when you open the thread | Writes it in the note in plain words. No line of the thread is marked, and each stays on the list |
+
+The list and the note are saved together or not at all. The wrap fails, with nothing written, when the words fit no open line or two, when you wait on somebody for that line, or when the same wrap ticks it. The words are the line's own, from its start. A wrap from an older chat, which knows nothing of the mark, still works: its step is a plain one. If it copies a `To-do:` row back, the row stays and nothing is marked that was not.
 
 ## When can I not wrap?
 

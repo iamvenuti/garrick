@@ -541,6 +541,9 @@ class TestShadowTodo(Case):
         old, new = self.by_zone(self.old_list), self.by_zone(self.new_list)
         self.assertEqual({"Home", "Work", "Linked", "Garden"} & set(old), {"Home", "Work", "Linked", "Garden"})
         for name in ("Home", "Work"):
+            for row in [r for _, rows in new[name]["groups"] for r in rows] + new[name]["done"]:       # what #1082 adds to a row
+                for more in ("belongs", "marked", "markable"):
+                    del row[more]
             self.assertEqual(old[name], new[name], name)
 
     def test_a_zone_that_is_a_link_has_no_todo_list(self):

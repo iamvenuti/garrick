@@ -128,7 +128,7 @@ def command(ws: str, rec: dict):
         return base, json.dumps(req)
     if verb == "wrap":                    # the words go in `input`, as the page action reads them; the tool checks them again
         req = {"verb": "wrap", "zone": zone, "op": rec["id"], "project": f["project"],
-               "input": {k: f[k] for k in ("resume", "entry", "message", "todo", "checkpoint") if f.get(k) is not None}}
+               "input": {k: f[k] for k in ("resume", "entry", "message", "todo", "checkpoint", "next") if f.get(k) is not None}}
         if f.get("thread"):
             req["thread"] = f["thread"]
         return base, json.dumps(req)

@@ -26,7 +26,7 @@ Leo Brandt, in the prep call on {prep_long}: "If we lead on price we lose to the
 |---|---|
 | Live artifact | `Quillfield Shared/Sales/Ellisford University tender/Pitch deck outline.docx`, the half-built deck's outline |
 | Rebuild with | The tender documents and last year's university case study, beside the outline in the drive |
-| Next action | Draft the sustainability page of the pitch deck: the recycled steel, the take-back scheme and the ten-year warranty; Robin's |
+| Next action | To-do: Pitch deck to Leo, with the sustainability page. Start: draft the sustainability page: the recycled steel, the take-back scheme and the ten-year warranty |
 | Keep in mind | The tender asks for prices; they are the {year} list unless Nadia signs off the {next_year} list first |
 | Waiting on | Nobody |
 | Deadline | The deck to Leo by {deck_due_short}, a week before the tender closes on {close_short} |

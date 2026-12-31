@@ -7,7 +7,7 @@ What a connected assistant can do, inside [the zones you gave it](remote-reach.m
 | Ask | It uses | Good to know |
 |---|---|---|
 | "Where does Pricing stand?" | `thread_state` | The *Resume here* block |
-| "What do I owe?" | `owed` | To-do lines, next actions, or both |
+| "What do I owe?", "what are my next actions?" | `owed` | Your to-dos. One next step for each thread when you ask for next actions. Both when you ask for both, each line once |
 | "What did Dana say about the quote?" | `search`, `read` | Each result names its source and its date |
 | "What is in Acme Review?" "What is in my library?" | `browse` | 20 lines at a time, newest first. It never names what is raw, in an inbox or archived, or an instruction file |
 | "Add a to-do", "write a note", "tick it", "move it to Friday", "park it" | `save` | Up to ten changes in one zone, in one call. All are checked first: if one is refused, nothing is saved |
@@ -31,9 +31,11 @@ A rename and a move: the paths that move, the notes that would be rewritten, and
 | `new-project`, `new-thread` | A party must be in the Parties table already. A new one is added at the Mac, because it decides which side of a wall a project is on |
 | `rename`, `move` | The connection must read and write the zone. The old name is not kept as a heard name |
 | `undo` | Takes back a rename, a move, a new project or a new thread that this connection made, while it is the last commit in the zone |
-| `wrap` | Writes the resume point, the dated entry and the Todo lines in one commit, as at the Mac. It writes no memory pointer |
+| `wrap` | Writes the resume point, the dated entry, the Todo lines and the mark of the next step in one commit, as at the Mac. It writes no memory pointer |
 
 A name is one folder name: a path, or a link that leads out of the zone, is refused.
+
+A connected assistant chooses the next step only in a `wrap`. To mark a line or take the mark off without one, use the app or a session at the Mac.
 
 ## Was it saved?
 
@@ -71,7 +73,7 @@ Its app decides that, not Garrick. Look for the permission of each tool, and for
 | Works now (31) | `browse`, `check-name`, `checkpoint`, `file_link`, `list_files`, `move`, `new-project`, `new-thread`, `note-add`, `note-copy`, `note-edit`, `owed`, `park`, `places`, `read`, `read_file`, `recall`, `rename`, `save_file`, `search`, `thread_state`, `todo-add`, `todo-date`, `todo-done`, `todo-edit`, `todo-retire`, `todo-undo`, `undo`, `upload_link`, `wake`, `wrap` |
 | Refused: waits for an approval at the Mac, which does not exist yet (4) | `chase`, `inbox-run`, `intake-answer`, `outbox-drop` |
 | Refused: done at the Mac only (26) | `ask-desktop`, `band-update`, `channel-answers`, `close`, `commit-files`, `connected-service`, `copy-discard`, `copy-look`, `copy-replace`, `copy-undo`, `delete`, `hooks-refresh`, `layout`, `machine-role`, `new-project-party`, `note-open`, `open`, `read-guard`, `release-check`, `release-update`, `run`, `session-url`, `settings`, `walls-allow`, `walls-look`, `work-file` |
-| Refused: planned for a later release (29) | `answer`, `bring-back`, `continue`, `example`, `files`, `finding`, `fix`, `intake`, `interview`, `knowledge`, `later`, `meetings`, `memory-preview`, `nurture`, `question-answer`, `question-close`, `question-decide`, `question-done`, `question-later`, `question-open-sections`, `question-work`, `setup`, `start`, `stop-using`, `suggestion`, `threads`, `todo`, `update`, `walls-unallow` |
+| Refused: planned for a later release (31) | `answer`, `bring-back`, `continue`, `example`, `files`, `finding`, `fix`, `intake`, `interview`, `knowledge`, `later`, `meetings`, `memory-preview`, `nurture`, `question-answer`, `question-close`, `question-decide`, `question-done`, `question-later`, `question-open-sections`, `question-work`, `setup`, `start`, `stop-using`, `suggestion`, `threads`, `todo`, `todo-next`, `todo-not-next`, `update`, `walls-unallow` |
 | Garrick's own, never for an assistant (9) | `count-card`, `files-progress`, `files-stop`, `first-steps`, `jobs-note-hide`, `look-now`, `note-read`, `operations`, `remote` |
 
 <!-- /the actions -->

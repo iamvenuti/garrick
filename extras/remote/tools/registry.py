@@ -159,10 +159,10 @@ def register(server, session_for, on_read=None):
             return await run(ctx, "read", handle, lambda s: reads.Reads(s).read(id, offset))
 
     if "owed" in served:
-        @add("owed", READ, "What the owner owes or waits on: the Todo lines and the threads' next actions. Period is a date, "
-                           "today, tomorrow, this week or this month. Always name `kind`: `todos` when the owner asks for their to-dos (the Todo "
-                           "list's lines only), `next_actions` only when they ask for next actions (the threads' own rows), `both` when they "
-                           "ask for all they owe or wait on. A to-do line is ticked with `todo-done`, giving its words as `line`." + common.NEEDS_HANDLE)
+        @add("owed", READ, "What the owner owes or waits on. Period is a date, today, tomorrow, this week or this month. Name `kind`: `todos` for "
+                           "their to-dos and for all they owe (the Todo list's lines, which hold every commitment), `next_actions` only when they "
+                           "ask for next actions or next steps (one for each thread), `both` only when they name both. A line that is a thread's "
+                           "next step says `next`. A to-do line is ticked with `todo-done`, giving its words as `line`." + common.NEEDS_HANDLE)
         async def owed(ctx: Context, period: str | None = None, party: str | None = None, waiting: bool | None = None,
                        kind: str | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "owed", handle, lambda s: reads.Reads(s).owed(period, party, waiting, kind))

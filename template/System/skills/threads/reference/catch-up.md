@@ -111,7 +111,7 @@ ask. "Brief me for X" is the `meetings` skill's.
    hash, `Todo.md`). A meeting appears only as a link the note already
    holds, never opened, quoted or summarised, so the walls hold as for
    *Open*. A gap (commits with no dated entry, `history` false, a line
-   marked `either`, a checkpoint that is `stale` or not `valid`) is said as
+   under `thread_unknown`, a checkpoint that is `stale` or not `valid`) is said as
    a gap. Nothing changed: one line, with how many threads were quiet.
 
 Spoken: the overview alone, then offer the detail.

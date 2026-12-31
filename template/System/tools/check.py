@@ -3400,7 +3400,9 @@ def next_review_findings(ws: Workspace, zone: Path) -> List[Finding]:
         spec.loader.exec_module(todo)
         if todo.review_result(ws.root, zone.name):
             return []
-        n = len(todo.review_rows(ws.root, zone))
+        left = []
+        n = len(todo.review_rows(ws.root, zone, left))
+        n += sum(row["why"] == "other" for row in left)          # a row taken for somebody else's: the user sees it once, since it may be theirs
     except (Exception, SystemExit):                 # a todo skill older than this check has no review
         return []
     if not n:

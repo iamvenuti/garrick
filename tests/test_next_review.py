@@ -125,7 +125,7 @@ class TestTheReview(Review):
         self.assertEqual(before, self.files())
 
     def test_a_zone_with_no_such_row_is_never_asked(self):
-        self.thread("Acme", "Fence", step="Dana: ring the depot")
+        self.thread("Acme", "Fence", step="the assistant: draft the memo")
         self.assertEqual([], self.findings())
 
     def test_no_job_runs_it(self):

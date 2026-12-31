@@ -404,7 +404,18 @@ def settle(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) 
 
 
 def mark(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) -> List[str]:
-    """The mark on the line `settle()` found, and off every other line of the thread, in Todo.md as this wrap has just written it."""
+    """`mark_once()`, and once more on the list as it is then when another session saved it meanwhile."""
+    for _ in range(2):
+        try:
+            return mark_once(root, zone, job, note, today)
+        except ns.Edited:
+            pass
+    raise Stop("conflict", "Todo.md was saved by another session while the wrap ran")
+
+
+def mark_once(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) -> List[str]:
+    """The mark on the line `settle()` found, and off every other line of the thread, in Todo.md as this wrap has just written it. With a
+    `To-do:` row that an older chat copied and no `next`, the thread's marks stay as they are."""
     path = zone / "Todo.md"
     before = path.read_bytes()
     lines = before.decode("utf-8").split("\n")
@@ -416,15 +427,17 @@ def mark(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) ->
             raise failed("the line next names is not on the list: %s. It was done, expired or retired lately; write it as a new line that starts "
                          "with again after, or leave next out" % job["next"][:80])
         changed = ns.choose(lines, owners, note, hit[0])
+    elif ns.is_todo_row(job["rows"][NEXT_ROW]):
+        stays = ns.marked_lines(lines, owners, note)
+        return ["The Next action row names a to-do that is not marked as next, so %s." % (
+            "%s is still the next step" % ns.words(lines[stays[0]])[:80] if stays else "no next step is chosen")]
     else:
         changed = ns.take_off(lines, owners, note)
-    none = [] if job["next"] or not ns.is_todo_row(job["rows"][NEXT_ROW]) else \
-        ["The Next action row names a to-do that is not marked as next, so no next step is chosen."]
     if not changed:
-        return none
+        return []
     ns.put_all([(path, before, "\n".join(lines).encode("utf-8"))] + ns.ledger_file(zone, changed, today))
     lost = [ns.words(b) for b, a in changed if ns.is_open(a) and ns.tagged(b) and not ns.tagged(a)]
-    return ["No longer marked as next, and still on the list: %s." % "; ".join(w[:80] for w in lost)] + none if lost else none
+    return ["No longer marked as next, and still on the list: %s." % "; ".join(w[:80] for w in lost)] if lost else []
 
 
 def full_links(root: Path, zone: Path, job: dict, note: Path) -> None:
@@ -603,6 +616,12 @@ class Snapshot:
         self.files: Dict[Path, Optional[bytes]] = {}
         self.folders: List[Path] = []
         self.existed: Dict[Path, bool] = {}
+        self.wrote: Dict[Path, Optional[bytes]] = {}       # the list and its ledger, as this run last wrote them
+
+    def written(self, *paths: Path) -> None:
+        """These files hold what this run wrote. One that holds something else at the end was saved by another session, and stays."""
+        for path in paths:
+            self.wrote[path] = path.read_bytes() if path.is_file() else None
 
     def take(self, path: Path) -> None:
         if path not in self.files:
@@ -635,6 +654,8 @@ class Snapshot:
                         self.files[p] = None
         for path, data in self.files.items():
             try:
+                if path in self.wrote and self.wrote[path] != (path.read_bytes() if path.is_file() else None):
+                    continue
                 if data is None:
                     if path.is_file():
                         path.unlink()
@@ -732,6 +753,8 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
         snap.restore()
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
+        if isinstance(exc, OSError):
+            return receipt("failed", "Failed: a file could not be read or written: %s." % (exc.strerror or exc))
         return receipt("failed", "Failed: %s: %s." % (type(exc).__name__, exc))
     finally:
         if saved:
@@ -791,7 +814,9 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
         if changed != before:
             todo_path.write_text(changed, encoding="utf-8")
         notes += add_todo_lines(root, zone, job, today, todo)
+        snap.written(todo_path, zone / ns.LEDGER)
         notes += mark(root, zone, job, note, today)
+        snap.written(todo_path, zone / ns.LEDGER)
     # 2. the note: written only if it is still what was read
     mine = new_text.encode("utf-8")
     if not gl.write_if_unchanged(note, new_text, original):
@@ -806,6 +831,7 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     # 4. the archive of what was ticked before today
     if todo is not None:
         archived = todo.archive(zone, today)
+        snap.written(todo_path, zone / ns.LEDGER)
         if archived:
             notes.append("%d done line%s moved to the archive." % (archived, "" if archived == 1 else "s"))
     words = hist.resume_words(note.read_text(encoding="utf-8"))

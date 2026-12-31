@@ -129,9 +129,9 @@ class TestNext(NextCase):
         self.assertIn("- [ ] [[Pricing]]: Book the room #next", self.lines())
         self.assertEqual("To-do: Book the room. Start: ring the hotel", self.row())
         got = self.go("To-do: Ring the depot")
-        self.assertEqual("To-do: Ring the depot", self.row(), "a row no marked line says chooses nothing, and its words are kept")
-        self.assertIn("no next step is chosen", " ".join(got["notes"]))
-        self.assertFalse(any("#next" in l for l in self.lines()[:4]))
+        self.assertEqual("To-do: Ring the depot", self.row(), "a row no marked line says changes no mark, and its words are kept")
+        self.assertIn("Book the room is still the next step", " ".join(got["notes"]))
+        self.assertEqual([False, True, False, False], ["#next" in l for l in self.lines()[:4]])
 
     def test_a_failure_after_the_list_is_written_puts_both_back(self):
         with mock.patch.object(wrap.gl, "write_if_unchanged", return_value=False):

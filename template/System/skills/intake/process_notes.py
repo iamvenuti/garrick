@@ -461,9 +461,12 @@ def held_bytes(paths: List[Path]) -> Dict[Path, Optional[bytes]]:
     return {p: p.read_bytes() if p.is_file() else None for p in paths}
 
 
-def put_back(held: Dict[Path, Optional[bytes]]) -> None:
+def put_back(held: Dict[Path, Optional[bytes]], wrote: Optional[Dict[Path, Optional[bytes]]] = None) -> None:
+    """Each file as it was. With `wrote`, what this run left in them, one that holds something else was saved by another session and stays."""
     for path, data in held.items():
         try:
+            if wrote is not None and wrote.get(path) != (path.read_bytes() if path.is_file() else None):
+                continue
             if data is None:
                 path.unlink()
             elif not path.is_file() or path.read_bytes() != data:
@@ -517,11 +520,12 @@ def process_item(root: Path, state: dict, it: dict, judgment: dict, base: str, s
         cls = "conflict"                        # nowhere to write the change without guessing: kept for review
         judgment = dict(judgment, **{"class": "conflict", "changes": [], "tick": [], "todo": []})
     review = cls != "decision"
-    held = held_bytes([p for p in (target, todo_file, zone / intake._todo_module().steps_tool().LEDGER) if p is not None])
+    wrote = None
     try:
+        held = held_bytes([p for p in (target, todo_file, zone / intake._todo_module().steps_tool().LEDGER) if p is not None])
         done = intake.add_note(root, place, it["info"]["text"], it["info"]["title"], it["info"]["via"], it["info"]["date"], today,
                                review=review)
-    except (intake.Refusal, OSError, FileExistsError) as e:
+    except (intake.Refusal, OSError, SystemExit) as e:
         rec.update({"state": "failed", "why": str(e)[:200], "fails": rec.get("fails", 0) + 1})
         return "failed"
     try:
@@ -555,12 +559,13 @@ def process_item(root: Path, state: dict, it: dict, judgment: dict, base: str, s
                         files.append(todo_file)
                 # last: the keys to tick are those of the lines as the assistant saw them, mark and all
                 said = [c["text"] for c in judgment["changes"] if c["kind"] == "next_action"] if "next_action" in applied else []
+                wrote = held_bytes([done["note"]] + list(held))
                 if said and todo_file.is_file() and settle_next(zone, target, said[-1], today) and todo_file not in files:
                     files.append(todo_file)
     except (OSError, SystemExit) as e:           # none of it is written, or all of it: the item stays in the inbox and is tried again
         held[done["note"]] = None
-        put_back(held)
-        rec.update({"state": "failed", "why": "a file could not be written: %s" % type(e).__name__, "fails": rec.get("fails", 0) + 1})
+        put_back(held, wrote)
+        rec.update({"state": "failed", "why": ("a file could not be written: %s" % (getattr(e, "strerror", None) or e))[:200], "fails": rec.get("fails", 0) + 1})
         return "failed"
     rec.update({"state": "written", "zone": place["zone"], "place": place["said"], "class": cls, "applied": applied,
                 "note": done["note"].relative_to(root).as_posix(), "files": [f.relative_to(root).as_posix() for f in files],

@@ -15,6 +15,7 @@ import test_next_review as review
 import test_next_verbs as verbs
 import test_next_wrap as wraps
 import test_owners as own
+import test_wrap_tool as base
 from test_notes_process import answer
 from test_owners import REPO, todo, write
 from test_page_action import git, pa, question, tl
@@ -160,6 +161,15 @@ class TestTheLock(review.Review):
         self.assertIn("Left out, as somebody else's: Acme, Fence: Birch & Co: send them the offer", r.stdout, r.stderr)
         self.assertIn("Left out, as the assistant's: Acme, Gate: the assistant: draft the memo", r.stdout)
 
+    def test_the_check_asks_once_for_a_zone_whose_only_row_was_taken_for_somebody_elses(self):
+        ws = own.check.Workspace(self.root, {}, zones=[self.zone])
+        self.thread("Acme", "Fence", step="the assistant: draft the memo")
+        self.assertEqual([], own.check.next_review_findings(ws, self.zone))
+        self.thread("Acme", "Fence", step="Birch & Co: send them the offer")
+        self.assertIn("1 thread has a next action", own.check.next_review_findings(ws, self.zone)[0].message)
+        self.assertEqual(0, self.cli("review", "--result", "declined").returncode)
+        self.assertEqual([], own.check.next_review_findings(ws, self.zone))
+
     def test_a_row_is_the_tools_only_in_the_spelling_that_they_write(self):
         for row, kind in (("Todo: pay the invoice", "plain"), ("TO-DO: call the bank", "plain"), ("to-do: ring", "plain"), ("To-do:ring", "plain"), ("To-do: ring", "none")):
             self.assertEqual(kind, ns.step(row, [])["kind"], row)
@@ -201,7 +211,13 @@ class TestAnOlderChatsWrap(wraps.NextCase):
     def test_it_never_brings_back_what_was_ticked_unmarked_or_moved(self):
         self.after("- [x] [[Pricing]]: Book the room #next ✅ 2026-11-20", "- [ ] [[Pricing]]: Send Dana the price sheet")
         self.after("- [ ] [[Pricing]]: Book the room")
-        self.after("- [ ] [[Pricing]]: Book the room", "- [ ] [[Pricing]]: Send Dana the price sheet #next")
+
+    def test_a_mark_that_was_moved_since_stays_where_it_is(self):
+        self.list("- [ ] [[Pricing]]: Book the room", "- [ ] [[Pricing]]: Send Dana the price sheet #next")
+        got = self.go(self.ROW)
+        self.assertEqual(("saved", [False, True]), (got["outcome"], ["#next" in l for l in self.lines()]), got)
+        self.assertEqual(self.ROW, self.row())
+        self.assertIn("Send Dana the price sheet is still the next step", " ".join(got["notes"]))
 
     def test_next_never_takes_a_line_that_says_the_opposite(self):
         self.list("- [ ] [[Pricing]]: Do not send the plan until Friday")
@@ -211,6 +227,47 @@ class TestAnOlderChatsWrap(wraps.NextCase):
     def test_two_lines_that_say_the_same_are_never_guessed_between(self):
         self.list("- [ ] [[Pricing]]: Call Dana #a", "- [ ] [[Pricing]]: Call Dana #b")
         self.untouched(self.go(None, "Call Dana"), "2 open lines")
+
+
+class TestAnotherSessionsSave(wraps.NextCase):
+    """A save of the list between the wrap's reading and its writing: `times` of them, each a line more."""
+    def saves(self, times):
+        real, todo, left = ns.put_all, self.work / "Todo.md", [times]
+
+        def put_all(files):
+            if left[0]:
+                left[0] -= 1
+                todo.write_text(todo.read_text(encoding="utf-8").replace("## Inbox\n", "## Inbox\n\n- [ ] Dana: line %d of another session" % left[0], 1), encoding="utf-8")
+            return real(files)
+        return mock.patch.object(ns, "put_all", put_all)
+
+    def test_the_wrap_reads_again_and_marks_once_more(self):
+        with self.saves(1):
+            got = self.go(None, "Book the room")
+        self.assertEqual("saved", got["outcome"], got)
+        self.assertIn("- [ ] [[Pricing]]: Book the room #next", self.lines())
+        self.assertIn("- [ ] Dana: line 0 of another session", self.lines())
+
+    def test_a_wrap_that_gives_up_leaves_the_other_sessions_lines(self):
+        note = self.thread.read_bytes()
+        with self.saves(9):
+            got = self.go(None, "Book the room")
+        self.assertEqual("conflict", got["outcome"], got)
+        self.assertNotIn("Edited", got["say"])
+        self.assertEqual(2, sum("of another session" in l for l in self.lines()))
+        self.assertEqual(note, self.thread.read_bytes())
+
+    def test_a_save_after_the_mark_stays_when_the_commit_fails(self):
+        todo = self.work / "Todo.md"
+
+        def other():
+            todo.write_text(todo.read_text(encoding="utf-8") + "- [ ] Dana: added meanwhile\n", encoding="utf-8")
+            raise OSError(errno.ENOSPC, "No space left on device")
+        data = wraps.payload(next="Book the room")
+        data["resume"]["rows"]["Next action"] = ""
+        got = wraps.wrap.run(self.root, data, today=base.TODAY, before_commit=other)
+        self.assertEqual(("failed", "Failed: a file could not be read or written: No space left on device."), (got["outcome"], got["say"]))
+        self.assertIn("- [ ] Dana: added meanwhile", self.lines())
 
 
 class TestASecondThreadOfTheName(names.TestTheListFollows):
@@ -236,6 +293,18 @@ class TestASecondThreadOfTheName(names.TestTheListFollows):
     def test_a_rename_away_from_a_shared_name_gives_the_other_no_next_step(self):
         self.list("[[Pricing]]: Send the plan #next")
         self.assertEqual(["[[Pricing]]: Send the plan"], self.run_tool("rename", "--project", "Acme", "--thread", "Pricing", "--to", "Rates"))
+
+    def test_a_rename_speaks_of_links_left_alone_only_where_there_are_some(self):
+        for line, there in (("[[Birch/Threads/Pricing/Pricing|Pricing]]: b", False), ("[[Birch]]: see [[Pricing]]", True)):
+            self.list(line)
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "before")
+            to, now = ("Rates", "Pricing") if not there else ("Tariff", "Pricing")
+            r = subprocess.run([sys.executable, str(own.REPO / "template" / "System" / "tools" / "scaffold.py"), "--root", str(self.root), "rename", "--zone", "Work",
+                                "--project", "Acme", "--thread", now, "--to", to], capture_output=True, text=True)
+            self.assertEqual(0, r.returncode, r.stderr)
+            self.assertEqual(there, "were left alone" in r.stdout, r.stdout)
+            self.git("reset", "-q", "--hard", "HEAD~1")
 
     def test_a_deletion_names_the_lines_that_may_be_its_own_and_marks_none_for_the_other(self):
         self.list("[[Pricing]]: Send the plan #next")
@@ -289,9 +358,21 @@ class TestANote(notes.TestANoteAndTheMark):
             self.run_pass(answer(**{"class": "decision", "changes": [{"kind": "next_action", "text": "Ring the depot"}], "todo": ["Book the hall"]}))
         self.assertEqual(held, {p: p.read_bytes() for p in held})
 
-    def with_failing_put(self):
+    def test_another_sessions_line_stays_when_the_note_cannot_be_filed(self):
+        todo = self.work / "Todo.md"
+
+        def saved_meanwhile(files):
+            todo.write_text(self.todo() + "- [ ] Dana: added meanwhile\n", encoding="utf-8")
+            raise ns.Edited("a file was saved meanwhile")
+        thread = self.thread()
+        with mock.patch("intake._todo_module", side_effect=lambda: self.with_failing_put(saved_meanwhile)):
+            self.run_pass(answer(**{"class": "decision", "changes": [{"kind": "next_action", "text": "Ring the depot"}]}))
+        self.assertIn("- [ ] Dana: added meanwhile", self.todo())
+        self.assertEqual(thread, self.thread())
+
+    def with_failing_put(self, effect=OSError("full")):
         mod = own.load(REPO / "template" / "System" / "skills" / "todo" / "todo.py", "garrick_todo_failing")
-        mod.steps_tool().put_all = mock.Mock(side_effect=OSError("full"))
+        mod.steps_tool().put_all = mock.Mock(side_effect=effect)
         return mod
 
 

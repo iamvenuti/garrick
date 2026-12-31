@@ -1109,7 +1109,7 @@ def put_all(steps, files: list) -> None:
     except steps.Edited:
         raise Refused("a note was edited meanwhile, so nothing changed; try again")
     except OSError as e:
-        raise Refused("a file could not be written, so nothing changed: %s" % type(e).__name__)
+        raise Refused("a file could not be written, so nothing changed: %s" % (e.strerror or e))
 
 
 def said_next(ws: Path, zone: Path, note: Path, said: str, text: str) -> tuple:

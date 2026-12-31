@@ -839,7 +839,7 @@ def links_in_full(root, zone_dir, coming):
         text, count = todo_owners(root, zone_dir).in_full(had.decode("utf-8"), coming)
         next_step.put_all([(todo, had, text.encode("utf-8"))])
     except (OSError, UnicodeDecodeError) as exc:
-        raise Refusal(f"{zone_dir.name}'s Todo.md could not be written, so nothing was made: {type(exc).__name__}")
+        raise Refusal(f"{zone_dir.name}'s Todo.md could not be written, so nothing was made: {getattr(exc, 'strerror', None) or 'it does not read as text, or was saved meanwhile'}")
     return [f"{count} line{'' if count == 1 else 's'} in Todo.md now name{'s' if count == 1 else ''} the other work of that name in full; "
             "commit Todo.md too."] if count else []
 
@@ -1462,7 +1462,7 @@ def cmd_rename(root, args, today):
     said = [f"Renamed the {kind} {old} to {new} in {zone_dir.name}, and every link to it in the zone, in one commit."]
     said += asked
     said += say_shared(shared, what)
-    if others:
+    if others and any(re.search(r"(?i)\[\[%s[ \t]*[|#\]]" % re.escape(old), n.read_text(encoding="utf-8", errors="replace")) for n in zone_notes(zone_dir)):
         said.append(f"Links written [[{old}]] were left alone: another note in {zone_dir.name} has that name too.")
     alias_file = False if getattr(args, "no_alias", False) else add_alias(root, old, new, today)
     if alias_file:

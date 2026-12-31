@@ -98,7 +98,7 @@ Somebody who knows Garrick sits beside you; you share your screen and drive. All
 
 <a id="what-gets-installed"></a>
 
-Nothing is connected to your mailbox or recorder, and nothing runs on a schedule. A wall guides the assistant, and the check before a commit catches some mistakes; neither can guarantee confidentiality. Read [what the check covers](principles.md#what-the-check-covers) together before you use confidential material.
+Garrick creates a folder containing your notes, rules, skills and local git history. Nothing is connected to your mailbox or recorder, and nothing runs on a schedule. A wall guides the assistant, and the check before a commit catches some mistakes; neither can guarantee confidentiality. Read [what the check covers](principles.md#what-the-check-covers) together before you use confidential material.
 
 <a id="between-sessions"></a>
 

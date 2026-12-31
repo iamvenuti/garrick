@@ -121,7 +121,7 @@ struct More<C: View>: View {
 			}
 			if !m.folds.contains("more-" + section) {
 				if !wrong.isEmpty { Note(id: "more-wrong-" + section, text: wrong, bad: true).padding(.leading, 14) }
-				Note(id: "more-says-" + section, text: says).padding(.leading, 14)
+				Note(id: "more-says-" + section, text: says, soft: true).padding(.leading, 14)
 			}
 		}
 	}
@@ -146,7 +146,7 @@ struct Differs: View {
 	var body: some View {
 		if when {
 			HStack(alignment: .firstTextBaseline, spacing: 8) {
-				Text(says).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-differs-" + id)
+				Text(says).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-differs-" + id)
 				Act(id: "default-" + id, title: "Put back the default", small: true, whole: true, run: back)
 				Spacer(minLength: 0)
 			}.padding(.bottom, 4)
@@ -227,7 +227,7 @@ struct SRow<C: View>: View {
 							.accessibilityIdentifier("set-label-" + id)
 					}.foregroundColor(tint ?? .primary).frame(minHeight: tall ? PageMeasure.line : 0, alignment: .leading)
 					if !hint.isEmpty {
-						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : loud ? .primary : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? StInk.critical : loud ? .primary : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 							.accessibilityIdentifier("set-hint-" + id)
 					}
 				}.frame(maxWidth: .infinity, alignment: .leading)
@@ -244,9 +244,10 @@ struct Note: View {
 	let id: String
 	let text: String
 	var bad = false
+	var soft = false      // words that must be read: the lede's ink, not the grey
 	var body: some View {
 		if !text.isEmpty {
-			Text(text).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+			Text(text).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? StInk.critical : soft ? PageMeasure.soft : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 				.padding(.vertical, 2).accessibilityIdentifier("set-note-" + id)
 		}
 	}
@@ -689,7 +690,7 @@ struct SettingsRootView: View {
 					VStack(alignment: .leading, spacing: 8) {
 						sectionBody
 						if let say = m.said["save"], m.bad.contains("save") {
-							Text(say).foregroundColor(.red).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-note-save")
+							Text(say).foregroundColor(StInk.critical).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-note-save")
 						}
 					}.frame(maxWidth: PageMeasure.section, alignment: .leading).padding(.horizontal, SettingsMeasure.sectionX).padding(.top, 18).padding(.bottom, 28)
 						.frame(maxWidth: .infinity, alignment: .leading)
@@ -1143,14 +1144,15 @@ struct MemorySettingsView: View {
 				SRow("mem-old", "Let old pages leave everyday answers", strong: true) {
 					Check(id: "mem-old", label: "Let old pages leave everyday answers", on: on[0]) { m.setWikis(MemorySettingsView.names, $0) }
 				}
+				Differs(m, "mem-old", MemorySettingsView.names.map { ["memory", "wikis", $0] })
 			} else {
 				ForEach(MemorySettingsView.names, id: \.self) { w in
 					SRow("mem-wiki-" + w, "Let old pages of \(w) leave everyday answers", strong: true) {
 						Check(id: "mem-wiki-" + w, label: "Let old pages of \(w) leave everyday answers", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWikis([w], $0) }
 					}
+					Differs(m, "mem-wiki-" + w, [["memory", "wikis", w]])        // under its own row, so the button is read with the box it changes
 				}
 			}
-			Differs(m, "mem-old", MemorySettingsView.names.map { ["memory", "wikis", $0] })
 		}
 	}
 
@@ -1294,7 +1296,7 @@ struct WallsSettingsView: View {
 			if m.str(["machine", "role"], "solo") == "roaming" {
 				SRow("rg-on", WallsSettingsView.keep, hint: "This is set on the home server.", help: WallsSettingsView.limit, strong: true) { Text("") }
 			} else if mode == "warn" {
-				SRow("rg-on", WallsSettingsView.keep, hint: "Trying it out: nothing is stopped yet. " + WallsSettingsView.whenOnSays, help: WallsSettingsView.limit, strong: true) {
+				SRow("rg-on", WallsSettingsView.keep, hint: "Trying it out: nothing is stopped yet. " + WallsSettingsView.whenOnSays, help: WallsSettingsView.limit, strong: true, soft: true) {
 					HStack(spacing: 8) {
 						Act(id: "rg-turn-on", title: "Turn on") { m.setGuard("mode", "enforce") }
 						Act(id: "rg-turn-off", title: "Turn off") { m.setGuard("mode", "off") }
@@ -1330,7 +1332,7 @@ struct WallsSettingsView: View {
 			if let said = m.said["hooks"] { Note(id: "rg-hooks", text: said, bad: m.bad.contains("hooks")) }
 		}
 		if st["unreadable"] as? Bool == true {
-			Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. Until it can, notes and files from another walled zone are not stopped. Mail and calendar results are checked as if this were on.", bad: true)
+			Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. Until it can, notes and files from another walled zone are not stopped. Mail and calendar results are checked as if this were on. Ask your assistant to look at it.", bad: true)
 		}
 		if mode != "off", let p = st["problem"] as? String, !p.isEmpty {
 			Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
@@ -1357,7 +1359,9 @@ struct WallsSettingsView: View {
 		let waiting = st["waiting"] as? [SetJSON] ?? []
 		if let first = waiting.first, let name = first["name"] as? String {
 			VStack(alignment: .leading, spacing: 6) {
-				if first["known"] as? Bool == true {
+				if first["short"] as? Bool == true {
+					Text(verbatim: "\(name) is not checked.").bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-question")
+				} else if first["known"] as? Bool == true {
 					Text(verbatim: "\(name) holds messages, and it is not checked yet.").bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-question")
 				} else {
 					Text(verbatim: "Does \(name) hold your mail, calendar or messages?").bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-question")
@@ -1471,7 +1475,7 @@ struct PowerRow: View {
 					if asks {
 						VStack(alignment: .leading, spacing: 6) {
 							let blank = full.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-							if blank { Text(RemoteSettingsView.unread).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-" + ident + "-unread") }
+							if blank { Text(RemoteSettingsView.unread).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-" + ident + "-unread") }
 							else { whole(full).accessibilityIdentifier("set-" + ident + "-warning") }
 							HStack(spacing: 8) {
 								if !blank { Act(id: ident + "-yes", title: "Turn on") { m.powerPending = nil; send(true) } }
@@ -1544,7 +1548,7 @@ struct RemoteSettingsView: View {
 				.accessibilityValue(state)
 				.frame(height: PageMeasure.line, alignment: .leading)       // centred on the first line, as the name is
 		}
-		if state == "paused" { Note(id: "remote-paused", text: "Nothing gets in until you choose Resume.") }
+		if state == "paused" { Note(id: "remote-paused", text: "Nothing gets in until you choose Resume.", soft: true) }
 		if state == "off" {
 			// An address of one's own is what Turn on uses, so it stands beside it.
 			let mine = m.remoteUrl ?? (addr["adapter"] as? String == "own" ? addr["url"] as? String ?? "" : "")
@@ -1626,7 +1630,7 @@ struct RemoteSettingsView: View {
 									.accessibilityIdentifier("set-remote-step-" + key)
 							}
 							if !note.isEmpty {
-								Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done || key == "service" ? .red : PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+								Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done || key == "service" ? StInk.critical : PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
 									.accessibilityIdentifier("set-remote-step-note-" + key)
 							}
 						}
@@ -1879,7 +1883,7 @@ struct RemoteSettingsView: View {
 						VStack(alignment: .leading, spacing: 4) {
 							let notice = ((z["notice"] as? String) ?? (g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 							if notice.isEmpty {
-								Text(RemoteSettingsView.unread).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-unread")
+								Text(RemoteSettingsView.unread).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-unread")
 							} else {
 								Text(notice.replacingOccurrences(of: "{zone}", with: zone)).font(PageMeasure.font(PageMeasure.meta))
 									.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-notice")
@@ -2135,7 +2139,7 @@ struct AboutSettingsView: View {
 				}
 				Text(AboutSettingsView.changes[m.pick] ?? "").font(PageMeasure.font(PageMeasure.meta))
 				Text("This changes this computer only. Nothing in your workspace changes, and the other computer keeps its own role.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
-				if !m.roleError.isEmpty { Text(m.roleError).foregroundColor(.red).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-role-error") }
+				if !m.roleError.isEmpty { Text(m.roleError).foregroundColor(StInk.critical).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-role-error") }
 				HStack(spacing: 8) {
 					Act(id: "role-yes", title: "Change the role") { m.changeRole() }
 					Act(id: "role-no", title: "Cancel") { m.rolePanel = false }

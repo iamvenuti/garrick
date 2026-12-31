@@ -787,6 +787,7 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
         def check(items):
             assert val(items, "set-heading") == "Older pages"
             assert not on(items, "set-mem-wiki-Meetings") and on(items, "set-mem-wiki-Knowledge") and "set-mem-old" not in items, "two wikis that differ are not two boxes"
+            assert "set-differs-mem-wiki-Meetings" in items and "set-differs-mem-wiki-Knowledge" not in items, "the note does not stand under the wiki that differs"
             assert txt(items["set-mem-ready"]) == "2 pages are ready.", items.get("set-mem-ready")
             if "set-mem-pin-todo" not in items:
                 assert "set-mem-meetings-dormant" not in items and "Months" in txt(items["set-note-more-says-memory"]), items.get("set-note-more-says-memory")

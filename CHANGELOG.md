@@ -8,7 +8,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 There is less to read and decide. Settings shows the few things a person changes, and folds the rest. Keeping zones apart when your assistant reads is one switch, and it now lets ordinary work through, so it can stay on. The interview asks three questions, the Status tab opens with only what needs attention, and the long pages of the documentation are short ones.
 
-**What to do once, after the update.** If the update's report says that the guard hooks are from an older Garrick, choose *Update the hooks* there: until then the older read guard runs. Otherwise nothing. If you use a phone with Garrick, the *Pause* button of Remote access is gone: *Turn off* does its work, and *Turn on* brings your connections back. If you liked the full Status tab, tick *Show everything* on it.
+**What to do once, after the update.** If the update's report says that the guard hooks are from an older Garrick, choose *Update the hooks* there: until then the older read guard runs. Otherwise nothing. If you use a phone with Garrick, the *Pause* button of Remote access is gone: *Turn off* does its work, and *Turn on* brings your connections back. If you liked the full Status tab, turn on *Show everything* there.
 
 ### Added
 

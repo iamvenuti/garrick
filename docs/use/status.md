@@ -4,7 +4,7 @@ This tab is about Garrick, not your work. Look here when it shows a number, or w
 
 ## What it shows
 
-Only what needs you. When nothing does, it says "All good." When Garrick can't tell, it says why. Tick *Show everything* for the rest:
+Only what needs you. When nothing does, it says "All good." When Garrick can't tell, it says why. Turn on *Show everything* for the rest:
 
 - **Scheduled jobs.** What Garrick does by itself, such as the nightly tidy-up, if you added any. Each has a strip of fourteen days: green went well, amber recovered, red failed, grey didn't run.
 - **Assistant calls.** What those jobs cost.

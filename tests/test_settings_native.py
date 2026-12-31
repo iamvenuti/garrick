@@ -226,7 +226,7 @@ def missing_in(ref: str) -> list:
 REMOTE_TEXT_PINS = [
     ("AppSettingsViews.swift", '"Your address must lead to the service on this computer. Your assistant can say how to set that up."'),
     ("AppSettingsViews.swift", '.accessibilityIdentifier("set-remote-step-note-" + key)'),
-    ("AppSettingsViews.swift", 'Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done || key == "service" ? .red : PageMeasure.soft).fixedSize(horizontal: false, vertical: true)'),
+    ("AppSettingsViews.swift", 'Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done || key == "service" ? StInk.critical : PageMeasure.soft).fixedSize(horizontal: false, vertical: true)'),
 ]
 
 

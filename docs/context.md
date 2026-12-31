@@ -25,7 +25,7 @@ Every session pays for what it loads, in every zone, before it does any work. Wh
 | File | When it is read | Limit | When it is over | Detail |
 |---|---|---|---|---|
 | `AGENTS.md`, `AGENTS.local.md` | Every session: the root's, and the one of the zone or wiki you work in | 800 words each at the root, 1,000 elsewhere | `check.py` warns | [The check](reference/check.md) |
-| `System/rules.md` | Every session | 8,000 characters | `check.py` warns | [What is enforced](enforced.md#the-table) |
+| `System/rules.md` | Every session | 8,000 characters | `check.py` warns | [What is enforced](enforced.md#what-does-code-only-report) |
 | `System/rules.local.md` | Every session | None of its own | Nothing | [Your rules, and Garrick's](updating.md#your-rules-and-garricks) |
 | `System/context.md` | Every session | 8,000 characters | `check.py` warns and names the section that grew; the update moves People and Aliases on your yes | [People and Aliases](updating.md#people-and-aliases) |
 | `System/names.md` | When a name needs it | None | Nothing | [People and Aliases](updating.md#people-and-aliases) |

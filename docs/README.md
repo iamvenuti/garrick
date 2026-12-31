@@ -96,7 +96,7 @@ Your assistant answers from these pages. Ask it, or look it up yourself. [One li
 
 - [Concepts](concepts.md)
 - [Principles](principles.md)
-- [How Garrick keeps context](context.md)
+- [How Garrick keeps context](context.md), in five stages: start small, take in, keep true, use within walls, let fade
 - [Recall](reference/recall.md)
 - [Nurture](reference/nurture.md)
 - [Corrections](reference/corrections.md)

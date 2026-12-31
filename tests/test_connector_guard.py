@@ -370,7 +370,8 @@ class ToolsSeen(FilterCase):
         found = self.findings()
         self.assertEqual(1, len(found))
         self.assertEqual("warning", found[0].severity)
-        self.assertIn("Settings › Walls › Connected services: fakedrive is not decided", found[0].message)    # by its plain name (#683)
+        self.assertTrue(found[0].message.startswith("fakedrive is not checked against the walls yet."), found[0].message)    # by its plain name (#683)
+        self.assertIn("Settings › Walls › Keep zones apart when reading", found[0].message)                                 # and the place (#1070)
         self.assertNotIn(OTHER, found[0].message)
         self.assertNotIn(TOOL, found[0].message)
         self.assertNotRegex(found[0].message, r"connector-tools|mcp__|\*")                                 # no key, no pattern
@@ -493,7 +494,7 @@ class Containers(FilterCase):
 
 class Docs(unittest.TestCase):
     def test_the_docs_say_which_harness_gets_no_connector_hook(self):
-        text = (REPO / "docs" / "enforced.md").read_text(encoding="utf-8")
+        text = (REPO / "docs" / "reference" / "read-guard-rules.md").read_text(encoding="utf-8")
         self.assertIn("Codex cannot replace a tool's output", text)
         self.assertIn("kept apart by the instructions only", text)
 

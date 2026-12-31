@@ -45,7 +45,20 @@ class WallDocLimits(unittest.TestCase):
         self.check_limit("docs/concepts.md", "Zones and walls", 600)
 
     def test_enforced_known_gaps(self):
-        self.check_limit("docs/enforced.md", "The wall check's known gaps", 600)
+        self.check_limit("docs/reference/wall-check.md", "The wall check's known gaps", 600)
+
+    def test_what_a_wall_does_not_stop_is_said_where_it_is_promised(self):
+        """#1067: a shorter page kept the promise and lost its limit. Each of these is a limit of the code."""
+        for page, needles in {
+                "docs/use/walls.md": ("It can't catch everything", "A search with Garrick (Recall, Ask)", "A night job with Claude",
+                                      "Not opening another zone's files itself, unless *Keep zones apart when reading* is on"),
+                "docs/reference/recall.md": ("A project of a zone", "A zone's top folder", "`CLAUDE_PROJECT_DIR`"),
+                "docs/reference/remote-work.md": ("or a name from the context file, into one", "say yes to itself"),
+                "docs/reference/remote-codex.md": ("One of another walled zone is refused",),
+                "docs/reference/wall-check.md": ("A path in one that lands in another zone. Only the full check reports it",)}.items():
+            text = (REPO / page).read_text(encoding="utf-8")
+            for needle in needles:
+                self.assertIn(needle, text, "%s: %s" % (page, needle))
 
     def test_three_sentences_identical(self):
         found = {}

@@ -125,7 +125,20 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = ["Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
+RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
+ADDED = ["Settings, a second box of a zone never sends the first one's old value",      # 0.116.0, the outside review
+         "Settings, a warning that cannot be read turns nothing on",      # 0.116.0, the outside review
+         "Settings, quick changes of Never archive end on the last",      # 0.116.0, the outside review
+         "Settings, no button puts back a default that does or spends more",      # 0.116.0, the outside review
+         "Settings, the page says what is so and what it costs",      # 0.116.0, the outside review
+         "Settings, the last release's app writes no default over a choice",      # 0.116.0 (#1072)
+         "Settings, each section has at most seven rows before More choices",      # 0.116.0 (#1072)
+         "Settings, no section shows a path, a command, a port or a key",      # 0.116.0 (#1072)
+         "Settings, a link to a row opens the fold it stands in",      # 0.116.0 (#1072)
+         "Settings, More choices says what differs, and a row goes back to its default",      # 0.116.0 (#1072)
+         "Settings, Walls, asks about a service only under On",      # 0.116.0 (#1070)
+         "Settings, Walls, keeps the faults in front",      # 0.116.0 (#1070)
+         "Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
          "Finder, a tab that did not take the file says why",      # 0.114.0 (#1055)
          "Start here, set up: the line stands above the steps until it is done",      # 0.115.0 (#1065)
          "Start here, set up: a button for each assistant app this Mac has",      # 0.115.0 (#1065)
@@ -179,7 +192,7 @@ ADDED = ["Finder, a link with files is read and one bad file refuses it",      #
          "P7b: the lists open work as Settings says, and Find has its names",
          "M1: with no Todo list the other tabs are drawn",          # the 0.97.0 review
          "P7c: Tidied for you is drawn and its Undo is answered",   # the 0.97.0 design gate
-         "the Guide opens in two parts, with Advanced folded",      # docs-01050 (D2, #957)
+         "the Guide opens in two parts, with Reference folded",      # docs-01050 (D2, #957); the part was called Advanced before 0.116.0 (#1067)
          "a search of the Guide covers both parts and lists Use Garrick first",
          "a link to a pointer page opens it in the Guide's window",
          "Start here ticks each step and goes when all four are done",     # docs-01050 (D5, #959)
@@ -238,7 +251,11 @@ ADDED = ["Finder, a link with files is read and one bad file refuses it",      #
          "N1: the Context pane with failed says why and offers one button",
          "N1: a Context pane that has not read the list offers to try again",
          "N1: Look now sends one request with no field and Try again reads again",
-         "N1: after Look now the list appears without a restart"]
+         "N1: after Look now the list appears without a restart",
+         "Status, a healthy workspace shows one line",      # 0.116.0 (#1074)
+         "Status, what is wrong shows with Show everything off",      # 0.116.0 (#1074)
+         "Status, a link shows a card that is left out",      # 0.116.0 (#1074)
+         "Status, Show everything is kept across a start"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

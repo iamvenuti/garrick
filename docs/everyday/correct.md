@@ -31,4 +31,4 @@ Some lines have a date in them, such as an action with a due date. Garrick does 
 
 Say the wrong value exactly as it is written in the note, with the same capital letters.
 
-More: [corrections in detail](../commands.md#correcting-a-value).
+More: [corrections in detail](../reference/corrections.md).

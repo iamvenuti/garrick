@@ -43,10 +43,13 @@ final class StatusModel: ObservableObject {
 	var scrolledTo: [String] = []                 // --drive: the cards it scrolled to, in order
 	var cardTops: [String: CGFloat] = [:]         // --drive: each card's top in the tab's content
 	@Published var readable = false
-	// "Only what needs attention": the rows that are fine are not drawn. Kept across starts, as the page keeps it; the key is there only while the switch is on.
-	@Published var attention: Bool = defaults.bool(forKey: "status.only") {
-		didSet { if attention { defaults.set(true, forKey: "status.only") } else { defaults.removeObject(forKey: "status.only") } }
+	// "Show everything" (#1074): off, only what needs attention is drawn. Kept across starts; the key is there only while the switch is on. The switch it replaces, "Only what
+	// needs attention", kept a key of its own only while it was on, so no key tells a person who turned it off from one who never touched it: that key is not read.
+	@Published var everything: Bool = defaults.bool(forKey: "status.everything") {
+		didSet { if everything { defaults.set(true, forKey: "status.everything") } else { defaults.removeObject(forKey: "status.everything") } }
 	}
+	@Published var led: Set<String> = []          // the cards a link or a row elsewhere led to: drawn whole until the tab is left, whatever the switch says
+	@Published var badge: (n: String, words: String)? = ("", "")          // the tab's own number and its words, as the tab row shows them; nil: the helper could not count
 	@Published var open: Set<String> = []     // the jobs whose panel is open
 	@Published var shut: Set<String> = []     // the cards folded shut
 	@Published var busy: Set<String> = []     // the requests sent and not yet answered, by key
@@ -70,6 +73,66 @@ final class StatusModel: ObservableObject {
 	var cards: [String] {
 		let all = ["jobs"] + (calls != nil ? ["calls"] : []) + (!contextTab && check != nil ? ["checks"] : []) + ["repos", "wikis"]
 		return stride(from: 0, to: all.count, by: 2).map { all[$0] } + stride(from: 1, to: all.count, by: 2).map { all[$0] }
+	}
+
+	// MARK: only what needs attention (#1074)
+
+	// What the helper says beside the rows: when Garrick looked, and a line for each thing it cannot tell. A helper from before 0.116.0 sends none: then every card is
+	// drawn as it was, with no switch, and the tab never says "All good.".
+	var look: StJSON? { part("look") }
+	var filtered: Bool { look != nil && !everything }
+
+	// Whether a row is drawn while the switch is off. A job that has never run is not fine and not failed: it is drawn, so the tab does not call it good.
+	func wants(job: StJSON) -> Bool { !stFlag(job, "ok") || stText(job, "state") == "none" }
+	func wants(call: StJSON) -> Bool { !stFlag(call, "ok") }
+	func wants(repo: StJSON) -> Bool { !stFlag(repo, "ok") }
+	func wants(wiki: StJSON) -> Bool { !(wiki["ok"] as? Bool ?? false) }
+
+	// Whether a card draws only the rows above: not with the switch on, and not on a card a link led to.
+	func only(_ card: String) -> Bool { filtered && !led.contains(card) }
+
+	// Whether a card has anything that needs attention, or anything it could not read.
+	func needs(_ card: String) -> Bool {
+		switch card {
+		case "jobs": return !stText(jobs, "note").isEmpty || (rows("garrick") + rows("yours")).contains { wants(job: $0) }
+		case "calls":
+			let c = calls ?? [:]
+			return (c["rows"] as? [StJSON] ?? []).contains { wants(call: $0) } || (c["meters"] as? [StJSON] ?? []).contains { !stText($0, "kind").isEmpty }
+		case "checks": return checkNotRun || stText(check ?? [:], "state") != "clear" || lines.contains { stText($0, "id").hasPrefix("check") }
+		case "repos": return repos.isEmpty || !drift.isEmpty || repos.contains { wants(repo: $0) }
+		default: return wikis.isEmpty || wikis.contains { wants(wiki: $0) }
+		}
+	}
+
+	var lines: [StJSON] { look?["lines"] as? [StJSON] ?? [] }
+	// The lines drawn on the tab itself: what a card says is left to the card.
+	var said: [StJSON] { filtered ? lines.filter { !(cards.contains("checks") && stText($0, "id").hasPrefix("check")) } : [] }
+	var drawn: [String] { cards.filter { !only($0) || needs($0) } }
+
+	// The tab's number counts something no card here draws (a newer Garrick, the deny list): said in the number's own words, never "All good.".
+	var elsewhere: String {
+		guard look != nil, lines.isEmpty, noLock.isEmpty, !checkNotRun, !cards.contains(where: { needs($0) }) else { return "" }
+		guard let badge else { return "Garrick could not count what needs attention." }
+		return badge.n.isEmpty ? "" : badge.words + ". The Overview says what."
+	}
+	var allGood: Bool {
+		look != nil && !looked.isEmpty && lines.isEmpty && noLock.isEmpty && !checkNotRun && !cards.contains { needs($0) } && elsewhere.isEmpty
+	}
+
+	// When Garrick looked: the time the document gives, never the time it is drawn.
+	var looked: String {
+		let read = DateFormatter()
+		read.locale = Locale(identifier: "en_US_POSIX")
+		read.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+		guard let at = read.date(from: stText(look ?? [:], "at")) else { return "" }
+		read.dateFormat = Calendar.current.isDateInToday(at) ? "HH:mm" : "d MMM 'at' HH:mm"
+		return "Garrick last looked " + (Calendar.current.isDateInToday(at) ? "today at " : "on ") + read.string(from: at) + "."
+	}
+
+	// A link, a notice or a row elsewhere that leads to a card of this tab: the card is drawn whole, whatever the switch says, and the tab goes to it.
+	func lead(_ card: String) {
+		led.insert(card)
+		scrollTarget = card
 	}
 
 	func part(_ key: String) -> StJSON? { doc[key] as? StJSON }
@@ -482,7 +545,7 @@ struct StJobsCard: View {
 				Text(empty.isEmpty ? "No scheduled jobs found." : empty).foregroundColor(.secondary).stMark("jobs-empty", empty.isEmpty ? "No scheduled jobs found." : empty)
 			}
 			ForEach([("Garrick's", "garrick"), ("Yours", "yours")], id: \.1) { head, key in
-				let rows = m.rows(key).filter { !m.attention || !stFlag($0, "ok") }
+				let rows = m.rows(key).filter { !m.only("jobs") || m.wants(job: $0) }
 				if !rows.isEmpty {
 					Text(head).font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.secondary)
 					ForEach(rows, id: \.stName) { StJobRow(m: m, job: $0) }
@@ -554,7 +617,7 @@ struct StCallsCard: View {
 			}
 			.help("What one Claude call may spend before it is stopped: GARRICK_MAX_CALL_USD")
 			if let chart = calls["chart"] as? StJSON { StChart(chart: chart) }
-			let rows = (calls["rows"] as? [StJSON] ?? []).filter { !m.attention || !stFlag($0, "ok") }
+			let rows = (calls["rows"] as? [StJSON] ?? []).filter { !m.only("calls") || m.wants(call: $0) }
 			if rows.isEmpty {
 				Text(stFlag(calls, "empty") || (calls["rows"] as? [StJSON] ?? []).isEmpty ? "No calls yet." : "Nothing here needs attention.").foregroundColor(.secondary)
 			} else {
@@ -645,7 +708,7 @@ struct StReposCard: View {
 	@ObservedObject var m: StatusModel
 	var body: some View {
 		let changed = m.repos.filter { ($0["dirty"] as? Int ?? 0) > 0 }.count
-		let rows = m.repos.filter { !m.attention || !stFlag($0, "ok") }
+		let rows = m.repos.filter { !m.only("repos") || m.wants(repo: $0) }
 		StCard(m: m, id: "repos", title: "Repositories", meta: changed > 0 ? "\(changed) with changes" : "") {
 			// A published file that differs from its shared copy, above the repositories as the page lists it. *Show both* sends the page's own request: the four names
 			// the page's button carries, to the one owner of the Finder windows (AppLinks.swift `revealBoth`), which finds the two copies itself from drift.json.
@@ -707,7 +770,7 @@ struct StWikisCard: View {
 	var body: some View {
 		StCard(m: m, id: "wikis", title: "Wikis", meta: "") {
 			if m.wikis.isEmpty { Text("No wiki logs found.").foregroundColor(.secondary) }
-			ForEach(Array(m.wikis.enumerated()), id: \.offset) { _, w in
+			ForEach(Array(m.wikis.filter { !m.only("wikis") || m.wants(wiki: $0) }.enumerated()), id: \.offset) { _, w in
 			VStack(alignment: .leading, spacing: 2) {
 				// The name opens the wiki's log, and the newest entry's title its page, as the page's two links do; a wiki with neither is words.
 				if stText(w, "log").isEmpty { Text(stText(w, "name")).fontWeight(.medium) }
@@ -738,12 +801,30 @@ struct StatusTabView: View {
 		ScrollViewReader { proxy in
 		ScrollView {
 			VStack(alignment: .leading, spacing: StatusMeasure.cardGap) {
-				HStack(spacing: 0) {                // the page's switch: at the right, the switch first and its words after (.switch)
-					Spacer(minLength: 0)
-					Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).labelsHidden().controlSize(.small)
-						.accessibilityLabel("Only what needs attention").accessibilityIdentifier("status-only")
-					Text("Only what needs attention").font(.callout).padding(.leading, 8)
-						.onTapGesture { m.attention.toggle() }.accessibilityHidden(true)
+				if m.allGood {
+					VStack(alignment: .leading, spacing: 4) {
+						Text("All good.").font(PageMeasure.font(PageMeasure.h3, .bold)).accessibilityIdentifier("status-allgood").stMark("allgood", "All good.")
+						Text(m.looked).foregroundColor(PageMeasure.soft).accessibilityIdentifier("status-looked").stMark("looked", m.looked)
+					}
+				}
+				// Under "All good." the switch stands at the left, where the line is; else at the right, over the cards. It is not there for a helper that sends no `look`.
+				if m.look != nil {
+					HStack(spacing: 0) {
+						if !m.allGood { Spacer(minLength: 0) }
+						Toggle("Show everything", isOn: $m.everything).toggleStyle(.switch).labelsHidden().controlSize(.small)
+							.accessibilityLabel("Show everything").accessibilityIdentifier("status-everything")
+						Text("Show everything").font(.callout).padding(.leading, 8).stMark("everything", "Show everything")
+							.onTapGesture { m.everything.toggle() }.accessibilityHidden(true)
+						if m.allGood { Spacer(minLength: 0) }
+					}
+				}
+				ForEach(Array(m.said.enumerated()), id: \.offset) { _, line in
+					let id = stText(line, "id")
+					Text(stText(line, "text")).foregroundColor(PageMeasure.soft).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("status-look-" + id).stMark("look-" + id, stText(line, "text"))
+				}
+				if m.filtered && !m.elsewhere.isEmpty {
+					Text(m.elsewhere).foregroundColor(PageMeasure.soft).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("status-elsewhere").stMark("elsewhere", m.elsewhere)
 				}
 				// The page puts these in two columns, the first, third and fifth in the left and the second and fourth in the right; one column of them reads in that
 				// order. A card the document has none of (no calls, no check beside a Context tab) leaves the others to take its place, as the page's do.
@@ -753,7 +834,7 @@ struct StatusTabView: View {
 				if m.contextTab && m.checkNotRun {          // beside a Context tab there is no Checks card: the line stands alone, in the page's words (M1)
 					Text(stCheckNotRun).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("status-notrun")
 				}
-				ForEach(m.cards, id: \.self) { card in
+				ForEach(m.drawn, id: \.self) { card in
 					Group {
 					switch card {
 					case "jobs": StJobsCard(m: m)
@@ -796,6 +877,7 @@ final class NativeStatus {
 	var shown = false                    // the app draws Status (its document is read): the reread runs only then
 	var onTab = false
 	var tabOverride: Bool?               // the drive's switch: whether there is a Context tab, as a case has it
+	var badgeHeld = false                // the drive's switch: the tab's number is the case's own
 	var rereadAt = Date.distantPast
 	var timer: Timer?
 	var later: Timer?
@@ -892,6 +974,11 @@ final class NativeStatus {
 
 	// Whether the app draws Status now, and the window shown again with it.
 	func refresh() {
+		if !badgeHeld {
+			let todo = app?.nativeTodo
+			let item = todo?.tabs.items.first { $0.t == "status" }
+			model.badge = todo?.helperMarks == true ? (item?.b ?? "", item?.w ?? "") : nil
+		}
 		model.contextTab = tabOverride ?? (app?.nativeTodo?.tabs.items.contains { $0.t == "questions" } ?? false)
 		shown = enabled
 		if let todo = app?.nativeTodo { todo.reshow() } else { show("") }
@@ -908,6 +995,7 @@ final class NativeStatus {
 			timer = nil
 			later?.invalidate()
 			later = nil
+			if !on, !model.led.isEmpty { model.led = [] }                     // a card a link led to is drawn until the tab is left
 			if on { timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.reread() } }
 		}
 		if on && !was { reread() }
@@ -927,7 +1015,8 @@ final class NativeStatus {
 
 	func state() -> [String: Any] {
 		let doc = model.doc
-		return ["enabled": enabled, "readable": model.readable, "shown": !pane.isHidden, "told": shown, "attention": model.attention, "open": model.open.sorted(), "shut": model.shut.sorted(),
+		return ["enabled": enabled, "readable": model.readable, "shown": !pane.isHidden, "told": shown, "everything": model.everything, "allGood": model.allGood, "looked": model.looked, "drawn": model.drawn, "said": model.said.map { stText($0, "text") },
+		        "elsewhere": model.elsewhere, "led": model.led.sorted(), "open": model.open.sorted(), "shut": model.shut.sorted(),
 		        "busy": model.busy.sorted(), "contextTab": model.contextTab, "failed": model.failed, "late": model.late,
 		        "jobs": (model.rows("garrick") + model.rows("yours")).map { $0.stName }, "calls": (model.calls?["rows"] as? [StJSON] ?? []).map { $0["job"] as? String ?? "" },
 		        "check": (model.check?["meta"] as? String) ?? NSNull(), "kept": (model.check?["kept"] as? String) ?? NSNull(),

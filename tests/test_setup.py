@@ -112,9 +112,25 @@ class TestTheShortSetup(unittest.TestCase):
             self.assertNotIn(moved, first, moved)
         rest = self.text.split('## "What else can Garrick do"', 1)[1].split("\n## ", 1)[0]
         for moved in ("cleanupPeriodDays", "zone guard", "notifications.py hooks --install", "desk.py",
-                      "Tell me when a new", "install.py --allowlist", "one per turn", "*The extras offer*"):
-            self.assertIn(moved, rest, moved)
+                      "Tell me when a new", "install.py --allowlist", "extra_manifest.py list"):
+            self.assertIn(moved, " ".join(rest.split()), moved)
         self.assertIn('"what else can Garrick do"', self.text.split("---", 2)[1].replace("\n  ", " "))
+
+    def test_what_else_is_one_message_and_asks_only_about_what_was_picked(self):
+        """#1073: one list, one line each, what costs and what sends on the line; remote access by name only; not picked is not a no."""
+        rest = self.text.split('## "What else can Garrick do"', 1)[1].split("\n## ", 1)[0]
+        said = " ".join(rest.split())
+        for needle in ("**Answer in one message**", "Explain and ask about only what they picked", "each with its own yes",
+                       "**Leave out remote access.**", "only when the user asks for it by name", "**What they did not pick is not a *no*.**",
+                       '"not asked"', "**For a user who is listening**", "say the first three that apply",
+                       "In Codex: the notice after a long turn, and nothing else", "whose `requires.extras` are installed",
+                       "All three are free, and nothing leaves this Mac", "Codex has no event for a session that waits"):
+            self.assertIn(needle, said, needle)
+        self.assertNotIn("one per turn", said)
+        rows = [l.split("|") for l in rest.splitlines() if l.startswith("| ") and not l.startswith("| Where")]
+        self.assertGreaterEqual(len(rows), 6)
+        for row in rows:        # each line says what leaves this Mac, but the cmux one, which chooses between two programs already here
+            self.assertTrue(re.search("leaves this Mac|sends|cmux tab", row[2]), row[2])
 
     def test_it_asks_and_records_nothing_about_another_notes_app(self):
         """#1063: the one phrase left is the trigger a user may still say, and it has an answer that writes no line of its own."""

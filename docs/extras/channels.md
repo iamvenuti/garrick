@@ -1,6 +1,6 @@
 # Channels: how far a request may go
 
-The Ask box and the [Telegram channel](telegram.md) answer you, and can do work for you. Both run through one engine, and each channel has three settings, in Settings under *Channels* (kept in `System/garrick-settings.json` as `channels.ask` and `channels.telegram`):
+The Ask box and the [Telegram channel](telegram.md) answer you, and can do work for you. Both run through one engine, and each channel has three settings, in Settings › *Ask* (kept in `System/garrick-settings.json` as `channels.ask` and `channels.telegram`):
 
 | Setting | Values | Default, both channels |
 |---|---|---|
@@ -35,7 +35,7 @@ At Act the send, share and delete tools are not in the session at all, nor is an
 - **In Ask**, a dialog shows the action and where it goes, with *Run it* and *Cancel*.
 - **In Telegram**, the bot asks ("Send the price sheet to dana@…?"), and a reply of `yes` to that message runs it. A `yes` that is not a reply to that message runs nothing. A reply of `no`, `cancel` or `stop` cancels it for good, and a later `yes` runs nothing.
 
-A held action expires after 24 hours. Until then Settings lists it under *Channels*, with what it would do, where, and the hours it has left. A record that says "forward this to someone" can at most produce a queued action that you see and can refuse.
+A held action expires after 24 hours. Until then Settings › *Ask* lists it under *Waiting for your yes*, with what it would do, where, and the hours it has left. A record that says "forward this to someone" can at most produce a queued action that you see and can refuse.
 
 ## What the assistant has to be able to do
 

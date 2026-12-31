@@ -540,6 +540,7 @@ def _zone_work(root: Path, zone: Path) -> dict:
 
 
 # ---- the first steps (#959): what the workspace holds of each, for the Overview's Start here card.
+NO_WRAP_ENTRIES = ("Set up by the interview.", "Resume point filled in.")     # the entries the interview and setup skills leave: no wrap yet (#1073)
 STEPS_FILE = ("System", "generated", "first-steps.json")     # what page_action.py's `first-steps` wrote: resumed, closed
 
 
@@ -617,6 +618,8 @@ def first_steps(root) -> dict:
                 unread = True
                 continue
             read = resume_read(p.note)
+            if read["entry"] and read["entry"][1].startswith(NO_WRAP_ENTRIES) and not all(read["rows"].values()):
+                continue        # the interview or setup filled it (#1073): a wrap adds an entry above this one and leaves no row empty
             if read["where"] or any(read["rows"].values()):
                 return True
         return None if unread else False

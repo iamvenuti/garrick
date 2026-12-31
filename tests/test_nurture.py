@@ -1026,12 +1026,14 @@ class NightlyTest(Base):
 
 class DocsTest(unittest.TestCase):
     def test_the_docs_say_the_night_applies_the_mechanical_kind(self):
-        jobs = (REPO / "docs" / "extras" / "scheduled-jobs.md").read_text(encoding="utf-8")
-        self.assertIn("### Nurturing the context each night", jobs)
-        self.assertIn("`nightly.py`, `nurture_sweep.py`, `launchd/garrick.gr-nightly.plist`", jobs)
+        jobs = (REPO / "docs" / "reference" / "jobs-nightly.md").read_text(encoding="utf-8")
+        self.assertIn("## Nurturing the context each night", jobs)
+        self.assertIn("| `nurture` | The full check, and [the fixes with one right answer](#nurturing-the-context-each-night)", jobs)
+        self.assertIn("reference/jobs-nightly.md#nurturing-the-context-each-night", (REPO / "docs" / "extras" / "scheduled-jobs.md").read_text(encoding="utf-8"))
         self.assertIn("never change overnight", jobs)
-        commands = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
-        self.assertIn("## Nurturing the context", commands)
+        nurture = (REPO / "docs" / "reference" / "nurture.md").read_text(encoding="utf-8")
+        self.assertIn('Say "nurture the context"', nurture)
+        self.assertIn('python3 System/tools/nurture.py fix --scope "Zones/Work" --yes', nurture)
         for phrase in ("nurture the context", "nurture Work", "nurture Acme", "nurture the meetings"):
             self.assertIn(phrase, (REPO / "template" / "System" / "skills" / "nurture" / "SKILL.md").read_text())
 

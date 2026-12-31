@@ -56,7 +56,7 @@ LEDGER = "outbox-applied.json"
 KEEP_APPLIED = 5000
 LINE_MAX = 300
 WAITS = "waits for the server"
-READ_GUARD_HOME = "the read guard is set on the home server, since this machine only receives the workspace"
+READ_GUARD_HOME = "Keep zones apart when reading is set on the home server, since this machine only receives the workspace"
 ONLY_RECEIVES = ("this machine only receives the workspace, so %s waits until you are on the server")
 TRANSIENT = ("try again in a moment", "cannot take the lock in", "git took longer than", "git did not run",
              "wall check was still running")      # page_action.py's words for a busy lock, a timeout and a missing git

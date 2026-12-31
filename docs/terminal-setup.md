@@ -49,7 +49,7 @@ cd ~/garrick-source
 python3 install.py
 ```
 
-The installer asks three questions; the [command reference](commands.md#install) explains them. [Try it safely](try-it-safely.md) says what it writes outside the workspace.
+The installer asks three questions; the [command reference](reference/install.md) explains them. [Try it safely](try-it-safely.md) says what it writes outside the workspace.
 
 ## Start
 

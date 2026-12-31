@@ -215,7 +215,7 @@ class TestTheReadGuard(SettingsCase):
         self.assistants()
         out = self.go({"verb": "read-guard", "mode": "warn"})
         self.assertTrue(out["ok"], out)
-        self.assertEqual("The read guard is watch, and its hook shows as registered.", out["say"])
+        self.assertEqual("On trial: nothing is stopped yet.", out["say"])
         self.assertEqual(["PostToolUse", "PreToolUse", "SessionStart"], self.hooked(self.hook()))
         self.assertEqual(["PreToolUse", "SessionStart"], self.hooked(self.hook(False)))
         self.assertEqual("warn", self.saved()["read-guard"])
@@ -228,7 +228,7 @@ class TestTheReadGuard(SettingsCase):
         self.assertEqual(1, len([e for e in self.hook()["hooks"]["PreToolUse"]]))
         out = self.go({"verb": "read-guard", "mode": "off"})
         self.assertTrue(out["ok"], out)
-        self.assertEqual("The read guard is off.", out["say"])
+        self.assertEqual("Zones are not kept apart when reading.", out["say"])
         self.assertEqual([], self.hooked(self.claude()))
         self.assertEqual("warn", self.saved()["read-guard"])
 
@@ -275,7 +275,7 @@ class TestTheReadGuard(SettingsCase):
         for bad in ("", " ", "a b", "a/b", "../x", "a\\b", "x..y", "x" * 101, 5, None):
             with self.subTest(item=bad):
                 self.failed(self.go({"verb": "read-guard", "tools": [bad]}), "guard-value")
-        self.failed(self.go({"verb": "read-guard", "tools": ["mcp__x"] * 41 and [str(i) for i in range(41)]}), "guard-value")
+        self.failed(self.go({"verb": "read-guard", "tools": ["mcp__x%d" % i for i in range(201)]}), "guard-value")
         self.failed(self.go({"verb": "read-guard", "tools": "mcp__x"}), "guard-value")
         self.assertEqual({}, self.saved())
 
@@ -385,6 +385,10 @@ class TestTheReadGuard(SettingsCase):
                     self.assertNotIn(word, sentence)
 
 
+WAITS = ("%s is not checked against the walls yet. Say whether it holds your mail, calendar or messages in Settings › Walls › "
+         "Keep zones apart when reading")
+
+
 class TestConnectedServices(SettingsCase):
     """Settings › Walls › Connected services (#683): a service by its plain name; the page writes the patterns."""
 
@@ -407,15 +411,22 @@ class TestConnectedServices(SettingsCase):
         check = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = check
         spec.loader.exec_module(check)
-        return check.check_connector_tools(mock.Mock(root=self.root))
+        kept = self.settings_file.read_bytes() if self.settings_file.is_file() else None
+        self.settings_file.write_text(json.dumps(dict(self.saved(), **{"read-guard": "enforce"})))        # it speaks under On alone (#1070)
+        try:
+            return check.check_connector_tools(mock.Mock(root=self.root))
+        finally:
+            if kept is None:
+                self.settings_file.unlink()
+            else:
+                self.settings_file.write_bytes(kept)
 
     def test_leave_it_for_weather_writes_its_pattern_to_the_skip_list_and_the_check_goes_quiet(self):
         self.seen("mcp__claude_ai_Weather__forecast", "mcp__claude_ai_Gmail__search_threads")
-        self.assertEqual(["Settings › Walls › Connected services: Weather is not decided, so its results are not checked "
-                          "against the walls. Choose Check it or Leave it there"], [f.message for f in self.findings()])
+        self.assertEqual([WAITS % "Weather"], [f.message for f in self.findings()])
         out = self.go({"verb": "connected-service", "service": "Weather", "choice": "leave"})
         self.assertTrue(out["ok"], out)
-        self.assertEqual("Weather is now Leave it.", out["say"])
+        self.assertEqual("Weather is not checked.", out["say"])
         self.assertEqual(["mcp__Weather__*", "mcp__claude_ai_Weather__*"], self.saved()["connector-tools-skip"])
         self.assertEqual(["mcp__*Gmail*", "mcp__*Calendar*"], self.saved()["connector-tools"])     # the defaults, kept
         self.assertEqual([], self.findings())
@@ -457,8 +468,7 @@ class TestConnectedServices(SettingsCase):
         out = self.go({"verb": "connected-service", "service": "search", "choice": "leave", "add": True})
         self.assertTrue(out["ok"], out)
         self.assertEqual(["mcp__search__*", "mcp__claude_ai_search__*"], self.saved()["connector-tools-skip"])
-        self.assertEqual(["Settings › Walls › Connected services: Outlook is not decided, so its results are not checked "
-                          "against the walls. Choose Check it or Leave it there"], [f.message for f in self.findings()])
+        self.assertEqual([WAITS % "Outlook"], [f.message for f in self.findings()])
         import importlib.util
         spec = importlib.util.spec_from_file_location("sg_w1", str(REPO / "extras" / "status" / "settings_guard.py"))
         sg = importlib.util.module_from_spec(spec)
@@ -477,7 +487,7 @@ class TestConnectedServices(SettingsCase):
                          self.saved()["connector-tools-skip"])
         self.settings_file.write_text(json.dumps(dict(self.saved(), **{"connector-tools": ["mcp__*Calendar*"]})))
         self.seen("mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Google_Chat__send", "mcp__claude_ai_Chat__list")
-        said = sorted(f.message.split(": ", 1)[1].split(" is not decided")[0] for f in self.findings())
+        said = sorted(f.message.split(" is not checked")[0] for f in self.findings())
         self.assertEqual(["Gmail", "Google Chat"], said)                                     # Chat itself is left, as chosen
         lib = pa.prefs().lib(self.root)
         sg = pa.guard_settings()
@@ -498,7 +508,7 @@ class TestConnectedServices(SettingsCase):
         self.seen("mcp__claude_ai_Acme_mail__find", "mcp__claude_ai_mail__get")
         out = self.go({"verb": "connected-service", "service": "mail", "choice": "leave"})
         self.assertTrue(out["ok"], out)
-        said = [f.message.split(": ", 1)[1].split(" is not decided")[0] for f in self.findings()]
+        said = [f.message.split(" is not checked")[0] for f in self.findings()]
         self.assertEqual(["Acme mail"], said)
         sg = pa.guard_settings()
         self.assertEqual([], [n for n in ("Acme mail",) if sg.service_choice(
@@ -524,6 +534,14 @@ class TestConnectedServices(SettingsCase):
         self.assertIn("update Garrick", str(caught.exception) if failure is None else "update Garrick")
         self.assertEqual({}, self.saved())
 
+    def test_a_mail_service_that_is_left_alone_is_listed_also_when_nothing_used_it(self):
+        sg, lib = pa.guard_settings(), pa.prefs().lib(self.root)
+        kind = sg.known_services(self.root).kind
+        for name, pattern in (("Gmail", "mcp__*Gmail*"), ("Calendar", "mcp__*Calendar*"), ("Slack", "mcp__Slack__*")):
+            lines = sg.service_lines(["mcp__acme__*"], [pattern], [], lib.service_name, lib.tool_matches)
+            got = sg.answered_services(lines, [], lib.service_name, kind)
+            self.assertIn({"name": name, "checked": False}, got, lines)
+
     def test_a_pattern_of_wildcards_only_names_every_connected_service(self):
         # review C3: no empty name on the line, nor in the reply
         self.settings_file.write_text(json.dumps({"connector-tools": ["mcp__*Gmail*"], "connector-tools-skip": ["mcp__*"]}))
@@ -532,7 +550,7 @@ class TestConnectedServices(SettingsCase):
         self.assertEqual(["Gmail", "Every connected service"], [l["name"] for l in lines])
         out = self.go({"verb": "connected-service", "service": "Every connected service", "choice": "check"})
         self.assertTrue(out["ok"], out)
-        self.assertEqual("Every connected service is now Check it.", out["say"])
+        self.assertEqual("Every service is now checked against the walls.", out["say"])
         self.assertEqual({"connector-tools": ["mcp__*Gmail*", "mcp__*"], "connector-tools-skip": []}, self.saved())
 
     def test_the_mail_and_calendar_list_never_ends_empty(self):

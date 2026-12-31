@@ -4,7 +4,7 @@ This page is split by screen. Each heading below says where its text is now; sta
 
 ## What it shows
 
-Moved to [Overview](../app/overview.md#what-it-shows), [Context](../app/context.md#what-it-shows), [Status](../app/status.md#what-it-shows) and [Explore](../app/explore.md#what-it-shows).
+Moved to [Overview](../app/overview.md), [Context](../app/context.md#what-it-shows), [Status](../app/status.md#what-it-shows) and [Explore](../app/explore.md#what-it-shows).
 
 ## Settings
 
@@ -28,15 +28,15 @@ Moved to [The App: design and code notes](../decisions/internals/app.md#the-look
 
 ## The Overview
 
-Moved to [Overview](../app/overview.md#the-overview).
+Moved to [Overview](../app/overview.md).
 
 ## The Todo tab
 
-Moved to [Todo](../app/todo.md#the-todo-tab), [Overview](../app/overview.md#the-todo-tab) and [Status](../app/status.md#the-todo-tab).
+Moved to [Todo](../app/todo.md#the-todo-tab), [Overview](../reference/app-window.md) and [Status](../app/status.md#the-todo-tab).
 
 ## The Guide
 
-Moved to [Overview](../app/overview.md#the-guide).
+Moved to [Overview](../reference/app-window.md#the-guide).
 
 ## Preview features
 
@@ -44,19 +44,19 @@ Moved to [Settings and notifications](../app/settings.md#preview-features).
 
 ## Thread cards
 
-Moved to [Overview](../app/overview.md#thread-cards).
+Moved to [Overview](../reference/app-cards.md).
 
 #### What each launcher does, and what it tells you
 
-Moved to [Overview](../app/overview.md#what-each-launcher-does-and-what-it-tells-you).
+Moved to [Overview](../reference/app-launchers.md#what-each-launcher-does-and-what-it-tells-you).
 
 #### A new session in Claude or Codex
 
-Moved to [Overview](../app/overview.md#a-new-session-in-claude-or-codex), [Explore](../app/explore.md#a-new-session-in-claude-or-codex) and [The App: design and code notes](../decisions/internals/app.md#a-new-session-in-claude-or-codex).
+Moved to [Overview](../reference/app-launchers.md), [Explore](../app/explore.md#a-new-session-in-claude-or-codex) and [The App: design and code notes](../decisions/internals/app.md#a-new-session-in-claude-or-codex).
 
 ## What it shows, and what it leaves out
 
-Moved to [Overview](../app/overview.md#what-it-shows-and-what-it-leaves-out).
+Moved to [Overview](../reference/app-window.md#what-does-it-read-and-what-does-it-leave-out).
 
 ## What the page draws from
 
@@ -72,7 +72,7 @@ Moved to [Set up the App by hand](../app/setup.md#set-it-up).
 
 ## A Mac app
 
-Moved to [Overview](../app/overview.md#a-mac-app) and [Set up the App by hand](../app/setup.md#a-mac-app).
+Moved to [Overview](../reference/app-window.md) and [Set up the App by hand](../app/setup.md#a-mac-app).
 
 ### Continue
 
@@ -124,11 +124,11 @@ Moved to [Explore](../app/explore.md#explore-in-its-own-window).
 
 ### One owner for what the surfaces share
 
-Moved to [Overview](../app/overview.md#one-owner-for-what-the-surfaces-share).
+Moved to [Overview](../reference/app-window.md).
 
 ### Dialogs that change a project or a thread
 
-Moved to [Overview](../app/overview.md#dialogs-that-change-a-project-or-a-thread).
+Moved to [Overview](../reference/app-cards.md#dialogs-that-change-a-project-or-a-thread).
 
 ## When something fails
 
@@ -136,11 +136,11 @@ Moved to [When something fails](../when-something-fails.md).
 
 ## What the actions keep
 
-Moved to [The actions an assistant can call](../app/actions.md#what-the-actions-keep), [Overview](../app/overview.md#what-the-actions-keep) and [The App: design and code notes](../decisions/internals/app.md#what-the-actions-keep).
+Moved to [The actions an assistant can call](../app/actions.md#what-the-actions-keep), [Overview](../reference/app-buttons.md) and [The App: design and code notes](../decisions/internals/app.md#what-the-actions-keep).
 
 ## What the buttons do
 
-Moved to [Overview](../app/overview.md#what-the-buttons-do).
+Moved to [Overview](../reference/app-buttons.md).
 
 ## Reading the graph
 

@@ -160,6 +160,8 @@ class NoPageBuildWords(unittest.TestCase):
             "docs/decisions/internals/app.md": APP_PAGE_GONE,
             "docs/extras/status-page.md": APP_PAGE_GONE,
             "docs/extras/scheduled-jobs.md": ("`System/status/status.py`, the status extra's duties", "records effort and rebuilds the page"),
+            "docs/reference/jobs-nightly.md": ("`System/status/status.py`, the status extra's duties", "records effort and rebuilds the page"),
+            **{"docs/reference/app-%s.md" % n: APP_PAGE_GONE for n in ("cards", "buttons", "launchers", "window")},
             "extras/status/finding_queue.py": ("status.py calls it first",)}
 
     def test_no_file_says_a_page_is_built(self):

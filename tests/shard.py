@@ -206,6 +206,18 @@ for _key in ("extras/status/status.py", "extras/status/settings_help.py", "extra
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
 TOUCH_MAP["tests/test_read_guard_list.py"] = ["test_read_guard_list"]
+# app-01160 (#1070): the services Garrick knows by name, and the one question about one it does not.
+for _key in ("template/System/tools/known_services.py", "template/System/tools/check.py", "extras/status/settings_guard.py", "extras/status/page_action.py",
+             "extras/status/app/AppSettingsViews.swift", "tests/test_known_services.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_known_services"]
+# #1072: Settings saves one row and says which value differs from Garrick's default.
+for _key in ("template/System/tools/view_settings.py", "template/System/tools/fade.py", "template/System/tools/notifications.py", "extras/status/prefs.py",
+             "extras/status/page_action.py", "extras/status/channels.py", "tests/test_settings_rows.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_rows"]
+# guard-01160: ordinary work under On.
+for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py", "template/System/skills/recall/SKILL.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_ordinary"]
+TOUCH_MAP["tests/test_read_guard_ordinary.py"] = ["test_read_guard_ordinary"]
 # fixes-0800 (#685): the guard hooks check, and its fourth copy of the hook path reader.
 for _key in ("template/System/tools/check.py", "extras/status/settings_guard.py", "extras/hooks/zone_guard.py",
              "extras/hooks/read_guard.py", "tests/test_guard_hooks_check.py", "update.py"):
@@ -284,6 +296,7 @@ for _key in ("template/System/tools/correct.py", "template/System/tools/check.py
              "template/System/skills/threads/reference/correct.md", "tests/test_changed_fact.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_changed_fact"]
 TOUCH_MAP["tools/app_check_server.py"] = ["test_app_check", "test_app_snapshot"]
+TOUCH_MAP["tools/app_check_less.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
@@ -790,6 +803,22 @@ for _key in ("install.py", "template/System/skills/threads/", "template/System/s
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_taught_commands"]
 # skills-01130 (#1046): the wrap, the checkpoint, close for the day and an action, each in a file of its own.
 TOUCH_MAP["template/System/skills/threads/reference/"] += ["test_wrap", "test_compaction", "test_memory_pointer"]
+# docs-01160 (#1067): the five long pages in short ones, the index, the lists written from the code, and the changelog in two files.
+TOUCH_MAP["docs/reference/"] = ["test_reference", "test_docs", "test_docs_places", "test_docs_limits", "test_guide_page", "test_using_the_app", "test_wrap",
+                                "test_status_no_page", "test_retired_claims", "test_walls_page", "test_safety_page"]
+for _page, _mods in (("projects", ["test_layout"]), ("nurture", ["test_nurture"]), ("allow-once", ["test_page_route"]), ("check", ["test_wall_paths"]),
+                     ("read-guard-rules", ["test_connector_guard"]), ("app-cards", ["test_layout"]),
+                     ("app-window", ["test_overview_review", "test_shell_native"]), ("app-launchers", ["test_status_more"]),
+                     ("jobs-nightly", ["test_nurture"]), ("remote-setup", ["test_remote_address", "test_remote_context"]),
+                     ("remote-reach", ["test_remote_context", "test_remote_verb"]), ("remote-actions", ["test_remote_context", "test_remote_manifest", "test_page_action"]),
+                     ("remote-privacy", ["test_remote_logs", "test_remote_notice"])):
+    TOUCH_MAP["docs/reference/%s.md" % _page] = _mods
+for _key in ("docs/", "extras/status/guide.py", "extras/remote/manifest.json", "template/System/tools/check.py", "template/System/tools/finding_kinds.py",
+             "template/AGENTS.md", "template/System/skills/update/", "install.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_reference"]
+TOUCH_MAP["tools/reference_lists.py"] = ["test_reference"]
+TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_places"]
+TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
 
 
 def touched(files, names=None):

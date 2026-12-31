@@ -309,7 +309,8 @@ class TestTheConfirmationWordsClaimNoYes(unittest.TestCase):
     BANNED_IN_SOURCE = ("owner's yes", "owner's confirmation", "says yes to", "owner agreed", "owner confirmed")
 
     def test_no_comment_and_no_doc_calls_the_confirmation_the_owners_yes(self):                                      # #738
-        files = sorted((support.REPO / "extras" / "remote" / "tools").glob("*.py")) + [support.REPO / "docs" / "extras" / "remote-access.md"]
+        files = sorted((support.REPO / "extras" / "remote" / "tools").glob("*.py")) + [support.REPO / "docs" / "extras" / "remote-access.md"] \
+            + sorted((support.REPO / "docs" / "reference").glob("remote-*.md"))
         for path in files:
             low = path.read_text(encoding="utf-8").lower()
             for phrase in self.BANNED_IN_SOURCE:
@@ -332,11 +333,11 @@ class TestTheConfirmationWordsClaimNoYes(unittest.TestCase):
         self.assertIn("an hour", texts["EXPIRED"].lower())
 
     def test_the_docs_page_says_the_same(self):
-        doc = (support.REPO / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
-        para = [l for l in doc.splitlines() if "`confirmation` value" in l][0].lower()
+        doc = (support.REPO / "docs" / "reference" / "remote-actions.md").read_text(encoding="utf-8")
+        para = doc.split("## Which changes show a preview?\n", 1)[1].split("\n| Action", 1)[0].lower()
         for claim in self.CLAIMS:
             self.assertNotIn(claim, para, claim)
-        for need in ("issued with that preview", "works once", "an hour", "that one prepared change", "only after you say yes"):
+        for need in ("issued with that preview", "gave, once, within an hour", "only while nothing has changed since", "cannot check that you saw the preview", "only after you say yes"):
             self.assertIn(need, para, need)
 
 if __name__ == "__main__":

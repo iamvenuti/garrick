@@ -49,7 +49,7 @@ You need cmux and `python3`. desk lives in your workspace, like the Garrick app,
    | `workspaces` | The cmux workspace each zone's tabs go to; `neutral` is for System and the wikis | each zone's own name, and *System* |
    | `skip` | Folder names desk passes over | `archive`, `Archive`, `Inbox` |
    | `aliases` | Heard names, on top of the Aliases table in `System/names.md` | none |
-   | `agent` | The assistant a new tab starts: `claude` or `codex`. The Garrick app's Settings › *Opening work* sets it too, as *A cmux tab starts*, and so does `desk agent codex` | `claude` |
+   | `agent` | The assistant a new tab starts: `claude` or `codex`. The Garrick app's Settings › *Opening work* sets it too, under *More choices*, as *Assistant in a new cmux tab*, and so does `desk agent codex` | `claude` |
    | `socket_password_file` | Where the cmux socket password is kept (below) | `cmux-socket.password` in the jobs folder |
 
 desk finds the workspace the way the other tools do: `--workspace`, or `GARRICK_WORKSPACE`, or the folder you are in, or `~/Garrick`.

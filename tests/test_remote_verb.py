@@ -110,9 +110,9 @@ class TestDispatch(RemoteVerbCase):
                     {"action": "zone", "grant": "g1", "zone": "Work", "read": True, "write": False, "acknowledged": True},
                     {"action": "pair", "request": "ab12cd34"},
                     {"action": "rename", "grant": "g1", "name": "Claude, personal account"},
-                    {"action": "sessions", "grant": "g1", "on": True},
+                    {"action": "sessions", "grant": "g1", "on": True, "acknowledged": True},
                     {"action": "sessions-end", "grant": "g1"},
-                    {"action": "switch", "grant": "g1", "name": "files", "on": True},
+                    {"action": "switch", "grant": "g1", "name": "files", "on": True, "acknowledged": True},
                     {"action": "revoke", "grant": "g1"}):
             with self.subTest(req=req):
                 self.assertTrue(self.go(req)["ok"], req)
@@ -141,7 +141,7 @@ class TestDispatch(RemoteVerbCase):
         repo = Path(__file__).resolve().parent.parent
         app = (repo / "extras" / "status" / "app" / "AppLive.swift").read_text(encoding="utf-8")
         self.assertIn('"settings"', app.split("let liveKept = ", 1)[1].split("\n", 1)[0], "the app no longer keeps Settings' document: the docs' sentence is old")
-        line = next(x for x in (repo / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8").splitlines() if x.startswith("Your name for a connection is shown"))
+        line = next(x for x in (repo / "docs" / "reference" / "remote-reach.md").read_text(encoding="utf-8").splitlines() if x.startswith("Your name for a connection is shown"))
         self.assertIn("kept in two files on this Mac", line)
         self.assertIn("the Mac app's copy of what Settings last showed", line)
 

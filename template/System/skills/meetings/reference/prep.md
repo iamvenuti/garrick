@@ -130,7 +130,8 @@ Parties row, the project, its first thread and the brief in that thread
 note, and asks one question before it starts. Everything it writes is
 carried by the request that named the work, bar the Parties row, which is
 the workspace's own file rather than the project's, and that row is what
-the one question covers. There is no second confirmation afterwards.
+the one question covers, with a zone of the party's own where step 3 offers
+one. There is no second confirmation afterwards.
 
 Nobody is asked for a tag, a thread name, a mail domain, a person's row, a
 second wall or an integration. The tag comes from the script, the names
@@ -177,6 +178,28 @@ something needs it.
    the first thread. A no ends it: answer from what the request itself says,
    and write nothing.
 
+   **Where that zone is open, or already holds somebody the new party must be
+   kept apart from**, the question says so, and the new party gets a walled
+   zone of its own unless the user clearly says to share. Look in Parties for
+   who is in the zone. Kept apart are two clients or partners of the user's
+   own, and a job, a board seat or a business from any other. A supplier or a
+   customer met only through the job that the zone is for is not: ask the
+   question above, and where the zone holds another party, open it with who is
+   there: "Acme Corp isn't in your workspace yet, and Work already holds
+   Birch." When you cannot tell, keep them apart. Still one question,
+   and its yes covers the zone too:
+
+   > Acme Corp isn't in your workspace yet, and Work already holds Birch.
+   > Shall I give Acme Corp a walled zone of its own, so that nothing from one
+   > turns up in work for the other, and start a Supplier call thread for it
+   > there? Say "together" to put it in Work, where what one tells you can be
+   > used for the other.
+
+   For an open zone: "... and Work is open, so anything in it can be used in
+   all of your work." A plain yes, and any answer that is not clearly
+   "together", is the zone of its own. A no still ends it. The zone's name has
+   to say how it is said: for 3M, name "Three M" in the question.
+
 4. **Two parties of one name: ask, and never pick one.** Saying the name
    says nothing about which capacity is meant, so this is the user's to
    answer, every time, however plain the rest of the request is.
@@ -204,7 +227,10 @@ something needs it.
    A yes writes the row in the other zone with `--also`. A no is a new
    party under its own name. Never guess which, either way.
 
-6. **On the yes, the two scripts, in this order.** The order is forced:
+6. **On the yes, the two scripts, in this order.** Where the yes was for a zone
+   of its own, that comes before them, through the `threads` skill's *New zone*:
+   `python3 System/tools/scaffold.py zone --name "<Zone>" --holds "<Party>" --walled`,
+   committed as that procedure says, and `<Zone>` below is the new one. The order is forced:
    `project` is refused with a tag `System/context.md` does not already
    carry, and that file is in the workspace's own repository while the
    project is in its zone's, so the row is committed on its own first. Stage by name,
@@ -255,7 +281,9 @@ something needs it.
     save offer as the last line.
 
 What this route never does: resolve two parties of one name by itself,
-guess a zone, create a zone, write a mail domain, a person's row or an
+guess a zone, create a zone but for the party of its own that step 3 asks
+about, put a new party beside another outside party without saying so, write a
+mail domain, a person's row or an
 alias nobody asked about, brief across more than one party, send anything,
 or ask the user for a tag.
 

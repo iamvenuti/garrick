@@ -270,7 +270,7 @@ class TestLayout(LayoutFiles):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertTrue((a / "Threads" / "Pricing" / "Notes" / "x.md").is_file())       # Join moves papers only
         self.assertFalse((a / "Notes" / "x.md").exists())
-        docs = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
+        docs = (REPO / "docs" / "reference" / "projects.md").read_text(encoding="utf-8")
         self.assertIn("A Join moves papers only", docs)
 
     def test_the_ledger_row_follows_its_file_and_its_destination_stays(self):
@@ -1236,12 +1236,12 @@ class TestTheDocsSayOneJob(unittest.TestCase):
         self.assertGreater(seen, 20)
 
     def test_the_pages_that_describe_the_switch_name_both_ways(self):
-        for rel in ("docs/commands.md", "docs/concepts.md", "docs/app/overview.md",
+        for rel in ("docs/reference/projects.md", "docs/concepts.md", "docs/reference/app-cards.md",
                     "template/System/skills/threads/reference/lifecycle.md"):
             text = (REPO / rel).read_text(encoding="utf-8")
             self.assertIn("separate jobs", text, rel)
             self.assertIn("one job", text, rel)
-        for rel in ("docs/commands.md", "docs/app/overview.md"):
+        for rel in ("docs/reference/projects.md", "docs/reference/app-cards.md"):
             text = (REPO / rel).read_text(encoding="utf-8")
             self.assertIn("Split into separate jobs…", text, rel)
             self.assertIn("Join into one job…", text, rel)

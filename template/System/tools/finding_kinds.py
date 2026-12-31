@@ -68,7 +68,7 @@ TABLE: Dict[str, Row] = {
     "changed": Row(CLOSED, "has a changed fact that does not read: no date stands between its two values, or they are the same", YOURS),
     "claude-md": Row(QUESTION, "is an instruction file that stops Claude Code reading Garrick's own", UNREAD + " Garrick does not remove a file it did not write."),
     "cmux": Row(CLOSED, "has a cmux setting that Garrick expects to be different", MACHINE),
-    "connectors": Row(QUESTION, "has a connected service whose results are not checked against the walls", UNGUARDED),
+    "connectors": Row(QUESTION, "has a service that waits for your answer in Settings, so its results are not checked against the walls", UNGUARDED),
     "context": Row(QUESTION, "has a row about a zone or a party that cannot be read as it stands", WHOSE),
     "decisions": Row(CLOSED, "is a decision page that is not written the way the others are", SHAPE),
     "deliverables": Row(CLOSED, "has a name or a row that Garrick cannot read", "Garrick did not find a date for it, or could not rename it safely."),

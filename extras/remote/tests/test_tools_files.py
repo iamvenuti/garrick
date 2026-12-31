@@ -679,7 +679,7 @@ class WhatIsLeftOver(Files):
 
 
 class ThePage(unittest.TestCase):
-    PAGE = Path(__file__).resolve().parents[3] / "docs" / "extras" / "remote-access.md"
+    PAGE = Path(__file__).resolve().parents[3] / "docs" / "reference" / "remote-files.md"
 
     def test_it_names_each_folder_that_is_left_out(self):
         import importlib.util

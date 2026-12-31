@@ -41,7 +41,7 @@ func askCannot() -> String? {
 	let deny = (list?["permissions"] as? [String: Any])?["deny"] as? [Any]
 	let held = Set((deny ?? []).compactMap { $0 as? String })
 	if deny == nil || !askCoreDeny.allSatisfy({ held.contains($0) }) {
-		return "Ask is off: the list of what it must never do (headless-settings.json) is missing or was changed. Ask your assistant to put it back."
+		return "Ask is off: the list of what it must never do, a file of Garrick's, is missing or was changed. Ask your assistant to put it back."
 	}
 	var harness = (env["GARRICK_HARNESS"] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
 	if harness.isEmpty { harness = "claude" }

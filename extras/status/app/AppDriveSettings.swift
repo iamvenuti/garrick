@@ -69,6 +69,7 @@ extension StatusApp {
 			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
 			if let forced = command["forced"] as? Bool { n.forcedOff = forced }
 			if command["clear"] as? Bool == true { m.sent = []; m.handed = []; m.opened = [] }
+			if let folds = command["folds"] as? [String] { m.folds = Set(folds) }                // the folds that are open, as a person left them
 			if let hold = command["hold"] as? Bool { m.hold = hold; if !hold { m.abandon() } }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc); showMenu(composeMenu()) }      // the lists follow Settings' launchers, as the helper's document does

@@ -138,6 +138,19 @@ class Zones(support.ToolsCase):
 
 
 class SeveralZonesOnOneConnection(Zones):
+    def test_a_walled_zone_is_not_turned_on_when_its_notice_cannot_be_read(self):
+        state = self.act._sib("state")
+        gid = self.store.create_grant("client-Phone", "Phone", ["read", "write"])
+        self.assertTrue(self.zone(gid, WALLED[0], read=True)["ok"])
+        from unittest import mock
+        with mock.patch.object(state, "second_notice", return_value=""):
+            got = self.zone(gid, WALLED[1], read=True)
+            self.assertFalse(got["ok"], "the second notice cannot be read, and the zone is on")
+            self.assertIn("cannot read what this gives away", got["say"])
+            row = next(g for g in state.view(self.root)["grants"] if g["id"] == gid)
+            self.assertEqual("", next(z for z in row["zones"] if z["zone"] == WALLED[1])["notice"], "the window shows another notice in its place")
+            self.assertTrue(self.zone(gid, WALLED[0], ack=False)["ok"], "turning one off needs no notice")
+
     def test_the_owner_turns_on_each_walled_zone_by_name_after_its_notice(self):
         gid = self.store.create_grant("client-Phone", "Phone", ["read", "write"])
         for zone in WALLED:

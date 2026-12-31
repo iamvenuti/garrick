@@ -105,10 +105,11 @@ class SettingsRouteDocs(unittest.TestCase):
 
     def test_the_read_guard_page_uses_the_settings_names(self):
         page = text("docs/read-guard.md")
-        for word in ("**Off**", "**Watch**", "**On**", "**Refuse**", "**Ask me**", "Settings, then Walls, then *Read guard*",
-                     "In the last 7 days it would have stopped 3 files across 2 sessions in Work", "*Show*", "*Across a wall*", "*Connected services*",
-                     "**Check it**", "**Leave it**", "*Not decided*", "*Add a service*",
-                     "Settings › Walls › Connected services: Weather is not decided"):
+        for word in ("**Off**", "**On**", "**Turn on**", "**Turn off**", "**Yes**", "**No**", "Settings, then Walls, and tick *Keep zones apart when reading*",
+                     "Ask me first, so I can allow one", "Trying it out: nothing is stopped yet.", "*Which services are checked*",
+                     "Does Birch Recorder hold your mail, calendar or messages?", "**Until you answer, it is not checked.**",
+                     "Stopped in the last 7 days: 2 files and 1 mail or calendar result.", "*What was stopped*",
+                     "You turned this on, but your assistant's settings no longer hold it. Nothing is stopped now."):     # #1070
             self.assertIn(word, page, word)
         for old in (r"\benforce\b", r"warn-only", r"\bEnforce\b"):
             self.assertIsNone(re.search(old, page), old)
@@ -140,9 +141,9 @@ class SettingsRouteDocs(unittest.TestCase):
                 self.assertNotIn(bad, labels, (name, bad))
 
     def test_the_guide_lists_both_pages(self):
-        # The contents in two parts (#957): both pages are read to set Garrick up or check it, so both are under Advanced.
+        # The contents in two parts (#957): both pages are read to set Garrick up or check it, so both are under Reference.
         guide = text("extras/status/guide.py")
-        advanced = guide[guide.index("(ADVANCED, ("):guide.index("SECTIONS =")]
+        advanced = guide[guide.index("(REFERENCE, ("):guide.index("SECTIONS =")]
         self.assertIn('"read-guard"', advanced)
         self.assertIn('"machines"', advanced)
 

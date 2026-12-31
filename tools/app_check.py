@@ -2280,7 +2280,7 @@ def press_reset_view(d):
     S.A = S.A or sys.modules[__name__]
     S.need_screen()
     try:
-        d.ask("settingsact", do="open", text="look")
+        d.ask("settingsact", do="open", text="reset-view")
         S.ax_wait(d, "set-reset-view")
         S.press(d, "set-reset-view")
     finally:
@@ -3072,6 +3072,9 @@ app_check_turns.attach(globals())
 import app_check_finder                    # the cases of the Finder menu on files (0.114.0, #1055), in a file of their own
 
 app_check_finder.attach(globals())
+import app_check_less                      # the cases of what Settings keeps in front and what under More choices (0.116.0, #1072), in a file of their own
+
+app_check_less.attach(globals())
 
 
 if __name__ == "__main__":

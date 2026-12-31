@@ -469,7 +469,7 @@ final class NativeWork {
 				let to = String(href.dropFirst())
 				if to == "todolist" { todo.choose("todo"); if !tz.isEmpty { todo.todo.choose(zone: tz) } }
 				else if to == "checks" { todo.openChecks() }
-				else if nativeStatus.enabled, nativeStatus.model.cards.contains(to) { todo.choose("status"); nativeStatus.model.scrollTarget = to }      // M4: any card of Status, at that card
+				else if nativeStatus.enabled, nativeStatus.model.cards.contains(to) { todo.choose("status"); nativeStatus.model.lead(to) }      // M4: any card of Status, at that card
 				else if ["calls", "jobs", "repos"].contains(to) { todo.choose("status") }
 				else if to.hasPrefix("row-"), let self, self.unfold(anchor: to) { todo.choose("overview") }      // a drifted file's project, unfolded (P7c)
 				else { todo.choose("overview") }
@@ -480,7 +480,7 @@ final class NativeWork {
 		needs.card = { [weak app] card in
 			guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card), let todo = app?.nativeTodo else { return false }
 			todo.choose("status")
-			nativeStatus.model.scrollTarget = card
+			nativeStatus.model.lead(card)
 			return true
 		}
 	}

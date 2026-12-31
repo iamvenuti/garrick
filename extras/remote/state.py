@@ -307,13 +307,13 @@ NOT_RUNNING = "The service is not running. Turn remote access off and on again."
 NAMED_PYTHON = {
     "signature": "Login Items lists it as python3: macOS did not accept this Mac's own signature of Garrick.app for it.",
     "denied": "Login Items lists it as python3: Garrick is not allowed in System Settings, General, Login Items.",
-    "approval": "Login Items lists it as python3: allow Garrick in System Settings, General, Login Items, then choose Pause and Resume.",
-    "not_found": "Login Items lists it as python3: this Garrick.app is older than remote access, so update Garrick, then choose Pause and Resume.",
+    "approval": "Login Items lists it as python3: allow Garrick in System Settings, General, Login Items, then choose Turn off, then Turn on.",
+    "not_found": "Login Items lists it as python3: this Garrick.app is older than remote access, so update Garrick, then choose Turn off, then Turn on.",
     "unavailable": "Login Items lists it as python3: this version of macOS cannot register it for Garrick.",
     "failed": "Login Items lists it as python3: Garrick.app could not register it.",
     "no_app": "Login Items lists it as python3: Garrick.app is not in the Applications folder of your home folder.",
 }
-BEFORE_UPDATE = "The service runs the software from before the update. Choose Pause, then Resume."
+BEFORE_UPDATE = "The service runs the software from before the update. Choose Turn off, then Turn on."
 
 
 def _service_step(cfg: Optional[Dict[str, Any]] = None, ws: Optional[Path] = None) -> Dict[str, Any]:
@@ -410,6 +410,19 @@ def reader_notice() -> str:
         return ""
 
 
+def notice_for(kind: str, others: bool) -> str:
+    """The notice a walled zone is turned on after: a reader's own, the second one beside another zone the connection holds, else the first. "" when
+    it cannot be read: then nobody can have read it, and nothing is turned on."""
+    if kind == "reader":
+        return reader_notice()
+    if others:
+        return second_notice()
+    try:
+        return (Path(__file__).resolve().parent / "notice.md").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 LAST_WRITES = 5
 WRITE_STATES = {"saved": "Saved", "refused": "Not saved", "failed": "Not saved", "unknown": "Not known"}
 
@@ -447,11 +460,7 @@ def view(ws: Path) -> Dict[str, Any]:
         return {"installed": False, "name": NAME}
     cfg = settings()
     refusal = host_refusal(ws)
-    notice = ""
-    try:
-        notice = (Path(__file__).resolve().parent / "notice.md").read_text(encoding="utf-8").strip()
-    except OSError:
-        notice = ""
+    notice = notice_for("", False)
     rows = []
     try:
         for g in grants(ws):
@@ -468,7 +477,8 @@ def view(ws: Path) -> Dict[str, Any]:
         if g.get("kind") != "reader":                      # a writing one shows the second notice for each walled zone beside another zone it holds (#908)
             on = {z["zone"] for z in reach if z.get("read") or z.get("write")}
             second = second_notice()
-            notice_of = {z["zone"]: second for z in reach if second and z.get("walled") and on - {z["zone"]}}
+            # "" where it cannot be read: the window then offers no Turn on, and never shows the ordinary notice in its place
+            notice_of = {z["zone"]: second for z in reach if z.get("walled") and on - {z["zone"]}}
         reach = [dict(z, notice=notice_of[z["zone"]]) if z["zone"] in notice_of else z for z in reach]
         row = dict(g, zones=reach, reach=[z for z in reach if z.get("walled")], writes=last_writes(g["id"]), sessions=session_switch(g),
                    switches=switch_rows(g))

@@ -1168,7 +1168,7 @@ class AssistantPairs(ServiceCase):
             now[0] += 1
             once(("client", "fetch", "address", "request")[i % 4])
         self.assertLessEqual(len(lines), 4 * 24)
-        text = (Path(__file__).resolve().parents[3] / "docs" / "extras" / "remote-access.md").read_text()
+        text = (Path(__file__).resolve().parents[3] / "docs" / "reference" / "remote-setup.md").read_text(encoding="utf-8")
         self.assertIn("at most one line an hour for each kind of cause", text)
 
     def test_an_earlier_read_line_survives_a_flood_of_refusals(self):

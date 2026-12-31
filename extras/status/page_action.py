@@ -2303,6 +2303,14 @@ def band_state(ws: Path) -> str:
 REPORT_ACTS = ("hooks-refresh", "restart")
 
 
+# What an update offers and does not need: it works as it is. Never on the page as something to do (#1072); the copied report has it.
+OPTIONAL_NEEDS = ("A new hook asks for a checkpoint after ", " under an old name, and still ", " as python3 in Login Items.")
+
+
+def optional_need(need: dict) -> bool:
+    return not need.get("act") and any(mark in need["say"] for mark in OPTIONAL_NEEDS)
+
+
 def update_said(state: dict, kind: str, line: str, needs: list, full: str, **more) -> dict:
     """The reply of release-update (#955). `line` and `needs` are what the user reads first: plain words, no path, and what there is to do,
     each {"say", "act"}. `was` is the full sentence, for Details, and `say` keeps it for the log."""
@@ -2317,7 +2325,7 @@ def short_of(result: dict, latest: str) -> tuple:
     needs = short.get("needs")
     if not isinstance(short.get("line"), str) or not isinstance(needs, list) or \
             not all(isinstance(n, dict) and isinstance(n.get("say"), str) and n["say"] for n in needs):
-        return "Garrick is now %s." % latest, [{"say": "Look at the details, to see whether something is left for you.", "act": ""}]
+        return "Garrick is now %s." % latest, [{"say": "Choose Copy the report and read it, to see whether something is left for you.", "act": ""}]
     known = lambda n: n.get("act") in REPORT_ACTS      # a button this app has not got: what to say to the assistant takes its place
     return short["line"], [{"say": n["say"], "act": n["act"]} if known(n) else
                            {"say": ("%s %s" % (n["say"], n.get("word") or "")).strip(), "act": ""} for n in needs]
@@ -2395,6 +2403,7 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
             "then": [x for x in map(str, result.get("then") or []) if not (told("merged") and x.startswith("Merged your changes with Garrick's in "))],     # for an older app
             "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
     line, needs = short_of(result, str(state["latest"]))
+    more["optional"], needs = [n["say"] for n in needs if optional_need(n)], [n for n in needs if not optional_need(n)]
     if problems or result.get("unstamped"):
         full = ("The update stopped: the check found errors in the files it wrote, so the version stamp is not moved. "
                 "git revert of its commits in each repository, the newest first, undoes it." if problems else
@@ -2403,10 +2412,206 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
     return update_said(state, "updated", line, needs, "Updated to %s from %s." % (state["latest"], state["running"]), **more)
 
 
+ROW_KEYS = ("launchers", "default", "open-with", "zones", "graph", "notifications", "memory", "release-notice", "release-notice-every", "ask",
+            "channels", "usage-counts", "graph-place", "tidy", "desk-agent")
+ON_OFF = {"release-notice": "the check for a newer Garrick", "ask": "Ask", "usage-counts": "counting which cards are opened"}
+
+
+def laid(stored, change) -> dict:
+    """`change` laid on `stored`, key by key, in a copy; a key given as null is taken away, so that Garrick's default holds it again."""
+    out = dict(stored) if isinstance(stored, dict) else {}
+    for key, value in change.items():
+        if value is None:
+            out.pop(key, None)
+        elif isinstance(value, dict):
+            out[key] = laid(out.get(key), value)
+        else:
+            out[key] = value
+    return out
+
+
+def change_notifications(ws: Path, stored, change: dict) -> dict:
+    notify = notifications_lib(ws)
+    if notify is None or not hasattr(notify, "TELL"):
+        raise Refused("cannot find System/tools/notifications.py, or it is older than this page; update Garrick")
+    if set(change) - {"tell", "after", "quiet", "morning"} or any(k in change and not isinstance(change[k], dict) for k in ("tell", "quiet")):
+        raise Refused("not a notification setting")
+    stored = stored if isinstance(stored, dict) else {}
+    now = notify.normal(stored)
+    if not isinstance(stored.get("tell"), dict) and ("events" in stored or "channels" in stored):
+        stored = dict(now)                          # an older Garrick's form is read whole once, so that no choice in it is lost
+    try:
+        notify.clean({k: ({x: y for x, y in v.items() if y is not None} if isinstance(v, dict) else v) for k, v in change.items() if v is not None})
+    except ValueError as e:
+        raise Refused(str(e))
+    out = laid(stored, change)
+    if "morning" in change and change["morning"] is None:
+        out["morning"] = getattr(notify, "MORNING_NEW", "all")       # a file with no such key reads "each", what it did before the choice was there
+    tell = change.get("tell") if isinstance(change.get("tell"), dict) else {}
+    if tell:
+        kept = out.setdefault("tell", {})
+        if "needs-you" in tell:
+            kept.pop("waiting", None)               # an older release's second row, read as one with it: it would hold a no back
+        for new, old in getattr(notify, "INHERITS", {}).items():
+            if old in tell and new not in kept and new not in tell and now["tell"].get(new) is not None:
+                kept[new] = now["tell"][new]        # it followed the row that changes now; it keeps what it was
+        if not kept:
+            out.pop("tell")
+    return out
+
+
+def change_memory(ws: Path, stored, change: dict) -> dict:
+    lib = fade_lib(ws)
+    if lib is None:
+        raise Refused("cannot find System/tools/fade.py; update Garrick")
+    if any(k in change and not isinstance(change[k], dict) for k in ("wikis", "pins", "kinds", "nightly")):
+        raise Refused("Memory changes one row at a time")
+    stored = stored if isinstance(stored, dict) else {}
+    out = laid(stored, change)
+    full = lib.merged(out)
+    asked = {k: v for k, v in change.items() if k != "kinds" and v is not None}
+    clean_memory({k: ({x: y for x, y in v.items() if y is not None} if isinstance(v, dict) else v) for k, v in asked.items()})
+    kinds = change.get("kinds", {})
+    for name, kind in kinds.items():
+        if not isinstance(kind, dict) or set(kind) - {"dormant", "archived", "never"} or "never" in kind and kind["never"] is not True:
+            raise Refused("a kind of page changes its months, one kind at a time")
+        if name not in full["kinds"]:
+            raise Refused("there is no kind of page called %r" % (name,))
+        if kind.get("never"):                       # null means the default here, so *Never archive* has a word of its own
+            out["kinds"][name].pop("never")
+            out["kinds"][name]["archived"] = None
+            full = lib.merged(out)
+        for key in ("dormant", "archived"):         # the value as given, before the reader falls back on another
+            if kind.get(key) is not None and full["kinds"][name][key] != kind[key]:
+                raise Refused("a page's months are whole numbers")
+        clean_memory({"kinds": {name: {k: full["kinds"][name][k] for k in ("wiki", "types", "domains", "dormant", "archived")}}})
+    return out
+
+
+def change_launchers(stored: dict, change: dict) -> dict:
+    """The new launchers, default and open-with, each only where the change touches it."""
+    ways, default = prefs().launchers_merged(stored.get("launchers"), stored.get("default"))
+    new = {}
+    given = change.get("launchers")
+    if given is not None:
+        if not isinstance(given, dict) or not all(v is None or isinstance(v, bool) for v in given.values()):
+            raise Refused("each way to open a thread is on or off")
+        unknown = sorted(set(given) - set(LAUNCHERS))
+        if unknown:
+            raise Refused("no way to open a thread called %s" % ", ".join(repr(k) for k in unknown))
+        was = {k: k in ways for k in LAUNCHERS} if isinstance(ways, list) else {k: v for k, v in (ways or {}).items() if k in LAUNCHERS}
+        ways = new["launchers"] = laid(was, given)
+        if default != stored.get("default"):
+            new["default"] = default                # the two rows of 0.79.0, read as one: the default goes with them
+    on = lambda k: (k in ways) if isinstance(ways, list) else (ways or {}).get(k, True) is not False
+    if change.get("default") is not None:
+        default = change["default"]
+        if default not in LAUNCHERS:
+            raise Refused("no way to open a thread called %r" % (default,))
+        if default == "preview":
+            raise Refused("Preview reads a note and opens nothing, so it cannot be what clicking a thread does")
+        if default != "note" and not on(default):
+            raise Refused("the default must be one of the ways switched on")
+        was = prefs().launchers_merged(None, stored.get("default"))[1]
+        if was in ("note", "finder") and default not in ("note", "finder") and stored.get("open-with") is None:
+            new["open-with"] = was                  # before 0.99.0 one key held both choices: this one keeps its place when the other takes the key
+        new["default"] = default
+    shows = change.get("open-with")
+    if "open-with" in change and shows is None and prefs().launchers_merged(None, stored.get("default"))[1] == "finder":
+        new["open-with"] = "note"                   # the one key of before 0.99.0 says Finder: taken out, this row would read it again
+    if shows is not None:
+        if shows not in ("note", "finder"):
+            raise Refused("Open shows the note or the folder in Finder, not %r" % (shows,))
+        if shows != "note" and not on(shows):
+            raise Refused("Open with must be one of the ways switched on")
+        new["open-with"] = shows
+    return new
+
+
+def save_change(ws: Path, req: dict) -> str:
+    """One row of Settings (#1072): {"change": {"memory": {"pins": {"todo": false}}}}. What the change names is saved and nothing
+    beside it, so a choice nobody made is not frozen at the default of the day. A value given as null is taken out of the file: Garrick's
+    default holds it again. The checks that need two values, such as archived not before dormant, read the other one from the file.
+    A file that cannot be read is refused and left as it is."""
+    change = req["change"]
+    if set(req) - {"verb", "change", "id", "via"} & (set(ROW_KEYS) | {"home"}):
+        raise Refused("one row is saved at a time")
+    if not isinstance(change, dict) or not change:
+        raise Refused("nothing to save")
+    unknown = sorted(set(change) - set(ROW_KEYS))
+    if unknown:
+        raise Refused("there is no setting called %s" % ", ".join(repr(str(k)) for k in unknown))
+    keep = prefs()
+    keep.migrate(ws)
+    found = keep.lib(ws)
+    if found is None:
+        raise Refused("cannot find System/tools/garrick_lib.py, which keeps the settings; update Garrick")
+    stored = found.read_settings(ws)
+    for key in ("zones", "graph", "notifications", "memory", "channels"):
+        if key in change and not isinstance(change[key], dict):
+            raise Refused("%s changes one row at a time" % key)
+    new, drop = {}, [k for k, v in change.items() if v is None and k != "desk-agent"]
+    for key, what in ON_OFF.items():
+        if change.get(key) is not None:
+            if not isinstance(change[key], bool):
+                raise Refused("%s is on or off" % what)
+            new[key] = change[key]
+    days = change.get("release-notice-every")
+    if days is not None:
+        if isinstance(days, bool) or days not in RELEASE_CADENCES:
+            raise Refused("the check for a newer Garrick runs every %s days" % " or ".join(str(d) for d in RELEASE_CADENCES))
+        new["release-notice-every"] = days
+    for key, allowed in (("graph-place", keep.GRAPH_PLACES), ("tidy", keep.TIDY_CHOICES)):
+        if change.get(key) is not None:
+            if change[key] not in allowed:
+                raise Refused("%s is %s, not %r" % (key, " or ".join(allowed), change[key]))
+            new[key] = change[key]
+    if {"launchers", "default", "open-with"} & set(change):
+        new.update(change_launchers(stored, change))
+    if "zones" in change:
+        given = {z: {} if v is None else v for z, v in change["zones"].items()}
+        zone_styles(ws, given)                      # each colour and icon by name; a zone that is not here changes nothing
+        kept = laid(stored.get("zones"), {z: ({k: (x or None) for k, x in v.items()} if isinstance(v, dict) else None) for z, v in change["zones"].items()})
+        new["zones"] = {z: v for z, v in kept.items() if v or z not in given}
+    if "graph" in change:
+        graph_styles(change["graph"])
+        new["graph"] = laid(stored.get("graph"), {k: v or None for k, v in change["graph"].items()})
+    if "channels" in change:
+        kept = stored.get("channels") if isinstance(stored.get("channels"), dict) else {}
+        try:
+            channels_lib().clean({c: {k: v for k, v in g.items() if v is not None} if isinstance(g, dict) else g for c, g in change["channels"].items()}, kept)
+        except ValueError as e:
+            raise Refused(str(e))
+        new["channels"] = laid(kept, change["channels"])
+    if "notifications" in change:
+        new["notifications"] = change_notifications(ws, stored.get("notifications"), change["notifications"])
+    if "memory" in change:
+        new["memory"] = change_memory(ws, stored.get("memory"), change["memory"])
+    if "desk-agent" in change:                      # first: a desk that refuses leaves every other choice unsaved
+        agent = change["desk-agent"] or DESK_AGENTS[0]
+        if agent not in DESK_AGENTS:
+            raise Refused("a cmux tab starts %s, not %r" % (" or ".join(DESK_AGENTS), agent))
+        run_desk(ws, "agent", agent, timeout=20)
+    drop = [k for k in drop if k not in new]
+    if new or drop:
+        try:
+            keep.save_rows(ws, new, drop)
+        except (ValueError, keep.NoAccessor) as e:
+            raise Refused(str(e))
+    if "zones" in new:
+        colour = lambda zones, z: zones.get(z, {}).get("color") if isinstance(zones, dict) and isinstance(zones.get(z), dict) else None
+        changed = sorted(z for z in change["zones"] if colour(stored.get("zones"), z) != colour(new["zones"], z))
+        if changed:
+            recolour(ws, changed)
+    return "Settings saved"
+
+
 def save_settings(ws: Path, req: dict) -> str:
     """Settings, kept in one file so every viewer of the page agrees, and the
     cmux desk with them: {"launchers": {"note": true, "cmux": false, …},
     "default": "note", "zones": {"Work": {"color": "Teal", "icon": "briefcase"}}}.
+    {"change": {"notifications": {"tell": {"finished": false}}}} is one row alone: see save_change(). What follows is the form an
+    older app sends, a whole section at a time.
     "open-with", "note" or "finder", goes beside the launchers: Settings' *Open with* (0.99.0), where "default" is *Resume in*.
     They go in the workspace's own settings file, through garrick_lib's
     accessor (prefs.py), so they are committed with the workspace and nothing
@@ -2424,6 +2629,10 @@ def save_settings(ws: Path, req: dict) -> str:
     {"desk-agent": "claude"} or "codex", which assistant a cmux tab starts,
     is the cmux extra's own setting: the desk writes it in System/desk.json
     (#279), and it is refused without the extra and cmux."""
+    if not settings_file_reads(ws):     # in every form, an older app's whole section too: a save would write over what may be mended by hand
+        raise Refused("your settings file cannot be read, so nothing was changed")
+    if "change" in req:                 # one row of Settings, and nothing beside it (#1072)
+        return save_change(ws, req)
     if "home" in req:                   # Settings has no Home choice any more (#503): the app opens on the full page, and a stored value is ignored
         raise Refused("there is no home to choose: Garrick opens on the full page")
     if not {"launchers", "zones", "graph", "notifications", "memory", "desk-agent",
@@ -2431,8 +2640,6 @@ def save_settings(ws: Path, req: dict) -> str:
         raise Refused("nothing to save")
     if "tidy" in req and req["tidy"] not in prefs().TIDY_CHOICES:
         raise Refused("Garrick tidies by itself (auto) or asks (ask), not %r" % (req["tidy"],))
-    if "tidy" in req and not settings_file_reads(ws):
-        raise Refused("your settings file cannot be read, so nothing was changed")
     if "graph-place" in req and req["graph-place"] not in prefs().GRAPH_PLACES:
         raise Refused("the graph is on the Overview (overview) or in its own window (window), not %r" % (req["graph-place"],))
     if "desk-agent" in req and req["desk-agent"] not in DESK_AGENTS:
@@ -2550,9 +2757,8 @@ MACHINE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 TOOL_PATTERN = re.compile(r"[A-Za-z0-9_.*?-]{1,100}")        # a tool name or a pattern for one: never a path or a space
 GUARD_MODES = ("off", "warn", "enforce")
 GUARD_CROSS = ("deny", "ask")
-GUARD_WORDS = {"off": "Off", "warn": "Watch", "enforce": "On"}
 GUARD_KEYS = {"warn": "warn", "enforce": "enforce", "off": "warn"}      # Off is no registration, and the mode stays warn
-MAX_PATTERNS = 40
+MAX_PATTERNS = 200
 
 
 def fails(code: str, text: str):
@@ -2821,6 +3027,8 @@ def set_read_guard(ws: Path, req: dict) -> dict:
         new["connector-tools-skip"] = clean_patterns(req["skip"], "the tools with nothing to check")
     if mode is None and not new:
         raise Refused("nothing to save")
+    if not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     keep = prefs()
     registered = None
     if mode is not None:
@@ -2840,6 +3048,10 @@ def set_read_guard(ws: Path, req: dict) -> dict:
         if not lines or not registered:
             raise fails("guard-check", "read_guard.py --check says: %s" % " ".join(lines or ["no assistant found."]))
         new["read-guard"] = GUARD_KEYS[mode]
+        if mode == "enforce" and "connector-tools" not in new:
+            known = known_mail_patterns(ws)
+            if known:
+                new["connector-tools"] = known
     try:
         keep.migrate(ws)
         keep.save(ws, new)
@@ -2847,15 +3059,37 @@ def set_read_guard(ws: Path, req: dict) -> dict:
         raise fails("guard-save", "%s: %s" % (type(e).__name__, e))
     bits = []
     if mode is not None:
-        bits.append("The read guard is %s." % GUARD_WORDS[mode].lower() if mode == "off" else
-                    "The read guard is %s, and its hook shows as registered." % GUARD_WORDS[mode].lower())
+        try:
+            guard_settings().note_on(Path(keep.lib(ws).read_guard_dir()), mode == "enforce")
+        except Exception:
+            pass                    # only the count under What was stopped reads it
+        bits.append({"off": "Zones are not kept apart when reading.", "warn": "On trial: nothing is stopped yet.",
+                     "enforce": "Zones are kept apart when reading."}[mode])
     if "read-guard-cross-zone" in new:
-        bits.append("A read across a wall is now: %s." % ("ask me" if new["read-guard-cross-zone"] == "ask" else "refuse"))
-    if "connector-tools" in new:
+        bits.append("Garrick asks you before a read across a wall." if new["read-guard-cross-zone"] == "ask" else "Every read across a wall is stopped.")
+    if "tools" in req:
         bits.append("The mail and calendar tools list is saved.")
     if "connector-tools-skip" in new:
         bits.append("The list of tools with nothing to check is saved.")
     return {"say": " ".join(bits), "logged": " ".join(bits)}
+
+
+def known_mail_patterns(ws: Path):
+    """The list of mail, calendar and chat tools with the services Garrick knows added (#1070), for the moment the check is turned On, or
+    None when there is nothing to add. A service the user set to be left alone stays so, and no pattern is taken away."""
+    keep = prefs()
+    lib = keep.lib(ws)
+    try:
+        sg = guard_settings()
+        known = sg.known_services(ws)
+        tools, skip = list(lib.connector_patterns(ws)), list(lib.connector_skips(ws))
+        have = {p.lower() for p in tools + skip}
+        left = {known.plain(lib.service_name(p)) for p in skip}
+        add = [p for name in known.checked() if known.plain(name) not in left
+               and not lib.tool_matches(tools + skip, "mcp__%s__x" % "_".join(name.split())) for p in sg.service_patterns(name) if p.lower() not in have]
+    except Exception:
+        return None
+    return tools + add if add else None
 
 
 def guard_settings():
@@ -2877,6 +3111,8 @@ def set_connected_service(ws: Path, req: dict) -> dict:
         raise fails("guard-value", "add is true or false, not %r" % (add,))
     if not isinstance(req.get("service"), str) or len(req["service"]) > 100:
         raise fails("guard-value", "a connected service is given by its name")
+    if not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     keep = prefs()
     lib = keep.lib(ws)
 
@@ -2905,7 +3141,8 @@ def set_connected_service(ws: Path, req: dict) -> dict:
     except (OSError, ValueError, keep.NoAccessor) as e:
         raise fails("guard-save", "%s: %s" % (type(e).__name__, e))
     name = " ".join(req["service"].split()) or sg.EVERY_SERVICE
-    said = "%s is now %s." % (name, "Check it" if req["choice"] == "check" else "Leave it")
+    name = "Every service" if name == sg.EVERY_SERVICE else name
+    said = "%s is now checked against the walls." % name if req["choice"] == "check" else "%s is not checked." % name
     return {"say": said, "logged": "Connected services: %s" % said}
 
 
@@ -2917,6 +3154,8 @@ def set_channel_answers(ws: Path, req: dict) -> str:
     `fuller`, saved as the tier and effort channels.ANSWERS gives it, through the same check and save as Settings' channels.
     The channel's autonomy stays as kept. Custom is no choice to send: it is only what another stored pair shows as.
     `away`, on or off and for `telegram` alone (#966), is Settings › Notifications › Tell my phone: see set_phone_notice()."""
+    if not settings_file_reads(ws):
+        raise Refused("your settings file cannot be read, so nothing was changed")
     if "away" in req:
         return set_phone_notice(ws, req)
     lib = channels_lib()
@@ -2931,7 +3170,11 @@ def set_channel_answers(ws: Path, req: dict) -> str:
         merged = dict(kept) if isinstance(kept, dict) else {}
         # the autonomy the channel runs at now goes with it, so a stored value that reads as Read is kept at Read, never raised
         autonomy = lib.settings(ws)[channel]["autonomy"]
-        merged.update(lib.clean({channel: {"tier": tier, "effort": effort, "autonomy": autonomy}}, merged))
+        clean = lib.clean({channel: {"tier": tier, "effort": effort, "autonomy": autonomy}}, merged)[channel]
+        mine = merged.get(channel) if isinstance(merged.get(channel), dict) else {}
+        if "autonomy" not in mine:                  # never chosen: it stays Garrick's default, and is not written (#1072)
+            clean.pop("autonomy")
+        merged[channel] = clean
     except ValueError as e:
         raise Refused(str(e))
     keep = prefs()
@@ -7744,22 +7987,22 @@ FAILURES = (
     ("role-remote", ROAMING_WHILE_SERVING, "Show why", "why", ""),
     ("role-write", "The role was not changed: this computer's settings folder could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
-    ("guard-value", "The read guard was not changed: one of its choices is not one it takes.", "Show why", "why",
+    ("guard-value", "Keep zones apart when reading was not changed: one of its choices is not one it takes.", "Show why", "why",
      "Open Settings and choose Show why."),
-    ("guard-assistant", "The read guard was not changed: no assistant is set up on this computer.", "Show why", "why",
+    ("guard-assistant", "Keep zones apart when reading was not changed: no assistant is set up on this computer.", "Show why", "why",
      "Open Settings and choose Show why."),
-    ("guard-file", "The read guard was not changed: Garrick could not find its hook file on this computer.", "Show why", "why",
-     "Register the zone guard from the Garrick download you keep, as the hooks page says, then choose the read guard again."),
-    ("guard-version", "The read guard was not changed: the hook files in the Garrick download you keep are from another version. Replace that download with this version, then choose again.", "Show why", "why",
+    ("guard-file", "Keep zones apart when reading was not changed: Garrick could not find its hook file on this computer.", "Show why", "why",
+     "Register the zone guard from the Garrick download you keep, as the hooks page says, then turn it on again."),
+    ("guard-version", "Keep zones apart when reading was not changed: the hook files in the Garrick download you keep are from another version. Replace that download with this version, then choose again.", "Show why", "why",
      "Open Settings and choose Show why."),
-    ("guard-read", "The read guard was not changed: your assistant's settings could not be read, so they were left as they are.",
+    ("guard-read", "Keep zones apart when reading was not changed: your assistant's settings could not be read, so they were left as they are.",
      "Show why", "why", "Open Settings and choose Show why."),
-    ("guard-write", "The read guard was not changed: your assistant's settings could not be written.", "Try again", "retry",
+    ("guard-write", "Keep zones apart when reading was not changed: your assistant's settings could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
-    ("guard-check", "The read guard was not changed: it did not show as registered afterwards.", "Try again", "retry",
+    ("guard-check", "Keep zones apart when reading was not changed: it did not show as registered afterwards.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("guard-service", "That service was not changed.", "Show why", "why", "Open Settings and choose Show why."),
-    ("guard-save", "The read guard's setting was not saved: the workspace's settings could not be written.", "Try again", "retry",
+    ("guard-save", "Your choice was not saved: the workspace's settings could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
     # Panels that showed a failed reply's own text (#511): Settings' Check for updates and the update it
     # starts, and the panels after them. A row whose request writes offers Show why, never a second try.

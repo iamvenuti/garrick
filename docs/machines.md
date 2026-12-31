@@ -87,7 +87,7 @@ On a laptop copy, each of these is refused, and the refusal says why:
 - **Anything that writes in the workspace outside a drop folder.** The zone guard refuses a file-editing tool's write anywhere but each zone's `Inbox/` and the workspace's own `Inbox/`, and the refusal names the drop folder to use.
 - **Commits.** Every zone's pre-commit check refuses one. The home server commits.
 - **The nightly jobs.** A job does not run: `job.py` says so and stops, and `check.py` reports an error for a Garrick launchd agent that is loaded. Unload it with `launchctl bootout`.
-- **The read guard's settings.** They live in the workspace, so Settings leaves them to the home server. On a laptop copy the *Read guard* block shows one line in place of its controls: “The read guard is set on the home server.” A laptop copy can still change its own role.
+- **The read guard's settings.** They live in the workspace, so Settings leaves them to the home server. On a laptop copy the row *Keep zones apart when reading* says “This is set on the home server.” in place of its box. A laptop copy can still change its own role.
 
 On the home server, the jobs run as they do on one computer, and `check.py` warns about sync conflict copies anywhere in the workspace.
 
@@ -126,7 +126,7 @@ A laptop that never received a sign warns about nothing. That is also the case w
 
 The setup above is for a laptop that only reads. If you work and commit on two computers, such as a desktop and a laptop that both hold their own clone, each one keeps its own record of your sessions: the assistant deletes its transcripts after 30 days by default, and only the computer where a session ran can read them.
 
-- On one computer, load `gr-nightly` ([the nightly job](extras/scheduled-jobs.md#the-nightly-job)). It does the whole night's work, commits included.
+- On one computer, load `gr-nightly` ([the nightly job](reference/jobs-nightly.md)). It does the whole night's work, commits included.
 - On the other, load `gr-sessions` instead. It records effort and saves your sessions, and does nothing else: no commit, no assistant, no release check.
 - Never load both on one computer: `gr-nightly` already does this work, and `check.py` warns.
 

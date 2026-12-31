@@ -40,6 +40,7 @@ final class SettingsModel: ObservableObject {
 	@Published var roleError = ""
 	@Published var folds: Set<String> = []            // the folds that are open
 	@Published var code = ""                          // remote access: the sign-in code on show
+	@Published var zoneAsked: [String: [String: Bool]] = [:]          // remote access: Read and Write of a zone as the last request asked for them, until the helper says how they are
 	@Published var zonePending: SetJSON?             // remote access: a walled zone's notice, waiting for its yes
 	@Published var release: SetJSON?                  // the answer to Check for updates
 	var overview: OverviewModel?                      // the Overview's, for About's row that brings the Start here card back (#959)
@@ -53,12 +54,13 @@ final class SettingsModel: ObservableObject {
 	@Published var installed: [String] = []
 	@Published var why: [String: String] = [:]
 	@Published var showList = false
-	@Published var serviceName = ""
 	@Published var remoteUrl: String?                 // remote access: the address as typed; nil until typed, so the saved one shows
 	@Published var adapter: String?                   // remote access: the choice as picked; nil until picked, so the saved one shows
 	@Published var report: SetJSON?                   // About: the report of an update that held, waits, stopped or finished, as the page draws it
 	@Published var remotePick = ""
 	@Published var typing = false
+	@Published var powerPending: (grant: String, key: String)?          // Remote access: a switch ticked and not turned on yet: its warning is read first
+	@Published var goTo: String?                      // the row a link leads to, until the window has brought it into view
 	@Published var asking = false                     // About: Check for updates or Update now is waiting for its answer
 
 	// What is in flight: one request at a time leaves for page_action.py, so two saves never read and write the same file together; the next waits for the reply.
@@ -124,15 +126,173 @@ final class SettingsModel: ObservableObject {
 		unstick()
 		let f = Flight(request: request, back: back)
 		if flying == nil && waiting.isEmpty { return fly(f) }
-		if let key = section(request), let i = waiting.lastIndex(where: { section($0.request) == key }) {
+		// Only the newest waiting change that touches the same value gives way: one put in the place of an older one would be sent before a change that came first.
+		if let key = section(request), let i = waiting.lastIndex(where: { section($0.request) == key || touches($0.request, request) }), section(waiting[i].request) == key {
 			waiting[i] = Flight(request: request, back: waiting[i].back)
 		} else { waiting.append(f) }
 	}
 
 	func section(_ r: SetJSON) -> String? {
 		guard r["verb"] as? String == "settings" else { return nil }
+		if let c = r["change"] as? SetJSON { return "change:" + leaves(c).sorted().joined(separator: "|") }     // the newest change of the same row, no other
 		let keys = r.keys.filter { $0 != "verb" }.sorted()
 		return keys == ["channels"] ? nil : keys.joined(separator: "|")
+	}
+
+	func touches(_ a: SetJSON, _ b: SetJSON) -> Bool {
+		guard let x = a["change"] as? SetJSON, let y = b["change"] as? SetJSON else { return false }
+		return !Set(leaves(x)).isDisjoint(with: leaves(y))
+	}
+
+	func leaves(_ d: SetJSON, _ at: String = "") -> [String] {
+		if at.hasPrefix("memory.kinds."), d["never"] != nil { return [at + "archived"] }          // Never archive and its months are one value (#1072)
+		return d.flatMap { k, v in (v as? SetJSON).map { $0.isEmpty ? [at + k] : leaves($0, at + k + ".") } ?? [at + k] }
+	}
+
+	// MARK: one row at a time (#1072)
+
+	// Whether the helper saves one row alone. One that does not (a workspace older than this app) gets a whole section, as its own app sent it.
+	var rowwise: Bool { bool(["values", "row"]) }
+
+	static func nested(_ p: [String], _ v: Any) -> SetJSON {
+		var out: Any = v
+		for k in p.reversed() { out = [k: out] as SetJSON }
+		return out as? SetJSON ?? [:]
+	}
+
+	static func merge(_ a: SetJSON, _ b: SetJSON) -> SetJSON {
+		var out = a
+		for (k, v) in b { if let x = v as? SetJSON, let y = out[k] as? SetJSON { out[k] = merge(y, x) } else { out[k] = v } }
+		return out
+	}
+
+	// The change of these places in the settings file, and what the document then holds; `whole` is the request an older helper takes.
+	func saveRow(_ rows: [([String], Any)], whole: () -> SetJSON, _ edit: () -> Void) {
+		let back = doc
+		edit()
+		for (p, v) in rows { mark(p, v) }
+		let change = rows.reduce(SetJSON()) { SettingsModel.merge($0, SettingsModel.nested($1.0, $1.1)) }
+		enqueue(rowwise ? ["verb": "settings", "change": change] : whole(), back: back)
+	}
+
+	// What the document says of a value, once it changed here: the helper says it again with its next document.
+	func mark(_ p: [String], _ v: Any) {
+		let key = p.joined(separator: ".")
+		guard var all = value(["values", "of"]) as? SetJSON, var one = all[key] as? SetJSON else { return }
+		let gone = v is NSNull
+		one["stored"] = !gone
+		one["value"] = gone ? one["default"] ?? NSNull() : v
+		one["differs"] = !gone && !SettingsModel.same(v, one["default"])
+		all[key] = one
+		put(["values", "of"], all)
+	}
+
+	static func same(_ a: Any?, _ b: Any?) -> Bool {
+		if a == nil || a is NSNull { return b == nil || b is NSNull }
+		guard let x = a as? NSObject, let y = b as? NSObject else { return false }
+		return x.isEqual(y)
+	}
+
+	// Whether the file holds a value of its own here, and not Garrick's default. An older helper does not say, and then nothing is said.
+	func differs(_ key: String) -> Bool { bool(["values", "of", key, "differs"]) }
+
+	// Whether Garrick's default lets it do or spend more than the value a person has: no button offers that way back (#1072). What costs or reaches more is chosen
+	// at the row itself, by its name.
+	func wider(_ key: String) -> Bool {
+		guard differs(key) else { return false }
+		let now = value(["values", "of", key, "value"]), then = defaultOf(key)
+		func rank(_ x: Any?, _ order: [String]) -> Int { order.firstIndex(of: x as? String ?? "") ?? -1 }
+		func less(_ order: [String]) -> Bool { rank(now, order) < rank(then, order) }
+		switch key {
+		case "ask", "usage-counts": return then as? Bool == true
+		case "tidy": return less(["ask", "auto"])
+		case "memory.reach": return less(["working", "dormant"])
+		default:
+			guard key.hasPrefix("channels.") else { return false }
+			if key.hasSuffix(".autonomy") { return less(["read", "act", "full"]) }
+			if key.hasSuffix(".tier") { return less(["haiku", "sonnet", "opus"]) }
+			return key.hasSuffix(".effort") && less(["low", "medium", "high"])
+		}
+	}
+	func defaultOf(_ key: String) -> Any? { value(["values", "of", key, "default"]) }
+
+	// Where the document keeps a value of the settings file.
+	static func place(_ key: [String]) -> [String] {
+		switch key[0] {
+		case "memory", "notifications", "channels": return [key[0], "settings"] + key.dropFirst()
+		case "release-notice": return ["release", "notice_on"]
+		case "release-notice-every": return ["release", "notice_every"]
+		case "usage-counts", "graph-place", "desk-agent", "open-with": return [key[0].replacingOccurrences(of: "-", with: "_")]
+		default: return key
+		}
+	}
+
+	// *Put back the default*: the value leaves the file, so that a later default of Garrick's reaches it too. Only what differs is touched.
+	func putBack(_ keys: [[String]]) {
+		let mine = keys.filter { differs($0.joined(separator: ".")) }
+		guard rowwise, !mine.isEmpty else { return }
+		if mine.contains(where: { $0[0] == "launchers" }) { put(["launchers"], launchMap) }        // a list of names is no place for one
+		saveRow(mine.map { ($0, NSNull()) }, whole: { [:] }) {
+			for k in mine { put(SettingsModel.place(k), defaultOf(k.joined(separator: ".")) ?? NSNull()) }
+		}
+	}
+
+	// What stands under *More choices* in each section, by the name a person reads, with its values: what the closed fold says of them.
+	static func inMore(_ section: String) -> [(name: String, keys: [String])] {
+		switch section {
+		case "launchers": return [("Apps in the menus", ["note", "preview", "finder", "cmux", "codex", "claude"].map { "launchers." + $0 }),
+		                          ("Assistant in a new cmux tab", ["desk-agent"]), ("Suggest related notes", ["memory.related"])]
+		case "notify": return [("Morning summary", ["notifications.morning"])]
+		case "memory": return [("Months", ["meetings", "newsletters", "reports"].flatMap { ["memory.kinds.\($0).dormant", "memory.kinds.\($0).archived"] }),
+		                       ("What keeps a page working", ["thread", "project", "todo", "pinned"].map { "memory.pins." + $0 }), ("Bringing a page back", ["memory.wake"]),
+		                       ("Searching dormant pages", ["memory.reach"]), ("Pages in the morning summary", ["memory.nightly.on", "memory.nightly.min"])]
+		case "look": return [("The graph", ["graph-place"]), ("Graph colours", graphKinds.map { "graph." + $0.0 })]
+		case "about": return [("Count which cards I open", ["usage-counts"])]
+		default: return []
+		}
+	}
+
+	// Where a row is that a link names: its section, and the folds it stands in. A link to a row in a closed fold opens the fold.
+	static let folded: [String: (section: String, folds: [String])] = {
+		var out: [String: (section: String, folds: [String])] = [:]
+		func add(_ section: String, _ folds: [String], _ rows: [String]) { for r in rows { out[r] = (section, folds) } }
+		add("launchers", ["more-launchers"], ["note", "preview", "finder", "cmux", "codex", "claude"].map { "launch-" + $0 } + ["desk-agent", "menu-style", "menu-finder", "m-related"])
+		add("launchers", [], ["resume-in", "open-with", "cmux-reach", "menu-show", "menu-login", "menu-hotkey"])
+		add("ask", ["more-ask"], ["menu-askclose", "menu-dictation", "menu-dictkey"])
+		add("ask", [], ["menu-ask", "menu-askkey", "ch-ask-answers", "ch-ask-autonomy", "ch-telegram-answers", "ch-telegram-autonomy"])
+		add("notify", ["more-notify"], ["n-morning"])
+		add("notify", [], ["nt-needs-you", "nt-finished", "nt-todo-summary", "nt-context-summary", "nt-job-failed", "nt-phone", "nt-quiet"])
+		add("memory", ["more-memory"], ["thread", "project", "todo", "pinned"].map { "mem-pin-" + $0 } + ["m-wake", "m-reach", "m-night"]
+		    + ["meetings", "newsletters", "reports"].flatMap { k in ["dormant", "archived", "never"].map { "mem-\(k)-\($0)" } })
+		add("memory", [], ["mem-old", "mem-review", "m-tidy"])
+		add("walls", [], ["rg-on", "rg-ask"])
+		add("remote", ["more-remote"], ["remote-adapter", "remote-url"])
+		add("remote", [], ["remote-pill"])
+		add("look", ["more-look"], ["graph-place", "graph-follow", "reset-view"])
+		add("look", ["more-look", "graph-colours"], graphKinds.map { "graph-" + $0.0 })
+		add("about", ["more-about"], ["usage-on", "start-back", "update-kept"])
+		add("about", [], ["rel-on", "nt-release", "machine-role", "band", "restart"])
+		return out
+	}()
+
+	// A sentence of a tool's without its paths and commands, which stay in the report a person copies.
+	static func plain(_ text: String) -> String {
+		var s = text
+		for (find, with) in [(#"\s*Run `[^`]*`[^.]*\."#, ""), (#"`[^`]*`"#, "a command"), (#"(?<![\w:/])(?:~|\.{0,2})/[^\s,;:()]*[^\s,;:().]"#, "a folder on this Mac"),
+		                     (#"\b(?:System|Wikis|Zones)/[^\s,;:()]*[^\s,;:().]"#, "a file of Garrick's")] {
+			s = s.replacingOccurrences(of: find, with: with, options: .regularExpression)
+		}
+		return s.trimmingCharacters(in: .whitespaces)
+	}
+
+	// Exactly the string given goes on the clipboard. Under --drive it goes on a pasteboard of the scratch app's own, never the person's, and what that one then holds
+	// is what a case reads.
+	func copyOut(_ text: String) -> Bool {
+		let board = driving ? NSPasteboard(name: NSPasteboard.Name("local.garrick.status.scratch.copy")) : NSPasteboard.general
+		board.clearContents()
+		guard board.setString(text, forType: .string) else { return false }
+		if driving { handed.append("copy:" + (board.string(forType: .string) ?? "")) }
+		return true
 	}
 
 	func fly(_ f: Flight) {
@@ -146,7 +306,7 @@ final class SettingsModel: ObservableObject {
 	func windowSection(_ r: SetJSON) -> String {
 		switch r["verb"] as? String ?? "" {
 		case "settings":
-			let keys = Set(r.keys)
+			let keys = Set((r["change"] as? SetJSON ?? r).keys)
 			if !keys.isDisjoint(with: ["launchers", "default", "open-with", "desk-agent"]) { return "launchers" }
 			if !keys.isDisjoint(with: ["ask", "channels"]) { return "ask" }
 			if keys.contains("notifications") { return "notify" }
@@ -181,10 +341,22 @@ final class SettingsModel: ObservableObject {
 			if let l = late { late = nil; doc = l }
 			if rereadAtIdle { rereadAtIdle = false; idle() }
 		}
+		forgetZones()
 		return dropped
 	}
 
-	func abandon() { flying = nil; waiting = []; late = nil; rereadAtIdle = false }
+	func abandon() { flying = nil; waiting = []; late = nil; rereadAtIdle = false; zoneAsked = [:] }
+
+	// What was asked of the zones goes once no request about one is on its way: the helper's own word, which came with the reply, holds again.
+	func forgetZones() {
+		let left = ([flying].compactMap { $0 } + waiting).contains { $0.request["action"] as? String == "zone" }
+		if !left && !zoneAsked.isEmpty { zoneAsked = [:] }
+	}
+
+	func setZone(_ grant: String, _ zone: String, read: Bool, write: Bool, acknowledged: Bool) {
+		zoneAsked[grant + "/" + zone] = ["read": read, "write": write]
+		remote("zone", ["grant": grant, "zone": zone, "read": read, "write": write, "acknowledged": acknowledged])
+	}
 
 	// A request with no reply after longer than the slowest commit the helper allows (five minutes) is given up: the next waiting one leaves, or the latest document is shown.
 	static let flightLimit: TimeInterval = 330
@@ -194,6 +366,7 @@ final class SettingsModel: ObservableObject {
 		flying = nil
 		if !waiting.isEmpty { fly(waiting.removeFirst()) }
 		else if let l = late { late = nil; doc = l }
+		forgetZones()
 	}
 
 	// MARK: Opening work
@@ -229,12 +402,14 @@ final class SettingsModel: ObservableObject {
 		return out
 	}
 
-	func saveLaunch(_ map: [String: Bool], resume: String?, open: String) {
+	// Only what changed leaves (#1072): the ways ticked or unticked, and one of the two choices where it moves. An older helper gets the whole section.
+	func saveLaunch(_ map: [String: Bool], resume: String?, open: String, _ rows: [([String], Any)]) {
 		// The one default: the app *Resume in* names; with none chosen it stays what shows the material, as it was before there were two choices.
 		let def = resume ?? open
-		save(launchRequest(map, def, open)) {
+		saveRow(rows, whole: { launchRequest(map, def, open) }) {
 			let both = keepsBoth
-			put(["launchers"], map); put(["default"], def)
+			put(["launchers"], map)
+			if !rowwise || rows.contains(where: { $0.0 == ["default"] }) { put(["default"], def) }
 			if both { put(["open_with"], open); put(["resume_in"], resume ?? NSNull()) }
 		}
 	}
@@ -249,13 +424,22 @@ final class SettingsModel: ObservableObject {
 		if !on && was.resume == k { line = now.resume.map { "Resume now opens \(launchName($0))." } ?? "Resume has no app to open in now." }
 		if !on && was.open == k { line = now.open.map { $0 == "finder" ? "Open now shows the folder in Finder." : "Open now opens the note." } ?? "Open has nothing to show now." }
 		said["launch"] = line
-		// A saved app that is off cannot stay the default (the request would be refused): the one that took its place is saved, or none.
+		// The saved choices stay as they are: what is not ticked gives way when a row is opened (openingWays), and comes back with its tick. An older
+		// helper refuses a default that is off, so the one that took its place is sent with the section.
+		if rowwise { return saveLaunch(map, resume: savedResume, open: savedOpen ?? now.open ?? "note", [(["launchers", k], on)]) }
 		let resume = savedResume.flatMap { map[$0] != false ? $0 : now.resume }
 		let open = savedOpen.flatMap { $0 == "note" || map[$0] != false ? $0 : nil } ?? now.open ?? "note"
-		saveLaunch(map, resume: resume, open: open)
+		saveLaunch(map, resume: resume, open: open, [])
 	}
 
-	func setResume(_ k: String) { said["launch"] = nil; saveLaunch(launchMap, resume: k, open: opening().open ?? "note") }
+	// A choice in one of the two menus. One that is not ticked is ticked with it: no row sends a person to another row first (decision 10 of #1072).
+	func setResume(_ k: String) {
+		said["launch"] = nil
+		var map = launchMap, rows: [([String], Any)] = [(["default"], k)]
+		if map[k] == false { map[k] = true; rows.append((["launchers", k], true)) }
+		saveLaunch(map, resume: k, open: opening().open ?? "note", rows)
+	}
+
 	func setOpen(_ k: String) {
 		let resume = savedResume.flatMap { launchOn($0) ? $0 : nil }
 		said["launch"] = nil
@@ -264,12 +448,28 @@ final class SettingsModel: ObservableObject {
 			if k != opening().open { said["launch"] = "Open with was not changed: your Garrick files are older than this app. Update Garrick, then choose again." }
 			return
 		}
-		saveLaunch(launchMap, resume: resume, open: k)
+		var map = launchMap, rows: [([String], Any)] = [(["open-with"], k)]
+		if map[k] == false { map[k] = true; rows.append((["launchers", k], true)) }
+		saveLaunch(map, resume: rowwise ? savedResume : resume, open: k, rows)
+	}
+
+	// The apps a menu lists: the ticked ones that are here; with none ticked, every one that is here.
+	func listed(_ keys: [String]) -> [String] {
+		let here = keys.filter { unavailable($0) == nil }
+		let on = here.filter { launchOn($0) }
+		return on.isEmpty ? here : on
+	}
+
+	// Why *Resume* opens something else than the app chosen, or "".
+	func gaveWay() -> String {
+		guard let chosen = savedResume, let now = opening().resume, now != chosen else { return "" }
+		let name = launchName(chosen), says = unavailable(chosen) == nil ? "is not ticked" : "cannot open here"
+		return "\(name) \(says), so Resume opens \(launchName(now))."
 	}
 
 	func launchName(_ k: String) -> String { ["claude": "Claude", "codex": "Codex"][k] ?? k }
 
-	func setDesk(_ agent: String) { save(["verb": "settings", "desk-agent": agent]) { put(["desk_agent"], agent) } }
+	func setDesk(_ agent: String) { saveRow([(["desk-agent"], agent)], whole: { ["verb": "settings", "desk-agent": agent] }) { put(["desk_agent"], agent) } }
 
 	// The reason an app cannot be switched on here, or nil. The note and Finder always work; Preview opens no app.
 	func unavailable(_ k: String) -> String? {
@@ -288,7 +488,7 @@ final class SettingsModel: ObservableObject {
 	func spec(_ x: SetJSON?) -> Any { if let x { return x }; return NSNull() }
 
 	func setAsk(_ on: Bool) {
-		save(["verb": "settings", "ask": on]) { appv["ask"] = on }
+		saveRow([(["ask"], on)], whole: { ["verb": "settings", "ask": on] }) { appv["ask"] = on }
 	}
 
 	// MARK: Ask and Telegram
@@ -313,7 +513,7 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setAutonomy(_ c: String, _ v: String) {
-		save(["verb": "settings", "channels": [c: ["autonomy": v]]]) { put(["channels", "settings", c, "autonomy"], v) }
+		saveRow([(["channels", c, "autonomy"], v)], whole: { ["verb": "settings", "channels": [c: ["autonomy": v]]] }) { put(["channels", "settings", c, "autonomy"], v) }
 	}
 
 	// MARK: Notifications
@@ -333,27 +533,27 @@ final class SettingsModel: ObservableObject {
 		return out
 	}
 
-	func saveNotify(_ edit: () -> Void) {
-		let back = doc
-		edit()
-		enqueue(["verb": "settings", "notifications": notifyRequest()], back: back)
+	func saveNotify(_ rows: [([String], Any)], _ edit: () -> Void) {
+		saveRow(rows.map { (["notifications"] + $0.0, $0.1) }, whole: { ["verb": "settings", "notifications": notifyRequest()] }, edit)
 	}
 
-	func setNotify(_ e: String, _ on: Bool) { saveNotify { put(["notifications", "settings", "tell", e], on) } }
+	func setNotify(_ events: [String], _ on: Bool) {
+		saveNotify(events.map { (["tell", $0], on) }) { for e in events { put(["notifications", "settings", "tell", e], on) } }
+	}
+	func setAfter(_ n: Int) { let v = max(0, min(240, n)); saveNotify([(["after"], v)]) { put(["notifications", "settings", "after"], v) } }
 	// The phone choice (#966) has a verb of its own: only the app may send it, and the other notices' request leaves it as it is saved.
 	func setPhone(_ on: Bool) {
 		save(["verb": "channel-answers", "channel": "telegram", "away": on]) { put(["notifications", "settings", "phone"], on) }
 	}
-	func setAfter(_ n: Int) { saveNotify { put(["notifications", "settings", "after"], max(0, min(240, n))) } }
-	func setQuiet(_ on: Bool) { saveNotify { put(["notifications", "settings", "quiet", "on"], on) } }
+	func setQuiet(_ on: Bool) { saveNotify([(["quiet", "on"], on)]) { put(["notifications", "settings", "quiet", "on"], on) } }
 	func setQuietTime(_ key: String, _ text: String) {
 		let t = text.trimmingCharacters(in: .whitespaces)
 		let ok = t.range(of: #"^([01]\d|2[0-3]):([0-5]\d)$"#, options: .regularExpression) != nil
 		guard ok else { said["notify"] = "Quiet hours are times such as 22:00."; bad.insert("notify"); objectWillChange.send(); return }
 		said["notify"] = nil; bad.remove("notify")
-		saveNotify { put(["notifications", "settings", "quiet", key], t) }
+		saveNotify([(["quiet", key], t)]) { put(["notifications", "settings", "quiet", key], t) }
 	}
-	func setMorning(_ v: String) { saveNotify { put(["notifications", "settings", "morning"], v) } }
+	func setMorning(_ v: String) { saveNotify([(["morning"], v)]) { put(["notifications", "settings", "morning"], v) } }
 
 	// MARK: Older pages
 
@@ -385,27 +585,47 @@ final class SettingsModel: ObservableObject {
 	var relatedKnown: Bool { !relatedUnreadable && part("memory", "settings")["related"] != nil }
 	var relatedNotesOn: Bool { relatedUnreadable ? false : part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
 
-	func saveMemory(_ edit: () -> Void) {
-		let back = doc
-		edit()
-		enqueue(["verb": "settings", "memory": memoryRequest()], back: back)
+	func saveMemory(_ rows: [([String], Any)], _ edit: () -> Void) {
+		saveRow(rows.map { (["memory"] + $0.0, $0.1) }, whole: { ["verb": "settings", "memory": memoryRequest()] }, edit)
 	}
 
-	func setWiki(_ w: String, _ on: Bool) { saveMemory { put(["memory", "settings", "wikis", w], on) } }
-	func setMonths(_ kind: String, _ key: String, _ n: Int) { saveMemory { put(["memory", "settings", "kinds", kind, key], max(1, min(240, n))) } }
+	func setWikis(_ names: [String], _ on: Bool) {
+		saveMemory(names.map { (["wikis", $0], on) }) { for w in names { put(["memory", "settings", "wikis", w], on) } }
+	}
+
+	// The months of a kind. Archived is never before dormant: a dormant later than it takes it along, and an earlier archived stops at dormant.
+	func setMonths(_ kind: String, _ key: String, _ given: Int) {
+		let at = ["memory", "settings", "kinds", kind]
+		let dormant = int(at + ["dormant"], 6), archived = (value(at + ["archived"]) as? NSNumber)?.intValue
+		let n = max(key == "archived" ? dormant : 1, min(240, given))
+		var rows: [([String], Any)] = [(["kinds", kind, key], n)]
+		if key == "dormant", let a = archived, a < n { rows.append((["kinds", kind, "archived"], n)) }
+		saveMemory(rows) { for r in rows { put(["memory", "settings"] + r.0, r.1) } }
+	}
+
 	func setNever(_ kind: String, _ never: Bool) {
-		saveMemory {
-			let dormant = int(["memory", "settings", "kinds", kind, "dormant"], 6)
-			put(["memory", "settings", "kinds", kind, "archived"], never ? NSNull() : max(dormant, 12))
+		let at = ["memory", "settings", "kinds", kind]
+		let n = max(int(at + ["dormant"], 6), 12)
+		saveMemory([(["kinds", kind, never ? "never" : "archived"], never ? true : n)]) {
+			put(at + ["archived"], never ? NSNull() : n)
+			let key = "memory.kinds.\(kind).archived"
+			if value(["values", "of", key]) != nil { put(["values", "of", key, "differs"], never || !SettingsModel.same(n, defaultOf(key))) }
 		}
 	}
-	func setPin(_ p: String, _ on: Bool) { saveMemory { put(["memory", "settings", "pins", p], on) } }
-	func setTidy(_ on: Bool) { save(["verb": "settings", "tidy": on ? "auto" : "ask"]) { put(["tidy"], on ? "auto" : "ask") } }
-	func setWake(_ on: Bool) { saveMemory { put(["memory", "settings", "wake"], on) } }
-	func setRelated(_ on: Bool) { guard relatedKnown else { return }; saveMemory { put(["memory", "settings", "related"], on) } }
-	func setReach(_ on: Bool) { saveMemory { put(["memory", "settings", "reach"], on ? "dormant" : "working") } }
-	func setNightly(_ on: Bool) { saveMemory { put(["memory", "settings", "nightly", "on"], on) } }
-	func setNightlyMin(_ n: Int) { saveMemory { put(["memory", "settings", "nightly", "min"], max(1, min(1000, n))) } }
+
+	func setPin(_ p: String, _ on: Bool) { saveMemory([(["pins", p], on)]) { put(["memory", "settings", "pins", p], on) } }
+	func setTidy(_ on: Bool) {
+		let v = on ? "auto" : "ask"
+		saveRow([(["tidy"], v)], whole: { ["verb": "settings", "tidy": v] }) { put(["tidy"], v) }
+	}
+	func setWake(_ on: Bool) { saveMemory([(["wake"], on)]) { put(["memory", "settings", "wake"], on) } }
+	func setRelated(_ on: Bool) { guard relatedKnown else { return }; saveMemory([(["related"], on)]) { put(["memory", "settings", "related"], on) } }
+	func setReach(_ on: Bool) { saveMemory([(["reach"], on ? "dormant" : "working")]) { put(["memory", "settings", "reach"], on ? "dormant" : "working") } }
+	func setNightly(_ on: Bool) { saveMemory([(["nightly", "on"], on)]) { put(["memory", "settings", "nightly", "on"], on) } }
+	func setNightlyMin(_ given: Int) {
+		let n = max(1, min(1000, given))
+		saveMemory([(["nightly", "min"], n)]) { put(["memory", "settings", "nightly", "min"], n) }
+	}
 
 	// MARK: Walls
 
@@ -415,14 +635,15 @@ final class SettingsModel: ObservableObject {
 		save(out) { put(["read_guard", "state", key == "mode" ? "mode" : "cross"], v) }
 	}
 
-	func setService(_ name: String, _ choice: String, add: Bool = false) {
-		var out: SetJSON = ["verb": "connected-service", "service": name, "choice": choice]
-		if add { out["add"] = true }
-		save(out) {
-			var list = value(["read_guard", "state", "services"]) as? [SetJSON] ?? []
-			if let i = list.firstIndex(where: { ($0["name"] as? String) == name }) { list[i]["choice"] = choice }
-			else if add { list.append(["name": name, "choice": choice]) }
-			put(["read_guard", "state", "services"], list)
+	// The answer about one service (#1070): it leaves the question and goes to the list of answers, where it can be changed.
+	func answerService(_ name: String, _ choice: String) {
+		save(["verb": "connected-service", "service": name, "choice": choice]) {
+			let waiting = value(["read_guard", "state", "waiting"]) as? [SetJSON] ?? []
+			put(["read_guard", "state", "waiting"], waiting.filter { $0["name"] as? String != name })
+			var list = value(["read_guard", "state", "answered"]) as? [SetJSON] ?? []
+			if let i = list.firstIndex(where: { $0["name"] as? String == name }) { list[i]["checked"] = choice == "check" }
+			else { list.append(["name": name, "checked": choice == "check"]) }
+			put(["read_guard", "state", "answered"], list)
 		}
 	}
 
@@ -457,13 +678,11 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setZone(_ zone: String, _ key: String, _ v: String) {
-		let back = doc
 		var styles = dict("zones")
 		var s = styles[zone] as? [String: String] ?? [:]
 		if v.isEmpty { s[key] = nil } else { s[key] = v }
 		styles[zone] = s
-		doc["zones"] = styles
-		enqueue(["verb": "settings", "zones": zonesRequest()], back: back)
+		saveRow([(["zones", zone, key], v.isEmpty ? NSNull() : v)], whole: { ["verb": "settings", "zones": zonesRequest()] }) { doc["zones"] = styles }
 	}
 
 	func graphRequest() -> SetJSON {
@@ -473,33 +692,32 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setGraph(_ kind: String, _ v: String) {
-		let back = doc
 		var g = dict("graph")
 		if v.isEmpty { g[kind] = nil } else { g[kind] = v }
-		doc["graph"] = g
-		enqueue(["verb": "settings", "graph": graphRequest()], back: back)
+		saveRow([(["graph", kind], v.isEmpty ? NSNull() : v)], whole: { ["verb": "settings", "graph": graphRequest()] }) { doc["graph"] = g }
 	}
 
 	func resetGraph() {
-		let back = doc
-		doc["graph"] = [String: Any]()
-		enqueue(["verb": "settings", "graph": [String: Any]()], back: back)
+		let kinds = dict("graph").keys.sorted()
+		guard !kinds.isEmpty else { return }
+		saveRow(kinds.map { (["graph", $0], NSNull()) }, whole: { ["verb": "settings", "graph": [String: Any]()] }) { doc["graph"] = [String: Any]() }
 	}
 
-	func setPlace(_ v: String) { save(["verb": "settings", "graph-place": v]) { put(["graph_place"], v) } }
+	func setPlace(_ v: String) { saveRow([(["graph-place"], v)], whole: { ["verb": "settings", "graph-place": v] }) { put(["graph_place"], v) } }
 
 	// MARK: About
 
 	func setRelease(on: Bool? = nil, every: Int? = nil) {
 		let nowOn = on ?? bool(["release", "notice_on"])
 		let nowEvery = (every ?? int(["release", "notice_every"], 1)) == 7 ? 7 : 1
-		save(["verb": "settings", "release-notice": nowOn, "release-notice-every": nowEvery]) {
+		saveRow(on != nil ? [(["release-notice"], nowOn)] : [(["release-notice-every"], nowEvery)],
+		        whole: { ["verb": "settings", "release-notice": nowOn, "release-notice-every": nowEvery] }) {
 			put(["release", "notice_on"], nowOn)
 			put(["release", "notice_every"], nowEvery)
 		}
 	}
 
-	func setUsage(_ on: Bool) { save(["verb": "settings", "usage-counts": on]) { put(["usage_counts"], on) } }
+	func setUsage(_ on: Bool) { saveRow([(["usage-counts"], on)], whole: { ["verb": "settings", "usage-counts": on] }) { put(["usage_counts"], on) } }
 
 	func openRolePanel() {
 		let m = dict("machine")
@@ -585,7 +803,7 @@ final class SettingsModel: ObservableObject {
 			detail["band"] = reply[ok ? "detail" : "say"] as? String
 		case "hooks-refresh":
 			tellPart("hooks")
-			if ok, var r = report {                    // done: its line leaves the report, and what was done is with the other steps, under Details
+			if ok, var r = report {                    // done: its line leaves the report, and what was done is with the other steps, in the copied report
 				r["needs"] = (r["needs"] as? [SetJSON] ?? []).filter { $0["act"] as? String != "hooks-refresh" }
 				r["then"] = (r["then"] as? [String] ?? []) + [reply["detail"] as? String ?? line]
 				report = r; said["hooks"] = nil
@@ -601,7 +819,7 @@ final class SettingsModel: ObservableObject {
 				// An update's own report says its line itself, once; any other answer is the line under Check for updates.
 				report = r["was"] != nil ? r : nil
 				release = nil; said["release"] = report == nil ? r["line"] as? String ?? "" : ""; bad.remove("release")
-				folds.remove("update-details"); said["hooks"] = nil; bad.remove("hooks")
+				said["hooks"] = nil; bad.remove("hooks")
 			} else { report = nil; tellPart("release") }
 		case "remote":
 			if request["action"] as? String == "waiting" { break }
@@ -756,6 +974,11 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func open(_ section: String? = nil) {
 		guard enabled else { return }
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
+		else if let row = section, let at = SettingsModel.folded[row] {
+			model.section = at.section
+			model.folds.formUnion(at.folds)
+			DispatchQueue.main.async { [weak self] in self?.model.goTo = row }          // once the section is drawn
+		}
 		model.overview = app?.nativeTodo?.nativeWork.overview
 		scan()
 		restartModel.look()
@@ -815,6 +1038,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.typing = false
 		model.rolePanel = false
 		model.zonePending = nil
+		model.powerPending = nil
 		model.code = ""
 		if model.pick.isEmpty { model.pick = "solo" }
 		if app?.recording == true { appSet(["recording": false]) }
@@ -824,7 +1048,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func openFromPage(_ m: SetJSON) {
 		guard enabled else { return }
 		let at = m["open"] as? String ?? ""
-		open(settingsSections.first { $0.page == at }?.id)
+		open(settingsSections.first { $0.page == at }?.id ?? (SettingsModel.folded[at] == nil ? nil : at))
 	}
 
 	// What a reply means for the window: the document is read again where the file the verb saved is outside the workspace.
@@ -883,14 +1107,14 @@ struct ExtrasRows: View {
 					let id = "extra-" + (r["name"] as? String ?? "")
 					let bad = r["healthy"] as? Bool == false
 					// One short line each; the whole of what it sends is under the "?" (#898), where it says more.
-					let sends = r["sends"] as? String ?? "", short = r["short"] as? String ?? sends
+					let sends = SettingsModel.plain(r["sends"] as? String ?? ""), short = SettingsModel.plain(r["short"] as? String ?? r["sends"] as? String ?? "")
 					SRow(id, r["title"] as? String ?? "", hint: short, help: short == sends ? "" : sends, tall: true) {
 						VStack(alignment: .leading, spacing: 2) {
 							Text(r["state"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(bad ? .red : .primary)
 								.frame(minHeight: PageMeasure.line, alignment: .leading)          // on the name's line: the name sits in a frame this high
 								.accessibilityIdentifier("set-" + id + "-state")
 							if let why = r["why"] as? String, !why.isEmpty {
-								Text(why).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+								Text(SettingsModel.plain(why)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
 									.accessibilityIdentifier("set-" + id + "-why")
 							}
 						}

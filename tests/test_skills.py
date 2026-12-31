@@ -154,12 +154,70 @@ class SkillsTest(unittest.TestCase):
 
     def test_interview_asks_first_and_builds_on_a_yes(self):
         text = (SKILLS / "interview" / "SKILL.md").read_text(encoding="utf-8")
-        for needle in ("one question at a time", "Whose confidences you hold", "System/interviews/",
-                       "## Proposal", "What I still don't know", "## On a yes", "Never push",
+        for needle in ("one question at a time", "Whose information must stay out of your other work?", "System/interviews/",
+                       "## Proposal", "Still unknown", "## On a yes", "Never push",
                        "never guesses a flag", "who and what kind"):
-            self.assertIn(needle.lower(), text.lower(), needle)
+            self.assertIn(needle.lower(), flat(text).lower(), needle)
         self.assertEqual({"interview me", "get to know me", "ask me about my work",
                           "help me set up my workspace", "where do i start"}, triggers(SKILLS / "interview"))
+
+    def test_the_interview_asks_three_questions(self):
+        """#1073: three questions, one more by name where two outside parties would share a zone, one follow-up in all."""
+        body = (SKILLS / "interview" / "SKILL.md").read_text(encoding="utf-8")
+        asks = section(body, "## The questions")
+        self.assertEqual(["What do you do, and for whom?",
+                          "Whose information must stay out of your other work? Think of clients, an employer, a business of your own.",
+                          "What do you owe someone next, and by when?"],
+                         [flat(q) for q in re.findall(r'(?ms)^\d\. "(.*?)"$', asks)])
+        said = flat(asks)
+        for needle in ('"You named Acme and Birch. If Acme tells you something, may I use it when I help you with Birch, and the other way round?"',
+                       "Shall I keep each one's material to that one, or may I mix them?", 'where only "mix" joins them',
+                       "in the first answer, in a later one or in the follow-up", "two roles and two zones", "paid or not",
+                       "They belong in the job's zone, together, with no question", "take it as an outside party"):
+            self.assertIn(needle, said, needle)
+        self.assertIn("One follow-up at most in the whole interview", said)
+        self.assertIn("Only a clear *yes* puts them in one zone", said)
+        self.assertIn("at most five turns", flat(body))
+        self.assertIn("Allow five minutes", flat(body))
+        for gone in ("The five things you do every week", "What you keep forgetting", "Where your files and notes live",
+                     "Anything else I should know", "twenty minutes"):
+            self.assertNotIn(gone, flat(body), gone)
+
+    def test_the_proposal_keeps_two_clients_apart(self):
+        """The wall is a zone's, so a zone that is walled and holds two clients guards nothing between them (#1073)."""
+        body = (SKILLS / "interview" / "SKILL.md").read_text(encoding="utf-8")
+        proposal = flat(section(body, "## The proposal"))
+        for needle in ("**Zones, and who belongs in each**", "Every new zone is walled, unless the user named it in this interview and said that it is open",
+                       '"none of it is secret", and "Nothing" to question 2, open no zone', "A second role always gets a walled zone of its own, paid or not",
+                       "what one tells you can turn up in work for the other", "so I can use anything in it for any of your work",
+                       "Holds Acme and Birch, which you said must stay apart. They share it until you move one.", "**Nothing new for either goes into that zone.**",
+                       'For 3M propose "Three M"', "**What I'll write about you**", "nothing that no line says",
+                       "so nothing from one turns up in work for another",
+                       "Two outside parties share a zone only on the clear *yes* above", "**A zone already here stays as it is**",
+                       "It needs a yes of its own", "**How a hard name is said**", "Do not ask for it",
+                       "no new work goes in a zone that holds two roles, or two outside parties without the user's clear yes"):
+            self.assertIn(needle, proposal, needle)
+
+    def test_the_interview_asks_nothing_twice_and_leaves_empty_rows(self):
+        body = (SKILLS / "interview" / "SKILL.md").read_text(encoding="utf-8")
+        yes = flat(section(body, "## On a yes"))
+        self.assertIn("**Ask nothing again**", yes)
+        self.assertIn("Where it does not say, a project is one job", yes)
+        self.assertIn("a row the user said nothing about stays empty", yes)
+        self.assertIn("only those the proposal named", yes)
+        self.assertIn("a party that gets a zone of its own beside the one it shares, is two rows: the second with `--also`", yes)
+        self.assertNotIn("reads any words under", yes)
+        self.assertIn("Never run it for a zone that is already here", yes)
+        self.assertIn("Do not offer it here", yes)
+        block = body.split("### Resume here\n", 1)[1].split("```", 1)[0]
+        for row in ("Live artifact", "Rebuild with", "Keep in mind", "Waiting on"):
+            self.assertIn("| %s | |\n" % row, block)
+
+    def test_fill_in_my_resume_points_finds_the_empty_rows(self):
+        fill = flat(section((SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8"), '## "Fill in my resume points"'))
+        for needle in ("**Find them yourself.**", "a row is empty or still a `<...>` prompt", "passes over an empty row",
+                       "**Ask only about what is missing**", "the row stays empty"):
+            self.assertIn(needle, fill, needle)
 
     def test_interview_commits_by_name_and_names_its_record_one_way(self):
         """The record is `YYMMDD - <Topic>.md` throughout, and is committed on its own:
@@ -487,16 +545,18 @@ class SkillsTest(unittest.TestCase):
         """Like its other per-assistant offers: only where it applies, and it says
         how rather than doing it."""
         text = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
-        bullets = flat(text).split("- Only if ")
-        offer = [b for b in bullets if "install.py --allowlist" in b]
-        self.assertEqual(1, len(offer), bullets)
-        self.assertTrue(offer[0].startswith("the assistant is Claude Code and the probe found no commands allowed"),
-                        offer[0])
+        rest = section(text, '## "What else can Garrick do"')
+        row = [l for l in rest.splitlines() if l.startswith("| Claude Code, and the probe found no commands allowed here |")]
+        self.assertEqual(1, len(row), rest)
+        self.assertIn("*Commands*, below", row[0])
+        offer = [flat(p) for p in rest.split("\n\n") if "install.py --allowlist" in p]
+        self.assertEqual(1, len(offer), rest)
+        self.assertTrue(offer[0].startswith("**Commands.**"), offer[0])
         self.assertIn("never change the settings for them", offer[0])
         for word in ("status", "diff", "log", "add", "commit"):
-            self.assertIn(word, offer[0])
+            self.assertIn(word, row[0])
         for word in ("push", "reset", "checkout"):
-            self.assertNotIn(word, offer[0])
+            self.assertNotIn(word, row[0] + offer[0])
 
     def test_setup_offers_the_mac_app_at_its_end(self):
         """#208: the installer puts the status page in place and builds it; the

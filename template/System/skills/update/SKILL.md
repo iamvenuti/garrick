@@ -169,7 +169,11 @@ the same line.
    **What changed for you.** After a successful update, say this once with
    the result. Check the entries in `System/garrick-changelog.md` between
    the previous version and the one just installed, and any warning under
-   *What stays working* in `System/garrick-docs/updating.md`. Match the
+   *What stays working* in `System/garrick-docs/updating.md`. That file
+   holds the newest releases only. When the previous version is older than
+   its oldest entry, say that the rest is at
+   https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md, give
+   the link, and answer from what is here. Match the
    changes to what the user is known to rely on, from this session, their
    setup and the settings they switched on. For each match, say in plain
    words what changed and what to do next. For a replacement, give both

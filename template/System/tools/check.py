@@ -162,6 +162,8 @@ from garrick_lib import (  # noqa: E402
     connector_patterns,
     connector_skips,
     read_guard_dir,
+    read_guard_mode,
+    settings_readable,
     tool_matches,
     service_name,
 )
@@ -250,7 +252,7 @@ EAR_GROUP = {
     "recall": "{n} search index or session files could end up in the workspace history",
     "preferences": "{n} of the choices you keep are not in the workspace history",
     "review": "the review record has {n} entries outside its fixed form",
-    "connectors": "{n} connector tools the assistant used are on no list of the read guard",
+    "connectors": "{n} services your assistant uses are not checked against the walls yet",
     "guard-hooks": "{n} guard hooks your assistants run are not this release's",
     "machines": "{n} things need fixing for the machines the workspace lives on",
     "home": "the check settings still hold a Home setting the Garrick App no longer reads",
@@ -7199,27 +7201,35 @@ def check_updates(ws: Workspace) -> List[Finding]:
 
 
 def check_connector_tools(ws: Workspace) -> List[Finding]:
-    """A connected service the session used that is on no list is not filtered, and says so here (#614), by its plain name
-    and the place in Settings where it is decided (#683): "Settings › Walls › Connected services: Weather is not decided".
-    The read guard notes the name of each such tool it sees, and nothing else about the call, in its own folder; a tool a
-    pattern on either list in the settings matches is not named. The tools of one service make one warning. Where the guard
-    has seen no tool, there is nothing to say."""
+    """A service the assistant used whose results are not checked yet, only while the check on reads is On (#614, #1070): off,
+    or on trial, nothing is said, because nothing is held back. A service Garrick knows as holding nobody's messages
+    (known_services.py), or one on either list in the settings, is not named; one that waits for the user's answer in Settings
+    is, by its plain name. The read guard notes the name of each connector tool it sees, and nothing else about the call. The
+    tools of one service make one warning. A settings file that cannot be read counts as On, as the guard counts it."""
+    if settings_readable(ws.root) and read_guard_mode(ws.root) != "enforce":
+        return []
     try:
         seen = json.loads((read_guard_dir() / "tools-seen.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     if not isinstance(seen, dict):
         return []
+    try:
+        from known_services import kind
+    except ImportError:                 # a workspace half updated: every service is asked about, none is taken as known
+        def kind(name):
+            return ""
     listed = connector_patterns(ws.root) + connector_skips(ws.root)
     services: Dict[str, str] = {}
     for name in sorted(seen):
         if isinstance(name, str) and not tool_matches(listed, name):
             service = service_name(name) or name
-            services.setdefault(service.casefold(), service)
+            if kind(service) != "leave":
+                services.setdefault(service.casefold(), service)
     return [Finding(WARNING, "connectors", "System/garrick-settings.json",
-                    "Settings › Walls › Connected services: %s is not decided, so its results are not checked against the "
-                    "walls. Choose Check it or Leave it there" % service,
-                    "a connected service the assistant used is not decided", token=service)
+                    "%s is not checked against the walls yet. Say whether it holds your mail, calendar or messages in Settings › "
+                    "Walls › Keep zones apart when reading" % service,
+                    "a service the assistant used is not checked against the walls yet", token=service)
             for service in services.values()]
 
 
@@ -7231,7 +7241,7 @@ def check_connector_tools(ws: Workspace) -> List[Finding]:
 # and leaves its digest here behind.
 GUARD_RELEASE = {
     "zone_guard.py": "c78a9f7a3a602dc7aaefc46d448397323897629ce2b6a9374c0cffc1563ef799",
-    "read_guard.py": "94da4773e53eae7e971c79e85aa4b83383bc2bc24febd0adf7b719999df22bbe",
+    "read_guard.py": "98ff9f9af8d1821b7ded5edb17f52f47076d1d401ffd7670453fe1151050b4e0",
 }
 GUARD_NAMES = {"zone_guard.py": "the zone guard", "read_guard.py": "the read guard"}
 GUARD_SETTINGS = (".claude/settings.json", ".codex/hooks.json")

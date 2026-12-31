@@ -207,7 +207,7 @@ class SeveralZones(Case):
         self.assertIn('<p class="rnozone">', page)                                # not a hint: the page draws those in its light grey
         reads = self.store.create_grant("client-b", "Looks", ["read"], None, "reader")
         page = drawn(next(g for g in view_settings.remote(self.root)["grants"] if g["id"] == reads))
-        self.assertIn("> May give links to files</label>", page)                  # the extra's own words for one that can write nothing
+        self.assertIn("> Give links to files</label>", page)                  # the extra's own words for one that can write nothing
         self.assertNotIn("save a file", page)
         self.assertEqual(2, page.count('data-rr="write" disabled'))
         self.assertIn(".rchk:has(input:disabled)", Path(settings_remote.__file__).read_text(encoding="utf-8"))
@@ -239,7 +239,7 @@ class SeveralZones(Case):
         self.assertEqual({"on": False, "cannot": "", "open": 0}, switch(gid))                          # off until the owner turns it on
         self.assertIn("only reads", switch(rid)["cannot"])
         self.assertFalse(self.go({"verb": "remote", "action": "sessions", "grant": rid, "on": True})["ok"])
-        out = self.go({"verb": "remote", "action": "sessions", "grant": gid, "on": True})
+        out = self.go({"verb": "remote", "action": "sessions", "grant": gid, "on": True, "acknowledged": True})
         self.assertTrue(out["ok"], out)
         self.assertTrue(next(row for row in out["remote_view"]["grants"] if row["id"] == gid)["sessions"]["on"])
         self.assertTrue(switch(gid)["on"])
@@ -266,6 +266,24 @@ class Document(Case):
         (self.root / "System" / "remote").mkdir()
         (self.root / "System" / "remote" / "state.py").write_text("raise RuntimeError('x')")
         self.assertFalse(view_settings.remote(self.root)["installed"])
+
+
+class TestTheShortSentences(unittest.TestCase):
+    """What a switch says in the open holds what its whole text says a person must know before the tick (the outside review of 0.116.0)."""
+    MUST = {"files": ("sign-in", "picture"), "work": ("without asking", "wiki", "context file", "every zone", "web", "assistant's provider"),
+            "codex": ("without asking", "Knowledge", "context file", "every zone", "accounts", "apps", "network setup", "Codex's")}
+
+    def test_each_says_what_the_whole_text_says(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("short_switches", str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "switches.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(set(self.MUST), {r["key"] for r in mod.ROWS})
+        for row in mod.ROWS:
+            for word in self.MUST[row["key"]]:
+                self.assertIn(word.casefold(), row["says"].casefold(), row["key"])
+                self.assertIn(word.casefold(), row["detail"].casefold(), row["key"])
+            self.assertNotIn("Anything else waits for your yes", row["says"])
 
 
 if __name__ == "__main__":

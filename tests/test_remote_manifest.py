@@ -22,7 +22,7 @@ sys.dont_write_bytecode = True
 
 REPO = Path(__file__).resolve().parent.parent
 EXTRA = REPO / "extras" / "remote"
-DOCS = REPO / "docs" / "extras" / "remote-access.md"
+DOCS = REPO / "docs" / "reference" / "remote-actions.md"
 
 
 def _load(name, path):
@@ -186,12 +186,18 @@ class TestTheDocsTable(unittest.TestCase):
         lines = manifest.table(m).splitlines()[2:]
         self.assertEqual(len(m["rows"]), len(lines))
 
-    @unittest.skipUnless(DOCS.is_file(), "the docs page is not in this branch yet")
-    def test_the_docs_page_holds_the_generated_table(self):
+    def test_the_docs_page_names_every_row_once_on_the_line_of_its_disposition(self):
+        """#1067: the page holds one line for each disposition, written by tools/reference_lists.py; the reasons stay in the manifest."""
         text = DOCS.read_text(encoding="utf-8")
-        got = re.search(r"<!-- manifest -->\n(.*?)<!-- /manifest -->", text, re.S)
-        self.assertIsNotNone(got, "the page has no manifest markers")
-        self.assertEqual(manifest.table(manifest.load()).strip(), got.group(1).strip())
+        got = re.search(r"<!-- the actions, [^>]*-->\n(.*?)<!-- /the actions -->", text, re.S)
+        self.assertIsNotNone(got, "the page has no place for the list")
+        want = {}
+        for r in manifest.load()["rows"]:
+            want.setdefault(r["disposition"], []).append(r["name"])
+        lines = [sorted(re.findall(r"`([^`]+)`", ln)) for ln in got.group(1).splitlines() if "`" in ln]
+        self.assertEqual(sorted(sorted(v) for v in want.values()), sorted(lines))
+        served = [ln for ln in got.group(1).splitlines() if ln.startswith("| Works now")]
+        self.assertEqual([sorted(want["served"])], [sorted(re.findall(r"`([^`]+)`", ln)) for ln in served])
 
 
 if __name__ == "__main__":

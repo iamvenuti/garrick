@@ -31,7 +31,7 @@ Route every question by its subject, not by the folder the session happens to be
 - "Where did we land with X", "what did Y say" → `Wikis/Meetings/`.
 - "What do I owe them" → their zone's `Todo.md`: the unticked lines for that party or person, or for a thread of one of their projects. A meeting page's actions table is what was agreed at the time, not what is still open.
 - "What is X", "what does the research say about Y" → `Wikis/Knowledge/`.
-- "What is a wall", "how do I park a thread", or anything else about Garrick itself → `System/garrick-docs/`. Answer from those pages and name the page the answer came from.
+- "What is a wall", "how do I park a thread", or anything else about Garrick itself → `System/garrick-docs/`, from its index, `reference.md`. Answer from those pages and name the page the answer came from.
 - "Where am I on X", "open X" → that thread's `Resume here` block.
 - A question that could belong to two zones → ask which. Never pick one silently.
 

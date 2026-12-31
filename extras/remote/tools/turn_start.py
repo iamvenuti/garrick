@@ -48,7 +48,7 @@ PYTHON = "/usr/bin/python3"
 NO_RULES_SAY = "%s cannot be read, so no session starts without it. Nothing was started. Look at that file on the Mac."
 LONG_RULES_SAY = "The rules and the context of this workspace are too long for a session that Garrick drives. Nothing was started."
 NO_GUARD_SAY = ("Garrick's read guard did not answer as it should, so no session starts: it is what keeps a walled zone out. Nothing was started. "
-                "At the Mac, look at the read guard in Settings.")
+                "At the Mac, open Settings, Walls, and look at Keep zones apart when reading.")
 NONE_SAY = "Claude Code is not on this Mac. Nothing was started."
 MUTE_SAY = "Claude Code did not say in time what it can do. Nothing was started. Try once more."
 OLD_SAY = "This Claude Code cannot be driven by Garrick: it does not name %s. Update Claude Code. Nothing was started."

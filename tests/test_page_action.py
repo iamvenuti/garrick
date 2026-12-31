@@ -951,8 +951,9 @@ class TestMemorySettings(ActionCase):
     def test_an_unreadable_file_reading_off_is_never_saved_as_off(self):
         self.path().parent.mkdir(parents=True, exist_ok=True)
         self.path().write_text('{"memory": {"related": ', encoding="utf-8")
-        self.act(verb="settings", memory=dict(self.MEMORY, related=False))
-        self.assertNotIn("related", json.loads(self.path().read_text()).get("memory", {}))
+        with self.assertRaises(pa.Refused):               # since 0.116.0 nothing at all is written over it
+            self.act(verb="settings", memory=dict(self.MEMORY, related=False))
+        self.assertEqual('{"memory": {"related": ', self.path().read_text())
 
     def test_saved_checked_and_beside_the_rest(self):
         self.act(verb="settings", launchers=["note", "cmux"], default="cmux")
@@ -2764,9 +2765,10 @@ class VerbsTest(unittest.TestCase):
                           "copy-look", "copy-replace", "copy-discard", "copy-undo"), pa.PAGE_ONLY)        # *Commit them* (#595), *Chase* (#603), layout (#604), a held outbox request (#612)
         # The two of a remote connection (#994) are in the remote access page: no other caller has them.
         self.assertEqual(("note-copy", "note-edit"), pa.REMOTE_ONLY)
+        now = [ln for ln in (REPO / "docs" / "reference" / "remote-actions.md").read_text(encoding="utf-8").splitlines() if ln.startswith("| Works now")]
         for verb in pa.REMOTE_ONLY:
-            self.assertIn("| `%s` | verb | Served | now |" % verb, (REPO / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8"))
-        # The wrap (#645) is a session's verb, documented in commands.md under Opening and wrapping, with its receipt.
-        self.assertIn("System/tools/wrap.py", (REPO / "docs" / "commands.md").read_text(encoding="utf-8"))
+            self.assertIn("`%s`" % verb, now[0])
+        # The wrap (#645) is a session's verb, documented in reference/wrap.md, with its receipt.
+        self.assertIn("System/tools/wrap.py", (REPO / "docs" / "reference" / "wrap.md").read_text(encoding="utf-8"))
         self.assertEqual(sorted(v for v in accepted if v not in pa.PAGE_ONLY + pa.REMOTE_ONLY and v != "wrap"), sorted(documented))
         self.assertIn("page's own wall buttons", section)

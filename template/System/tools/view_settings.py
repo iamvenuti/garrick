@@ -33,7 +33,7 @@ from typing import Dict, Iterable, List, Optional
 sys.dont_write_bytecode = True
 
 API = 1
-PARTS = ("desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard", "machine", "remote", "choices")
+PARTS = ("desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard", "machine", "remote", "choices", "values")
 HERE = Path(__file__).resolve().parent
 DESK_AGENTS = ("claude", "codex")
 
@@ -478,6 +478,108 @@ def choices(root: Path, extras: Optional[Path] = None) -> dict:
             "tidy": tidy(root)}
 
 
+# --------------------------------------------------------------------------- what differs from Garrick's defaults (#1072)
+
+ABSENT = object()
+
+
+def _at(data, path):
+    for key in path:
+        data = data.get(key, ABSENT) if isinstance(data, dict) else ABSENT
+        if data is ABSENT:
+            return ABSENT
+    return data
+
+
+def values(root: Path, extras: Optional[Path] = None) -> dict:
+    """Each value Settings keeps, by its place in the settings file ("memory.pins.todo"): `{"default", "value", "stored", "differs"}`.
+    `default` is this Garrick's, `value` what holds now, `stored` whether the file has it, and `differs` whether it has it and it is not
+    the default. It says that a value differs and never that somebody chose it: a Garrick before 0.116.0 saved a whole section at a time, so
+    a stored value may be an older default. `row` is True: the helper beside this document saves one row at a time (`change`), which an
+    older one does not. {} where the settings cannot be read, so that nothing is said about a value nobody can see."""
+    lib = prefs_lib(root)
+    try:
+        if lib is None or not (callable(getattr(lib, "settings_readable", None)) and lib.settings_readable(root)):
+            return {}
+        raw = dict(lib.read_settings(root), **lib.preferences(root))
+    except Exception:
+        return {}
+    out: Dict[str, dict] = {}
+
+    def add(path, default, value=ABSENT):
+        kept = _at(raw, path)
+        stored = kept is not ABSENT
+        now = value if value is not ABSENT else kept if stored else default
+        out[".".join(path)] = {"default": default, "value": now, "stored": stored, "differs": stored and now != default}
+
+    for key, default in (("ask", True), ("usage-counts", True), ("tidy", "auto"), ("graph-place", "overview"), ("release-notice", False),
+                         ("release-notice-every", 1), ("read-guard-cross-zone", "deny")):
+        kept = _at(raw, (key,))
+        good = kept is ABSENT or type(kept) is type(default) and (key != "release-notice-every" or kept in (1, 7))
+        add((key,), default, ABSENT if good else default)
+    merged = getattr(_extra(extras, "prefs"), "launchers_merged", None)
+    on, default = raw.get("launchers"), raw.get("default")
+    if callable(merged):
+        try:
+            on, default = merged(on, default)
+        except Exception:
+            pass
+    for way in ("note", "preview", "finder", "cmux", "codex", "claude"):
+        now = way in on if isinstance(on, list) else (on.get(way, True) is not False if isinstance(on, dict) else True)
+        add(("launchers", way), True, now)
+        out["launchers." + way]["stored"] = isinstance(on, (list, dict)) and way in on
+        out["launchers." + way]["differs"] = not now
+    launchers = _load(HERE / "view_launchers.py", "garrick_settings_launchers", ("carried",))
+    resume, shows = launchers.carried(default, raw.get("open-with")) if launchers is not None else (None, None)
+    # Resume in and Open with have no fixed default: with nothing chosen, Garrick takes the first way this Mac has.
+    out["resume-in"] = {"default": None, "value": resume, "stored": resume is not None, "differs": False}
+    out["open-with"] = {"default": "note", "value": shows or "note", "stored": shows is not None, "differs": shows == "finder"}
+    for kind in ("zones", "graph"):
+        given = raw.get(kind) if isinstance(raw.get(kind), dict) else {}
+        for name, v in given.items():
+            for key, x in (v.items() if isinstance(v, dict) else ()) if kind == "zones" else ((None, v),):
+                if isinstance(x, str) and x:
+                    add((kind, str(name)) + ((key,) if key else ()), "", x)
+    notify = notify_lib(root)
+    if notify is not None and callable(getattr(notify, "normal", None)):
+        now, base = notify.normal(raw.get("notifications")), notify.normal({})
+        base["morning"] = getattr(notify, "MORNING_NEW", base["morning"])      # what a new workspace is given
+        for event in now["tell"]:
+            add(("notifications", "tell", event), base["tell"][event], now["tell"][event])
+        for key in ("on", "from", "to"):
+            add(("notifications", "quiet", key), base["quiet"][key], now["quiet"][key])
+        for key in ("after", "morning"):
+            add(("notifications", key), base[key], now[key])
+        if callable(getattr(notify, "with_phone", None)):
+            add(("notifications", "phone"), False, now.get("phone") is True)
+    ch = _extra(extras, "channels", ("settings", "DEFAULTS", "CHANNELS"))
+    if ch is not None:
+        try:
+            now = ch.settings(root)
+            for channel in ch.CHANNELS:
+                for key, default in ch.DEFAULTS.items():
+                    add(("channels", channel, key), default, now[channel][key])
+        except Exception:
+            pass
+    fade = fade_lib(root)
+    try:
+        now, base = fade.settings(root), fade.merged({})
+        for part in ("wikis", "pins", "nightly"):
+            for key in base[part]:
+                add(("memory", part, key), base[part][key], now[part][key])
+        for key in ("wake", "reach", "related"):
+            if key in base:
+                add(("memory", key), base[key], now[key])
+        for name, kind in base["kinds"].items():         # a kind the workspace added has no default of Garrick's
+            for key in ("dormant", "archived"):
+                if name in now["kinds"]:
+                    add(("memory", "kinds", name, key), kind[key], now["kinds"][name][key])
+    except Exception:
+        pass
+    out["desk-agent"] = {"default": "claude", "value": desk_agent(root), "stored": desk_agent(root) != "claude", "differs": desk_agent(root) != "claude"}
+    return {"row": True, "of": out}
+
+
 # --------------------------------------------------------------------------- the document
 
 def read(root, extras: Optional[Path] = None, jobs: Optional[Dict[str, dict]] = None, only: Optional[Iterable[str]] = None) -> dict:
@@ -511,4 +613,6 @@ def read(root, extras: Optional[Path] = None, jobs: Optional[Dict[str, dict]] = 
         out["remote"] = remote(root)
     if "choices" in parts:
         out.update(choices(root, extras))
+    if "values" in parts:
+        out["values"] = values(root, extras)
     return out

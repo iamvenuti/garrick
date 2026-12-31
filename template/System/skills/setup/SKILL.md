@@ -33,7 +33,7 @@ mode* in the `threads` skill describes.
 | Who the user is and who they deal with | `System/context.md`, the `interview` skill's job, not this one's |
 | The user's own rules, which win over Garrick's | `System/rules.local.md` |
 | A zone's or a wiki's own routing | `AGENTS.local.md`, beside its `AGENTS.md` |
-| Resume points not filled in yet | `python3 System/tools/check.py --json`, findings in the `resume` check that say "still the template's" |
+| Resume points not filled in yet | the Resume here block of each live thread, and of each hub that has one: a row that is empty or still a `<...>` prompt |
 
 ## "Set up Garrick"
 
@@ -119,18 +119,18 @@ question where the user allowed Garrick's own commands.
    back.
 
    Before you hand over, say once that "what else can Garrick do" lists the
-   rest, one thing at a time.
+   rest, in one message.
 
 7. **Hand over.** Read `System/context.md` and list the projects:
    - No projects yet, whether or not `System/context.md` names a party: offer
      the short way first, and the interview as the fuller one. "Tell me one
      thing you need to prepare, and I'll set up just enough to do it. Or say
-     'interview me' and I'll ask about your work first, one question at a
-     time." Where a party other than the user's own affairs is already
-     named, use it: "Tell me one thing you need to prepare for <party>, ...". The short way is the `meetings`
-     skill's *Nothing there yet*, which asks one question and leaves a brief
-     in a thread note; the `interview` skill is the twenty minutes that sets
-     up the whole workspace first, and is unchanged.
+     'interview me' and I'll ask three questions about your work first." Where a
+     party other than the user's own affairs is already named, use it: "Tell me
+     one thing you need to prepare for <party>, ...". The short way is the
+     `meetings` skill's *Nothing there yet*, which asks one question and leaves
+     a brief in a thread note; the `interview` skill is the five minutes that
+     set up the whole workspace first.
    - Projects whose resume points are still the template's: offer the next
      section. "Three of your threads have no real resume point yet. Shall we
      fill them in? It takes a minute each."
@@ -138,91 +138,93 @@ question where the user allowed Garrick's own commands.
 
 ## "What else can Garrick do"
 
-What "Set up Garrick" does not ask. Run `python3 System/tools/probe.py` first,
-then offer these one at a time, in this order, each only where it applies and
-only if it is not already set, one per turn. Stop when the user says so. After
-the last, go to *The extras offer* below.
+What "Set up Garrick" does not ask. **Answer in one message**: a short list of
+what this Mac can use and does not have yet, one line each. The user picks from
+it. Explain and ask about only what they picked, one at a time, each with its
+own yes. Until that yes, write nothing.
 
-- Ask nothing about the Garrick band, the Finder menu or the cmux
-  sidebar: they come on with every install and every update. Say it once,
-  first, as a statement, for the ones this Mac has: the band above the prompt
-  where Claude Code is installed, Garrick in Finder's right-click menu once
-  the app is made, and Garrick's sidebar where cmux is installed. Add that
-  the user can ask you to turn any of them off.
-- Only if there is more than one assistant or app: "Which one will you
-  use day to day?"
-- Only if the assistant is Claude Code or Codex: "Do you want me to stop
-  and check with you before I change a file outside the project you
-  opened me in?" A yes means the zone guard in `extras/hooks/` of the
-  Garrick download: say how, from its README, never change the settings
-  for them.
-- Only if the assistant is Claude Code and the probe found no commands
-  allowed here: "Shall I run Garrick's own tools, and git's status, diff,
-  log, add and commit inside the workspace, without asking you each time?
-  None of them sends anything off your Mac." A yes means
-  `python3 install.py --allowlist <this workspace>`, run from the Garrick
-  download, which writes the rules the installer would have written: say
-  how, never change the settings for them. Once they have run it, commit
-  the two files it wrote, `.claude/settings.json` and
-  `System/garrick-settings.json`, in the workspace's own repository.
-- Only if the assistant is Claude Code or Codex, and
-  `python3 System/tools/notifications.py hooks` does not already say
-  "on" for it: "Do you want a notice when a session needs you, or has
-  finished a long turn?" A yes means running
-  `python3 System/tools/notifications.py hooks --install`, which adds
-  Garrick's hooks to the assistant's own settings in your home folder and
-  keeps every hook already there; `--uninstall` takes them out. For
-  Codex, then say to run `/hooks` in Codex and trust them. Claude Code's
-  hooks include one that asks a session for a checkpoint after its
-  conversation is compacted. Where its line says "on" and does not name
-  `SessionStart`, ask: "Do you want a checkpoint asked for after a long
-  conversation is compacted?" A yes runs the same command. Notices go to
-  this Mac, or to a session's own tab in cmux; with a Telegram chat
-  paired, one message can also go to the user's phone when nobody is at
-  the Mac, off until turned on. Which ones, and quiet hours, are the
-  status page's Settings › Notifications: say so, and change nothing
-  there.
-- Only if the assistant is Claude Code: "Claude Code deletes its session
-  transcripts after 30 days unless told otherwise. Recall copies each
-  session to plain text every night, but only one that is still there.
-  Do you want the transcripts kept for a year?" A yes means setting
-  `cleanupPeriodDays` to `365` in `~/.claude/settings.json`: say how,
-  never change the settings for them. Codex keeps its sessions; say
-  nothing about it.
-- Only if the cmux extra is here (`System/cmux/desk.py`) and
-  `System/desk.json` does not already set `agent`: which assistant a cmux
-  tab starts. The probe found the `codex` command and
-  not `claude`: run `python3 System/cmux/desk.py agent codex`, and say
-  so. `claude` and not `codex`: `python3 System/cmux/desk.py agent claude`.
-  Both: "Should a cmux tab start Claude Code or Codex?", then run it with
-  the answer. Neither: leave it. It writes `agent` in `System/desk.json`,
-  the same choice as Settings › Opening work in the Garrick App.
-- Unless `System/garrick-settings.json` already says: "Tell me when a new
-  Garrick is out? It asks GitHub once a day and sends nothing about your
-  workspace." Ask it once. A yes or a no is written as the `update`
-  skill's *Tell me when a new Garrick is out* says, `true` or `false`,
-  so the question is not asked again.
+1. **Look.** Run `python3 System/tools/probe.py`, `python3
+   System/tools/notifications.py hooks` and `python3
+   System/tools/extra_manifest.py list --workspace .`, and read
+   `System/garrick-settings.json`, `System/setup.md` and, where it is there,
+   `System/desk.json`. They read only.
+2. **List**, from the table below and in its order, each thing that applies
+   here and is not already on. One line each: what it does for the user, then
+   what it costs and what it sends off this Mac, or "nothing leaves this Mac".
+   After the table's own come the extras: each one the manifest lists, in its
+   order, that is not installed and whose tools the probe found, with its
+   `setup_time`, its `cost` and what it `sends`. One they pick goes to
+   *The extras offer*, below. The zone guard is one of them, so say it once. **Leave out remote access.** It is on this list only
+   when the user asks for it by name.
+3. **Say one line more**: the Garrick band, the Finder menu and the cmux
+   sidebar come on by themselves where this Mac can use them, and the user can
+   ask you to turn any of them off.
+4. **Ask which they want**, by name or number, and stop there. "None" is a
+   fine answer.
+
+| Where | The line | On a yes |
+|---|---|---|
+| Claude Code or Codex, and the hooks line does not say "on" for it | Notices when a session needs you or has finished a long turn, and a checkpoint asked for after a long conversation is compacted. Nothing leaves this Mac | *Notices*, below |
+| Claude Code, and `~/.claude/settings.json` does not set `cleanupPeriodDays` | Keep Claude Code's transcripts for a year, not 30 days, so that Recall can still find an old session. Nothing leaves this Mac | *Transcripts*, below |
+| Claude Code or Codex, and the zone guard is not on | Stop and check with you before I change a file outside the project you opened me in. Nothing leaves this Mac | The zone guard in `extras/hooks/` of the Garrick download: say how, from its README, never change the settings for them |
+| Claude Code, and the probe found no commands allowed here | Run Garrick's own tools, and git's status, diff, log, add and commit, without asking you each time. None of them sends anything | *Commands*, below |
+| The cmux extra is here (`System/cmux/desk.py`), the probe found `codex`, and `System/desk.json` does not set `agent` | Choose whether a cmux tab starts Claude Code or Codex. With no `claude` here: have a cmux tab start Codex | With both here, ask which. Then `python3 System/cmux/desk.py agent <claude or codex>` |
+| `System/garrick-settings.json` does not say | Tell me when a new Garrick is out. It asks GitHub once a day, and sends nothing about your workspace | The `update` skill's *Tell me when a new Garrick is out*, which writes `true` |
+
+**For a user who is listening**, no list: say the first three that apply, in
+one sentence, and offer the rest. "I can tell you when a session needs you,
+keep your old sessions for a year, and check with you before I touch another
+project. Want one of those, or the rest?"
+
+**What they did not pick is not a *no*.** Ask nothing about it, write no
+setting for it, and where `System/setup.md` has a line for it, that line reads
+"not asked". It is on the list again the next time they ask. Only a *no* that
+the user says is written as one.
+
+**Notices.** Run `python3 System/tools/notifications.py hooks --install`,
+which adds Garrick's hooks to the assistant's own settings in your home folder
+and keeps every hook already there; `--uninstall` takes them out. For Codex,
+then say to run `/hooks` in Codex and trust them. Claude Code's hooks include
+the one that asks for the checkpoint. Where its line says "on" and does not
+name `SessionStart`, that one is missing: list it alone, and the same command
+adds it. Notices go to this Mac, or to a session's own tab in cmux; with a
+Telegram chat paired, one message can also go to the user's phone when nobody
+is at the Mac, off until turned on. Which ones, and quiet hours, are in
+Settings › Notifications: say so, and change nothing there.
+
+**Transcripts.** Claude Code deletes a session's transcript after 30 days
+unless told otherwise. Recall copies each session to plain text every night,
+but only one that is still there. A yes means setting `cleanupPeriodDays` to
+`365` in `~/.claude/settings.json`: say how, never change the settings for
+them. Codex keeps its sessions.
+
+**Commands.** A yes means `python3 install.py --allowlist <this workspace>`,
+run from the Garrick download, which writes the rules the installer would have
+written: say how, never change the settings for them. Once they have run it,
+commit the two files it wrote, `.claude/settings.json` and
+`System/garrick-settings.json`, in the workspace's own repository.
 
 ## The extras offer
 
-At the end of *What else can Garrick do*, once, and on "what extras are
+For an extra picked from *What else can Garrick do*, and on "what extras are
 there", "add an extra", "set up <an extra>", "set up scheduled jobs" or "set
 up a backup". Each extra says in its own manifest what it needs, how long it
-takes, what it costs and what it sends. When the user names one, such as
-scheduled jobs or a backup, start at that extra and go on to no other. Until
-the user says yes, write nothing and copy nothing.
+takes, what it costs and what it sends. When the user names or picks one, such
+as scheduled jobs or a backup, go to step 3 for that extra and go on to no
+other. Until the user says yes, write nothing and copy nothing.
 
 1. **Read them.** Run `python3 System/tools/extra_manifest.py list
    --workspace .`: every extra this workspace can see, already in the order
    to set them up, each after the extras it requires, with whether it is
    installed. Reads only; runs nothing. An extra it does not list is
    described in `System/garrick-docs/extras/index.md`, in the same order.
-2. **Offer one at a time**, in that order, and only an extra that is not
+2. **Name them in one message**, one line each with its time, its cost and
+   what it sends, in that order, and ask which. Only an extra that is not
    installed, whose `requires.extras` are installed, and whose
    `requires.tools` the probe found. Leave out remote access unless the
    user names it: it is turned on in Settings, at the Mac.
-3. **Say it in two sentences:** what it does, then its time and cost and
-   what it sends. Spoken: "Scheduled jobs run the check and an assistant
+3. **Say the picked one in two sentences:** what it does, then its time and
+   cost and what it sends. Spoken: "Scheduled jobs run the check and an assistant
    while you sleep. About fifteen minutes a job; nothing for a script, and
    an assistant job counts against your plan. Want it?" Where a route
    points at a notice, say that the notice comes first, never its words.
@@ -232,8 +234,8 @@ the user says yes, write nothing and copy nothing.
    up; see *Where an extra's files are* below. Say how; never change a
    setting outside the workspace for them. A secret is named with where it is kept, and the user types it at
    the prompt the page gives: never ask for its value in the chat.
-5. **On a no**, go on to the next, and do not offer it again in this
-   session.
+5. **On a no**, go on to the next one they picked, and do not offer it again
+   in this session.
 
 **Where an extra's files are.** On an ordinary install, a copy of Garrick is
 kept at `~/Library/Application Support/Garrick/garrick`, where Claude Code or
@@ -257,15 +259,16 @@ a private remote, which the user makes.
 Run the probe again and rewrite `System/setup.md` as step 4 of *Set up
 Garrick* says, keeping every line of the user's own, then say what changed.
 Offer only what the tool adds: for cmux, its row in *The extras offer*; for
-another assistant, the question about which one they use day to day. An app
+another assistant, ask "Which one will you use day to day?" and write the
+answer in the **Assistant** line. An app
 that only reads or edits notes needs nothing set up: say that the notes are
 Markdown files it can open, that it does not apply the walls, and that
 Settings › Opening work opens a note in the app macOS has for `.md` files.
 
 ## "Set up notifications"
 
-Ask the notification question of *What else can Garrick do*, alone, and
-act on the answer as it says. Then say where the rest is chosen: the status
+Say the notices line of *What else can Garrick do*, alone, ask for a yes, and
+act on it as *Notices* there says. Then say where the rest is chosen: the status
 page's Settings › Notifications, in the Mac app. Without the
 status page, notices go to this Mac, and never to a phone, until
 `notifications` in `System/garrick-settings.json` says otherwise; the status page's docs say
@@ -296,15 +299,22 @@ where the two differ.
 ## "Fill in my resume points"
 
 A thread made from the template, or brought in from another folder, starts
-with prompts in angle brackets where its resume point should be. The status
-page and every cold resume trust that block, so a prompt left there is worse
-than nothing: it looks like an answer.
+with prompts in angle brackets where its resume point should be. One that the
+interview made has empty rows for what nobody said. Every cold resume trusts
+that block, so a prompt left there is worse than nothing: it looks like an
+answer.
 
-1. **Find them**: `python3 System/tools/check.py --json`, the `resume`
-   findings that say "still the template's". One thread at a time, most
-   recently changed first.
-2. **Ask five things**, one per turn, in plain words, and skip what the
-   user already said:
+1. **Find them yourself.** Read the Resume here block of every live thread
+   note, `Zones/<Zone>/<Project>/Threads/<Thread>/<Thread>.md`, and of every
+   project's hub that has one. Leave out a thread or project that is parked or
+   done, and the worked example. Take each block where *Where it stands* says
+   nothing, or where a row is empty or still a `<...>` prompt. The check is no help here: it
+   reports the prompts and passes over an empty row. One thread at a time,
+   most recently changed first. In a session of a walled zone, look in that
+   zone alone.
+2. **Ask only about what is missing**, one per turn, in plain words. A row that
+   says something is not asked again, "nobody" and "none" included, and neither
+   is anything the user already said:
    - "Where does <Thread> stand?"
    - "What's the next thing to do on it, and whose is it?" If the answer
      would take more than two minutes to start, ask for the first step of it.
@@ -314,12 +324,13 @@ than nothing: it looks like an answer.
      "nothing" is a fine answer)
    The live artifact and how to rebuild it: read the thread's folder and
    propose them ("the live file looks like `Deliverables/<file>`; right?"),
-   rather than asking.
-3. **Write it** as the `threads` skill's *Wrap* does: rewrite the Resume
-   here block with the answers, add today's dated entry below it, and commit
-   in the zone as that procedure says. Never invent an answer the user didn't
-   give: write "none" or "not set" where they said so, and leave the prompt
-   where they skipped.
+   rather than asking. With no file there, write "none yet".
+3. **Write it in the note itself**, not with `wrap.py`, which takes no empty
+   row: put the answers in the Resume here block, set `updated:` to today, add
+   today's dated entry as the first one under the rule, and commit the note by
+   name in its zone. Never invent an answer the user didn't
+   give: write "none" or "nobody" where they said so. Where they skipped one,
+   the row stays empty, and it is asked the next time they say this.
 4. After each one: "Next is <Thread>. Or stop here?" Stop whenever the user
    says so.
 

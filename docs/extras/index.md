@@ -1,6 +1,6 @@
 # Extras
 
-Start with [your first day](../first-session.md), and add an extra when you know what it would help you do. Say "add an extra" and your assistant goes through them with you, one at a time.
+Start with [your first day](../first-session.md), and add an extra when you know what it would help you do. Say "add an extra" and your assistant lists the ones this Mac can use, with what each costs and sends. You pick.
 
 All of them are optional. Garrick itself, the folders, the rules, the skills and the check, never depends on one. The installer puts in the Garrick app, because a new workspace opens on it, and turns on the band and the cmux sidebar where Claude Code and cmux are; [Try it safely](../try-it-safely.md#what-is-written-outside-the-folder) says how to keep them off. The rest stay out until you ask for them. [Updating Garrick](../updating.md#extras) keeps the ones you have current. An extra's files come from the copy of Garrick kept in `~/Library/Application Support/Garrick/garrick`. If that folder is not there, download the [ZIP](../terminal-setup.md#or-read-the-files-first) first.
 

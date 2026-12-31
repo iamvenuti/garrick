@@ -18,7 +18,7 @@ You can now install Garrick by pasting one line into Terminal. It checks for git
 
 ### Changed
 
-- The README is about a third shorter, and the picture of the app stands above *Why Garrick* (#1062, #1066). The documentation has a [front page](docs/README.md) in the same order as the Guide in the app. The demo, the worked example, the wall exercise and the guided session are together in [Other ways in](docs/other-ways.md). What each extra needs, costs and sends is on that extra's page. Old links to the pages that moved still work.
+- The README is about a third shorter, and a short animation of *Resume* stands above *Why Garrick* (#1062, #1066). The documentation has a [front page](docs/README.md) in the same order as the Guide in the app. The demo, the worked example, the wall exercise and the guided session are together in [Other ways in](docs/other-ways.md). What each extra needs, costs and sends is on that extra's page. Old links to the pages that moved still work.
 - Garrick no longer presents Obsidian as part of it (#1063). Setup doesn't ask about it, and its page is gone from the documentation. Your notes are still plain Markdown files, so a vault you open on them keeps working, and an update leaves its settings alone.
 
 ### Fixed

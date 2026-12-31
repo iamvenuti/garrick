@@ -112,7 +112,7 @@ class Short(unittest.TestCase):
         text = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertEqual(["Why Garrick", "Try one piece of work", "What Garrick keeps for you", "Before you use it at work", "Status and documentation",
                           "Contributing", "Licence"], re.findall(r"(?m)^## (.+)$", text))
-        self.assertLess(text.index("docs/assets/status-overview.png"), text.index("\n## Why Garrick\n"))
+        self.assertLess(text.index("docs/assets/readme-resume.webp"), text.index("\n## Why Garrick\n"))
         links = re.findall(r"(?m)^- \[[^\]]+\]\(([^)]+)\)$", text.split("\n## Try one piece of work\n", 1)[1].split("\n## ", 1)[0])
         self.assertEqual(["docs/first-steps.md", "docs/first-session.md", "docs/README.md"], links)
 

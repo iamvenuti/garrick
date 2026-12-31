@@ -87,6 +87,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -585,6 +586,35 @@ def head_of(repo: Path) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+def staged_now(repo: Path) -> List[str]:
+    return [p for p in git(repo, "diff", "--cached", "--no-renames", "--name-only", "-z").stdout.split("\0") if p]
+
+
+def staged_entries(repo: Path, files: List[str]) -> Dict[str, str]:
+    """{file: its entry as `update-index --cacheinfo` takes it, or "" for one staged as removed}, for those of `files` staged already."""
+    held = {f: "" for f in staged_now(repo) if f in files}
+    for row in git(repo, "ls-files", "-s", "-z", "--", *[literal(f) for f in held]).stdout.split("\0") if held else []:
+        meta, _, name = row.partition("\t")
+        if name in held:
+            mode, sha, _stage = meta.split()
+            held[name] = "%s,%s,%s" % (mode, sha, name)
+    return held
+
+
+def unstage(repo: Path, files: List[str], held: Dict[str, str], wait: float = 10) -> bool:
+    """`files` as they were in the index before this wrap staged them, and nothing else. The app's own commit may hold the index for a
+    moment, so this waits for it. False when it could not be done."""
+    steps = [["reset", "-q", "--"] + [literal(f) for f in files if f not in held]] if any(f not in held for f in files) else []
+    steps += [["update-index", "--add", "--cacheinfo", entry] if entry else ["update-index", "--force-remove", "--", f] for f, entry in held.items()]
+    until = time.time() + wait
+    for step in steps:
+        while git(repo, *step).returncode != 0:
+            if time.time() > until:
+                return False
+            time.sleep(0.1)
+    return True
+
+
 def changed_among(repo: Path, places: List[str]) -> List[str]:
     """The files git reports as changed or new under `places` (zone-relative paths, files or folders), by name."""
     r = git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", *[literal(p) for p in places])
@@ -617,6 +647,7 @@ class Snapshot:
         self.folders: List[Path] = []
         self.existed: Dict[Path, bool] = {}
         self.wrote: Dict[Path, Optional[bytes]] = {}       # the list and its ledger, as this run last wrote them
+        self.archive: Optional[Path] = None                # where this run moved done lines of the list to
 
     def written(self, *paths: Path) -> None:
         """These files hold what this run wrote. One that holds something else at the end was saved by another session, and stays."""
@@ -646,7 +677,22 @@ class Snapshot:
                         out.append(p)
         return out
 
+    def saved_since(self, path: Path) -> bool:
+        return path in self.wrote and self.wrote[path] != (path.read_bytes() if path.is_file() else None)
+
+    def staying(self, todo: Path) -> List[str]:
+        """The words of the lines this run wrote that stand on a list another session saved since, so that `restore()` leaves them there."""
+        if not self.wrote.get(todo) or not self.saved_since(todo) or not todo.is_file():
+            return []
+        had, wrote, now = [set(data.decode("utf-8", "replace").split("\n")) for data in (self.files.get(todo) or b"", self.wrote[todo], todo.read_bytes())]
+        out = []
+        for line in self.wrote[todo].decode("utf-8", "replace").split("\n"):
+            if line.startswith("- [") and line in now and line in wrote - had:
+                out.append(ns.words(line)[:80] + (" (done)" if not ns.is_open(line) else " (marked as next)" if ns.tagged(line) else ""))
+        return out
+
     def restore(self) -> None:
+        kept = self.archive if self.archive is not None and self.saved_since(self.archive.parent / "Todo.md") else None
         for folder in self.folders:
             if folder.is_dir():
                 for p in sorted(folder.rglob("*")):
@@ -654,7 +700,7 @@ class Snapshot:
                         self.files[p] = None
         for path, data in self.files.items():
             try:
-                if path in self.wrote and self.wrote[path] != (path.read_bytes() if path.is_file() else None):
+                if self.saved_since(path) or (kept is not None and kept in path.parents):    # done lines moved off a list that stays: they stay too
                     continue
                 if data is None:
                     if path.is_file():
@@ -747,14 +793,16 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
         saved = out["outcome"] == "saved"
         return out
     except Stop as stop:
+        stay = snap.staying(zone / "Todo.md")
         snap.restore()
-        return receipt(stop.outcome, say_for(stop.outcome, stop.why, job))
+        return receipt(stop.outcome, say_for(stop.outcome, stop.why, job, stay))
     except BaseException as exc:                       # an interrupt, or a fault: put the files back, release the lock
+        stay = snap.staying(zone / "Todo.md")
         snap.restore()
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
         if isinstance(exc, OSError):
-            return receipt("failed", "Failed: a file could not be read or written: %s." % (exc.strerror or exc))
+            return receipt("failed", say_for("failed", "a file could not be read or written: %s" % (exc.strerror or exc), job, stay))
         return receipt("failed", "Failed: %s: %s." % (type(exc).__name__, exc))
     finally:
         if saved:
@@ -783,13 +831,15 @@ def release_held(root: Path, data) -> None:
             pass
 
 
-def say_for(outcome: str, why: str, job) -> str:
+def say_for(outcome: str, why: str, job, stay=()) -> str:
+    """The receipt's sentence. `stay` is what `Snapshot.staying()` found: lines of this wrap that are on the list all the same."""
+    left = "Still on the list, because it was saved meanwhile: %s." % "; ".join(stay) if stay else ""
     if outcome == "refused":
-        return "Refused: %s" % why          # the hook's own sentence, as it said it
+        return ("Refused: %s %s" % (why, left)).rstrip()          # the hook's own sentence, as it said it
     why = why.rstrip(".")
     if outcome == "conflict":
-        return "Conflict: %s. Nothing was saved; run the wrap again." % why
-    return "Failed: %s." % why
+        return "Conflict: %s. %s; run the wrap again." % (why, left[:-1] if left else "Nothing was saved")
+    return ("Failed: %s. %s" % (why, left)).rstrip()
 
 
 def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, snap, before_commit, memory) -> dict:
@@ -832,6 +882,7 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     if todo is not None:
         archived = todo.archive(zone, today)
         snap.written(todo_path, zone / ns.LEDGER)
+        snap.archive = archive_dir if archived else None
         if archived:
             notes.append("%d done line%s moved to the archive." % (archived, "" if archived == 1 else "s"))
     words = hist.resume_words(note.read_text(encoding="utf-8"))
@@ -851,23 +902,7 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
         notes.append("There was nothing to commit: the note was already current.")
         commit = ""
     else:
-        added = git(zone, "add", "--", *[literal(f) for f in files])
-        if added.returncode != 0:
-            git(zone, "reset", "-q", "--", *[literal(f) for f in files])
-            raise failed(lock_or(added.stderr, "git could not stage the files: %s" % " ".join(added.stderr.split())[:200]))
-        staged = [p for p in git(zone, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if p]
-        stray = sorted(set(staged) - set(files))
-        if stray:
-            git(zone, "reset", "-q", "--", *[literal(f) for f in files])
-            raise failed("other files were already staged in the %s zone, so nothing was committed" % job["zone"])
-        done = git(zone, "commit", "-q", "-m", job["message"], *commit_trailers())
-        if done.returncode != 0:
-            git(zone, "reset", "-q", "--", *[literal(f) for f in files])
-            said = (done.stderr + "\n" + done.stdout)
-            if any(w in said.lower() for w in GIT_OWN):
-                raise failed(lock_or(said, "git did not commit: %s" % hook_sentence(said)[:300]))
-            raise Stop("refused", hook_sentence(said) or "the zone's hook refused the commit")
-        commit = git(zone, "rev-parse", "--short", "HEAD").stdout.strip()
+        commit = commit_files(zone, job, files)
     if memory is not None:
         try:
             extra = write_memory(memory, job, rel, today)
@@ -876,6 +911,29 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
             notes.append("The memory pointer was not written: %s." % exc)
     say = "Saved: %s is wrapped." % name_of(job)
     return receipt("saved", say, commit, files, notes)
+
+
+def commit_files(zone: Path, job: dict, files: List[str]) -> str:
+    """One commit of these files; its id. With no commit, the index is again as it was."""
+    held, wait = staged_entries(zone, files), 10
+    try:
+        added = git(zone, "add", "--", *[literal(f) for f in files])
+        if added.returncode != 0:                      # git may be held for good by a lock left behind: no wait then
+            wait = 0
+            raise failed(lock_or(added.stderr, "git could not stage the files: %s" % " ".join(added.stderr.split())[:200]))
+        if set(staged_now(zone)) - set(files):
+            raise failed("other files were already staged in the %s zone, so nothing was committed" % job["zone"])
+        done = git(zone, "commit", "-q", "-m", job["message"], *commit_trailers())
+        if done.returncode != 0:
+            said = (done.stderr + "\n" + done.stdout)
+            if any(w in said.lower() for w in GIT_OWN):
+                raise failed(lock_or(said, "git did not commit: %s" % hook_sentence(said)[:300]))
+            raise Stop("refused", hook_sentence(said) or "the zone's hook refused the commit")
+    except BaseException as exc:
+        if not unstage(zone, files, held, wait) and wait and isinstance(exc, Stop):
+            exc.why = "%s. The wrap's files are still staged, because another git command holds the zone" % exc.why.rstrip(".")
+        raise
+    return git(zone, "rev-parse", "--short", "HEAD").stdout.strip()
 
 
 # ---------------------------------------------------------------------------

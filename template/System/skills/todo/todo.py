@@ -916,9 +916,10 @@ def whose(step: str, others: set, mine: set) -> str:
 
 def review_rows(root: Path, zone: Path, left: Optional[List[dict]] = None) -> List[dict]:
     """The live threads of a zone whose Next action row is a step of the user's that no open line of the thread holds: each {"thread",
-    "link", "note", "step", "lines"}, `lines` being what the thread has on the list, since a line may say the step in other words and only
-    the user can tell. `left` takes the rows that are left out, to be shown in a line each: {"thread", "link", "step", "why"}, `why` being
-    "assistant", "other", or the day the action was done, expired or retired lately."""
+    "link", "note", "step", "lines", "whose"}, `lines` being what the thread has on the list, since a line may say the step in other words and
+    only the user can tell. `whose` is "other" for a step that reads as somebody else's: it is asked about too, since it may be the user's.
+    `left` takes the rows that are left out, to be shown in a line each: {"thread", "link", "step", "why"}, `why` being "assistant", or the
+    day the action was done, expired or retired lately."""
     steps, names, work = steps_tool(), thread_index(zone), tool("work", "Owners")
     lines = read(zone) if (zone / "Todo.md").is_file() else []
     others, mine = others_of(root)
@@ -937,12 +938,12 @@ def review_rows(root: Path, zone: Path, left: Optional[List[dict]] = None) -> Li
             continue
         when = done_already(root, "- [ ] [[%s]]: %s" % (names.link_for(piece.note), START_OF_ROW.sub("", said)), done, names)
         why = when.isoformat() if when else whose(said, others, mine)
-        if why:
+        if why and why != "other":
             if left is not None:
                 left.append({"thread": names.name(piece.note), "link": names.link_for(piece.note), "step": said, "why": why})
             continue
         out.append({"thread": names.name(piece.note), "link": names.link_for(piece.note), "note": piece.note.relative_to(root).as_posix(),
-                    "step": said, "lines": [steps.words(l) for l in held]})
+                    "step": said, "lines": [steps.words(l) for l in held], "whose": why})
     return out
 
 
@@ -1639,10 +1640,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if a.json:
             print(json.dumps({"zone": zone.name, "result": review_result(root, zone.name), "rows": found, "left_out": left}, ensure_ascii=False))
         else:
-            print("\n".join("%s: %s%s" % (r["thread"], r["step"], " [on the list: %s]" % "; ".join(r["lines"]) if r["lines"] else "") for r in found)
+            print("\n".join("%s: %s%s%s" % (r["thread"], r["step"], " [perhaps somebody else's]" if r["whose"] else "",
+                                             " [on the list: %s]" % "; ".join(r["lines"]) if r["lines"] else "") for r in found)
                   if found else "%s: every next step is on the list, or is not yours." % zone.name)
             for r in left:
-                print("Left out, %s: %s: %s" % ({"assistant": "as the assistant's", "other": "as somebody else's"}.get(r["why"], "done, expired or retired on " + r["why"]),
+                print("Left out, %s: %s: %s" % ("as the assistant's" if r["why"] == "assistant" else "done, expired or retired on " + r["why"],
                                                r["thread"], r["step"]))
         return 0
     if a.command == "distil":

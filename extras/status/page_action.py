@@ -2303,6 +2303,14 @@ def band_state(ws: Path) -> str:
 REPORT_ACTS = ("hooks-refresh", "restart")
 
 
+# What an update offers and does not need: it works as it is. Never on the page as something to do (#1072); the copied report has it.
+OPTIONAL_NEEDS = ("A new hook asks for a checkpoint after ", " under an old name, and still work", " as python3 in Login Items.")
+
+
+def optional_need(need: dict) -> bool:
+    return not need.get("act") and any(mark in need["say"] for mark in OPTIONAL_NEEDS)
+
+
 def update_said(state: dict, kind: str, line: str, needs: list, full: str, **more) -> dict:
     """The reply of release-update (#955). `line` and `needs` are what the user reads first: plain words, no path, and what there is to do,
     each {"say", "act"}. `was` is the full sentence, for Details, and `say` keeps it for the log."""
@@ -2395,6 +2403,7 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
             "then": [x for x in map(str, result.get("then") or []) if not (told("merged") and x.startswith("Merged your changes with Garrick's in "))],     # for an older app
             "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
     line, needs = short_of(result, str(state["latest"]))
+    more["optional"], needs = [n["say"] for n in needs if optional_need(n)], [n for n in needs if not optional_need(n)]
     if problems or result.get("unstamped"):
         full = ("The update stopped: the check found errors in the files it wrote, so the version stamp is not moved. "
                 "git revert of its commits in each repository, the newest first, undoes it." if problems else

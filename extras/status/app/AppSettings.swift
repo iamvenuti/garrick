@@ -58,6 +58,7 @@ final class SettingsModel: ObservableObject {
 	@Published var report: SetJSON?                   // About: the report of an update that held, waits, stopped or finished, as the page draws it
 	@Published var remotePick = ""
 	@Published var typing = false
+	@Published var goTo: String?                      // the row a link leads to, until the window has brought it into view
 	@Published var asking = false                     // About: Check for updates or Update now is waiting for its answer
 
 	// What is in flight: one request at a time leaves for page_action.py, so two saves never read and write the same file together; the next waits for the reply.
@@ -187,11 +188,83 @@ final class SettingsModel: ObservableObject {
 	func differs(_ key: String) -> Bool { bool(["values", "of", key, "differs"]) }
 	func defaultOf(_ key: String) -> Any? { value(["values", "of", key, "default"]) }
 
-	// *Put back the default*: the value leaves the file. Where the document keeps it is `at`.
-	func putBack(_ rows: [(key: [String], at: [String])]) {
-		saveRow(rows.map { ($0.key, NSNull()) }, whole: { [:] }) {
-			for r in rows { put(r.at, defaultOf(r.key.joined(separator: ".")) ?? NSNull()) }
+	// Where the document keeps a value of the settings file.
+	static func place(_ key: [String]) -> [String] {
+		switch key[0] {
+		case "memory", "notifications", "channels": return [key[0], "settings"] + key.dropFirst()
+		case "release-notice": return ["release", "notice_on"]
+		case "release-notice-every": return ["release", "notice_every"]
+		case "usage-counts", "graph-place", "desk-agent", "open-with": return [key[0].replacingOccurrences(of: "-", with: "_")]
+		default: return key
 		}
+	}
+
+	// *Put back the default*: the value leaves the file, so that a later default of Garrick's reaches it too. Only what differs is touched.
+	func putBack(_ keys: [[String]]) {
+		let mine = keys.filter { differs($0.joined(separator: ".")) }
+		guard rowwise, !mine.isEmpty else { return }
+		if mine.contains(where: { $0[0] == "launchers" }) { put(["launchers"], launchMap) }        // a list of names is no place for one
+		saveRow(mine.map { ($0, NSNull()) }, whole: { [:] }) {
+			for k in mine { put(SettingsModel.place(k), defaultOf(k.joined(separator: ".")) ?? NSNull()) }
+		}
+	}
+
+	// What stands under *More choices* in each section, by the name a person reads, with its values: what the closed fold says of them.
+	static func inMore(_ section: String) -> [(name: String, keys: [String])] {
+		switch section {
+		case "launchers": return [("Apps in the menus", ["note", "preview", "finder", "cmux", "codex", "claude"].map { "launchers." + $0 }),
+		                          ("Assistant in a new cmux tab", ["desk-agent"]), ("Suggest related notes", ["memory.related"])]
+		case "notify": return [("Morning summary", ["notifications.morning"])]
+		case "memory": return [("Months", ["meetings", "newsletters", "reports"].flatMap { ["memory.kinds.\($0).dormant", "memory.kinds.\($0).archived"] }),
+		                       ("What keeps a page working", ["thread", "project", "todo", "pinned"].map { "memory.pins." + $0 }), ("Bringing a page back", ["memory.wake"]),
+		                       ("Searching dormant pages", ["memory.reach"]), ("Pages in the morning summary", ["memory.nightly.on", "memory.nightly.min"])]
+		case "look": return [("The graph", ["graph-place"]), ("Graph colours", graphKinds.map { "graph." + $0.0 })]
+		case "about": return [("Count which cards I open", ["usage-counts"])]
+		default: return []
+		}
+	}
+
+	// Where a row is that a link names: its section, and the folds it stands in. A link to a row in a closed fold opens the fold.
+	static let folded: [String: (section: String, folds: [String])] = {
+		var out: [String: (section: String, folds: [String])] = [:]
+		func add(_ section: String, _ folds: [String], _ rows: [String]) { for r in rows { out[r] = (section, folds) } }
+		add("launchers", ["more-launchers"], ["note", "preview", "finder", "cmux", "codex", "claude"].map { "launch-" + $0 } + ["desk-agent", "menu-style", "menu-finder", "m-related"])
+		add("launchers", [], ["resume-in", "open-with", "cmux-reach", "menu-show", "menu-login", "menu-hotkey"])
+		add("ask", ["more-ask"], ["menu-askclose", "menu-dictation", "menu-dictkey"])
+		add("ask", [], ["menu-ask", "menu-askkey", "ch-ask-answers", "ch-ask-autonomy", "ch-telegram-answers", "ch-telegram-autonomy"])
+		add("notify", ["more-notify"], ["n-morning"])
+		add("notify", [], ["nt-needs-you", "nt-finished", "nt-todo-summary", "nt-context-summary", "nt-job-failed", "nt-phone", "nt-quiet"])
+		add("memory", ["more-memory"], ["thread", "project", "todo", "pinned"].map { "mem-pin-" + $0 } + ["m-wake", "m-reach", "m-night"]
+		    + ["meetings", "newsletters", "reports"].flatMap { k in ["dormant", "archived", "never"].map { "mem-\(k)-\($0)" } })
+		add("memory", [], ["mem-old", "mem-review", "m-tidy"])
+		add("walls", [], ["rg-on", "rg-ask"])
+		add("remote", ["more-remote"], ["remote-adapter", "remote-url"])
+		add("remote", [], ["remote-pill"])
+		add("look", ["more-look"], ["graph-place", "graph-follow", "reset-view"])
+		add("look", ["more-look", "graph-colours"], graphKinds.map { "graph-" + $0.0 })
+		add("about", ["more-about"], ["usage-on", "start-back", "update-kept"])
+		add("about", [], ["rel-on", "nt-release", "machine-role", "band", "restart"])
+		return out
+	}()
+
+	// A sentence of a tool's without its paths and commands, which stay in the report a person copies.
+	static func plain(_ text: String) -> String {
+		var s = text
+		for (find, with) in [(#"\s*Run `[^`]*`[^.]*\."#, ""), (#"`[^`]*`"#, "a command"), (#"(?<![\w:/])(?:~|\.{0,2})/[^\s,;:()]*[^\s,;:().]"#, "a folder on this Mac"),
+		                     (#"\b(?:System|Wikis|Zones)/[^\s,;:()]*[^\s,;:().]"#, "a file of Garrick's")] {
+			s = s.replacingOccurrences(of: find, with: with, options: .regularExpression)
+		}
+		return s.trimmingCharacters(in: .whitespaces)
+	}
+
+	// Exactly the string given goes on the clipboard. Under --drive it goes on a pasteboard of the scratch app's own, never the person's, and what that one then holds
+	// is what a case reads.
+	func copyOut(_ text: String) -> Bool {
+		let board = driving ? NSPasteboard(name: NSPasteboard.Name("local.garrick.status.scratch.copy")) : NSPasteboard.general
+		board.clearContents()
+		guard board.setString(text, forType: .string) else { return false }
+		if driving { handed.append("copy:" + (board.string(forType: .string) ?? "")) }
+		return true
 	}
 
 	func fly(_ f: Flight) {
@@ -689,7 +762,7 @@ final class SettingsModel: ObservableObject {
 			detail["band"] = reply[ok ? "detail" : "say"] as? String
 		case "hooks-refresh":
 			tellPart("hooks")
-			if ok, var r = report {                    // done: its line leaves the report, and what was done is with the other steps, under Details
+			if ok, var r = report {                    // done: its line leaves the report, and what was done is with the other steps, in the copied report
 				r["needs"] = (r["needs"] as? [SetJSON] ?? []).filter { $0["act"] as? String != "hooks-refresh" }
 				r["then"] = (r["then"] as? [String] ?? []) + [reply["detail"] as? String ?? line]
 				report = r; said["hooks"] = nil
@@ -705,7 +778,7 @@ final class SettingsModel: ObservableObject {
 				// An update's own report says its line itself, once; any other answer is the line under Check for updates.
 				report = r["was"] != nil ? r : nil
 				release = nil; said["release"] = report == nil ? r["line"] as? String ?? "" : ""; bad.remove("release")
-				folds.remove("update-details"); said["hooks"] = nil; bad.remove("hooks")
+				said["hooks"] = nil; bad.remove("hooks")
 			} else { report = nil; tellPart("release") }
 		case "remote":
 			if request["action"] as? String == "waiting" { break }
@@ -860,6 +933,11 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func open(_ section: String? = nil) {
 		guard enabled else { return }
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
+		else if let row = section, let at = SettingsModel.folded[row] {
+			model.section = at.section
+			model.folds.formUnion(at.folds)
+			DispatchQueue.main.async { [weak self] in self?.model.goTo = row }          // once the section is drawn
+		}
 		model.overview = app?.nativeTodo?.nativeWork.overview
 		scan()
 		restartModel.look()
@@ -928,7 +1006,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func openFromPage(_ m: SetJSON) {
 		guard enabled else { return }
 		let at = m["open"] as? String ?? ""
-		open(settingsSections.first { $0.page == at }?.id)
+		open(settingsSections.first { $0.page == at }?.id ?? (SettingsModel.folded[at] == nil ? nil : at))
 	}
 
 	// What a reply means for the window: the document is read again where the file the verb saved is outside the workspace.
@@ -987,14 +1065,14 @@ struct ExtrasRows: View {
 					let id = "extra-" + (r["name"] as? String ?? "")
 					let bad = r["healthy"] as? Bool == false
 					// One short line each; the whole of what it sends is under the "?" (#898), where it says more.
-					let sends = r["sends"] as? String ?? "", short = r["short"] as? String ?? sends
+					let sends = SettingsModel.plain(r["sends"] as? String ?? ""), short = SettingsModel.plain(r["short"] as? String ?? r["sends"] as? String ?? "")
 					SRow(id, r["title"] as? String ?? "", hint: short, help: short == sends ? "" : sends, tall: true) {
 						VStack(alignment: .leading, spacing: 2) {
 							Text(r["state"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(bad ? .red : .primary)
 								.frame(minHeight: PageMeasure.line, alignment: .leading)          // on the name's line: the name sits in a frame this high
 								.accessibilityIdentifier("set-" + id + "-state")
 							if let why = r["why"] as? String, !why.isEmpty {
-								Text(why).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+								Text(SettingsModel.plain(why)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
 									.accessibilityIdentifier("set-" + id + "-why")
 							}
 						}

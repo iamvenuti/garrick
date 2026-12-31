@@ -74,8 +74,9 @@ struct Fold<C: View>: View {
 	@ObservedObject var m: SettingsModel
 	let id: String
 	let title: String
+	let label: String          // what a screen reader says after the title, such as what is in it
 	let content: C
-	init(_ m: SettingsModel, _ id: String, _ title: String, @ViewBuilder content: () -> C) { self.m = m; self.id = id; self.title = title; self.content = content() }
+	init(_ m: SettingsModel, _ id: String, _ title: String, label: String = "", @ViewBuilder content: () -> C) { self.m = m; self.id = id; self.title = title; self.label = label; self.content = content() }
 	var open: Bool { m.folds.contains(id) }
 	// The fold's own control is a button with an identifier of ours, so a press reaches it as a screen reader's does (a case presses it; it is never set from the model).
 	var body: some View {
@@ -90,9 +91,63 @@ struct Fold<C: View>: View {
 					Spacer(minLength: 0)
 				}.padding(.vertical, 5).contentShape(Rectangle())
 			}
-			.buttonStyle(.plain).accessibilityIdentifier("set-fold-" + id).accessibilityValue(open ? "1" : "0").accessibilityAddTraits(.isButton)
+			.buttonStyle(.plain).accessibilityLabel(label.isEmpty ? title : title + ". " + label).accessibilityIdentifier("set-fold-" + id).accessibilityValue(open ? "1" : "0").accessibilityAddTraits(.isButton)
 			if open { content.padding(.leading, 14) }
 		}.padding(.top, 10)
+	}
+}
+
+// A section's *More choices* (#1072): what a person sets once or never. Shut, its line says which value inside is not Garrick's default, or what inside is wrong,
+// so that nothing is hidden by it. Whether it is open is the window's, never a setting. It is a fold as the others are: a button with a name and a state, which the
+// keyboard and VoiceOver reach.
+struct More<C: View>: View {
+	@ObservedObject var m: SettingsModel
+	let section: String
+	var own: [String] = []         // what differs in the app's own choices, which the settings document does not hold
+	var wrong = ""
+	let content: C
+	init(_ m: SettingsModel, _ section: String, own: [String] = [], wrong: String = "", @ViewBuilder content: () -> C) {
+		self.m = m; self.section = section; self.own = own; self.wrong = wrong; self.content = content()
+	}
+	var says: String {
+		let names = SettingsModel.inMore(section).filter { $0.keys.contains { m.differs($0) } }.map { $0.name } + own
+		return names.isEmpty ? "" : "Not Garrick's default: " + names.joined(separator: ", ") + "."
+	}
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Divider().padding(.top, 10)
+			Fold(m, "more-" + section, "More choices", label: [wrong, says].filter { !$0.isEmpty }.joined(separator: " ")) {
+				VStack(alignment: .leading, spacing: 0) { content }
+			}
+			if !m.folds.contains("more-" + section) {
+				if !wrong.isEmpty { Note(id: "more-wrong-" + section, text: wrong, bad: true).padding(.leading, 14) }
+				Note(id: "more-says-" + section, text: says).padding(.leading, 14)
+			}
+		}
+	}
+}
+
+// Under a row whose stored value is not Garrick's default. It says that the value differs, never that somebody chose it: an older Garrick saved a whole section at a
+// time, so a value in the file may be the default of another day.
+struct Differs: View {
+	@ObservedObject var m: SettingsModel
+	let id: String
+	let when: Bool
+	let back: () -> Void
+	init(_ m: SettingsModel, _ id: String, _ keys: [[String]], then: @escaping () -> Void = {}) {
+		self.m = m; self.id = id
+		when = keys.contains { m.differs($0.joined(separator: ".")) }
+		back = { m.putBack(keys); then() }
+	}
+	init(_ m: SettingsModel, _ id: String, app when: Bool, back: @escaping () -> Void) { self.m = m; self.id = id; self.when = when; self.back = back }
+	var body: some View {
+		if when {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Text("This differs from Garrick's default.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-differs-" + id)
+				Act(id: "default-" + id, title: "Put back the default", small: true, whole: true, run: back)
+				Spacer(minLength: 0)
+			}.padding(.bottom, 4)
+		}
 	}
 }
 
@@ -178,7 +233,7 @@ struct SRow<C: View>: View {
 					.frame(width: PageMeasure.helpColumn, height: tall ? PageMeasure.line : nil, alignment: .leading)
 			}.frame(minHeight: compact ? 0 : PageMeasure.rowLeast)
 			if open { Text(help).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-help-text-" + id) }
-		}.padding(.vertical, PageMeasure.rowPad)
+		}.padding(.vertical, PageMeasure.rowPad).id("row-" + id)          // where a link to this row leads (SettingsRootView)
 	}
 }
 
@@ -626,6 +681,7 @@ struct SettingsRootView: View {
 			}.padding(.top, 14).padding(.horizontal, 10).frame(width: 150).background(Color(NSColor.windowBackgroundColor))
 			Divider()
 			VStack(spacing: 0) {
+				ScrollViewReader { reader in
 				ScrollView {
 					VStack(alignment: .leading, spacing: 8) {
 						sectionBody
@@ -634,6 +690,12 @@ struct SettingsRootView: View {
 						}
 					}.frame(maxWidth: PageMeasure.section, alignment: .leading).padding(.horizontal, SettingsMeasure.sectionX).padding(.top, 18).padding(.bottom, 28)
 						.frame(maxWidth: .infinity, alignment: .leading)
+				}
+				// A link to a row: its section is open and its fold too (NativeSettings.open), and the row is brought into view once it is drawn.
+				.onReceive(m.$goTo) { row in
+					guard let row else { return }
+					DispatchQueue.main.async { reader.scrollTo("row-" + row, anchor: .center); m.goTo = nil }
+				}
 				}
 				Divider()
 				Text("Garrick saves your changes.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(.horizontal, SettingsMeasure.sectionX).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -769,18 +831,28 @@ struct AskSettingsView: View {
 					Check(id: "menu-ask", label: "Ask box", on: ticked) { m.setAsk($0) }
 						.opacity(why.isEmpty ? 1 : AskSettingsView.dim)
 				}
+				Differs(m, "ask", [["ask"]]) { m.appv["ask"] = true }
 			}
-			Group { rows }.disabled(!inForce).opacity(inForce ? 1 : AskSettingsView.dim)
+			Group { front }.disabled(!inForce).opacity(inForce ? 1 : AskSettingsView.dim)
 			if m.value(["channels", "settings"]) != nil { ChannelsView(m: m, askInForce: inForce) }
+			if m.has("askclose") || m.has("dictation") {
+				More(m, "ask", own: own, wrong: inForce && !m.appSaid("dictation").isEmpty ? "Dictation needs a permission." : "") {
+					Group { rows }.disabled(!inForce).opacity(inForce ? 1 : AskSettingsView.dim)
+				}
+			}
 		}
 	}
+
+	var closes: String { m.appStr("askclose").isEmpty ? "escape" : m.appStr("askclose") }
+	var dictates: String { m.appStr("dictation").isEmpty ? "off" : m.appStr("dictation") }
+	var own: [String] { (m.has("askclose") && closes != "escape" ? ["Close it with"] : []) + (m.has("dictation") && dictates != "off" ? ["Dictation"] : []) }
 
 	static let dim = 0.65
 	// Whether Ask answers: switched on, with nothing in the way.
 	var inForce: Bool { !m.has("ask") || (m.appv["ask"] as? Bool != false && m.appStr("askwhy").isEmpty) }
 
 	// The Ask box's own rows, under its switch.
-	@ViewBuilder var rows: some View {
+	@ViewBuilder var front: some View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
@@ -789,8 +861,11 @@ struct AskSettingsView: View {
 					              clear: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": NSNull()]) })
 				}
 			}
+	}
+
+	@ViewBuilder var rows: some View {
 			if m.has("askclose") {
-				let mode = m.appStr("askclose").isEmpty ? "escape" : m.appStr("askclose")
+				let mode = closes
 				SRow("menu-askclose", "Close it with", hint: "One way always stays on.") {
 					HStack(spacing: PageMeasure.gap) {
 						HStack(spacing: 6) {
@@ -808,8 +883,9 @@ struct AskSettingsView: View {
 					}
 				}
 			}
+			if m.has("askclose") { Differs(m, "askclose", app: closes != "escape") { m.tell(["askclose": "escape"]) } }
 			if m.has("dictation") {
-				let mode = m.appStr("dictation").isEmpty ? "off" : m.appStr("dictation")
+				let mode = dictates
 				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the \(controlPaneName()) permission.") : m.appSaid("dictation")) {
 					VStack(alignment: .leading, spacing: 4) {
 						Menu1(id: "menu-dictation", label: "Dictation", value: mode,
@@ -819,6 +895,7 @@ struct AskSettingsView: View {
 						}
 					}
 				}
+				Differs(m, "dictation", app: mode != "off") { m.tell(["dictation": "off"]) }
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",
 					     bad: m.said["key-dictationkey"] != nil) {
@@ -841,40 +918,49 @@ struct ChannelsView: View {
 			if m.value(["channels", "capability", "ok"]) as? Bool == false {
 				let said = (m.value(["channels", "capability", "said"]) as? [String] ?? []).joined(separator: "; ")
 				let failed = (m.value(["channels", "capability", "failed"]) as? [String] ?? []).map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", ")
-				Note(id: "capability", text: "Running at Read: \(said). Check: \(failed).")
+				Note(id: "capability", text: "Running at Read: \(SettingsModel.plain(said)). Check: \(failed).")
 			}
 			block("ask").disabled(!askInForce)     // the controls draw themselves dimmed, as Telegram's do: a second dimming loses their words
-			SubHead(title: "Telegram", help: "Telegram keeps your messages and the answers on its servers. Remember this before you ask about a walled zone.")
-			block("telegram")
+			telegram
 			held
 		}
 	}
 
-	@ViewBuilder func block(_ c: String) -> some View {
+	// Telegram is one line until a chat is connected; then its two settings, and a line only where the receiver is not at work.
+	static let faults = ["down": "Telegram does not answer now. Ask your assistant to look at it.", "conflict": "Another program reads this Telegram chat, so Garrick does not. Ask your assistant to look at it."]
+	@ViewBuilder var telegram: some View {
 		let state = m.str(["channels", "telegram", "state"])
-		let off = (c == "telegram" && state == "off") || (c == "ask" && !askInForce)
-		if c == "telegram" && state != "running" && !state.isEmpty {
+		SubHead(title: "Telegram", help: "Telegram keeps your messages and the answers on its servers. Remember this before you ask about a walled zone.")
+		if state == "off" || state == "unpaired" {
 			HStack(spacing: PageMeasure.gap) {
-				Note(id: "telegram-service", text: "Telegram is not connected. Ask your assistant to connect it.")
-				if state == "off" || state == "unpaired" { Act(id: "telegram-setup", title: "Set up Telegram", small: true) { m.hand("set up Telegram") } }
+				Note(id: "telegram-service", text: "Telegram is not connected.")
+				Act(id: "telegram-setup", title: "Set up Telegram", small: true) { m.hand("set up Telegram") }
 				Spacer(minLength: 0)
 			}
+		} else {
+			if !state.isEmpty && state != "running" {
+				Note(id: "telegram-service", text: ChannelsView.faults[state] ?? "Telegram is not running. Ask your assistant to look at it.", bad: true)
+			}
+			block("telegram")
 		}
+	}
+
+	@ViewBuilder func block(_ c: String) -> some View {
+		let off = c == "ask" && !askInForce
 		let now = m.answers(c)
 		let rows = ChannelsView.choices + (now == "custom" ? [("custom", "Custom", "Set by your assistant.")] : [])
-		SRow("ch-\(c)-answers", "Answers", help: c == "ask" ? "Start a message with deep: to get one Fuller answer without changing this choice." : "", tall: true) {
-			VStack(alignment: .leading, spacing: 2) {
-				ForEach(rows, id: \.0) { r in
-					Radio(id: "ch-\(c)-\(r.0)", title: r.1, line: r.2, on: now == r.0, disabled: off) { if r.0 != "custom" { m.setAnswers(c, r.0) } }
-				}
-			}
+		SRow("ch-\(c)-answers", "Answers", help: c == "ask" ? "Start a message with deep: to get one Fuller answer without changing this choice." : "") {
+			Menu1(id: "ch-\(c)-answers", label: "Answers", value: now, options: rows.map { ($0.0, $0.1) }, disabled: off,
+			      lines: Dictionary(uniqueKeysWithValues: rows.map { ($0.0, $0.2) })) { if $0 != "custom" { m.setAnswers(c, $0) } }
 		}
+		if !off { Differs(m, "ch-\(c)-answers", [["channels", c, "tier"], ["channels", c, "effort"]]) }
 		let levels = m.value(["channels", "levels", c]) as? [String] ?? (c == "ask" ? ["read", "act", "full"] : ["read", "act"])
 		SRow("ch-\(c)-autonomy", "How far it may go", help: c == "ask" ? "Start with Read. Choose Act when you trust the answers." : "") {
 			// The three levels are in the menu, each with its name set apart from the sentence under it.
 			Menu1(id: "ch-\(c)-autonomy", label: "How far it may go", value: m.channel(c, "autonomy"),
 			      options: levels.map { ($0, AskSettingsView.names[$0] ?? $0.capitalized) }, disabled: off, lines: AskSettingsView.said.mapValues { $0.prefix(1).uppercased() + $0.dropFirst() }) { m.setAutonomy(c, $0) }
 		}
+		if !off { Differs(m, "ch-\(c)-autonomy", [["channels", c, "autonomy"]]) }
 	}
 
 	@ViewBuilder var held: some View {
@@ -895,56 +981,41 @@ struct ChannelsView: View {
 
 struct NotifySettingsView: View {
 	@ObservedObject var m: SettingsModel
-	static let labels = ["job-failed": "a nightly job fails or works again"]
-	var body: some View {
+	static let labels = ["job-failed": "a nightly job fails or works again", "todo-summary": "the morning summary is ready"]
+	static let summaries = ["todo-summary", "context-summary"]
+
+	// The rows of *Tell me when*: the two summaries are one box while they agree, and two while they differ (decision 8 of #1072). A newer Garrick is in About.
+	func rows(_ own: [String: Any]) -> [(events: [String], label: String)] {
 		let tell = (m.value(["notifications", "tell"]) as? [[Any]] ?? []).compactMap { p -> (String, String)? in
 			guard let e = p.first as? String, let l = p.last as? String else { return nil }
-			return (e, NotifySettingsView.labels[e] ?? l)
+			return (e, l)
+		}.filter { own[$0.0] == nil && $0.0 != "release" }
+		let both = NotifySettingsView.summaries.allSatisfy { s in tell.contains { $0.0 == s } }
+		let one = both && m.notify("todo-summary") == m.notify("context-summary")
+		return tell.filter { !(one && $0.0 == "context-summary") }.map { e, l in
+			e == "todo-summary" && one ? (NotifySettingsView.summaries, NotifySettingsView.labels[e] ?? l) : ([e], e == "todo-summary" ? l : NotifySettingsView.labels[e] ?? l)
 		}
+	}
+
+	var body: some View {
 		let own = m.value(["notifications", "own_way"]) as? [String: Any] ?? [:]
-		let releaseOn = m.bool(["release", "notice_on"])
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Notifications", lede: "What Garrick tells you about on this computer.",
 			        help: "A notification names the zone or thread and what happened. It never shows what a note or a meeting says.")
 			if m.value(["notifications"]) != nil && !(m.value(["notifications"]) is NSNull) {
 				Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.primary).padding(.top, 6).padding(.bottom, 2)
-				ForEach(tell.filter { own[$0.0] == nil }, id: \.0) { e, label in
-					let off = e == "release" && !releaseOn
+				ForEach(rows(own), id: \.label) { r in
+					let e = r.events[0]
 					let unset = ["needs-you", "finished"].contains(e) && !m.bool(["notifications", "notify_set_up"], true)
-					SRow("nt-" + e, label, hint: unset ? "Not set up yet. Ask your assistant to set up notifications." : off ? "Turn on Check for updates, in About." : "", help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
-						// The box is first, in the one column of boxes; what a row adds comes after it.
-						HStack(spacing: 8) {
-							Check(id: "nt-" + e, label: label, on: m.notify(e), disabled: off) { m.setNotify([e], $0) }
-							if e == "finished" {
-								Text("after").font(PageMeasure.font(PageMeasure.meta))
-								EntryField(id: "n-after", text: String(m.int(["notifications", "settings", "after"], 2)), width: 48, label: "Minutes a task must run", typing: { m.typing = $0 }) {
-									m.setAfter(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["notifications", "settings", "after"], 2))
-								}
-								Text("min").font(PageMeasure.font(PageMeasure.meta))
-							}
-						}
+					let after = m.int(["notifications", "settings", "after"], 2)
+					SRow("nt-" + e, r.label, hint: unset ? "Not set up yet. Ask your assistant to set up notifications." : e == "finished" && after > 0 ? "A task that ran \(after) minute\(after == 1 ? "" : "s") or more." : "",
+					     help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
+						Check(id: "nt-" + e, label: r.label, on: m.notify(e)) { m.setNotify(r.events, $0) }
 					}
-				}
-				// The one notice that leaves this computer (#966): off until it is turned on here, and only with a chat paired.
-				if m.value(["notifications", "settings", "phone"]) != nil {
-					let on = m.bool(["notifications", "settings", "phone"]), paired = m.bool(["notifications", "phone_paired"])
-					let shut = !on && (!paired || !m.notify("needs-you"))
-					SRow("nt-phone", "Tell my phone when I am away", hint: !paired ? "Connect a Telegram chat first. Ask your assistant to set it up."
-					     : !m.notify("needs-you") ? "Turn on \u{201C}a session needs me\u{201D} first." : "",
-					     help: "Not in use is 5 minutes with no key and no pointer. Several sessions that wait are one message. Quiet hours hold it.", soft: true) {
-						Check(id: "nt-phone", label: "Tell my phone when I am away", on: on, disabled: shut, greyed: shut) { m.setPhone($0) }
-					}
-					// What leaves this computer, and when, is said in the open: no press on the help button is needed to know it.
-					Text(PhoneWords.what).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
-						.padding(.vertical, 2).accessibilityIdentifier("set-nt-phone-what")
-				}
-				if m.value(["notifications", "settings", "morning"]) != nil && own["todo-summary"] == nil {
-					SRow("n-morning", "Morning summary") {
-						Menu1(id: "n-morning", label: "Morning summary", value: m.str(["notifications", "settings", "morning"], "all"),
-						      options: [("all", "One for all zones"), ("each", "One for each zone")]) { m.setMorning($0) }
-					}
+					Differs(m, "nt-" + e, r.events.map { ["notifications", "tell", $0] } + (e == "finished" ? [["notifications", "after"]] : []))
 				}
 				if !own.isEmpty { Note(id: "n-own", text: "The morning summaries are set by your assistant. Ask it to change them.") }
+				phone
 				SRow("nt-quiet", "Quiet hours", hint: "Notifications wait until morning.", help: "A session that needs you still gets through.") {
 					HStack(spacing: 8) {
 						Check(id: "n-quiet", label: "Quiet hours", on: m.bool(["notifications", "settings", "quiet", "on"])) { m.setQuiet($0) }
@@ -953,8 +1024,35 @@ struct NotifySettingsView: View {
 						EntryField(id: "n-to", text: m.str(["notifications", "settings", "quiet", "to"], "07:00"), width: 64, label: "Quiet until", typing: { m.typing = $0 }) { m.setQuietTime("to", $0) }
 					}
 				}
+				Differs(m, "quiet", ["on", "from", "to"].map { ["notifications", "quiet", $0] })
 				Note(id: "notify", text: m.said["notify"] ?? "", bad: m.bad.contains("notify"))
+				if m.value(["notifications", "settings", "morning"]) != nil && own["todo-summary"] == nil {
+					More(m, "notify") {
+						SRow("n-morning", "Morning summary") {
+							Menu1(id: "n-morning", label: "Morning summary", value: m.str(["notifications", "settings", "morning"], "all"),
+							      options: [("all", "One for all zones"), ("each", "One for each zone")]) { m.setMorning($0) }
+						}
+						Differs(m, "n-morning", [["notifications", "morning"]])
+					}
+				}
 			}
+		}
+	}
+
+	// The one notice that leaves this computer (#966): there once a chat is connected, and while it is on, so that it can always be turned off.
+	@ViewBuilder var phone: some View {
+		let on = m.bool(["notifications", "settings", "phone"]), paired = m.bool(["notifications", "phone_paired"])
+		if m.value(["notifications", "settings", "phone"]) != nil && (paired || on) {
+			SRow("nt-phone", "Tell my phone when I am away", hint: !on ? "" : !paired ? "No Telegram chat is connected, so nothing is sent." : !m.notify("needs-you") ? "Nothing is sent while \u{201C}a session needs me\u{201D} is off." : "",
+			     help: "Not in use is 5 minutes with no key and no pointer. Several sessions that wait are one message. Quiet hours hold it.", soft: true) {
+				Check(id: "nt-phone", label: "Tell my phone when I am away", on: on) { now in
+					if now && !m.notify("needs-you") { m.setNotify(["needs-you"], true) }      // it tells of the same wait: the two go on together
+					m.setPhone(now)
+				}
+			}
+			// What leaves this computer, and when, is said in the open: no press on the help button is needed to know it.
+			Text(PhoneWords.what).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+				.padding(.vertical, 2).accessibilityIdentifier("set-nt-phone-what")
 		}
 	}
 }
@@ -1390,13 +1488,7 @@ struct RemoteSettingsView: View {
 
 	// Exactly the string given goes on the clipboard. Under --drive it goes on a pasteboard of the scratch app's own, never the person's, and
 	// what that one then holds is what a case reads.
-	func copyAddress(_ text: String) {
-		let board = driving ? NSPasteboard(name: NSPasteboard.Name("local.garrick.status.scratch.copy")) : NSPasteboard.general
-		board.clearContents()
-		guard board.setString(text, forType: .string) else { return }
-		copied = text
-		if driving { m.handed.append("copy:" + (board.string(forType: .string) ?? "")) }
-	}
+	func copyAddress(_ text: String) { if m.copyOut(text) { copied = text } }
 
 	// What the request carries is what the menu shows: the choice the person made, else the one saved. An address left as it was is the saved one.
 	func enable(_ v: SetJSON) {
@@ -1758,29 +1850,33 @@ struct LookSettingsView: View {
 					}
 				}
 			}
-			SRow("graph-place", "The graph", hint: "Where Explore's graph is drawn.") {
-				Menu1(id: "graph-place", label: "The graph", value: m.str(["graph_place"], "overview"), options: [("overview", "On the Overview"), ("window", "In its own window")]) { m.setPlace($0) }
-			}
-			SRow("graph-follow", "The graph follows the zone you read") {
-				Check(id: "graph-follow", label: "The graph follows the zone you read", on: m.follows) { m.follows = $0 }
-			}
-			Fold(m, "graph-colours", "Graph colours") {
-				VStack(alignment: .leading, spacing: 0) {
-					ForEach(graphKinds, id: \.0) { k in
-						let names = zoneColours.filter { !["Red", "Crimson", "Amber"].contains($0) }
-						SRow("graph-" + k.0, k.1) {
-							Menu1(id: "graph-color-" + k.0, label: "\(k.1) colour", value: m.str(["graph", k.0]),
-							      options: [("", "Default")] + names.map { ($0, $0) },
-							      pictures: Dictionary(uniqueKeysWithValues: ([""] + names).map { ($0, zoneDot($0.isEmpty ? nil : $0)) })) { m.setGraph(k.0, $0) }
+			More(m, "look", own: m.follows ? [] : ["The graph follows the zone you read"]) {
+				SRow("graph-place", "The graph", hint: "Where Explore's graph is drawn.") {
+					Menu1(id: "graph-place", label: "The graph", value: m.str(["graph_place"], "overview"), options: [("overview", "On the Overview"), ("window", "In its own window")]) { m.setPlace($0) }
+				}
+				Differs(m, "graph-place", [["graph-place"]])
+				SRow("graph-follow", "The graph follows the zone you read") {
+					Check(id: "graph-follow", label: "The graph follows the zone you read", on: m.follows) { m.follows = $0 }
+				}
+				Differs(m, "graph-follow", app: !m.follows) { m.follows = true }
+				Fold(m, "graph-colours", "Graph colours") {
+					VStack(alignment: .leading, spacing: 0) {
+						ForEach(graphKinds, id: \.0) { k in
+							let names = zoneColours.filter { !["Red", "Crimson", "Amber"].contains($0) }
+							SRow("graph-" + k.0, k.1) {
+								Menu1(id: "graph-color-" + k.0, label: "\(k.1) colour", value: m.str(["graph", k.0]),
+								      options: [("", "Default")] + names.map { ($0, $0) },
+								      pictures: Dictionary(uniqueKeysWithValues: ([""] + names).map { ($0, zoneDot($0.isEmpty ? nil : $0)) })) { m.setGraph(k.0, $0) }
+							}
 						}
-					}
-					Act(id: "graph-reset", title: "Reset colours") { m.resetGraph() }.padding(.top, 8)
-				}.padding(.top, 4)
+						Act(id: "graph-reset", title: "Reset colours") { m.resetGraph() }.padding(.top, 8)
+					}.padding(.top, 4)
+				}
+				SRow("reset-view", "Reset view", hint: "Shows every card again, in its first place.",
+				     help: "Cards dragged or hidden, folds, the graph's view and the open tab are remembered in this window only. Reset view puts every card back in place and shown, in the order this Garrick builds, folds, graph and filter as built.") {
+					Act(id: "reset-view", title: "Reset view") { m.resetView() }
+				}.padding(.top, 8)
 			}
-			SRow("reset-view", "Reset view", hint: "Shows every card again, in its first place.",
-			     help: "Cards dragged or hidden, folds, the graph's view and the open tab are remembered in this window only. Reset view puts every card back in place and shown, in the order this Garrick builds, folds, graph and filter as built.") {
-				Act(id: "reset-view", title: "Reset view") { m.resetView() }
-			}.padding(.top, 8)
 		}
 	}
 }
@@ -1816,62 +1912,68 @@ struct AboutSettingsView: View {
 		let number = rel["number"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "About")
-			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
-				.accessibilityIdentifier("set-version")
+			Text(number.isEmpty ? "Garrick, version unknown." : "Garrick \(number)").accessibilityIdentifier("set-version")
 			// The build on disk is newer than the app that runs (#906): AppRestart.swift. An update's report that says to restart is the one line for it (#955).
 			if !SettingsModel.needs(m.report).contains(where: { $0.act == "restart" }) { RestartRow().padding(.top, 4) }
-			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
+			// The band's warning in one line (#898).
 			let stale = rel["stale"] as? [String] ?? []
 			// *Update the band* runs the update's own step; its answer takes the hint's place, and stays once the band is no longer older.
 			if !stale.isEmpty || m.said["band"] != nil {
 				SRow("band", stale.isEmpty ? "The Garrick band" : "The Garrick band is older than this Garrick", hint: m.said["band"] ?? "The band is the line about your work in Claude Code.",
-				     help: bandHelp(stale), bad: m.bad.contains("band")) {
+				     help: bandHelp(), bad: m.bad.contains("band")) {
 					if !stale.isEmpty { Act(id: "band-update", title: "Update the band", disabled: m.asking) { m.updateBand() } }
 				}
 			}
+			let checks = m.bool(["release", "notice_on"])
 			SRow("rel-on", "Check for updates", hint: m.said["release"] ?? rel["last"] as? String ?? "",
 			     help: "Garrick looks at its public release page. It sends nothing about your work, and it never updates without you.", bad: m.bad.contains("release")) {
 				VStack(alignment: .leading, spacing: 6) {
 					HStack(spacing: 8) {
-						Check(id: "rel-on", label: "Check for updates", on: m.bool(["release", "notice_on"])) { m.setRelease(on: $0) }
+						Check(id: "rel-on", label: "Check for updates", on: checks) { m.setRelease(on: $0) }
 						Menu1(id: "rel-every", label: "How often", value: m.int(["release", "notice_every"], 1) == 7 ? "7" : "1", options: [("1", "Daily"), ("7", "Weekly")],
-						      disabled: !m.bool(["release", "notice_on"])) { m.setRelease(every: Int($0) ?? 1) }
+						      disabled: !checks) { m.setRelease(every: Int($0) ?? 1) }
 					}
 					Act(id: "rel-check", title: "Check now", disabled: m.asking) { m.checkRelease() }
 				}
+			}
+			Differs(m, "rel", [["release-notice"], ["release-notice-every"]])
+			// Its notice is beside it, and only while Garrick looks at all: without the check there is nothing to tell (from Notifications, #1072).
+			if checks, (m.value(["notifications", "tell"]) as? [[Any]] ?? []).contains(where: { $0.first as? String == "release" }) {
+				SRow("nt-release", "Tell me when a newer Garrick is out") {
+					Check(id: "nt-release", label: "Tell me when a newer Garrick is out", on: m.notify("release")) { m.setNotify(["release"], $0) }
+				}
+				Differs(m, "nt-release", [["notifications", "tell", "release"]])
 			}
 			if let r = m.release, r["state"] as? String == "newer" {
 				HStack(spacing: 8) {
 					if let url = r["url"] as? String { Act(id: "rel-notes", title: "Release notes") { m.openPage(url) } }
 					Act(id: "rel-update", title: "Update now", disabled: m.asking) { m.update() }
 					Act(id: "rel-later", title: "Not now") { m.release = nil }
-					}
-					}
-					if let r = m.report { UpdateReport(m: m, r: r) }
-			// The full report as the update kept it, every line: there whenever About opens, after a restart too (R1 of the 0.105.0 review).
-			if let kept = rel["report"] as? String, !kept.isEmpty {
-				Fold(m, "update-kept", "Full report of the last update") {
-					Text(kept).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
-						.textSelection(.enabled).accessibilityIdentifier("set-update-kept")
 				}
 			}
-			SRow("usage-on", "Count which cards I open", help: "Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.") {
-				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
-			}
-			if let o = m.overview { StartBackRow(o: o) }
+			if let r = m.report { UpdateReport(m: m, r: r) }
 			machine
-			ExtrasRows(m: m)                     // G3 (#872): AppSettings.swift
 			// The three links as the page lists them: a line above each and one under the last, the name in the link's own ink, in the label column; the "?" at the far right
 			// of the row opens the line that says where they go.
 			AboutLinks(m: m, number: number)
-			preview
+			let ill = (m.doc["extras"] as? [SetJSON] ?? []).filter { $0["healthy"] as? Bool == false }.compactMap { $0["title"] as? String }
+			More(m, "about", wrong: ill.isEmpty ? "" : "Not working: " + ill.joined(separator: ", ") + ".") {
+				SRow("usage-on", "Count which cards I open", help: "Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.") {
+					Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
+				}
+				Differs(m, "usage", [["usage-counts"]])
+				if let o = m.overview { StartBackRow(o: o) }
+				// The full report as the update kept it is there after a restart too (R1 of the 0.105.0 review).
+				if let kept = rel["report"] as? String, !kept.isEmpty, m.report == nil {
+					SRow("update-kept", "Report of the last update", hint: CopyReport.warning) { CopyReport(m: m, id: "update-kept", text: kept) }
+				}
+				ExtrasRows(m: m)                     // G3 (#872): AppSettings.swift
+			}
 		}
 	}
 
-	// The button runs the update. Keep the older copy's location here, without the command for updating by hand.
-	func bandHelp(_ stale: [String]) -> String {
-		let command = " Run `python3 update.py` from the newer Garrick, or see Updating."
-		let copies = stale.map { $0.hasSuffix(command) ? String($0.dropLast(command.count)) : $0 }
+	// Why the band was not updated, in words: a folder's path and a command stay out of the page.
+	func bandHelp() -> String {
 		var reason = m.detail["band"] ?? ""
 		if m.bad.contains("band"), !reason.isEmpty {
 			let prefix = "the band was not updated: "
@@ -1882,7 +1984,7 @@ struct AboutSettingsView: View {
 				reason = "Reason: " + reason
 			}
 		}
-		return ([reason] + copies).filter { !$0.isEmpty }.joined(separator: "\n\n")
+		return SettingsModel.plain(reason)
 	}
 
 	@ViewBuilder var machine: some View {
@@ -1918,28 +2020,10 @@ struct AboutSettingsView: View {
 			}.padding(10).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
 		}
 	}
-
-	@ViewBuilder var preview: some View {
-		let flags = m.dict("flags")
-		Fold(m, "preview", "Preview features") {
-			VStack(alignment: .leading, spacing: 4) {
-				Text("Ask your assistant to turn a preview on or off.").foregroundColor(PageMeasure.muted)
-				HStack(spacing: 8) {
-					Text("Time and cost per thread").bold()
-					Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta))
-						.accessibilityIdentifier("set-preview-effort-state")
-				}
-				.help("The cost is an estimate at list price. Your bill may differ.")
-				.accessibilityElement(children: .contain).accessibilityIdentifier("set-preview-effort")
-				Text("When on, Your work shows the last 30 days of recorded time and cost at list price. Click the error count on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
-					.accessibilityIdentifier("set-preview-effort-said")
-			}.padding(.top, 4)
-		}
-	}
 }
 
-// What an update said (#955): one line, then only what there is to do, or "All good."; and everything else under Details, closed. The struct is below, after
-// the section's links: UpdateNeed and UpdateReport.
+// What an update said (#955): one line, then only what there is to do, or "All good."; everything else is what *Copy the report* puts on the clipboard (#1072). The
+// struct is below, after the section's links: UpdateNeed and UpdateReport.
 struct AboutLinks: View {
 	@ObservedObject var m: SettingsModel
 	let number: String
@@ -1975,11 +2059,30 @@ struct UpdateNeed: View {
 				Text(say).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-need-\(i)")
 				if act == "hooks-refresh" { Act(id: "rep-hooks", title: "Update the hooks", disabled: m.asking, whole: true) { m.refreshHooks() } }
 				if act == "restart" { Act(id: "rep-restart", title: "Restart", whole: true) { restarting.restart() } }
+				if act.isEmpty { Act(id: "rep-ask-\(i)", title: "Ask my assistant", whole: true) { m.hand(UpdateNeed.phrase(say)) } }
 			}
 			if act == "hooks-refresh", let said = m.said["hooks"] { Note(id: "rep-hooks", text: said, bad: m.bad.contains("hooks")) }
 			if act == "restart" { Note(id: "rep-restart", text: restarting.said, bad: true) }
 		}
 	}
+}
+
+extension UpdateNeed {
+	// What the assistant is asked: the words the line gives for it, else the line itself.
+	static func phrase(_ say: String) -> String {
+		if let a = say.firstIndex(of: "\u{201C}"), let b = say.firstIndex(of: "\u{201D}"), a < b { return String(say[say.index(after: a)..<b]) }
+		return "Garrick's update left this: \(say) Help me with it."
+	}
+}
+
+// The whole report on the clipboard: it holds file names, so it says so beside the button.
+struct CopyReport: View {
+	@ObservedObject var m: SettingsModel
+	static let warning = "It holds the names of your files. Read it before you send it to anybody."
+	let id: String
+	let text: String
+	@State private var done = false
+	var body: some View { Act(id: id, title: done ? "Copied" : "Copy the report", whole: true) { done = m.copyOut(text) } }
 }
 
 struct UpdateReport: View {
@@ -2014,31 +2117,28 @@ struct UpdateReport: View {
 
 	func pairs(_ k: String) -> [String] { (r[k] as? [[String]] ?? []).map { $0.joined(separator: ": ") } }
 
-	// Everything the update said, every file and step of it: what the report was before #955.
-	func details(_ state: String) -> some View {
-		VStack(alignment: .leading, spacing: 6) {
-			if let was = r["was"] as? String, !was.isEmpty, was != r["line"] as? String {
-				Text(was).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-was")
-			}
-			if state == "held" { list("files", "These files, by repository:", files()) }
-			if r["replaced"] != nil { Text(counts()).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-counts") }
-			if state == "waits", let text = r["text"] as? String, !text.isEmpty {
-				Text(text).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-text")
-			}
-			// #956: what the update merged by itself, and how to take it back; then the ones it left, each with its reason.
-			list("merged", "Merged your changes with Garrick's:", pairs("merged"))
-			list("undo", "To take a merge back, run git revert on:", names("undo"))
-			list("waits", "Left for you to merge:", pairs("waits"))
-			list("new", "Written as .new beside the file you changed. Merge each, then remove the .new.", names("new").map { $0 + ".new" })
-			if !names("new").isEmpty || !names("split").isEmpty {
-				Text("Say \u{201C}merge the update\u{201D} to your assistant.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-merge")
-			}
-			list("split", "Instruction files you changed, left as they are (Split):", names("split"))
-			list("skipped", "Skipped:", skipped())
-			list("then", "After the files:", names("then"))
-			list("problems", "The check found:", names("problems"))
-			list("commits", "Committed as:", names("commits"))
-		}
+	// Everything the update said, every file and step of it, as text for the clipboard, with the report the update kept under it.
+	func whole(_ state: String) -> String {
+		var out: [String] = [r["line"] as? String ?? ""]
+		func list(_ head: String, _ items: [String]) { if !items.isEmpty { out.append(head + "\n" + items.map { "- " + $0 }.joined(separator: "\n")) } }
+		if let was = r["was"] as? String, !was.isEmpty, was != r["line"] as? String { out.append(was) }
+		list("To do:", SettingsModel.needs(r).map { $0.say })
+		list("If you want:", names("optional"))
+		if state == "held" { list("These files, by repository:", files()) }
+		if r["replaced"] != nil { out.append(counts()) }
+		if state == "waits", let text = r["text"] as? String, !text.isEmpty { out.append(text) }
+		// #956: what the update merged by itself, and how to take it back; then the ones it left, each with its reason.
+		list("Merged your changes with Garrick's:", pairs("merged"))
+		list("To take a merge back, run git revert on:", names("undo"))
+		list("Left for you to merge:", pairs("waits"))
+		list("Written as .new beside the file you changed. Merge each, then remove the .new.", names("new").map { $0 + ".new" })
+		list("Instruction files you changed, left as they are (Split):", names("split"))
+		list("Skipped:", skipped())
+		list("After the files:", names("then"))
+		list("The check found:", names("problems"))
+		list("Committed as:", names("commits"))
+		if let kept = m.dict("release")["report"] as? String, !kept.isEmpty, state == "updated" || state == "stopped" { out.append("The report the update kept:\n" + kept) }
+		return out.filter { !$0.isEmpty }.joined(separator: "\n\n")
 	}
 
 	var body: some View {
@@ -2048,14 +2148,23 @@ struct UpdateReport: View {
 			Text(r["line"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-line")
 			if state == "updated" && needs.isEmpty { Text("All good.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-good") }
 			ForEach(Array(needs.enumerated()), id: \.offset) { i, n in UpdateNeed(m: m, i: i, say: n.say, act: n.act) }
+			if state == "waits" {          // the walls step, in the update's own full words: a yes to it is about zones
+				if let text = r["text"] as? String, !text.isEmpty {
+					Text(verbatim: text).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).accessibilityIdentifier("set-rep-text")
+				}
+			}
 			if state == "held" {
+				list("files", "Commit these and update saves these files first, by repository:", files())
 				HStack(spacing: 8) {
 					Act(id: "rel-commit", title: "Commit these and update", disabled: m.asking) { m.update(held: "commit") }
 					Act(id: "rel-rest", title: "Update the rest", disabled: m.asking) { m.update(held: "rest") }
 					Act(id: "rel-cancel", title: "Cancel") { m.report = nil; m.said["release"] = "Nothing was changed." }
 				}
 			}
-			Fold(m, "update-details", "Details") { details(state) }
+			VStack(alignment: .leading, spacing: 2) {
+				CopyReport(m: m, id: "rep-copy", text: whole(state))
+				Text(CopyReport.warning).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-copy-warning")
+			}
 		}.padding(10).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
 	}
 }

@@ -2,7 +2,7 @@
 """The acceptance run: the path a user takes in a day, on a release candidate (#513).
 
     python3 tests/acceptance/run.py [--candidate ZIP | --commit REF] [--model stub|claude]
-                                    [--report FILE] [--compare TAG] [--previous TAG]
+                                    [--script INSTALL.SH] [--report FILE] [--compare TAG] [--previous TAG]
                                     [--steps a,b,c] [--keep]
 
 The candidate is a release zip (git archive --format=zip --prefix=garrick/) or a
@@ -14,7 +14,9 @@ nothing of this Mac's workspace, jobs or assistant sessions is read or written.
 The steps, in order. A step that needs what an earlier step made is skipped,
 and says so, when that one failed:
 
-    install   install from the zip; the check is clean
+    install   on a Mac, install through install.sh as a person runs it: the published text (--script, or made here for
+              the candidate), on a terminal, with stand-ins that give it the candidate's zip, inside a sandbox
+              (tests/install_sh_case.py). Elsewhere, with install.py from the zip, and the report says so. The check is clean
     demo      build the demo; it leaves no page and no job of this machine, and the read helper's documents show the demo's work and the jobs folder's job
     file      file one conversation from its inbox
     brief     ask for a brief; the wall holds the other side back
@@ -203,7 +205,6 @@ class Run:
     # -- the candidate
 
     def prepare(self):
-        zpath = None
         if self.args.candidate:
             zpath = Path(self.args.candidate).resolve()
             self.commit = "zip %s" % zpath.name
@@ -212,6 +213,7 @@ class Run:
             self.commit = sh(["git", "rev-parse", "--short", ref], cwd=REPO).stdout.strip()
             zpath = self.tmp / "candidate.zip"
             sh(["git", "archive", "--format=zip", "--prefix=garrick/", "-o", zpath, ref], cwd=REPO)
+        self.zip = zpath
         self.cand = self.unpack(zpath, self.tmp / "candidate")
 
     def unpack(self, zpath, into):
@@ -345,16 +347,57 @@ class Run:
 
     # -- the steps
 
+    def script(self):
+        """The install.sh to run: the one given, held against the candidate, or the one the release tool makes for it."""
+        tool = load_module("garrick_release_script", self.cand / "tools" / "release_script.py")
+        named = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", (self.cand / "CHANGELOG.md").read_text(encoding="utf-8"))
+        try:
+            made = tool.filled(named.group(1) if named else "0.0.0", self.zip)
+        except tool.Refused as exc:
+            raise Fail("no install.sh for this candidate: %s" % exc)
+        if self.args.script:
+            given = Path(self.args.script).read_text(encoding="utf-8")
+            if given != made:
+                raise Fail("%s is not the install.sh this candidate needs" % self.args.script)
+        return made
+
+    def through_the_script(self):
+        """The candidate installed by install.sh in a home of its own; (the workspace, what was printed)."""
+        sys.path.insert(0, str(HERE.parent))
+        import install_sh_case as case
+        real = case.Real.look()
+        mac = case.Case(self.tmp / "script", script=self.script())
+        mac.download(self.zip.read_bytes())
+        mac.env.update({k: self.env[k] for k in self.env if k.startswith("GIT_")})
+        run = mac.start("--config", self.cand / "examples" / "acme.json")
+        try:
+            run.until("Control-C to stop. ").type("\n")
+            code = run.end(900)
+        except AssertionError as exc:
+            raise Fail("install.sh: %s" % " | ".join(str(exc).strip().splitlines()[-3:]))
+        if code != 0:
+            raise Fail("install.sh exited %d: %s" % (code, " | ".join(run.text.strip().splitlines()[-3:])))
+        if list(mac.temp.iterdir()):
+            raise Fail("install.sh left %s in the temporary folder" % ", ".join(p.name for p in mac.temp.iterdir()))
+        if [p.name for p in mac.home.iterdir()] != ["Garrick"]:
+            raise Fail("install.sh left more than the workspace in the home folder: %s" % ", ".join(p.name for p in mac.home.iterdir()))
+        if case.Real.look() != real:
+            raise Fail("the run of install.sh changed this account's own files")
+        return mac.home / "Garrick"
+
     def step_install(self, s):
-        target = self.tmp / "installed"
-        sh([sys.executable, self.cand / "install.py", "--config", self.cand / "examples" / "acme.json", "--target", target],
-           env=self.env, cwd=self.cand, timeout=900)
+        if sys.platform == "darwin":
+            target, how = self.through_the_script(), "installed through install.sh"
+        else:
+            target, how = self.tmp / "installed", "installed with install.py, since install.sh is for a Mac,"
+            sh([sys.executable, self.cand / "install.py", "--config", self.cand / "examples" / "acme.json", "--target", target],
+               env=self.env, cwd=self.cand, timeout=900)
         for rel in ("AGENTS.md", "System/rules.md", "System/garrick-version.json"):
             if not (target / rel).is_file():
                 raise Fail("the install left no %s" % rel)
         self.no_page(target, "the install")
         self.check(target)
-        s.note("installed from %s; check.py is clean; no page was built" % self.commit)
+        s.note("%s from %s; check.py is clean; no page was built" % (how, self.commit))
 
     def step_demo(self, s):
         # A job of this machine, failing, in the jobs folder the build is given: nothing the build leaves may show it.
@@ -1014,7 +1057,7 @@ class Run:
             for st in self.steps:
                 st.status, st.why = "fail", "the candidate could not be prepared: %s" % exc
             return
-        titles = {"install": "Install from the zip", "demo": "Build the demo", "file": "File one conversation",
+        titles = {"install": "Install with the command", "demo": "Build the demo", "file": "File one conversation",
                   "brief": "Ask for a brief", "wrap": "Wrap a thread", "restart": "Restart the status extra and the read helper",
                   "resume": "Resume the thread", "correct": "Correct one fact", "update": "Update from the previous tag", "names": "Move People and Aliases to names.md",
                   "hooks": "Refresh the kept hooks", "mornings": "One summary per zone after the update",
@@ -1115,6 +1158,7 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--candidate", metavar="ZIP", help="a release zip, git archive --format=zip --prefix=garrick/")
     src.add_argument("--commit", metavar="REF", help="a commit of this clone (default HEAD), archived the same way")
+    ap.add_argument("--script", metavar="FILE", help="the install.sh to be published with the candidate (default: made here)")
     ap.add_argument("--model", choices=("stub", "claude"), default="stub")
     ap.add_argument("--report", metavar="FILE", help="write the Markdown report here")
     ap.add_argument("--compare", metavar="TAG", help="run the Ask set on this tag too, and show both side by side")

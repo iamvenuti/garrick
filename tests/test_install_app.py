@@ -33,8 +33,8 @@ def installer():
 # A line that hands install.py to something to run, or calls its main.
 CALLS = re.compile(r"""install\.py["']|\bINSTALLER\b|\binstall(?:er)?\.main\(""")
 SAYS = re.compile(r"GARRICK_INSTALL_NO_PAGE|GARRICK_INSTALL_APP\b|\bNO_PAGE\b|\bAPP_TO\b")
-# Names the file only as a changed file, never runs it.
-MAPS_ONLY = {"tests/shard.py"}
+# Names the file only as a changed file, or as a member of a zip, never runs it.
+MAPS_ONLY = {"tests/shard.py", "tools/release_script.py", "tests/test_release_script.py"}
 
 
 def callers(root=REPO):

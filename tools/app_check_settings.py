@@ -3005,6 +3005,9 @@ def case_settings_remote_access_asks_before_it_ends_the_sessions_of_a_connection
         assert sent(d) == [] and "set-remote-end-ask" not in items and "set-remote-sessions-end-g2" in items, "Cancel sent a request or left the question"
         press(d, "set-remote-sessions-end-g2")
         ax_wait(d, "set-remote-end-ask")
+        first = len(rereads(d))
+        assert first >= 1, "the press did not ask for the document again"
+        d.wait(lambda: len(rereads(d)) > first + 1, 20, "the document to be asked for again while the question is open")
         items = two(2, 3)
         assert val(items, "set-remote-end-ask") == asks % ("3 sessions", "they are"), "the question keeps an old number: %s" % val(items, "set-remote-end-ask")
         items = two(2, 1)
@@ -3031,6 +3034,15 @@ def case_settings_remote_access_asks_before_it_ends_the_sessions_of_a_connection
         press(d, "set-remote-end-yes")
         assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}], "the yes did not end the sessions of its own card"
         assert "set-remote-end-ask" not in ax(d), "the question stays after its yes"
+        sent(d)
+        time.sleep(6)
+        assert rereads(d) == [], "the document is still asked for with no question open"
+        press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-ask")
+        view(d, "look", 1280, 1500, False)
+        sent(d)
+        time.sleep(6)
+        assert rereads(d) == [], "the question goes on behind another section"
     finally:
         shut_folds(d)
         clean(d)

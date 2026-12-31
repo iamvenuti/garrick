@@ -1538,8 +1538,7 @@ struct RemoteSettingsView: View {
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
 	static let groupGap: CGFloat = PageMeasure.groupGap     // between the section's groups: the gap above a sub-heading in the other sections (#856)
 	@State private var copied = ""                           // the address the last Copy put on the clipboard
-	@State private var revoking = ""                         // the id of the connection whose Revoke waits for its yes
-	@State private var ending = ""                           // and of the one whose End its sessions does: never both (#1083)
+	@State private var revoking = ""                         // the id of the connection whose Revoke waits for its yes; never with `m.ending`, the one whose End its sessions does (#1083)
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
@@ -1564,7 +1563,8 @@ struct RemoteSettingsView: View {
 				if state == "on" || state == "paused" { Act(id: "remote-off", title: "Turn off") { m.remote("off") } }
 			} else { installed(v) }
 			Note(id: "remote", text: m.said["remote"] ?? "", bad: m.bad.contains("remote"))
-		}.onReceive(m.$doc) { doc in if !ending.isEmpty && !stillOpen(doc, ending) { ending = "" } }
+		}.onReceive(m.$doc) { doc in if !m.ending.isEmpty && !stillOpen(doc, m.ending) { m.ending = "" } }
+		.onDisappear { m.ending = "" }
 	}
 
 	@ViewBuilder func installed(_ v: SetJSON) -> some View {
@@ -1749,7 +1749,7 @@ struct RemoteSettingsView: View {
 								.accessibilityIdentifier("set-remote-client-" + id)
 						}
 						Spacer()
-						Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id; ending = "" }
+						Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id; m.ending = "" }
 					}
 					if revoking == id { revokeAsk(g, id) }
 					Text(verbatim: grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
@@ -1811,14 +1811,14 @@ struct RemoteSettingsView: View {
 	}
 
 	// *End its sessions* asks first, as Revoke does and on the same card, so one of the two questions is open at a time (#1083). The number is the document's, so it
-	// follows a session that ends or starts while the question is open; at none the question is closed (`body`). The yes sends the id of the card it stands in.
+	// follows a session that ends or starts while the question is open (the model asks for the document again meanwhile); at none the question is closed (`body`). The yes sends the id of the card it stands in.
 	@ViewBuilder func endAsk(_ g: SetJSON, _ id: String, _ open: Int) -> some View {
 		VStack(alignment: .leading, spacing: 4) {
 			Text(verbatim: "End the " + (open == 1 ? "1 session" : String(open) + " sessions") + " of " + title(g) + "? Work " + (open == 1 ? "it is" : "they are") + " doing now stops.")
 				.font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-end-ask")
 			HStack(spacing: 8) {
-				Act(id: "remote-end-yes", title: "End its sessions") { ending = ""; m.remote("sessions-end", ["grant": id]) }
-				Act(id: "remote-end-no", title: "Cancel") { ending = "" }
+				Act(id: "remote-end-yes", title: "End its sessions") { m.ending = ""; m.remote("sessions-end", ["grant": id]) }
+				Act(id: "remote-end-no", title: "Cancel") { m.ending = "" }
 			}
 		}.padding(.vertical, 4).padding(.leading, 24)
 	}
@@ -1863,9 +1863,9 @@ struct RemoteSettingsView: View {
 				HStack(alignment: .firstTextBaseline, spacing: 8) {
 					Text(verbatim: open == 1 ? "1 session is open." : String(open) + " sessions are open.").font(PageMeasure.font(PageMeasure.meta))
 						.accessibilityIdentifier("set-remote-sessions-open-" + id)
-					if ending != id { Act(id: "remote-sessions-end-" + id, title: "End its sessions", small: true, whole: true) { ending = id; revoking = "" } }
+					if m.ending != id { Act(id: "remote-sessions-end-" + id, title: "End its sessions", small: true, whole: true) { revoking = ""; m.ending = id } }
 				}.padding(.leading, 24)
-				if ending == id { endAsk(g, id, open) }
+				if m.ending == id { endAsk(g, id, open) }
 			}
 		}
 	}

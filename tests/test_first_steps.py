@@ -116,6 +116,70 @@ class EachStep(WorkspaceCase):
         self.wrap(self.scaffold())
         self.assertEqual(dict(NOTHING, project=True, wrapped=True), self.steps())
 
+    INTERVIEWED = ("### Resume here\n\n**Where it stands, 5 October 2026.** Dana asked for it on Monday.\n\n| | |\n|---|---|\n"
+                   "| Live artifact | |\n| Rebuild with | |\n| Next action | List the suppliers, mine |\n| Keep in mind | |\n"
+                   "| Waiting on | |\n| Deadline | 9 October 2026 |\n\n---\n\n**5 October 2026.** Set up by the interview.\n")
+
+    def interviewed(self):
+        """A new thread as the interview skill leaves it: the block that skill shows, with an answer in it (#1073)."""
+        skill = (ROOT / "template" / "System" / "skills" / "interview" / "SKILL.md").read_text(encoding="utf-8")
+        shown = skill.split("### Resume here\n", 1)[1].split("```", 1)[0]
+        labels = lambda text: re.findall(r"(?m)^\| ([A-Z][a-z ]+) \|", text)
+        self.assertEqual(labels(shown), labels(self.INTERVIEWED))
+        self.assertTrue(shown.rstrip().endswith(".** Set up by the interview."), shown)
+        note = self.scaffold()
+        head = note.read_text(encoding="utf-8").split("### Resume here", 1)[0]
+        note.write_text(re.sub(r"(?m)^<[^\n]*>$", "", head) + self.INTERVIEWED, encoding="utf-8")
+        return note
+
+    def git(self, folder, *args):
+        out = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, env=case_env(self.base))
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        return out.stdout
+
+    def test_what_the_interview_filled_is_no_wrap(self):
+        """#1073: the interview writes the next action and the date, so nothing reads as the template's; nobody has wrapped it."""
+        self.interviewed()
+        self.assertEqual(dict(NOTHING, project=True), self.steps())
+        check = subprocess.run([sys.executable, str(self.ws / "System" / "tools" / "check.py"), "--json"],
+                               capture_output=True, text=True, env=case_env(self.base))
+        self.assertNotIn("still the template's", check.stdout)
+
+    def test_a_real_wrap_of_that_thread_ticks_it(self):
+        note = self.interviewed()
+        zone = self.ws / "Zones" / "Work"
+        self.git(zone, "add", "-A")
+        self.git(zone, "commit", "-qm", "Interview: Supplier Review")
+        words = {"zone": "Work", "project": "Supplier Review", "thread": "Next Call", "message": "Next Call: the list is made",
+                 "entry": "Made the list.",
+                 "resume": {"stands": "The list is made.",
+                            "rows": {"Live artifact": "none yet", "Rebuild with": "nothing", "Next action": "Send Dana the list",
+                                     "Keep in mind": "nothing", "Waiting on": "nobody", "Deadline": "none"}}}
+        done = subprocess.run([sys.executable, str(self.ws / "System" / "tools" / "wrap.py"), "--json"], input=json.dumps(words),
+                              capture_output=True, text=True, env=case_env(self.base), cwd=str(self.ws))
+        self.assertEqual("saved", json.loads(done.stdout)["outcome"], done.stdout + done.stderr)
+        wrapped = note.read_text(encoding="utf-8")
+        self.assertLess(wrapped.index("Made the list."), wrapped.index("Set up by the interview."))
+        self.assertEqual(dict(NOTHING, project=True, wrapped=True), self.steps())
+        # The same work with the interview's entry left on top, as an edit by hand can leave it: every row says something.
+        lines = [l for l in wrapped.split("\n") if "Made the list." not in l]
+        note.write_text("\n".join(lines), encoding="utf-8")
+        self.assertTrue(self.steps()["wrapped"])
+
+    def test_a_thread_wrapped_in_an_older_release_still_ticks_it(self):
+        """A template note that v0.115.0's wrap filled in: wrap.py is that release's, and the interview's entry is nowhere."""
+        note = self.scaffold()
+        self.git(self.ws / "Zones" / "Work", "add", "-A")
+        self.git(self.ws / "Zones" / "Work", "commit", "-qm", "New project Supplier Review")
+        words = {"zone": "Work", "project": "Supplier Review", "thread": "Next Call", "message": "Next Call: started", "entry": "Started.",
+                 "resume": {"stands": "Started.", "rows": dict.fromkeys(("Live artifact", "Rebuild with", "Next action", "Keep in mind",
+                                                                         "Waiting on", "Deadline"), "none")}}
+        done = subprocess.run([sys.executable, str(self.ws / "System" / "tools" / "wrap.py"), "--json"], input=json.dumps(words),
+                              capture_output=True, text=True, env=case_env(self.base), cwd=str(self.ws))
+        self.assertEqual("saved", json.loads(done.stdout)["outcome"], done.stdout + done.stderr)
+        self.assertNotIn("Set up by the interview", note.read_text(encoding="utf-8"))
+        self.assertTrue(self.steps()["wrapped"])
+
     def test_the_worked_example_counts_for_no_step(self):
         self.example()
         self.assertEqual(dict(NOTHING, example="Personal"), self.steps())

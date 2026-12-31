@@ -20,6 +20,8 @@ Install and sign in to [Claude Code](https://code.claude.com/docs/en/setup) or [
 
 ## Or read the files first
 
+To look at the demo workspace before you install your own, see [the demo](other-ways.md#the-demo).
+
 Download the ZIP of the newest release, and the SHA-256 that the release's own `install.sh` holds for it:
 
 ```sh

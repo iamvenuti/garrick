@@ -5,7 +5,9 @@ The app cases of a thread's next step (0.117.0, #1082): *Mark as next* and *Not 
 """
 
 import copy
+import datetime as dt
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -213,6 +215,86 @@ def case_a_join_says_which_thread_the_project_opens(d, fx, base):
 case_a_join_says_which_thread_the_project_opens.live = True
 
 
+def case_the_mark_agrees_with_the_helper_and_the_file(d, fx, base):
+    """With the real tools and the file, no fixture: the app offers the mark on the lines view_todo says can have it, the workspace's own page_action.py applies what it sends (told that the scratch app is the page), and the word *Next*
+    and the thread's row in Your work follow. A mark on the thread's other line moves it, and *Not next* leaves "No next step chosen" or the note's own words."""
+    import view_todo
+    import view_work
+    today = dt.date.today()
+
+    def listed():
+        return {r["key"]: r for z in view_todo.tab(fx.ws, today)["zones"] for g in z["groups"] for r in g["rows"]}
+
+    def wants():
+        return {k: ["Next" if r["marked"] else "", ("Not next" if r["marked"] else "Mark as next") if r["markable"] else ""] for k, r in listed().items() if r["file"].startswith("Todo.md")}
+
+    def agrees(what):
+        def same():
+            got, want = d.ask("todo", next=True)["next"], wants()
+            shown = {k: got[k] for k in want if k in got}
+            return shown and shown == {k: want[k] for k in shown} and any(v[0] for v in shown.values()) == any(v[0] for v in want.values())
+        d.wait(same, 60, what)
+
+    def press(text):
+        row = next(r for r in listed().values() if r["text"] == text)
+        said = len(commits())
+        d.ask("todoact", do="next", key=row["key"])
+        d.wait(lambda: len(commits()) > said, 60, "the mark on %r to be committed" % text)
+
+    def commits():
+        return subprocess.run(["git", "-C", str(folder), "rev-list", "HEAD"], capture_output=True, text=True, check=True).stdout.split()
+
+    def step():
+        return next(r["step"] for r in view_work.document(fx.ws, today=today)["rows"] if r["note"] == note)
+
+    def row_says(what):
+        want = step()["said"]
+        d.wait(lambda: any(" | %s" % want in l for l in d.ask("worklist", rows=True)["rows"]), 60, "the row of Your work to say %r (%s)" % (want, what))
+
+    first = next(r for r in listed().values() if r["markable"] and not r["marked"])
+    note, zone = first["belongs"], first["belongs"].split("/")[1]
+    folder = fx.ws / "Zones" / zone
+    head = subprocess.run(["git", "-C", str(folder), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    kept = {p: p.read_bytes() for p in (folder / "Todo.md", fx.ws / note)}
+    other = "Check the stand's lamps"
+    script = fx.ws / "System" / "status" / "page_action.py"
+    real, starts = script.read_text(encoding="utf-8"), 'if __name__ == "__main__":\n'
+    assert real.count(starts) == 1
+    try:
+        script.write_text(real.replace(starts, starts + "    page_route = lambda ws: True          # a case's: the scratch app stands for the installed one\n"), encoding="utf-8")
+        T.A.native_ready(d)
+        (folder / "Todo.md").write_text(kept[folder / "Todo.md"].decode("utf-8").replace(first["line"], first["line"] + "\n- [ ] [[%s]]: %s" % (note[len("Zones/%s/" % zone):-3], other), 1), encoding="utf-8")
+        subprocess.run(["git", "-C", str(folder), "commit", "-qam", "A second line", "--no-verify"], check=True, env=fx.env)
+        d.ask("todofold", do="flat")
+        d.ask("todoact", do="zone", zone=zone)
+        d.ask("todoact", do="tab", tab="todo")
+        d.ask("liverefresh")
+        d.wait(lambda: any(r["text"] == other for z in (d.ask("todo", docname="todo")["doc"] or {}).get("zones", []) for g in z["groups"] for r in g["rows"]), 60, "the helper's own document")
+        agrees("the offers, as the helper has them")
+        for text in (first["text"], other):
+            press(text)
+            assert [r["text"] for r in listed().values() if r["marked"] and r["belongs"] == note] == [text]
+            agrees("the word Next on %s" % text)
+            assert step()["kind"] in ("todo", "start"), step()
+            row_says(text)
+        press(other)
+        agrees("no mark")
+        assert step()["kind"] in ("plain", "none"), step()
+        row_says("not next")
+    finally:
+        end = time.time() + 60
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(script)], capture_output=True).returncode == 0:
+            time.sleep(1)
+        script.write_text(real, encoding="utf-8")
+        subprocess.run(["git", "-C", str(folder), "reset", "-q", "--hard", head], check=True)
+        for p, was in kept.items():
+            p.write_bytes(was)
+        d.ask("liverefresh")
+
+
+case_the_mark_agrees_with_the_helper_and_the_file.live = True
+
+
 CASES = [
     ("Next: a line is marked as next from its menu", case_a_line_is_marked_as_next_from_its_menu),
     ("Next: Not next takes the mark off", case_not_next_takes_the_mark_off),
@@ -220,4 +302,5 @@ CASES = [
     ("Next: with older tools there is no mark", case_with_older_tools_there_is_no_mark),
     ("Next: a thread's row has its next step, or that none is chosen", case_a_threads_row_has_its_next_step_or_that_none_is_chosen),
     ("Next: a Join says which thread the project opens", case_a_join_says_which_thread_the_project_opens),
+    ("Next: the mark agrees with the helper and the file", case_the_mark_agrees_with_the_helper_and_the_file),
 ]

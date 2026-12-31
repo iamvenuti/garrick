@@ -50,6 +50,22 @@ def requests(d):
     return [{k: v for k, v in q.items() if k != "op"} for q in got if str(q.get("verb", "")).startswith("todo-")]
 
 
+def pictures(d, name):
+    """The window as it is now, light and dark, at the least width and at 1280, when NEXT_SHOTS names a folder."""
+    shots = os.environ.get("NEXT_SHOTS")
+    if not shots:
+        return
+    Path(shots).mkdir(parents=True, exist_ok=True)
+    try:
+        for width in (T.A.WIDTH_LEAST, 1280):
+            for dark in (False, True):
+                d.ask("size", width=width, height=800, dark=dark)
+                time.sleep(1)
+                assert d.ask("snapshot", path=str(Path(shots) / ("%s - %s - %d.png" % (name, "dark" if dark else "light", width)))).get("ok"), "no picture of the window"
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
+
+
 def case_a_line_is_marked_as_next_from_its_menu(d, fx, base):
     """The menu's item on each open line that can be a next step, *Not next* on the marked one, and none on a line that waits, stands in a note, has no thread, or whose thread cannot be
     told; nor on a ticked one. The word *Next* is on the marked line alone. The press sends one request, with the line's one key, through the app's one owner of requests."""
@@ -64,14 +80,7 @@ def case_a_line_is_marked_as_next_from_its_menu(d, fx, base):
         words = {n: tree["todo-line-" + key(n)]["text"].split("·") for n in (1, 2, 4, 7)}
         assert "Next" in [w.strip() for w in words[1]] and not any("Next" in [w.strip() for w in words[n]] for n in (2, 4, 7)), words
         assert any("thread?" in w for w in words[7]), words
-        shots = os.environ.get("NEXT_SHOTS")
-        if shots:
-            Path(shots).mkdir(parents=True, exist_ok=True)
-            for width in (T.A.WIDTH_LEAST, 1280):
-                for dark in (False, True):
-                    d.ask("size", width=width, height=800, dark=dark)
-                    time.sleep(1)
-                    assert d.ask("todoshot", path=str(Path(shots) / ("Todo, a marked line - %s - %d.png" % ("dark" if dark else "light", width)))).get("ok")
+        pictures(d, "Todo, a marked line")
         requests(d)
         d.ask("todoact", do="next", key=key(4))
         d.ask("todoact", do="next", key=key(6))
@@ -162,6 +171,7 @@ def case_a_threads_row_has_its_next_step_or_that_none_is_chosen(d, fx, base):
                             t["step"] = step
             out = feed(body)
             assert any(" | %s | " % want in l for l in out), (kind, [l for l in out if l.startswith("  row")][:2])
+            pictures(d, "Your work, " + kind)
         for said, want in (("Send the plan", "Send the plan"), (None, "No next step written yet")):
             body = copy.deepcopy(held)
             body["rows"][0].pop("step", None)

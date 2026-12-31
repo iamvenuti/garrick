@@ -7,7 +7,7 @@ description: >
   says "sweep my actions", "sweep the todo list", "tidy my todo list", "what
   do I owe people", or "what am I waiting on", which also follows up on each
   Waiting on line whose chase day has come. Also Distil, which the wrap and
-  the meetings skill run for one thread, and "apply the todo proposals". The
+  the meetings skill run for one thread, "apply the todo proposals" and "review my next steps". The
   jobs extra can run the sweep nightly.
 ---
 

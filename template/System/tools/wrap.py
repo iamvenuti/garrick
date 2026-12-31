@@ -365,7 +365,7 @@ def settle(root: Path, zone: Path, job: dict, note: Path, today: datetime.date) 
 
     def named(words: str, among: List[str]) -> List[str]:
         words = ns.words(words if words.startswith("- [") else "- [ ] " + words)
-        return [ns.words(l) for l in among if ns.same(ns.words(l), words)] or \
+        return [ns.words(l) for l in among if ns.same(ns.words(l), words)][:1] or \
             [ns.words(l) for l in among if words and words.casefold() in ns.words(l).casefold()]
     if not job["next"]:
         if ns.is_todo_row(row):

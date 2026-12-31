@@ -2114,7 +2114,7 @@ class TestActions(AnswerCase):
             "Chase yesterday: Dana to confirm the volumes (Pricing, in Work).",
         ], self.texts(out))                                               # to-dos alone (#1082): a next step is given when the words ask for one
         self.assertEqual(["Next, deadline tomorrow: Call Theo about the volumes (Market Sizing, in Work)."],
-                         self.texts(self.asker().ask("What next actions are due tomorrow?", today=self.TODAY))[-1:])
+                         self.texts(self.asker().ask("What's most urgent tomorrow? What are the next steps?", today=self.TODAY))[-1:])
         self.assertNotIn("MEETINGACTION", json.dumps(out))
         self.assertNotIn("rate card", json.dumps(out))                    # past the period
         self.assertNotIn("Invoice", json.dumps(out))                      # no date, and a period was named

@@ -111,7 +111,7 @@ class TestAWrapIsAWrapAtTheMac(WrapCase):
             self.assertEqual("saved", got.get("state"), got)
             text = (self.work / "Todo.md").read_text(encoding="utf-8")
             self.assertEqual(1, text.count("#next"), text)
-            self.assertIn(want, (self.work / TH).read_text(encoding="utf-8"))
+            self.assertIn(want, (self.root / TH).read_text(encoding="utf-8"))
         self.assertIsNotNone(wrap_verb.shape(words(next=3)) or None)
         self.assertEqual("", wrap_verb.shape(words(next="x")))
 

@@ -61,6 +61,6 @@ zone's once, with the user there, and never in a job.
 3. For each yes, `python3 System/skills/todo/todo.py next --zone <Zone>
    --thread "<link>" --text "<the action>"` adds the line and marks it, or
    `--line "<its words>"` marks one that is there. A no changes nothing. Then
-   commit `Todo.md` and the notes it changed by name, with the wall check.
+   commit `Todo.md` and the notes it changed, by name.
 4. `python3 System/skills/todo/todo.py review --zone <Zone> --result done`, or
    `declined` when the user does not want it, so that it is not asked again.

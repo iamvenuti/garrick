@@ -23,6 +23,10 @@ One line of each thread can be its next step. It carries the tag `#next` in `Tod
 - **It cannot be marked** when you wait on somebody for it, when it has no thread, or when the thread is finished. Garrick says which.
 - **A line that says *thread?*** has a short link that fits two threads. It stays on the list and belongs to neither until its link is written in full: the [check](../reference/check.md) gives you the link.
 
+Say "that's my next step" at a wrap and the assistant marks the line for you. "What are my next actions?" then gives one step for each piece of work; every other question about what you owe gives your to-dos.
+
+**After an update from before 0.117.0**, some next steps may stand in your notes and on no list. The check says so, once for each zone. Say "review my next steps in Work" to go through them, or say that you do not want to, and it is not said again. Nothing changes until you say yes to a line.
+
 ## On a roaming machine
 
 On a roaming machine (see [One workspace on more than one machine](../machines.md)), a tick on the Todo tab waits for the server: the row shows "ticked, waits for the server" and the request is applied on the server. A request the server could not apply, because the line changed, shows as a question at the top of that zone's list on the server, with *Show me the line* and *Drop it*. The header names the role when the machine is not solo.

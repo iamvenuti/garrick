@@ -626,7 +626,7 @@ class TestJoin(LayoutFiles):
         self.assertEqual("", self.git("status", "--porcelain").stdout)
         said = self.layout("--join", "--check").stdout
         self.assertIn("Nothing was changed.", said)
-        self.assertIn("Next action of Freight", said)
+        self.assertIn("its Next action is to open Freight", said)
 
     def test_it_moves_each_threads_papers_up_with_rows_and_links_in_one_commit(self):
         count = self.commits()

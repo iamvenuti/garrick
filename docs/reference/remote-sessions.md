@@ -4,7 +4,7 @@ A chat can start a Claude Code session on your Mac, in one zone. You go on with 
 
 ## How do I turn it on?
 
-In Settings, *Remote access*, tick *It may start a Claude Code session on this Mac* on the connection's card. It is off for every connection, and not for one that only reads. The chat may need to be a new one before it lists the tools.
+In Settings, *Remote access*, tick *Open a Claude Code session that you continue in the Claude app* on the connection's card, read the warning, and press *Turn on*. It is off for every connection, and not for one that only reads. The chat may need to be a new one before it lists the tools.
 
 The first time needs you at the Mac: run `claude --remote-control` in the zone's folder, and answer the two questions, if you trust the folder and if you want Remote Control. Garrick answers neither for you.
 
@@ -36,4 +36,4 @@ Ask "what is my session doing?" The answer is *working*, *idle*, *waiting*, *end
 | The Mac restarts | The service restarts |
 | Garrick cannot read its list of connections for some seconds | |
 
-A program that it started in the background may go on after it. When Garrick cannot tell whether a session still runs, it stops nothing: *End them* takes it off the list, and you look in the Claude app.
+A program that it started in the background may go on after it. When Garrick cannot tell whether a session still runs, it stops nothing: *End its sessions* takes it off the list, and you look in the Claude app.

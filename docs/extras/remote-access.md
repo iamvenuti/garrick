@@ -30,17 +30,18 @@ Settings, *Remote access*, *Turn on*; then a code that you type on the sign-in p
 
 What the assistant reads goes to its provider and stays in the chat, also after you revoke access. To keep a zone private, leave it off. Read [what leaves, and what Garrick cannot enforce](../reference/remote-privacy.md) before you turn on a walled zone.
 
-## Pause, revoke and turn off
+<a id="pause-revoke-and-turn-off"></a>
+
+## Revoke and turn off
 
 | In Settings | What it does | How to go back |
 |---|---|---|
-| *Pause* | Closes access at once. Nothing is removed | *Resume* |
 | *Revoke*, on one connection | Refuses its next call, on every device that uses that sign-in. Your other connections go on | Sign in again |
 | *Turn off* | Stops the service and takes it out of the start-up items. Connections stay listed, and none can get in | *Turn on* |
 
-Each blocks the very next call. None takes back what an assistant has already read.
+Both block the very next call. Neither takes back what an assistant has already read.
 
-*Pause* and *Turn off* also stop [work given from the chat](../reference/remote-work.md) within seconds, and what waited for your yes does not run. A command that already runs is cut off in the middle, so look at what it had done. A [session in the Claude app](../reference/remote-sessions.md) is not stopped by either: end it on the connection's card.
+*Turn off* also stops [work given from the chat](../reference/remote-work.md) within seconds, and what waited for your yes does not run. A command that already runs is cut off in the middle, so look at what it had done. A [session in the Claude app](../reference/remote-sessions.md) is not stopped by it: press *End its sessions* on the connection's card.
 
 ## When the Mac cannot answer
 

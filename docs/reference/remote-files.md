@@ -20,7 +20,7 @@ Ask "what files are in Pricing?", then "read me the deck". It reads the thread's
 
 ## Can it save a file, or send me one?
 
-Only when you tick *May save whole files, and give links to files* on the connection's card. It is off until then. A connection that cannot write gets links to download only.
+Only when you tick *Save whole files, and give links to files* on the connection's card, read the warning, and press *Turn on*. It is off until then. A connection that only reads has *Give links to files*, for downloads.
 
 | You want | What it uses |
 |---|---|

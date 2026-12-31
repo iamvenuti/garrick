@@ -263,7 +263,7 @@ The optional extra that serves the workspace to an assistant on a phone or anoth
 
 ### Grant
 
-One connected assistant's standing permission to use remote access: its name, whether it may read, write or both, and its reach. You create one by typing a pairing code from the Mac, and you list and revoke them in Settings. Decided in [#697](https://github.com/iamvenuti/garrick/issues/697). See [Pause, revoke and turn off](extras/remote-access.md#pause-revoke-and-turn-off).
+One connected assistant's standing permission to use remote access: its name, whether it may read, write or both, and its reach. You create one by typing a pairing code from the Mac, and you list and revoke them in Settings. Decided in [#697](https://github.com/iamvenuti/garrick/issues/697). See [Revoke and turn off](extras/remote-access.md#pause-revoke-and-turn-off).
 
 ### Handle
 

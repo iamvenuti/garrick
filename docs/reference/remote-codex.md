@@ -4,7 +4,7 @@ Say "in Acme Review, let Codex tidy the notes on pricing". It works as [a Claude
 
 ## How do I turn it on?
 
-Tick *May give work to a Codex session on this Mac* on the connection's card. It is a switch of its own: the yes for Claude Code does not count for Codex. Codex must be on this Mac, signed in, at version 0.180.0-alpha.5.1 or newer.
+Tick *Give a Codex session work and read its answer here* on the connection's card, read the warning, and press *Turn on*. It is a switch of its own: the yes for Claude Code does not count for Codex. Codex must be on this Mac, signed in, at version 0.180.0-alpha.5.1 or newer.
 
 ## What can it reach?
 

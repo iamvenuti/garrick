@@ -27,6 +27,6 @@ If the assistant says that it saved something, ask "what did you really change?"
 
 ## Stop it
 
-*Pause* closes it at once. *Revoke* ends one connection for good.
+*Turn off* closes it at once. *Revoke* ends one connection for good.
 
 More: [remote access](../extras/remote-access.md).

@@ -4,7 +4,7 @@ You say "in Acme Review, tidy the notes on pricing". The assistant opens a Claud
 
 ## How do I turn it on?
 
-In Settings, *Remote access*, tick *May give work to a Claude Code session on this Mac* on the connection's card. It is off until then, and not for a connection that only reads. The folder must be one that Claude Code trusts, and [the read guard](../read-guard.md) must be on the Mac: with none, no session starts.
+In Settings, *Remote access*, tick *Give a Claude Code session work and read its answer here* on the connection's card, read the warning, and press *Turn on*. It is off until then, and not for a connection that only reads. The folder must be one that Claude Code trusts, and [the read guard](../read-guard.md) must be on the Mac: with none, no session starts.
 
 ## How does it go?
 

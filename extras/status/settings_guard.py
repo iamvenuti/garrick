@@ -678,6 +678,7 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
             state["answered"] = answered_services(state["services"], seen, lib.service_name, kind)
     except Exception:
         pass
+    whole = False                           # the log's lines were all gone through
     try:
         lines = log_lines(lib.read_guard_dir(), now or dt.datetime.now())
         state["timed_out"] = timed_out(lines)               # always there, 0 when none: Settings draws the line only above 0
@@ -690,16 +691,20 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
                 for i in items:
                     if str(i.get("tool", "")).startswith("mcp__"):
                         i["service"] = name_of(i["tool"])
+        whole = True
     except Exception:
         pass
     if state["mode"] == "warn":             # what a trial shows (#1084). Under Off and On the state is as it was
         try:
-            unread = log_unread(lib.read_guard_dir())
+            unread = log_unread(lib.read_guard_dir()) or not whole
         except Exception:
             unread = True
         words = _beside("settings_readguard")
         if words is not None:
-            state["trial"] = words.trial(sys.modules[__name__], state["would"], unread)
+            try:
+                state["trial"] = words.trial(sys.modules[__name__], state["would"], unread)
+            except Exception:               # a line the hook did not write: said, and the rest of Settings stands
+                state["trial"] = {"lines": [words.UNREAD], "unread": True, "zones": []}
     return state
 
 

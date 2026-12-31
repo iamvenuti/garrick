@@ -273,6 +273,27 @@ class TestATrial(GuardCase):
         (self.state / "read-guard.log").mkdir()
         self.assertEqual(cannot, self.state_of().get("trial"))
 
+    def test_a_fault_in_the_words_of_the_trial_never_takes_the_guard_away(self):
+        cannot = {"lines": ["Garrick cannot read what the trial found."], "unread": True, "zones": []}
+        self.log([line(5, session="s1", file={"a": 1})])
+        state = self.state_of()
+        self.assertEqual(("warn", cannot), (state["mode"], state["trial"]))
+
+    def test_a_fault_before_the_words_is_no_nothing(self):
+        def broken(tool):
+            raise ValueError(tool)
+        self.log([line(5, session="s1", file="Zones/Personal/Dana.md"), line(6, tool="mcp__birch_drive__read", session="s1")])
+        with mock.patch.object(sg, "would_have_stopped", side_effect=ValueError("x")):
+            self.assertEqual({"lines": ["Garrick cannot read what the trial found."], "unread": True, "zones": []}, self.state_of()["trial"])
+        self.assertIn("There may be more: Garrick cannot read all of what the trial found.", self.state_of(service_name=broken)["trial"]["lines"])
+
+    def test_a_connectors_own_tool_name_is_never_shown_with_a_file_or_without(self):
+        self.log([line(5, tool="mcp__birch_drive__read", decision="confirm", session="s1", file="Zones/Personal/Dana.md"),
+                  line(9, tool="mcp__claude_ai_Gmail__open", session="s1", file="Zones/Personal/Theo.md", file_zone="Personal")])
+        got = self.state_of()["trial"]
+        self.assertEqual(["a connected service, would ask you first", "Gmail, would be stopped"], [r["what"] for r in got["zones"][0]["rows"]])
+        self.assertNotIn("birch", json.dumps(got))
+
     def test_a_log_read_in_part_shows_what_it_holds_and_that_there_may_be_more(self):
         self.log([line(5, session="s1", file="Zones/Personal/Dana.md")])
         self.log([], extra="not a line\n", name="read-guard.log.1")

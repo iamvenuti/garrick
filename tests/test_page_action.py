@@ -951,8 +951,9 @@ class TestMemorySettings(ActionCase):
     def test_an_unreadable_file_reading_off_is_never_saved_as_off(self):
         self.path().parent.mkdir(parents=True, exist_ok=True)
         self.path().write_text('{"memory": {"related": ', encoding="utf-8")
-        self.act(verb="settings", memory=dict(self.MEMORY, related=False))
-        self.assertNotIn("related", json.loads(self.path().read_text()).get("memory", {}))
+        with self.assertRaises(pa.Refused):               # since 0.116.0 nothing at all is written over it
+            self.act(verb="settings", memory=dict(self.MEMORY, related=False))
+        self.assertEqual('{"memory": {"related": ', self.path().read_text())
 
     def test_saved_checked_and_beside_the_rest(self):
         self.act(verb="settings", launchers=["note", "cmux"], default="cmux")

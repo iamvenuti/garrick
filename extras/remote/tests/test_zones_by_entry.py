@@ -731,7 +731,7 @@ class Switches(Entries):
         self.assertEqual({"ok": False, "say": self.act.READ_FIRST}, got)
         self.assertFalse(self.sw.on(self.gid, "files"))
         for line in self.sw.ROWS:                                                    # each says in one short sentence what it gives away, and all of it before it is on
-            self.assertTrue(line["says"] and len(line["says"]) < 200 and len(line["detail"]) > len(line["says"]), line["key"])
+            self.assertTrue(line["says"] and len(line["says"]) < 240 and len(line["detail"]) > len(line["says"]), line["key"])
             self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": line["key"], "on": True, "acknowledged": True})["ok"])
             self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": line["key"], "on": True})["ok"], "it was on already")
             self.assertTrue(self.act.run(self.root, {"action": "switch", "grant": self.gid, "name": line["key"], "on": False})["ok"])

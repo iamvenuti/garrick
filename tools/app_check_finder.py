@@ -167,25 +167,57 @@ def case_every_refusal_of_a_file_brings_the_window_forward(d, fx, base):
 SLOW = '''import json, sys, time
 q = json.loads(sys.stdin.read())
 busy = q["files"][0].endswith("Busy.pdf")
-time.sleep(1 if busy else 3)
+time.sleep(0.5 if busy else 5 if q["files"][0].endswith("Late.pdf") else 1.5)
 say = "The file was not passed on: the tab in cmux is in the middle of a turn."
 print(json.dumps({"ok": False, "say": "mid-turn", "plain": {"code": "files", "say": say, "next": "", "band": say}} if busy else {"ok": True, "say": "Accepted by Pricing"}))
 '''
 
 
-def case_a_file_taken_after_another_was_refused_leaves_the_reason_in_front(d, fx, base):
-    """#1064. Files of two pieces of work sent together: one is refused, then a tab takes the other and cmux comes in front. Garrick's window comes back, so
-    the reason is seen. A file sent after the reason was shown is a new choice, and cmux stays in front."""
+def two_works(d, fx):
+    """The fixture's project and a thread in it, each with files of the case's own, and an action script that refuses Busy.pdf in half a second, takes
+    Late.pdf after five and any other after one and a half; and what puts it all back."""
     folder, mine = work(d, fx)
     script = fx.ws / "System" / "status" / "page_action.py"
     original = script.read_text(encoding="utf-8")
     other = folder / "Threads" / "Finder case"
+
+    def undo():
+        script.write_text(original, encoding="utf-8")
+        d.ask("noticeact", do="close")
+        shutil.rmtree(other, ignore_errors=True)
+        shutil.rmtree(mine, ignore_errors=True)
+    other.mkdir(parents=True)
+    (other / "Finder case.md").write_text("x", encoding="utf-8")
+    for f in (other / "Terms.pdf", other / "Late.pdf", mine / "Busy.pdf"):
+        f.write_text("x", encoding="utf-8")
+    script.write_text(A.STAND_IN_HEAD + SLOW, encoding="utf-8")
+    return folder, other, undo
+
+
+def case_a_file_taken_late_leaves_cmux_in_front(d, fx, base):
+    """L1 of the 0.115.0 review: the tab takes its file more than three seconds after it was sent, when the person may be typing in cmux. The window does not
+    come over it: the reason is said again, which is a notification where Garrick is not in front, and it stands under the head."""
+    folder, other, undo = two_works(d, fx)
+    why = "The file was not passed on: the tab in cmux is in the middle of a turn."
     try:
-        other.mkdir(parents=True)
-        (other / "Finder case.md").write_text("x", encoding="utf-8")
-        (other / "Terms.pdf").write_text("x", encoding="utf-8")
-        (mine / "Busy.pdf").write_text("x", encoding="utf-8")
-        script.write_text(A.STAND_IN_HEAD + SLOW, encoding="utf-8")
+        n, t = len(fronts(d)), token(d)
+        d.ask("finderlink", url=link(folder, ["Sources/Finder case/Busy.pdf"], t), send=True)
+        d.ask("finderlink", url=link(other, ["Late.pdf"], t), send=True)
+        d.wait(lambda: said(d)["sentence"] == why, 10, "the refusal (now %s)" % said(d))
+        seq = said(d)["seq"]
+        d.wait(lambda: said(d)["sentence"] == "Accepted by Pricing", 30, "the late file to be taken (now %s)" % said(d))
+        assert fronts(d)[n:] == ["front:" + why], "the window came over cmux after a late answer: %s" % fronts(d)[n:]
+        assert said(d)["seq"] == seq + 2, "the reason was not said again before the answer: %s after %s" % (said(d), seq)
+        stays(d, why)
+    finally:
+        undo()
+
+
+def case_a_file_taken_after_another_was_refused_leaves_the_reason_in_front(d, fx, base):
+    """#1064. Files of two pieces of work sent together: one is refused, then a tab takes the other and cmux comes in front. Garrick's window comes back, so
+    the reason is seen. A file sent after the reason was shown is a new choice, and cmux stays in front."""
+    folder, other, undo = two_works(d, fx)
+    try:
         n, t = len(fronts(d)), token(d)
         d.ask("finderlink", url=link(folder, ["Sources/Finder case/Busy.pdf"], t), send=True)
         d.ask("finderlink", url=link(other, ["Terms.pdf"], t), send=True)
@@ -196,10 +228,7 @@ def case_a_file_taken_after_another_was_refused_leaves_the_reason_in_front(d, fx
         time.sleep(5)
         assert len(fronts(d)) == n + 2, "a file sent after the reason was seen brought the window back"
     finally:
-        script.write_text(original, encoding="utf-8")
-        d.ask("noticeact", do="close")
-        shutil.rmtree(other, ignore_errors=True)
-        shutil.rmtree(mine, ignore_errors=True)
+        undo()
 
 
 OLDER = '''import json, sys
@@ -236,5 +265,6 @@ CASES = [
     ("Finder, a tab that did not take the file says why", case_a_tab_that_did_not_take_the_file_says_why),
     ("Finder, every refusal of a file brings the window forward", case_every_refusal_of_a_file_brings_the_window_forward),
     ("Finder, a file taken after another was refused leaves the reason in front", case_a_file_taken_after_another_was_refused_leaves_the_reason_in_front),
+    ("Finder, a file taken late leaves cmux in front", case_a_file_taken_late_leaves_cmux_in_front),
     ("Finder, an older action script opens the folder and says the file was left out", case_an_older_action_script_opens_the_folder_and_says_the_file_was_left_out),
 ]

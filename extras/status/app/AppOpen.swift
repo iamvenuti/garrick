@@ -19,6 +19,7 @@ var filesLeftOut: [String: Int] = [:]
 // When each folder's files were last sent to cmux, and when files were last refused: a tab that takes its own files a moment after another
 // refused some brings cmux over the reason, and this says so (heardFiles(), #1064).
 var filesSent: [String: Date] = [:], filesRefusedAt = Date.distantPast
+let filesSoon: TimeInterval = 3          // seconds: an answer later than this finds the person at work in cmux, and no window is put over it
 
 // Where Claude's log stands now, so only what it writes after the app is
 // started is read. nil where the log is not there at all.
@@ -214,8 +215,11 @@ extension StatusApp {
 		let key = request["folder"] as? String ?? ""
 		if let files = request["files"] as? [String] {
 			guard said["ok"] as? Bool == false else {
-				// Files of other work were refused while these were on their way: cmux, in front for these, covers that reason. The window comes back.
-				if let sent = filesSent.removeValue(forKey: key), filesRefusedAt > sent, !(noticeModel.files + noticeModel.code).isEmpty { showReason(noticeModel.sentence) }
+				// Files of other work were refused while these were on their way: cmux, in front for these, covers that reason. The window comes back
+				// or, when the answer is late, the reason goes out as a notification. It stands under the head either way.
+				if let sent = filesSent.removeValue(forKey: key), filesRefusedAt > sent, !(noticeModel.files + noticeModel.code).isEmpty {
+					if Date().timeIntervalSince(sent) <= filesSoon { showReason(noticeModel.sentence) } else { toast(noticeModel.sentence) }
+				}
 				return said
 			}
 			guard said["say"] as? String == "open takes no files field" else {

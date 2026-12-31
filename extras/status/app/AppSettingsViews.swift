@@ -728,47 +728,85 @@ struct LaunchersSettingsView: View {
 		("note", "Open the note", ""), ("preview", "Preview", "Reads a note on the page. Opens no app."), ("finder", "Reveal in Finder", ""),
 		("cmux", "Resume in cmux", ""), ("codex", "Codex", "Opens a new session on the thread. You press Enter."),
 		("claude", "Claude", "Opens a new session on the thread. You press Enter.")]
+	static let resumes: [(String, String)] = [("cmux", "cmux"), ("codex", "Codex"), ("claude", "Claude")], opens: [(String, String)] = [("finder", "Finder"), ("note", "The note")]
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Opening work", lede: "What the Resume and Open buttons of a project or thread do.",
-			        help: "Resume starts or joins a session in the app you choose. Open shows the folder in Finder, or the note. The other ways you tick are under the wrench of each row.")
-			let picked = m.opening(), on = m.offered(m.launchMap)
-			SRow("resume-in", "Resume in", hint: picked.resume == nil ? "Tick cmux, Codex or Claude below first." : "",
-			     help: "Once you choose one, a click on a name in the menu bar opens there too, and so does Process the Inbox.") {
+			        help: "Resume starts or joins a session in the app you choose. Open shows the folder in Finder, or the note. The other ways are under the wrench of each row.")
+			let picked = m.opening(), apps = m.listed(["cmux", "codex", "claude"]), shows = m.listed(["finder", "note"])
+			// With no app here at all there is nothing to choose. With none ticked, each app that is here can be chosen, and a choice ticks it.
+			SRow("resume-in", "Resume in", hint: apps.isEmpty ? "None of cmux, Codex and Claude is on this computer." : m.gaveWay(),
+			     help: "Once you choose one, a click on a name in the menu bar opens there too, and so does Process the Inbox.", soft: true) {
 				Menu1(id: "resume-in", label: "Resume in", value: picked.resume ?? "",
-				      options: picked.resume == nil ? [("", "No app is ticked")] : [("cmux", "cmux"), ("codex", "Codex"), ("claude", "Claude")].filter { on.contains($0.0) }) { if !$0.isEmpty { m.setResume($0) } }
+				      options: (picked.resume == nil ? [("", apps.isEmpty ? "No app" : "Choose an app")] : []) + LaunchersSettingsView.resumes.filter { apps.contains($0.0) },
+				      disabled: apps.isEmpty) { if !$0.isEmpty { m.setResume($0) } }
 			}
-			SRow("open-with", "Open with", hint: picked.open == nil ? "Tick Open the note or Reveal in Finder below first." : "") {
+			SRow("open-with", "Open with") {
 				Menu1(id: "open-with", label: "Open with", value: picked.open ?? "",
-				      options: picked.open == nil ? [("", "Nothing is ticked")] : [("finder", "Finder"), ("note", "The note")].filter { on.contains($0.0) }) { if !$0.isEmpty { m.setOpen($0) } }
+				      options: (picked.open == nil ? [("", "Choose what it shows")] : []) + LaunchersSettingsView.opens.filter { shows.contains($0.0) }) { if !$0.isEmpty { m.setOpen($0) } }
 			}
-			// The head over the boxes of the ways below.
-			HStack(spacing: PageMeasure.gap) {
-				Spacer(minLength: 0)
-				HStack(spacing: 0) {
-					Text("On cards").frame(maxWidth: .infinity, alignment: .leading)
-				}.font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.muted).frame(width: PageMeasure.control, alignment: .leading)
-				Color.clear.frame(width: PageMeasure.helpColumn, height: 1)
+			Differs(m, "open-with", [["open-with"]])
+			if m.unavailable("cmux") == nil, let says = m.reach.flatMap({ cmuxSays[$0] }) {
+				// A fault and not a setting: the sign and the weight set it apart from the rows around it.
+				SRow("cmux-reach", says, strong: true, symbol: "exclamationmark.triangle.fill") { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
 			}
-			ForEach(LaunchersSettingsView.rows, id: \.0) { row in
-				let k = row.0, off = m.unavailable(k)
-				SRow("launch-" + k, row.1, hint: off ?? row.2) {
-					Check(id: "launch-" + k, label: "Show \(row.1) on the cards", on: m.launchOn(k), disabled: off != nil) { m.setLaunch(k, $0) }
-						.frame(width: PageMeasure.swatchBox, alignment: .leading)
+			MenuRowsView(m: m)
+			More(m, "launchers", own: m.has("style") && style != "icon" ? ["Show the menu as"] : []) {
+				if m.has("menubar") && m.has("style") {
+					SRow("menu-style", "Show the menu as", help: "A panel opens when the pointer rests at the top of that edge of the screen.") {
+						Menu1(id: "menu-style", label: "Show the menu as", value: style,
+						      options: [("icon", "Menu bar icon"), ("left", "Panel from the left"), ("right", "Panel from the right"), ("top", "Panel from the top")],
+						      disabled: !m.appBool("menubar")) { m.tell(["style": $0]) }
+					}
+					Differs(m, "menu-style", app: style != "icon") { m.tell(["style": "icon"]) }
 				}
-				if k == "cmux", off == nil, let says = m.reach.flatMap({ cmuxSays[$0] }) {
-					// A fault and not a setting: the sign and the weight set it apart from the rows around it.
-					SRow("cmux-reach", says, strong: true, symbol: "exclamationmark.triangle.fill") { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
+				if m.has("finder") && m.appStr("finder") != "missing" {
+					SRow("menu-finder", "Right-click menu in Finder", hint: ["on": "On. Right-click a project folder, or a file in it, and choose Garrick."][m.appStr("finder")] ?? "Off. Switch on Garrick under Extensions, in System Settings.",
+					     help: "Adds Garrick to the right-click menu of a project folder and of a file in it. macOS asks you to switch it on, and the button opens that place.") {
+						Act(id: "menu-finder", title: "Open Login Items & Extensions") { m.tell(["finder": "settings"]) }
+					}
 				}
-				if k == "cmux" && off == nil && m.launchOn("cmux") {
+				RelatedRow(m: m)
+				if m.unavailable("cmux") == nil {
 					SRow("desk-agent", "Assistant in a new cmux tab", hint: "A tab that is open keeps its own.") {
 						Menu1(id: "desk-agent", label: "Assistant in a new cmux tab", value: m.str(["desk_agent"], "claude"),
 						      options: [("claude", "Claude Code"), ("codex", "Codex")]) { m.setDesk($0) }
 					}
+					Differs(m, "desk-agent", [["desk-agent"]])
+				}
+				SubHead(title: "Apps in the menus", help: "The ticked ones are in Resume in, in Open with, and under the wrench of each row.")
+				ForEach(LaunchersSettingsView.rows, id: \.0) { row in
+					let k = row.0, off = m.unavailable(k)
+					SRow("launch-" + k, row.1, hint: off ?? row.2) {
+						Check(id: "launch-" + k, label: "Show \(row.1) in the menus", on: m.launchOn(k), disabled: off != nil) { m.setLaunch(k, $0) }
+					}
+					if off == nil { Differs(m, "launch-" + k, [["launchers", k]]) }
+				}
+				Note(id: "launch", text: m.said["launch"] ?? "")
+			}
+		}
+	}
+
+	var style: String { m.appStr("style").isEmpty ? "icon" : m.appStr("style") }
+}
+
+// The related notes a thread opens with: a memory setting, and about opening (#1072).
+struct RelatedRow: View {
+	@ObservedObject var m: SettingsModel
+	var body: some View {
+		if m.value(["memory", "settings"]) != nil {
+			SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
+				VStack(alignment: .leading, spacing: 3) {
+					Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown, greyed: m.relatedUnreadable) { m.setRelated($0) }
+					if !m.relatedKnown {
+						Text(m.relatedUnreadable ? "Garrick cannot read your settings file." : "Update this workspace to change this.")
+							.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+							.accessibilityIdentifier(m.relatedUnreadable ? "set-m-related-unreadable" : "set-m-related-old")
+					}
 				}
 			}
-			Note(id: "launch", text: m.said["launch"] ?? "")
-			MenuRowsView(m: m)
+			Differs(m, "m-related", [["memory", "related"]])
 		}
 	}
 }
@@ -782,27 +820,14 @@ struct MenuRowsView: View {
 				SRow("menu-show", "Show the menu", hint: "Your live projects, one click away from any app.", help: "The menu icon turns red when a check on the Status tab fails.") {
 					Check(id: "menu-show", label: "Show the menu", on: m.appBool("menubar")) { m.tell(["menubar": $0]) }
 				}
-				if m.has("style") {
-					SRow("menu-style", "Shows as", help: "A panel opens when the pointer rests at the top of that edge of the screen.") {
-						Menu1(id: "menu-style", label: "Shows as", value: m.appStr("style").isEmpty ? "icon" : m.appStr("style"),
-						      options: [("icon", "Menu bar icon"), ("left", "Panel from the left"), ("right", "Panel from the right"), ("top", "Panel from the top")],
-						      disabled: !m.appBool("menubar")) { m.tell(["style": $0]) }
-					}
-				}
-				SRow("menu-login", "Open at login", hint: m.appv["login"] is NSNull ? (m.appSaid("login").isEmpty ? "Needs macOS 13 or later" : m.appSaid("login")) : "With the window as you left it.") {
-					Check(id: "menu-login", label: "Open at login", on: m.appBool("login"), disabled: m.appv["login"] is NSNull) { m.tell(["login": $0]) }
-				}
 				SRow("menu-hotkey", "Shortcut", hint: m.said["key-hotkey"] ?? (m.appSaid("hotkey").isEmpty ? "Opens the menu from any app." : m.appSaid("hotkey")),
 				     bad: m.said["key-hotkey"] != nil) {
 					ShortcutField(id: "menu-hotkey", label: m.appStr("hotkey"), name: "Shortcut", current: { m.appStr("hotkey") }, recording: { m.recorder($0) },
 					              captured: { m.said["key-hotkey"] = nil; m.tell(["hotkey": m.spec($0)]) }, refuse: { m.said["key-hotkey"] = $0 },
 					              clear: { m.said["key-hotkey"] = nil; m.tell(["hotkey": NSNull()]) })
 				}
-				if m.has("finder") && m.appStr("finder") != "missing" {
-					SRow("menu-finder", "Right-click menu in Finder", hint: ["on": "On. Right-click a project folder, or a file in it, and choose Garrick."][m.appStr("finder")] ?? "Off. Switch on Garrick under Extensions, in System Settings.",
-					     help: "Adds Garrick to the right-click menu of a project folder and of a file in it. macOS asks you to switch it on, and the button opens that place.") {
-						Act(id: "menu-finder", title: "Open Login Items & Extensions") { m.tell(["finder": "settings"]) }
-					}
+				SRow("menu-login", "Open at login", hint: m.appv["login"] is NSNull ? (m.appSaid("login").isEmpty ? "Needs macOS 13 or later" : m.appSaid("login")) : "With the window as you left it.") {
+					Check(id: "menu-login", label: "Open at login", on: m.appBool("login"), disabled: m.appv["login"] is NSNull) { m.tell(["login": $0]) }
 				}
 			}
 		}
@@ -1063,14 +1088,16 @@ struct MemorySettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let pins: [(String, String)] = [("thread", "a live thread links to it"), ("project", "the notes of a live project link to it"),
 	                                       ("todo", "an open action links to it"), ("pinned", "you pinned it")]
+	static let names = ["Meetings", "Knowledge"]
+
+	func count(_ w: String, _ k: String) -> Int { ((m.part("memory", "counts")[w] as? SetJSON)?[k] as? NSNumber)?.intValue ?? 0 }
+	func moves(_ w: String) -> Int { count(w, "to_dormant") + count(w, "to_archive") + count(w, "to_wake") }
+
 	func line(_ w: String) -> String {
-		let c = m.part("memory", "counts")[w] as? SetJSON ?? [:]
-		func n(_ k: String) -> Int { (c[k] as? NSNumber)?.intValue ?? 0 }
-		var s = "\(w): \(n("working")) working \u{00B7} \(n("dormant")) dormant"
-		if n("archived") > 0 { s += " \u{00B7} \(n("archived")) archived" }
-		if c["on"] as? Bool == false { return s + " \u{00B7} off" }
-		let moves = n("to_dormant") + n("to_archive") + n("to_wake")
-		return s + (moves > 0 ? ". \(moves) page\(moves == 1 ? "" : "s") would move." : ". No page would move.")
+		var s = "\(w): \(count(w, "working")) working \u{00B7} \(count(w, "dormant")) dormant"
+		if count(w, "archived") > 0 { s += " \u{00B7} \(count(w, "archived")) archived" }
+		if (m.part("memory", "counts")[w] as? SetJSON)?["on"] as? Bool == false { return s + " \u{00B7} off" }
+		return s + (moves(w) > 0 ? ". \(moves(w)) page\(moves(w) == 1 ? "" : "s") would move." : ". No page would move.")
 	}
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -1083,106 +1110,123 @@ struct MemorySettingsView: View {
 				Text(m.str(["tidy"]) == "auto" ? "Each night Garrick may use your assistant for up to 10 pages and up to 3 dollars; the rest waits for the next night."
 				     : "With this off, Garrick does not use your assistant for these at night; Context asks you instead.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
 					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-m-tidy-limit")
+				Differs(m, "m-tidy", [["tidy"]])
 				Divider().padding(.top, 10).padding(.bottom, 8)
 			}
 			if m.value(["memory"]) == nil || m.value(["memory"]) is NSNull {
 				Note(id: "memory-none", text: "")
 			} else if m.str(["memory", "error"]) != "" {
-				Note(id: "memory-error", text: "Memory cannot be set here: System/tools/fade.py did not give its settings (\(m.str(["memory", "error"]))).")
+				Note(id: "memory-error", text: "Garrick cannot read these settings, so they cannot be changed here. Ask your assistant to look at it.", bad: true)
 			} else {
-				ForEach(["Meetings", "Knowledge"], id: \.self) { w in wiki(w) }
-				more
+				switches
+				ready
+				More(m, "memory") { more }
 			}
+		}
+	}
+
+	// One box for both wikis while they agree, and a box for each while they differ: a choice for one alone is never folded into the other (decision 8 of #1072).
+	@ViewBuilder var switches: some View {
+		if m.part("memory", "settings")["wikis"] != nil {
+			let on = MemorySettingsView.names.map { m.bool(["memory", "settings", "wikis", $0], true) }
+			if on[0] == on[1] {
+				SRow("mem-old", "Let old pages leave everyday answers", strong: true) {
+					Check(id: "mem-old", label: "Let old pages leave everyday answers", on: on[0]) { m.setWikis(MemorySettingsView.names, $0) }
+				}
+			} else {
+				ForEach(MemorySettingsView.names, id: \.self) { w in
+					SRow("mem-wiki-" + w, "Let old pages of \(w) leave everyday answers", strong: true) {
+						Check(id: "mem-wiki-" + w, label: "Let old pages of \(w) leave everyday answers", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWikis([w], $0) }
+					}
+				}
+			}
+			Differs(m, "mem-old", MemorySettingsView.names.map { ["memory", "wikis", $0] })
+		}
+	}
+
+	// What waits for a yes, as a number, and the one button. A wiki whose pages do not leave has none waiting.
+	@ViewBuilder var ready: some View {
+		let due = MemorySettingsView.names.filter { moves($0) > 0 && (m.part("memory", "counts")[$0] as? SetJSON)?["on"] as? Bool != false }
+		let n = due.map { moves($0) }.reduce(0, +)
+		if n > 0 {
+			HStack(alignment: .firstTextBaseline, spacing: 12) {
+				Text(n == 1 ? "1 page is ready." : "\(n) pages are ready.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-mem-ready")
+				Act(id: "mem-review", title: n == 1 ? "Review it" : "Review them", whole: true) { m.hand(due.count == 1 ? "what would fade in \(due[0])" : "what would fade") }
+				Spacer(minLength: 0)
+			}.padding(.top, 6).id("row-mem-review")
 		}
 	}
 
 	@ViewBuilder func wiki(_ w: String) -> some View {
 		let kinds = (m.part("memory", "settings")["kinds"] as? SetJSON ?? [:]).filter { ($0.value as? SetJSON)?["wiki"] as? String == w }.keys.sorted()
-		if m.part("memory", "settings")["wikis"] != nil {
-			VStack(alignment: .leading, spacing: 0) {
-				SRow("mem-wiki-" + w, "\(w): let old pages become dormant", strong: true) {
-					Check(id: "mem-wiki-" + w, label: "\(w): let old pages become dormant", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWikis([w], $0) }
-				}
-				ForEach(kinds, id: \.self) { kind in
-					let never = m.value(["memory", "settings", "kinds", kind, "archived"]) is NSNull || m.value(["memory", "settings", "kinds", kind, "archived"]) == nil
-					let dormant = m.int(["memory", "settings", "kinds", kind, "dormant"], 6)
-					VStack(alignment: .leading, spacing: 0) {
-						Text(kind.prefix(1).uppercased() + kind.dropFirst()).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
-						SRow("mem-\(kind)-dormant", "Dormant after", help: kind == kinds.first ? "The age of a page counts from the date of its meeting, or the date its reading came out. Opening a page does not make it newer." : "", compact: true) {
-							HStack(spacing: 8) {
-								EntryField(id: "mem-\(kind)-dormant", text: String(dormant), width: 56, label: "\(kind): months to dormant", typing: { m.typing = $0 }) { m.setMonths(kind, "dormant", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
-								Text("months").font(PageMeasure.font(PageMeasure.meta))
-							}
-						}
-						SRow("mem-\(kind)-archived", "Archived after", compact: true) {
-							HStack(spacing: 8) {
-								EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 56,
-								           label: "\(kind): months to archived", disabled: never,
-								           typing: { m.typing = $0 }) { m.setMonths(kind, "archived", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
-								Text("months").font(PageMeasure.font(PageMeasure.meta))
-							}
-						}
-						SRow("mem-\(kind)-never", "Never archive", compact: true) {
-							Check(id: "mem-\(kind)-never", label: "\(kind): never archived", on: never) { m.setNever(kind, $0) }
+		VStack(alignment: .leading, spacing: 0) {
+			ForEach(kinds, id: \.self) { kind in
+				let never = m.value(["memory", "settings", "kinds", kind, "archived"]) is NSNull || m.value(["memory", "settings", "kinds", kind, "archived"]) == nil
+				let dormant = m.int(["memory", "settings", "kinds", kind, "dormant"], 6)
+				VStack(alignment: .leading, spacing: 0) {
+					Text(kind.prefix(1).uppercased() + kind.dropFirst()).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
+					SRow("mem-\(kind)-dormant", "Dormant after", help: kind == kinds.first ? "The age of a page counts from the date of its meeting, or the date its reading came out. Opening a page does not make it newer." : "", compact: true) {
+						HStack(spacing: 8) {
+							EntryField(id: "mem-\(kind)-dormant", text: String(dormant), width: 56, label: "\(kind): months to dormant", typing: { m.typing = $0 }) { m.setMonths(kind, "dormant", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
+							Text("months").font(PageMeasure.font(PageMeasure.meta))
 						}
 					}
+					SRow("mem-\(kind)-archived", "Archived after", compact: true) {
+						HStack(spacing: 8) {
+							EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 56,
+							           label: "\(kind): months to archived", disabled: never,
+							           typing: { m.typing = $0 }) { m.setMonths(kind, "archived", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
+							Text("months").font(PageMeasure.font(PageMeasure.meta))
+						}
+					}
+					SRow("mem-\(kind)-never", "Never archive", compact: true) {
+						Check(id: "mem-\(kind)-never", label: "\(kind): never archived", on: never) { m.setNever(kind, $0) }
+					}
+					// The months alone go back: which pages are of this kind is a list of the person's own, and no button here touches it.
+					Differs(m, "mem-" + kind, ["dormant", "archived"].map { ["memory", "kinds", kind, $0] })
 				}
-				// The count line, with its two buttons after it and a space between them: the full list the last review wrote, and the review.
-				let c = m.part("memory", "counts")[w] as? SetJSON ?? [:]
-				let moves = ((c["to_dormant"] as? NSNumber)?.intValue ?? 0) + ((c["to_archive"] as? NSNumber)?.intValue ?? 0) + ((c["to_wake"] as? NSNumber)?.intValue ?? 0)
-				let full = (m.part("memory", "full_list")[w] as? String) ?? ""
-				let countLine = Text(line(w)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
-					.accessibilityIdentifier("set-memory-count-" + w)
-				let buttons = HStack(spacing: 8) {
-					if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list") { m.openFile(full) } }
-					if moves > 0 { Act(id: "mem-review-" + w, title: "Review them") { m.hand("what would fade in \(w)") } }
-				}
-				// As the page has it: the buttons after the count line on its row, a space between the line and them; under it where the row is too narrow.
-				ViewThatFits(in: .horizontal) {
-					HStack(spacing: 12) { countLine; buttons }
-					VStack(alignment: .leading, spacing: 6) { countLine; buttons }
-				}.padding(.top, 6)
-				Divider().padding(.top, 10).padding(.bottom, 8)
 			}
+			// The count line, with the full list the last review wrote after it.
+			let full = (m.part("memory", "full_list")[w] as? String) ?? ""
+			let countLine = Text(line(w)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+				.accessibilityIdentifier("set-memory-count-" + w)
+			let button = Group { if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list") { m.openFile(full) } } }
+			// The button after the count line on its row, a space between them; under it where the row is too narrow.
+			ViewThatFits(in: .horizontal) {
+				HStack(spacing: 12) { countLine; button }
+				VStack(alignment: .leading, spacing: 6) { countLine; button }
+			}.padding(.top, 6)
+			Divider().padding(.top, 10).padding(.bottom, 8)
 		}
 	}
 
 	@ViewBuilder var more: some View {
-		Fold(m, "memory-more", "More choices") {
-			VStack(alignment: .leading, spacing: 4) {
-				Text("A page stays working, however old, while:").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
-				ForEach(MemorySettingsView.pins, id: \.0) { p in
-					SRow("mem-pin-" + p.0, p.1, help: p.0 == "thread" ? "Pages about a person, an organisation or a topic never become dormant. To pin a page, ask your assistant." : "") {
-						Check(id: "mem-pin-" + p.0, label: p.1, on: m.bool(["memory", "settings", "pins", p.0], true)) { m.setPin(p.0, $0) }
-					}
-				}
-				SRow("m-wake", "Suggest bringing a page back when new work links to it", help: "Garrick suggests it and waits for your yes. An archived page comes back only when you pin it.") {
-					Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
-				}
-				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
-					VStack(alignment: .leading, spacing: 3) {
-						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown, greyed: m.relatedUnreadable) { m.setRelated($0) }
-						if !m.relatedKnown {
-							Text(m.relatedUnreadable ? "Garrick cannot read your settings file." : "Update this workspace to change this.")
-								.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
-								.accessibilityIdentifier(m.relatedUnreadable ? "set-m-related-unreadable" : "set-m-related-old")
-						}
-					}
-				}
-				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {
-					Check(id: "m-reach", label: "A search also reads dormant pages", on: m.str(["memory", "settings", "reach"], "dormant") != "working") { m.setReach($0) }
-				}
-				SRow("m-night", "Tell me in the morning summary when") {
-					HStack(spacing: 6) {
-						EntryField(id: "m-min", text: String(m.int(["memory", "settings", "nightly", "min"], 10)), width: 52, label: "How many pages are due", typing: { m.typing = $0 }) {
-							m.setNightlyMin(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["memory", "settings", "nightly", "min"], 10))
-						}
-						Text("or more pages are due")
-						Check(id: "m-night", label: "Tell me in the morning summary when pages are due", on: m.bool(["memory", "settings", "nightly", "on"], true)) { m.setNightly($0) }
-					}
-				}
-			}.padding(.top, 4)
+		ForEach(MemorySettingsView.names, id: \.self) { w in wiki(w) }
+		Text("A page stays working, however old, while:").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+		ForEach(MemorySettingsView.pins, id: \.0) { p in
+			SRow("mem-pin-" + p.0, p.1, help: p.0 == "thread" ? "Pages about a person, an organisation or a topic never become dormant. To pin a page, ask your assistant." : "") {
+				Check(id: "mem-pin-" + p.0, label: p.1, on: m.bool(["memory", "settings", "pins", p.0], true)) { m.setPin(p.0, $0) }
+			}
+			Differs(m, "mem-pin-" + p.0, [["memory", "pins", p.0]])
 		}
+		SRow("m-wake", "Suggest bringing a page back when new work links to it", help: "Garrick suggests it and waits for your yes. An archived page comes back only when you pin it.") {
+			Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
+		}
+		Differs(m, "m-wake", [["memory", "wake"]])
+		SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {
+			Check(id: "m-reach", label: "A search also reads dormant pages", on: m.str(["memory", "settings", "reach"], "dormant") != "working") { m.setReach($0) }
+		}
+		Differs(m, "m-reach", [["memory", "reach"]])
+		SRow("m-night", "Tell me in the morning summary when") {
+			HStack(spacing: 6) {
+				EntryField(id: "m-min", text: String(m.int(["memory", "settings", "nightly", "min"], 10)), width: 52, label: "How many pages are due", typing: { m.typing = $0 }) {
+					m.setNightlyMin(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["memory", "settings", "nightly", "min"], 10))
+				}
+				Text("or more pages are due")
+				Check(id: "m-night", label: "Tell me in the morning summary when pages are due", on: m.bool(["memory", "settings", "nightly", "on"], true)) { m.setNightly($0) }
+			}
+		}
+		Differs(m, "m-night", [["memory", "nightly", "on"], ["memory", "nightly", "min"]])
 	}
 }
 

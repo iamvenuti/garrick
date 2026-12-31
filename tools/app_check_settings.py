@@ -720,7 +720,8 @@ def case_settings_notifications_read_the_document_and_send_the_pages_request(d, 
         items = ax(d)
         # the hint "Not set up yet" is the document's own answer: shown while notifications are not set up for an assistant here, gone when they are
         assert doc["notifications"]["notify_set_up"] is False
-        assert txt(items["set-hint-nt-finished"]) == "Not set up yet. Ask your assistant to set up notifications." == txt(items["set-hint-nt-needs-you"])
+        unset = "Not set up yet. Ask your assistant to set up notifications."
+        assert txt(items["set-hint-nt-needs-you"]) == unset and txt(items["set-hint-nt-finished"]) == unset + " A task that ran 7 minutes or more.", items["set-hint-nt-finished"]
         done = copy.deepcopy(doc)
         done["notifications"]["notify_set_up"] = True
         feed(d, done)

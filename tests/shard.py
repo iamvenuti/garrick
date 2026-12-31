@@ -214,6 +214,10 @@ for _key in ("template/System/tools/known_services.py", "template/System/tools/c
 for _key in ("template/System/tools/view_settings.py", "template/System/tools/fade.py", "template/System/tools/notifications.py", "extras/status/prefs.py",
              "extras/status/page_action.py", "extras/status/channels.py", "tests/test_settings_rows.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_rows"]
+# guard-01160: ordinary work under On.
+for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py", "template/System/skills/recall/SKILL.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_ordinary"]
+TOUCH_MAP["tests/test_read_guard_ordinary.py"] = ["test_read_guard_ordinary"]
 # fixes-0800 (#685): the guard hooks check, and its fourth copy of the hook path reader.
 for _key in ("template/System/tools/check.py", "extras/status/settings_guard.py", "extras/hooks/zone_guard.py",
              "extras/hooks/read_guard.py", "tests/test_guard_hooks_check.py", "update.py"):

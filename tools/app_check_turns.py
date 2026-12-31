@@ -152,11 +152,11 @@ def work_words(kind, key="work"):
     spec = importlib.util.spec_from_file_location("app_check_turn_switches", str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "switches.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return dict(mod.words(mod.row(key), kind), key=key, on=False, cannot="" if kind == "write" else mod.not_for(mod.row(key)))
+    return dict(mod.words(mod.row(key), kind), key=key, on=False, says=mod.row(key)["says"], cannot="" if kind == "write" else mod.not_for(mod.row(key)))
 
 
 def case_the_card_has_the_switches_for_work(d, fx, base):
-    """#1018: one switch for Claude Code and one for Codex, which only turn on by themselves. Each is on the connection's card by its row, off until pressed, with what it gives away above it, at the least width too; a connection that only reads
+    """#1018: one switch for Claude Code and one for Codex, which only turn on by themselves. Each is on the connection's card by its row, off until pressed, with what it gives away in short under its title, at the least width too, and the whole of it before Turn on (#1072); a connection that only reads
     cannot have it."""
     S.need_screen()
     folder = os.environ.get("GARRICK_TURNS_SHOTS")
@@ -176,22 +176,22 @@ def case_the_card_has_the_switches_for_work(d, fx, base):
                     for line in lines:
                         at = "set-remote-switch-g1-" + line["key"]
                         assert S.on(items, at) == line["on"] and items[at]["enabled"] == (not kind) and items[at]["label"] == line["title"], (name, line["key"])
-                        assert S.val(items, "set-remote-switch-detail-g1-" + line["key"]) == (line["cannot"] or line["detail"]), (name, line["key"])
+                        assert S.val(items, at + "-says") == (line["cannot"] or line["says"]), (name, line["key"])
                     if not kind:                                     # what a switch gives away stands nearer to its own box than to the one before
-                        own = S.gap(items, "set-remote-switch-detail-g1-codex", "set-remote-switch-g1-codex")
-                        group = S.gap(items, "set-remote-switch-g1-work", "set-remote-switch-detail-g1-codex")
-                        assert group >= own + 16, (name, width, own)
-                        # what the connection saved is no note of the last switch
-                        assert S.gap(items, "set-remote-switch-g1-codex", "set-note-remote-writes") >= group - 4, (name, width, group)
+                        own = S.gap(items, "set-remote-switch-g1-codex", "set-remote-switch-g1-codex-says")
+                        group = S.gap(items, "set-remote-switch-g1-work-says", "set-remote-switch-g1-codex")
+                        assert group >= own + 4, (name, width, own, group)
                     if folder:
                         os.makedirs(folder, exist_ok=True)
                         d.ask("settingsshot", path=os.path.join(folder, "card, %s-%d-%s.png" % (name, width, "dark" if dark else "light")))
             S.sent(d)
             if not kind:
-                S.press(d, "set-remote-switch-g1-work")
-                assert S.sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "work", "on": not was}]
-                S.press(d, "set-remote-switch-g1-codex")
-                assert S.sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "codex", "on": True}]
+                if was:
+                    S.press(d, "set-remote-switch-g1-work")
+                    assert S.sent(d) == [{"verb": "remote", "action": "switch", "grant": "g1", "name": "work", "on": False}]
+                else:
+                    S.turned_on(d, "remote-switch-g1-work", lines[0]["detail"], {"verb": "remote", "action": "switch", "grant": "g1", "name": "work"})
+                S.turned_on(d, "remote-switch-g1-codex", lines[1]["detail"], {"verb": "remote", "action": "switch", "grant": "g1", "name": "codex"})
     finally:
         S.shut_folds(d)
         S.clean(d)

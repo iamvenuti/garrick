@@ -203,6 +203,21 @@ class TestOneRow(RowCase):
         self.assertFalse(fade.settings(self.root)["related"])
 
 
+class TestWhatIsOptional(unittest.TestCase):
+    """After an update, what a person may leave is not listed as to do (decision 15); the copied report keeps it."""
+
+    def test_each_mark_is_in_a_line_the_update_says(self):
+        said = (REPO / "update.py").read_text(encoding="utf-8")
+        for mark in pa.OPTIONAL_NEEDS:
+            self.assertIn(mark.strip(), said, "the update says no such line now")
+
+    def test_a_line_with_a_button_and_any_other_line_stay(self):
+        mark = pa.OPTIONAL_NEEDS[0]
+        self.assertTrue(pa.optional_need({"say": mark + "20 turns.", "act": ""}))
+        self.assertFalse(pa.optional_need({"say": mark + "20 turns.", "act": "hooks-refresh"}))
+        self.assertFalse(pa.optional_need({"say": "Say \u201cmerge the update\u201d to your assistant.", "act": ""}))
+
+
 class TestWhatDiffers(RowCase):
     def test_a_new_workspace_differs_in_nothing_and_every_row_has_its_default(self):
         got = self.values()

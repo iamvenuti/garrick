@@ -126,7 +126,12 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 RETIRED += [("Status, the attention switch is kept across a start", "Status, Show everything is kept across a start", "The switch is Show everything since 0.116.0 (#1074).")]
-ADDED = ["Settings, Walls, asks about a service only under On",      # 0.116.0 (#1070)
+ADDED = ["Settings, the last release's app writes no default over a choice",      # 0.116.0 (#1072)
+         "Settings, each section has at most seven rows before More choices",      # 0.116.0 (#1072)
+         "Settings, no section shows a path, a command, a port or a key",      # 0.116.0 (#1072)
+         "Settings, a link to a row opens the fold it stands in",      # 0.116.0 (#1072)
+         "Settings, More choices says what differs, and a row goes back to its default",      # 0.116.0 (#1072)
+         "Settings, Walls, asks about a service only under On",      # 0.116.0 (#1070)
          "Settings, Walls, keeps the faults in front",      # 0.116.0 (#1070)
          "Finder, a link with files is read and one bad file refuses it",      # 0.114.0 (#1055)
          "Finder, a tab that did not take the file says why",      # 0.114.0 (#1055)

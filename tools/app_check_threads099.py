@@ -40,7 +40,7 @@ def follow_box(d, want):
     """Settings › Look's box, pressed through the accessibility tree until it says `want`."""
     S.need_screen()
     try:
-        d.ask("settingsact", do="open", text="look")
+        d.ask("settingsact", do="open", text="graph-follow")
         S.ax_wait(d, "set-graph-follow")
         if S.state(d)["follows"] is not want:
             S.press(d, "set-graph-follow")

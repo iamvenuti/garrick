@@ -1179,6 +1179,7 @@ struct MemorySettingsView: View {
 							EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 56,
 							           label: "\(kind): months to archived", disabled: never,
 							           typing: { m.typing = $0 }) { m.setMonths(kind, "archived", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
+								.disabled(never)          // SwiftUI sets a control's own state from its environment, after the field's update
 							Text("months").font(PageMeasure.font(PageMeasure.meta))
 						}
 					}
@@ -1580,7 +1581,7 @@ struct RemoteSettingsView: View {
 
 	// What an extra from before 0.116.0 says to choose, in the buttons this page has.
 	static func repair(_ note: String) -> String {
-		note.replacingOccurrences(of: "choose Pause and Resume", with: "choose Turn off, then Turn on").replacingOccurrences(of: "Choose Pause, then Resume", with: "Choose Turn off, then Turn on")
+		SettingsModel.plain(note).replacingOccurrences(of: "choose Pause and Resume", with: "choose Turn off, then Turn on").replacingOccurrences(of: "Choose Pause, then Resume", with: "Choose Turn off, then Turn on")
 	}
 
 	static let todo = ["software": "The service software is not installed yet.", "address": "Your address is not set.", "service": "The service does not run yet.",

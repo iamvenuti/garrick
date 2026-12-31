@@ -2304,7 +2304,7 @@ REPORT_ACTS = ("hooks-refresh", "restart")
 
 
 # What an update offers and does not need: it works as it is. Never on the page as something to do (#1072); the copied report has it.
-OPTIONAL_NEEDS = ("A new hook asks for a checkpoint after ", " under an old name, and still work", " as python3 in Login Items.")
+OPTIONAL_NEEDS = ("A new hook asks for a checkpoint after ", " under an old name, and still ", " as python3 in Login Items.")
 
 
 def optional_need(need: dict) -> bool:

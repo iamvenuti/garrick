@@ -118,7 +118,7 @@ def case_a_tab_that_did_not_take_the_file_says_why(d, fx, base):
         for n, name in ((1, "The file was not passed on"), (2, "The files were not passed on")):
             band = name + ": the tab in cmux is in the middle of a turn. Wait until it ends, then choose %s in Finder again." % ("it" if n == 1 else "them")
             d.ask("reply", request=dict(OPENS, folder=str(folder), files=["a.pdf", "b.pdf"][:n]),
-                  said={"ok": False, "say": "Pricing is mid-turn; brought it forward and sent nothing", "plain": {"code": "files", "say": band, "next": "", "band": band}})
+                  said={"ok": False, "say": "Pricing is mid-turn; selected it and sent nothing", "plain": {"code": "files", "say": band, "next": "", "band": band}})
             f = said(d)
             assert f["sentence"] == band and f["ok"] is False and "mid-turn" in f["detail"], f
             stays(d, band)

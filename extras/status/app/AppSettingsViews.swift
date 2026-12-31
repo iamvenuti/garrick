@@ -1364,7 +1364,7 @@ struct WallsSettingsView: View {
 					Text(verbatim: "Until you answer, \(name) is not checked.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-unchecked")
 				}
 				if first["short"] as? Bool == true {        // an answer would take in other services: only services like it are left, since they come last
-					Text(verbatim: "Garrick can't tell it from other services by its name. Give the connection a longer name in your assistant, and Garrick asks again.")
+					Text(verbatim: "Garrick can't ask about a service with this name. Give the connection another name in your assistant, with three or more letters and numbers, and Garrick asks again.")
 						.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-short")
 				} else {
 					Text(WallsSettingsView.noAddress).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-no-address")

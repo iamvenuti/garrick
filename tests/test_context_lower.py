@@ -140,6 +140,31 @@ class TheLowerPartIsThePagesOwn(CardCase):
         self.assertEqual(2, len(doc["kept"]))
 
 
+class ACheckThatLacksItsOtherFile(CardCase):
+    """0.119.0: a kept result made without check_more.py lists few findings because most checks did not run, so the queue drops none for it."""
+    PART = {"severity": "error", "check": "updates", "path": "System/tools/check_more.py", "message": "is missing, so the check stopped before most of its checks"}
+
+    def paths(self, C):
+        doc = fq.build_document(self.root, status, NOW, C=C)
+        return doc["readable"], [q.get("path") for scope in doc["scopes"] for q in scope["questions"]]
+
+    def test_a_recorded_finding_stays_and_the_missing_file_is_listed_once(self):
+        mine = {"kind": "judgment", "check": "updates", "path": "System/rules.md", "line": "differs from what Garrick shipped"}
+        short = {"findings": [self.PART], "errors": 1, "warnings": 0}
+        for record in ([mine], [mine, {"kind": "judgment", "check": "updates", "path": self.PART["path"], "line": self.PART["message"]}], []):
+            with self.subTest(recorded=len(record)):
+                self.record(record)
+                self.assertNotIn("System/rules.md", self.paths({"findings": [], "errors": 0, "warnings": 0})[1])      # a whole check that no longer lists it
+                readable, paths = self.paths(short)
+                self.assertTrue(readable)
+                self.assertEqual(1 if record else 0, paths.count("System/rules.md"))
+                self.assertEqual(1, paths.count(self.PART["path"]))
+                tidy, said = [], lambda scope: (scope, "")
+                history, _ = status.debt_history(self.root, NOW.date())
+                status.finding_queues(self.root, history, short, NOW.date(), said, [], tidy)
+                self.assertEqual([], tidy)                                  # Garrick tidies nothing on it
+
+
 class AQuestionThatWaitsForTheCheck(CardCase):
     """#947: a question edited after the kept result adds one to its own place's count, and none of its words are in the document."""
 

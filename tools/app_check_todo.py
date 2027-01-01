@@ -6,6 +6,8 @@ tools/app_check.py attaches them: `attach(module)` hands this file its helpers a
 """
 import os
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -397,7 +399,88 @@ def case_the_flat_todo_list_holds_one_line_for_each_action_at_the_least_width_an
         clean(d)
 
 
-CASES = [("the threaded todo view is one list with headings and no box", case_the_threaded_todo_view_is_one_list_with_headings_and_no_box),
+# ---- a tick that waits (0.118.0, #1089) ----------------------------------------------------------------------------------
+
+def words_look(d, n, folder):
+    """How the words of a line are drawn, from the window's own picture: whether a line strikes them through, and their contrast against the ground."""
+    status = sys.modules["app_check_status"]
+    marks = d.ask("todomarks")
+    mark = next(m for m in marks["marks"] if m["ident"] == "todo-line-%016x" % n)
+    shot, crop = Path(folder) / "window.png", Path(folder) / "words.png"
+    assert d.ask("snapshot", path=str(shot)).get("ok"), "no picture of the window"
+    size = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(shot)], capture_output=True, text=True).stdout.split()
+    wide, high = int(size[size.index("pixelWidth:") + 1]), int(size[size.index("pixelHeight:") + 1])
+    scale = wide / marks["width"]
+    top = high / scale - marks["height"] + mark["top"]                     # the picture has the title bar too
+    x, y, w, h = (int(v * scale) for v in (mark["left"] + 36, top + 2, 180, mark["height"] - 4))      # past the box, before the date
+    done = subprocess.run(["sips", "--cropOffset", str(y), str(x), "-c", str(h), str(w), str(shot), "--out", str(crop)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-200:]
+    _, _, rows = status.png_pixels(crop)
+    flat = [p for row in rows for p in row]
+    ground = max(set(flat), key=flat.count)
+    far = lambda p: sum((a - b) ** 2 for a, b in zip(p, ground))      # noqa: E731
+    run = longest = 0
+    for row in rows:
+        run = 0
+        for p in row:
+            run = run + 1 if far(p) > 900 else 0
+            longest = max(longest, run)
+    settings = sys.modules["app_check_settings"]
+    return {"struck": longest > 100 * scale, "ink": round(settings.contrast(ground, max(flat, key=far)), 1), "run": round(longest / scale)}
+
+
+def case_a_tick_that_waits_keeps_its_box_and_is_not_drawn_as_done_until_it_is_saved(d, fx, base):
+    """A tick is drawn as done at once and stays so while it is sent, as before. Once it takes longer than a quick save (a wrap holds the zone, #1089) the box stays ticked and the words are
+    drawn as an open line's; a line ticked behind it waits the same way, and a line nobody ticked does not change. Saved, it is a done line; refused, the box is empty again."""
+    texts = {71: "Send the plan to Birch & Co today", 72: "Book the large room for Monday", 73: "Order the posts for the garden"}
+    rows = [line(n, t) for n, t in texts.items()]
+    sent = lambda: [m["act"] for m in d.ask("bridge")["messages"] if m.get("act", {}).get("verb") == "todo-done"]      # noqa: E731
+    ticked = lambda: sorted(k.split("\x01")[-1] for k, v in (d.ask("todo")["overrides"] or {}).items() if v)      # noqa: E731
+    try:
+        open_tab(d, doc(rows), "flat")
+        d.ask("size", width=1280, height=800, dark=False)
+        wait_drawn(d, "todo-line-", 3, "the three lines")
+        time.sleep(1)
+        d.ask("bridge", clear=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = words_look(d, 71, tmp)
+            assert not plain["struck"], plain
+            d.ask("todoact", do="tick", key="%016x" % 71)
+            time.sleep(0.3)
+            done = words_look(d, 71, tmp)
+            assert done["struck"] and done["ink"] < plain["ink"], ("a tick is not drawn as done at once", plain, done)
+            d.wait(lambda: d.ask("todo")["busy"] == [ZONE], 10, "the zone to say that it is working")
+            quick = words_look(d, 71, tmp)
+            assert quick["struck"], ("a quick save does not look as before", quick)
+            time.sleep(6)
+            waits = words_look(d, 71, tmp)
+            assert waits == plain, ("the line that waits is drawn as a finished one", plain, waits)
+            assert ticked() == ["%016x" % 71], "the box of the line that waits is not ticked"
+            d.ask("todoact", do="tick", key="%016x" % 72)
+            time.sleep(0.3)
+            assert not words_look(d, 72, tmp)["struck"] and "%016x" % 72 in ticked(), "a line ticked behind it is drawn as finished"
+            assert not words_look(d, 73, tmp)["struck"]
+            first = sent()
+            assert len(first) == 1, first
+            d.ask("reply", request=first[0], said={"ok": True, "outcome": "saved", "say": "Saved."})
+            time.sleep(0.3)
+            assert words_look(d, 71, tmp)["struck"], "a line that is saved is not drawn as done"
+            d.ask("todofeed", doc=doc(rows[1:], done=[dict(rows[0], done=True)]))
+            d.wait(lambda: len(sent()) == 2, 10, "the second tick to go")
+            time.sleep(6)
+            assert not words_look(d, 72, tmp)["struck"]
+            d.ask("reply", request=sent()[1], said={"ok": False, "outcome": "refused", "say": "A wrap is running in Work, and nothing was changed; try again in a moment."})
+            d.wait(lambda: not ticked(), 10, "the box put back")
+            time.sleep(0.3)
+            assert not words_look(d, 72, tmp)["struck"]
+    finally:
+        for q in sent():                                        # nothing stays on its way for the next case
+            d.ask("reply", request=q, said={"ok": False, "outcome": "refused", "say": "Ended by the case."})
+        clean(d)
+
+
+CASES = [("a tick that waits keeps its box and is not drawn as done until it is saved", case_a_tick_that_waits_keeps_its_box_and_is_not_drawn_as_done_until_it_is_saved),
+         ("the threaded todo view is one list with headings and no box", case_the_threaded_todo_view_is_one_list_with_headings_and_no_box),
          ("the untriaged lines are one group and no line carries a chip for it", case_the_untriaged_lines_are_one_group_and_no_line_carries_a_chip_for_it),
          ("a line's date shows only when it is set, and to the pointer, the choice and the keyboard", case_a_lines_date_shows_only_when_it_is_set_and_to_the_pointer_the_choice_and_the_keyboard),
          ("the flat todo list holds one line for each action at the least width and at 1280, light and dark", case_the_flat_todo_list_holds_one_line_for_each_action_at_the_least_width_and_at_1280_light_and_dark),

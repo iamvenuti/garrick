@@ -392,10 +392,6 @@ for _key in ("update.py", "tests/test_update_compaction.py"):
 # updater-01190 (0.119.0): a program that loads parts of itself waits for them in an update.
 for _key in ("update.py", "tests/test_update.py", "tests/shared_install.py", "tests/test_update_parts.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_parts"]
-# The parts of update.py itself: what runs for it runs for them.
-for _key in ("update_jobs.py", "update_walls.py", "tests/test_update_download.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update", "test_update_logins", "test_update_telegram", "test_update_download", "test_names",
-                                                 "test_split", "test_morning_brief", "test_release", "test_reference", "test_needs_you_rows", "test_status"]
 for _key in ("update.py", "install.py", "tests/test_update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_download"]
 
@@ -855,6 +851,9 @@ for _key in ("docs/", "extras/status/guide.py", "extras/remote/manifest.json", "
 TOUCH_MAP["tools/reference_lists.py"] = ["test_reference"]
 TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_places"]
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
+# updater-01190 (0.119.0): the parts of update.py itself. What runs for it runs for them, and the tests that read them as text.
+for _key in ("update_jobs.py", "update_walls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status"]
 
 
 def touched(files, names=None):

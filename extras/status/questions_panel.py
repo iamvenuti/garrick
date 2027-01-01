@@ -325,10 +325,6 @@ def read_allowed(ws: Path, link: Callable) -> List[dict]:
     return out
 
 
-def _e(text) -> str:
-    return html.escape(str(text), quote=True)
-
-
 def _href(link: Callable, path: Path) -> str:
     return link.attrs(path) if hasattr(link, "attrs") else 'href="%s"' % html.escape(str(link(path)), quote=True)
 
@@ -365,32 +361,7 @@ def kept_day(day: str) -> str:
         return ""
 
 
-def kept_row(r: dict) -> str:
-    said, them = KEPT_KIND.get(r["rule"], ("A finding you kept", "it"))
-    day = kept_day(r["date"])
-    name = Path(r["path"]).name
-    link = '<a %s>%s</a>' % (r["href"], _e(name)) if r["href"] else '<span>%s</span>' % _e(name)
-    where = kept_where(r["path"])
-    line = "%s \u00b7 you kept %s%s" % (said, them, " on " + day if day else "")
-    if KEPT_STATE[r["state"]]:
-        line += " \u00b7 " + KEPT_STATE[r["state"]]
-    tip = "Flag these words again at the next commit." if r["rule"] == "wording" else "Flag this again at the next commit."
-    return ('<li class="cxa-row" data-id="%s" data-path="%s"><div>%s%s</div><div class="muted">%s</div>'
-            '<button type="button" class="act" data-unallow="1" title="%s">Remove</button></li>'
-            % (_e(r["id"]), _e(r["path"]), '<small class="cxa-where">%s</small>' % _e(where) if where else "", link, _e(line), _e(tip)))
-
-
-def keep_row(r: dict) -> str:
-    """A finding the user left as it is (#535): its plain sentence, where it sits, and Undo. The row names no word of the file."""
-    where = kept_where(r["path"])
-    return ('<li class="cxa-row" data-keep="1" data-kind="%s" data-path="%s" data-which="%s"><div>%s%s</div>'
-            '<div class="muted">You left it as it is \u00b7 Garrick asks again if the page changes.</div>'
-            '<button type="button" class="act" data-unkeep="1" title="Ask about it again from the next page build.">Undo</button></li>'
-            % (_e(r["kind"]), _e(r["path"]), _e(r.get("which") or ""), '<small class="cxa-where">%s</small>' % _e(where) if where else "", _e(r["sentence"])))
-
-
-# Kept by you's help text and its Details line: the page's card draws them under each place, and the `context` document carries them as
-# `kepthelp` (0.97.0, P7c), so the app draws the same words. One source for both.
+# Kept by you's help text and its Details line, which the `context` document carries as `kepthelp` (0.97.0, P7c) and the app draws.
 KEPT_HELP = ('You kept these once, each for the file as it was. An allowance comes from <i>The words are mine, keep them</i> '
              'in the queue, or from the command line; <i>Leave it</i> in the queue leaves a finding alone. Editing the file ends it.')
 KEPT_DETAILS = 'From the command line, <code>python3 System/tools/check.py allow</code> adds one.'
@@ -403,32 +374,6 @@ def kept_help() -> dict:
     return {"text": _html.unescape(_re.sub(r"<[^>]+>", "", KEPT_HELP)), "details": _html.unescape(_re.sub(r"<[^>]+>", "", KEPT_DETAILS))}
 
 
-def kept_card(rows: List[dict], title: Callable[[str], str], keeps=()) -> str:
-    """Kept by you (#582), under the Context card's queue: what the user let through the wall check, once, a collapsed line
-    for each place with its own count (two places' counts are never added) and, opened, its rows with Remove; "" with none.
-    A row names its file and where it sits, and what kind of finding it was in plain words. It never quotes what was kept.
-    `title` names a place; a file of no zone or wiki sits in a place of its own with no scope, which shows under All places only and
-    never under a chosen zone (the card's Zone menu)."""
-    groups: dict = {}
-    for r in list(rows) + list(keeps):
-        groups.setdefault(kept_place(r["path"]), []).append(r)
-    if not groups:
-        return ""
-    help_ = ('<p class="hint">%s</p><details class="kdet"><summary>Details</summary><p class="hint">%s</p></details>' % (KEPT_HELP, KEPT_DETAILS))
-    out = ""
-    for place in sorted(groups, key=lambda sc: (sc == "", sc)):
-        n = len(groups[place])
-        out += ('<details class="kept" data-scope="%s" data-n="%d"><summary><span class="kn">Kept by you \u00b7 %d</span>%s</summary>%s<ul>%s</ul></details>'
-                % (_e(place), n, n, '<span class="muted kz">%s</span>' % _e(title(place)) if place else "", help_,
-                   "".join(keep_row(r) if "kind" in r else kept_row(r) for r in groups[place])))
-    return '<div id="kept-by-you">%s</div>' % out
-
-
-def tab(findings: str) -> str:
-    """The Context tab's inside: the questions panel and the cards under it, or nothing."""
-    return '<div class="cx" id="cx">%s</div>' % findings if findings else ""
-
-
 def counts_of(data: dict) -> dict:
     """The menu rows. "g" is each zone's groups with the open count of
     each, "k" the open Knowledge questions, which carry no zone: the app names
@@ -436,20 +381,3 @@ def counts_of(data: dict) -> dict:
     default group, with no Knowledge in it, for a menu not yet updated;
     it is not added up either."""
     return {"z": dict(data.get("menu") or {}), "g": dict(data.get("menu_groups") or {}), "k": int(data.get("menu_knowledge") or 0)}
-
-
-def tab_button(dot: str = "") -> str:
-    """The tab. Its one badge is a number, the count of the one place the card's Zone menu shows, set by the
-    card's own script (with its aria-label and title): a number made here would add up zones. Built hidden,
-    since it is 0 until a place is chosen. `dot` is the title of a red dot."""
-    mark = '<span class="dot critical" title="%s"></span>' % html.escape(dot, quote=True) if dot else ""
-    return '<button type="button" role="tab" data-tab="questions">Context<span class="n warn" id="qp-tab-n" hidden></span>%s</button>' % mark
-
-
-CX_CSS = r"""
-#kept-by-you{margin:10px 0 0}#kept-by-you .kept{border-top:1px solid var(--line);padding:6px 0}#kept-by-you .kept[hidden]{display:none}
-#kept-by-you summary{cursor:pointer;font-size:13px;display:flex;gap:10px;align-items:center;min-height:24px}#kept-by-you .kz{font-size:13px}
-#kept-by-you ul{list-style:none;margin:8px 0 0;padding:0}.cxa-row{display:grid;grid-template-columns:1fr auto;gap:2px 13px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
-.cxa-row .muted{grid-column:1}.cxa-row .act{grid-column:2;grid-row:1/3;align-self:center}.cxa-where{display:block;color:var(--muted);font-size:13px}
-#kept-by-you .kdet summary{font-size:13px;color:var(--muted)}#kept-by-you .hint{margin:6px 0 0}
-"""

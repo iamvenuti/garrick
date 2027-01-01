@@ -2190,8 +2190,8 @@ def card_lines(fragment: str) -> List[str]:
 
 
 def kept_document(rows: list, keeps: list, title: Callable[[str], str], qp) -> List[dict]:
-    """Kept by you (#582, #535), as the page's kept_card groups it: one place each, with its rows; each row's words and the request its button sends
-    (Remove: `walls-unallow`; Undo: the `finding` answer `unkeep`). It never quotes what was kept, as the card never does."""
+    """Kept by you (#582, #535), one place each, with its rows; each row's words and the request its button sends
+    (Remove: `walls-unallow`; Undo: the `finding` answer `unkeep`). It never quotes what was kept."""
     groups: Dict[str, list] = {}
     for r in list(rows) + list(keeps):
         groups.setdefault(qp.kept_place(r["path"]), []).append(r)
@@ -2268,7 +2268,7 @@ def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, kee
         qp = S.questions_mod()
         out["kept"] = kept_document(S.allowed_data(ws, S.Links(ws)), keeps, lambda sc: S.scope_title(sc, said), qp)
         if out["kept"]:
-            out["kepthelp"] = qp.kept_help()          # the help text and Details line the page's card draws under Kept by you, from its own source
+            out["kepthelp"] = qp.kept_help()          # the help text and Details line under Kept by you
     except Exception:
         out["kept"], out["kepthelp"] = [], dict(LOWER_EMPTY["kepthelp"])
     try:

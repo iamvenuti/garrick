@@ -86,6 +86,8 @@ Closes a thread for good.
    leaving out any hand edit of your own pending in `Todo.md` (*Running an
    action*); the outcome goes in step 3's outcome and step 4's entry, not
    on the line. Never add a line for work that is already done.
+   Then take the mark of its next step off, a ticked line's too:
+   `python3 System/skills/todo/todo.py next --zone <Zone> --thread "<Thread>" --none`.
 8. **Last thread in the project?** Ask whether the project is finished too. If
    yes, set `status: done` in the hub.
 9. **Delete the memory pointer**, if there is one, in the memory folder or in
@@ -224,7 +226,7 @@ python3 System/tools/scaffold.py thread --zone <Zone> --project "<Project>" --na
    To switch a project later, split it into separate jobs or join it into one
    job with `scaffold.py layout --split` or `--join`: it plans first and
    writes nothing, and a Join gives the hub its Resume here block back,
-   opening with the Next action of the thread the user chooses.
+   whose Next action is to open the thread the user chooses.
    **Look for the name first**, as *Find* does: a project or thread with the
    same name, or one heard as it, in any project, zone or status. If there is
    one, say so in one line before making anything: "There's already a Freight
@@ -262,7 +264,8 @@ python3 System/tools/scaffold.py thread --zone <Zone> --project "<Project>" --na
    (step 5's purpose line, a `spoken:` added by hand) is not in that commit:
    stage it by name and commit it, "Birch: purpose of Launch plan". Without the
    status page, check
-   `git -C "Zones/<Zone>" status --porcelain`, stage the new folder by name, and
+   `git -C "Zones/<Zone>" status --porcelain`, stage the new folder by name,
+   with `Todo.md` when the script says that it wrote links there in full, and
    commit "New project Birch (birch)", adding ", first thread Launch plan" when one was made. Adding Parties
    or zone flags is a change outside the zone: commit it separately in the
    workspace root's repository, if it has one.

@@ -26,7 +26,7 @@ Birch's board meets on 28 September. Iris Bell, at the [[Meetings/wiki/sources/2
 |---|---|
 | Live artifact | `Threads/Launch Plan/Outline.md`, the outline; it becomes a deliverable once the board has decided |
 | Rebuild with | The sizing memo for the numbers and the carrier shortlist for the logistics section |
-| Next action | Fill in timing and budget from the board's decision; Sam's, once Theo calls |
+| Next action | To-do: Launch plan: timing and budget after the board. Start: fill in the board's decision, once Theo calls |
 | Waiting on | Theo Marsh, with the board's decision on 28 September |
 | Deadline | None until the board has decided |
 

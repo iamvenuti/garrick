@@ -756,6 +756,7 @@ struct LaunchersSettingsView: View {
 				SRow("cmux-reach", says, strong: true, symbol: "exclamationmark.triangle.fill") { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
 			}
 			MenuRowsView(m: m)
+			DockRowsView(m: m)
 			More(m, "launchers", own: m.has("style") && style != "icon" ? ["Show the menu as"] : []) {
 				if m.has("menubar") && m.has("style") {
 					SRow("menu-style", "Show the menu as", help: "A panel opens when the pointer rests at the top of that edge of the screen.") {
@@ -1311,10 +1312,38 @@ struct WallsSettingsView: View {
 			if m.str(["machine", "role"], "solo") != "roaming" {
 				faults(st, mode, fault)
 				if mode == "enforce" { whenOn(st) }
-				if mode == "warn" { slowLine(st).padding(.top, 4) }
+				if mode == "warn" {
+					trial(st)
+					slowLine(st).padding(.top, 4)
+				}
 			}
 			Note(id: "guard", text: m.said["guard"] ?? "", bad: m.bad.contains("guard"))
 		}
+	}
+
+	// What a trial found (#1084). Every word but the times is the helper's (settings_readguard.trial), so one place writes them; a helper that gives none draws nothing.
+	@ViewBuilder func trial(_ st: SetJSON) -> some View {
+		let t = st["trial"] as? SetJSON ?? [:]
+		let lines = t["lines"] as? [String] ?? [], zones = t["zones"] as? [SetJSON] ?? []
+		VStack(alignment: .leading, spacing: 4) {
+			ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+				Text(verbatim: l).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(t["unread"] as? Bool == true && i == lines.count - 1 ? StInk.critical : PageMeasure.soft)
+					.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-trial-\(i)")
+			}
+			if !zones.isEmpty {
+				Fold(m, "rg-trial", "Show", label: "What the trial found") {
+					VStack(alignment: .leading, spacing: 8) {
+						ForEach(Array(zones.enumerated()), id: \.offset) { z, one in
+							VStack(alignment: .leading, spacing: 2) {
+								ForEach(Array((one["rows"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { i, r in
+									Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-trial-row-\(z)-\(i)")
+								}
+							}
+						}
+					}
+				}
+			}
+		}.padding(.vertical, lines.isEmpty ? 0 : 4)
 	}
 
 	@ViewBuilder func faults(_ st: SetJSON, _ mode: String, _ fault: String) -> some View {
@@ -1405,7 +1434,7 @@ struct WallsSettingsView: View {
 				Fold(m, "rg-list", "What was stopped") {
 					VStack(alignment: .leading, spacing: 2) {
 						ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-							Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-row-\(i)")
+							Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-row-\(i)")
 						}
 					}
 				}
@@ -1419,7 +1448,7 @@ struct WallsSettingsView: View {
 		show.locale = Locale(identifier: "en_US_POSIX"); show.dateFormat = "dd MMM HH:mm"
 		let when = (r["when"] as? String).flatMap { parse.date(from: String($0.prefix(19))) }.map { show.string(from: $0) } ?? ""
 		let zone = r["zone"] as? String ?? ""
-		return when + ", " + (r["what"] as? String ?? "") + (zone.isEmpty ? "" : ", in a \(zone) session")
+		return when + ", " + (r["what"] as? String ?? "") + (zone.isEmpty ? "" : ", in a session in \(zone)")
 	}
 
 	// Where an answer is changed: the services the assistant used that Garrick checks or not.
@@ -1509,7 +1538,7 @@ struct RemoteSettingsView: View {
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
 	static let groupGap: CGFloat = PageMeasure.groupGap     // between the section's groups: the gap above a sub-heading in the other sections (#856)
 	@State private var copied = ""                           // the address the last Copy put on the clipboard
-	@State private var revoking = ""                         // the id of the connection whose Revoke waits for its yes
+	@State private var revoking = ""                         // the id of the connection whose Revoke waits for its yes; never with `m.ending`, the one whose End its sessions does (#1083)
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
@@ -1534,7 +1563,8 @@ struct RemoteSettingsView: View {
 				if state == "on" || state == "paused" { Act(id: "remote-off", title: "Turn off") { m.remote("off") } }
 			} else { installed(v) }
 			Note(id: "remote", text: m.said["remote"] ?? "", bad: m.bad.contains("remote"))
-		}
+		}.onReceive(m.$doc) { doc in if !m.ending.isEmpty && !stillOpen(doc, m.ending) { m.ending = "" } }
+		.onDisappear { m.ending = "" }
 	}
 
 	@ViewBuilder func installed(_ v: SetJSON) -> some View {
@@ -1719,7 +1749,7 @@ struct RemoteSettingsView: View {
 								.accessibilityIdentifier("set-remote-client-" + id)
 						}
 						Spacer()
-						Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id }
+						Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id; m.ending = "" }
 					}
 					if revoking == id { revokeAsk(g, id) }
 					Text(verbatim: grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
@@ -1780,6 +1810,25 @@ struct RemoteSettingsView: View {
 		}.padding(.vertical, 4)
 	}
 
+	// *End its sessions* asks first, as Revoke does and on the same card, so one of the two questions is open at a time (#1083). The number is the document's, so it
+	// follows a session that ends or starts while the question is open (the model asks for the document again meanwhile); at none the question is closed (`body`). The yes sends the id of the card it stands in.
+	@ViewBuilder func endAsk(_ g: SetJSON, _ id: String, _ open: Int) -> some View {
+		VStack(alignment: .leading, spacing: 4) {
+			Text(verbatim: "End the " + (open == 1 ? "1 session" : String(open) + " sessions") + " of " + title(g) + "? Work " + (open == 1 ? "it is" : "they are") + " doing now stops.")
+				.font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-end-ask")
+			HStack(spacing: 8) {
+				Act(id: "remote-end-yes", title: "End its sessions") { m.ending = ""; m.remote("sessions-end", ["grant": id]) }
+				Act(id: "remote-end-no", title: "Cancel") { m.ending = "" }
+			}
+		}.padding(.vertical, 4).padding(.leading, 24)
+	}
+
+	// Whether the connection asked about still has a session open.
+	func stillOpen(_ doc: SetJSON, _ id: String) -> Bool {
+		let g = ((doc["remote"] as? SetJSON)?["grants"] as? [SetJSON] ?? []).first { $0["id"] as? String == id }
+		return (((g?["sessions"] as? SetJSON)?["open"] as? NSNumber)?.intValue ?? 0) > 0
+	}
+
 	// What Garrick knows and nothing more: a connection from before has no time, no place and no id here, so the line leaves them out.
 	func grantLine(_ g: SetJSON, _ classes: [String]) -> String {
 		let reader: Bool = (g["kind"] as? String) == "reader"
@@ -1814,8 +1863,9 @@ struct RemoteSettingsView: View {
 				HStack(alignment: .firstTextBaseline, spacing: 8) {
 					Text(verbatim: open == 1 ? "1 session is open." : String(open) + " sessions are open.").font(PageMeasure.font(PageMeasure.meta))
 						.accessibilityIdentifier("set-remote-sessions-open-" + id)
-					Act(id: "remote-sessions-end-" + id, title: "End its sessions", small: true, whole: true) { m.remote("sessions-end", ["grant": id]) }
+					if m.ending != id { Act(id: "remote-sessions-end-" + id, title: "End its sessions", small: true, whole: true) { revoking = ""; m.ending = id } }
 				}.padding(.leading, 24)
+				if m.ending == id { endAsk(g, id, open) }
 			}
 		}
 	}

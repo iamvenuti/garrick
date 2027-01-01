@@ -352,7 +352,8 @@ class SweepBase:
         skill.mkdir(parents=True)
         shutil.copy(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
         (self.root / "System" / "tools").mkdir(exist_ok=True)
-        shutil.copy(REPO / "template" / "System" / "tools" / "garrick_lib.py", self.root / "System" / "tools" / "garrick_lib.py")
+        for name in ("garrick_lib.py", "work.py", "next_step.py"):
+            shutil.copy(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         sys.path.insert(0, str(REPO / "extras" / "jobs"))
         spec = importlib.util.spec_from_file_location("garrick_todo_sweep", str(REPO / "extras" / "jobs" / "todo_sweep.py"))
         self.job = importlib.util.module_from_spec(spec)
@@ -789,14 +790,15 @@ class DoneGuardTakesNothingOfTheUsersTest(SweepBase, unittest.TestCase):
         self.assertNotIn("not kept", said)
 
     def test_a_line_ticked_with_no_date_does_not_come_back(self):
-        self.page("261005-a.md")
+        day = dt.date.today().isoformat()                     # the sweep files such a line under the day it is, so its pages are of today
+        self.page("261005-a.md", day=day)
         (self.zone / "Todo.md").write_text(LIST.replace("## Done\n", "## Done\n\n- [x] [[Pricing]]: send the volumes" + self.SRC % ("A", "261005-a") + "\n"))
         self.git("commit", "-qam", "ticked by hand")
-        self.call(lambda t: t, today="2026-10-11")
-        filed = next((self.zone / "archive").glob("Todo-*.md")).read_text()
+        self.call(lambda t: t, today=day)
+        filed = "\n".join(p.read_text() for p in (self.zone / "archive").glob("Todo-*.md"))
         self.assertRegex(filed, "send the volumes.*\u2705 \\d{4}-\\d{2}-\\d{2}")
-        self.page("261005-a.md", row="| Send the volumes, Dana said | Dana | 2026-10-20 |")
-        self.call(lambda t: t.replace("## Inbox\n\n", "## Inbox\n\n" + self.OPEN + self.SRC % ("A", "261005-a") + "\n", 1))
+        self.page("261005-a.md", day=day, row="| Send the volumes, Dana said | Dana | 2026-10-20 |")
+        self.call(lambda t: t.replace("## Inbox\n\n", "## Inbox\n\n" + self.OPEN + self.SRC % ("A", "261005-a") + "\n", 1), today=day)
         self.assertIn("send the volumes", self.prompt[self.prompt.index("<<<DONE"):])
         self.assertNotIn(self.OPEN, self.text())
 
@@ -1115,7 +1117,8 @@ class FollowUpJobTest(unittest.TestCase):
         skill.mkdir(parents=True)
         shutil.copy(REPO / "template" / "System" / "skills" / "todo" / "todo.py", skill / "todo.py")
         (self.root / "System" / "tools").mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO / "template" / "System" / "tools" / "garrick_lib.py", self.root / "System" / "tools" / "garrick_lib.py")
+        for name in ("garrick_lib.py", "work.py", "next_step.py"):
+            shutil.copy(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         sys.path.insert(0, str(REPO / "extras" / "jobs"))
         spec = importlib.util.spec_from_file_location("garrick_todo_sweep_followup", str(REPO / "extras" / "jobs" / "todo_sweep.py"))
         self.job = importlib.util.module_from_spec(spec)

@@ -67,7 +67,9 @@ The shape (every field name is stable; `docs/architecture.md` has one example)
             "text": "...", "thread": "Pricing" | null, "target": "Pricing" | null, "unsure": false, "src": null, "also": [],
             "due": "2026-11-25" | null, "scheduled": null, "priority": null, "tags": [], "waiting": false,
             "note": "Zones/Work/Acme/Threads/Pricing/Pricing.md" | null,   # the note the line names or sits in
-            "label": "Pricing" | null, "project": "Acme", "tname": "Pricing"}
+            "label": "Pricing" | null, "project": "Acme", "tname": "Pricing",
+            "belongs": "Zones/Work/Acme/Threads/Pricing/Pricing.md" | null,   # the one note it belongs to (work.Owners, #1082)
+            "marked": false, "markable": true}      # it is its thread's next step (the tag `#next`); it could be
 
     GRAPH  {"places": [{"name": "Work", "folder": "Zones/Work", "zone": true}],   # a zone, or a wiki's `wiki/` folder (zone: false)
             "notes": [{"place": "Work", "zone": true, "path": "Zones/Work/Acme/Acme.md", "rel": "Acme/Acme.md",

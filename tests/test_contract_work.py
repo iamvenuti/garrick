@@ -35,15 +35,16 @@ import view  # noqa: E402
 import view_work  # noqa: E402
 
 FROZEN = {
-    "work": ("api", "today", "rows", "zones", "left"),
+    "work": ("api", "today", "marks", "rows", "zones", "left"),
     "row": ("id", "name", "zone", "project", "thread", "example", "note", "hub", "rel", "key", "folder", "next", "waiting", "mine", "ask",
-            "moved", "state", "late", "chip", "actions", "desk", "said", "why"),
+            "moved", "state", "late", "chip", "actions", "desk", "said", "why", "step"),
+    "step": ("kind", "said", "start", "key", "file"),
     "chip": ("n", "late", "tip"),
-    "action": ("file", "key", "zone", "text", "waiting", "late", "when", "field", "label", "also", "in_note", "said"),
+    "action": ("file", "key", "zone", "text", "waiting", "late", "when", "field", "label", "also", "in_note", "said", "marked", "markable"),
     "zone": ("zone", "linked", "live", "late", "done", "units", "parked"),
     "unit": ("project", "own", "say", "held", "hub", "note", "folder", "session", "newest", "late", "bare", "verbs", "threads"),
     "trow": ("thread", "project", "zone", "say", "state", "held", "note", "rel", "folder", "days", "touched", "resume", "resumed", "late",
-             "urgent", "chip", "checkpoint", "session", "desk", "party", "verbs", "pa"),
+             "urgent", "chip", "checkpoint", "session", "desk", "party", "verbs", "pa", "step"),
 }
 
 

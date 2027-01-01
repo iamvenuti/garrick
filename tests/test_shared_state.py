@@ -87,7 +87,7 @@ class ExploresOwnPage(StatusCase):
         # C2 and C3
         swift = (REPO / "extras" / "status" / "app" / "AppExplore.swift").read_text(encoding="utf-8")
         self.assertIn("func windowWillClose", swift)
-        self.assertIn("NSApp.setActivationPolicy(.accessory)", swift)
+        self.assertIn("guard app.resident, !app.window.isVisible else { return }\n\t\tapp.leaveDock()", swift)        # the icon goes, unless it was asked to stay (#1085)
         self.assertIn('if m["idle"] as? Bool == true, again { refresh() }', swift)
         self.assertIn("{explore:{idle:true}}", XP.EXPLORE_JS)
 

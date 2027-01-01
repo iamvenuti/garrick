@@ -13,9 +13,17 @@ It is optional and off until you turn it on: in Garrick.app, open Settings, then
 | **Off**: "When this is on, your assistant can't open notes or mail from another walled zone." | Nothing runs. This is how Garrick ships |
 | **On**: "Your assistant can't open notes or mail from another walled zone." | A read across a wall is stopped, with [the limits below](#what-it-does-not-cover) |
 | **On**, with *Ask me first, so I can allow one* | Your assistant asks you before each read across a wall. A yes counts for one session |
-| On trial: "Trying it out: nothing is stopped yet. When this is on, your assistant can't open notes or mail from another walled zone." | Only in a workspace that chose *Watch* before 0.116.0. Every read goes through. Press **Turn on** or **Turn off**; there is no way back to a trial from the page |
+| On trial: "Trying it out: nothing is stopped yet. When this is on, your assistant can't open notes or mail from another walled zone." | Only in a workspace that chose *Watch* before 0.116.0. Every read goes through. Press **Turn on** or **Turn off**; there is no way back to a trial from the page. The page says [what the trial found](#what-does-a-trial-show) |
 
 A laptop copy says "This is set on the home server."
+
+### What does a trial show?
+
+Under the sentence, one line for each zone whose sessions met another zone's wall: "In the last 7 days it would have stopped 1 file and asked you about 1 more, across 2 sessions in Work." What it would ask about first is counted apart, and a part with nothing in it is left out. When it met none: "In the last 7 days it would have stopped nothing."
+
+*Show* opens the list, newest first, 50 for each zone at most. A line gives the time, the tool, the zone of the session, and whether the read would be stopped or you would be asked first. It never names a file, a person or a party. A search over several places counts as one file.
+
+If Garrick cannot read its own log of the trial, the page says so in red: "Garrick cannot read what the trial found."
 
 <a id="connected-services"></a>
 
@@ -59,7 +67,7 @@ If Garrick cannot read the list of parties, or the part of Garrick that matches 
 
 ## The first week
 
-Settings says what the guard did: "Stopped in the last 7 days: 2 files and 1 mail or calendar result." *What was stopped* lists each one with its time and the zone of the session: "10 Dec 09:05, held back from Gmail, in a Work session". It never names the file, its zone or a sender. A search over several zones is not counted.
+Settings says what the guard did: "Stopped in the last 7 days: 2 files and 1 mail or calendar result." *What was stopped* lists each one with its time and the zone of the session: "10 Dec 09:05, held back from Gmail, in a session in Work". It never names the file, its zone or a sender. A search over several zones is not counted.
 
 | You see | Do |
 |---|---|

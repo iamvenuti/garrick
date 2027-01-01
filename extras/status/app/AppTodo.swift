@@ -15,6 +15,9 @@ struct TodoRow: Identifiable, Equatable {
 	var label: String?, project = "", tname = "", unsure = false, note: String?
 	var when: String?, late = false, done = false, waiting = false, priority: String?, also = 0, source = ""
 	var waits = ""            // on a roaming machine, a tick ("todo-done") or an untick ("todo-undo") waiting for the server (P6d)
+	var badge: [String] = []  // the Dock icon's counts the line is in while it is open (#1085)
+	// Its thread's next step (#1082): whether the line is marked, whether it can be, the note it belongs to, and a mark or its taking off that waits for the server.
+	var marked = false, markable = false, belongs: String?, waitsNext = ""
 	var id: String { zone + "\u{1}" + file + "\u{1}" + key }
 
 	// The name column, as Your work draws it (and status.py's todo_place): the thread in bold with the zone and project under it; a project
@@ -49,7 +52,7 @@ struct TodoHeld: Identifiable, Equatable {
 
 	// The page's own sentence (status.py held_block).
 	var said: String {
-		let word = ["todo-done": "ticked", "todo-undo": "reopened", "todo-edit": "reworded", "todo-add": "added"][verb] ?? "changed"
+		let word = ["todo-done": "ticked", "todo-undo": "reopened", "todo-edit": "reworded", "todo-add": "added", "todo-next": "marked as next", "todo-not-next": "taken off as next"][verb] ?? "changed"
 		return "A line \(word) on \(machine.isEmpty ? "another machine" : machine) was not changed \(role == "roaming" ? "on the server" : "here"), because the line is not as it was. Nothing was applied."
 	}
 	var was: String { line.isEmpty ? (text.isEmpty ? "(no text)" : text) : line }
@@ -88,7 +91,8 @@ func todoRows(_ list: [[String: Any]], zone: String) -> [TodoRow] {
 		               text: split.text, label: r["label"] as? String, project: r["project"] as? String ?? "", tname: r["tname"] as? String ?? "",
 		               unsure: r["unsure"] as? Bool == true, note: r["note"] as? String, when: r["when"] as? String,
 		               late: r["late"] as? Bool == true, done: r["done"] as? Bool == true, waiting: r["waiting"] as? Bool == true,
-		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source, waits: r["waits"] as? String ?? "")
+		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source, waits: r["waits"] as? String ?? "", badge: r["badge"] as? [String] ?? [],
+		               marked: r["marked"] as? Bool == true, markable: r["markable"] as? Bool == true, belongs: r["belongs"] as? String, waitsNext: r["waitsNext"] as? String ?? "")
 	}
 }
 
@@ -120,6 +124,9 @@ final class TodoModel: ObservableObject {
 	var outboxRead = false                             // the helper's document says what this machine's outbox holds: the app may draw its Todo (P6d)
 	@Published var why = ""                            // why the list cannot be drawn, said in its own pane (M1): the other tabs stand without it
 	@Published var today = ""
+	var canMark = false                                // the tools beside the app can mark a line as its thread's next step (#1082)
+	var unreadPlaces: [String: String] = [:]           // for a zone with no count, the first place that cannot be read, from the zone's top
+	var badge: [String: Any]?                          // the Dock icon's counts, zone by zone (AppBadge.swift); nil from a helper of before 0.117.0
 	@Published var zone = ""
 	@Published var filter = "all"            // all, late, nodate
 	@Published var sort = "alpha"            // alpha, date
@@ -187,6 +194,9 @@ final class TodoModel: ObservableObject {
 			                    held: todoHeld(z["held"] as? [[String: Any]] ?? [])))
 		}
 		outboxRead = doc["outboxRead"] as? Bool == true
+		badge = doc["badge"] as? [String: Any]
+		unreadPlaces = doc["unread"] as? [String: String] ?? [:]
+		canMark = doc["marks"] as? Bool == true
 		zones = out
 		let heldIds = Set(out.flatMap { $0.held.map { $0.id } })
 		heldOpen = heldOpen.intersection(heldIds)
@@ -271,6 +281,29 @@ final class TodoModel: ObservableObject {
 		}
 		dating.insert(row.id)
 		workActions.act(["verb": "todo-date", "zone": row.zone, "file": row.file, "key": row.key, "date": iso], say: "Dating it…", lines: nil)
+	}
+
+	// A mark that waits for the server shows as asked (#1082), and a thread has one: while a line's mark waits, the thread's other line is drawn without its own.
+	func shownNext(_ row: TodoRow) -> Bool {
+		if shownDone(row) { return false }
+		if !row.waitsNext.isEmpty { return row.waitsNext == "todo-next" }
+		guard row.marked else { return false }
+		guard let note = row.belongs, let z = zones.first(where: { $0.name == row.zone }) else { return true }
+		return !z.groups.contains { $0.rows.contains { $0.id != row.id && $0.belongs == note && $0.waitsNext == "todo-next" } }
+	}
+
+	// The menu's item, or nil where there is none: with older tools, and on a line that cannot be a next step (the helper says which can).
+	func nextTitle(_ row: TodoRow) -> String? { canMark && row.markable && !shownDone(row) ? (shownNext(row) ? "Not next" : "Mark as next") : nil }
+
+	func setNext(_ row: TodoRow) {
+		guard nextTitle(row) != nil else { return }
+		if let busy = workActions.running(row.zone) {
+			workActions.note("\(row.zone) is still busy: \(busy["say"] as? String ?? "")")
+			return workActions.publish()
+		}
+		let on = !shownNext(row)
+		dating.insert(row.id)          // the line's words change, so its key does: the row is dimmed and followed as one whose date changes
+		workActions.act(["verb": on ? "todo-next" : "todo-not-next", "zone": row.zone, "file": row.file, "key": row.key], say: on ? "Marking it as next…" : "Taking the mark off…", lines: nil)
 	}
 
 	func add() {
@@ -473,6 +506,7 @@ struct TodoRowView: View {
 		.contentShape(Rectangle())
 		.onHover { over = $0 }
 		.onTapGesture { m.selected = row.id }
+		.contextMenu { nextItem }
 		.opacity(m.dating.contains(row.id) ? 0.6 : 1)
 		.accessibilityElement(children: .contain)
 		.todoMark("todo-line-" + row.key, drawn)
@@ -499,6 +533,7 @@ struct TodoRowView: View {
 	// `note` marks the one that names the line's thread: where the line has a note to open, that name opens it, as the name column's did.
 	var parts: [(text: String, note: Bool)] {
 		var out: [(text: String, note: Bool)] = []
+		if m.shownNext(row) { out.append((todoNextWord, false)) }
 		let p = row.place
 		let opens = place && row.note != nil && !p.unsure
 		let sameName = p.name.lowercased() == row.source.lowercased()
@@ -511,6 +546,7 @@ struct TodoRowView: View {
 		if row.also > 0 { out.append(("also in \(row.also) more", false)) }
 		if row.file != "Todo.md" { out.append(("in the thread note", false)) }
 		if !row.waits.isEmpty { out.append(((row.waits == "todo-undo" ? "reopened" : "ticked") + ", waits for the server", false)) }
+		if !row.waitsNext.isEmpty { out.append(((row.waitsNext == "todo-next" ? "marked" : "mark taken off") + ", waits for the server", false)) }
 		return out
 	}
 	var rest: [String] { parts.map { $0.text } }
@@ -521,16 +557,18 @@ struct TodoRowView: View {
 		var text = AttributedString(row.text)
 		text.foregroundColor = done ? PageMeasure.muted : Color.primary
 		if done { text.strikethroughStyle = .single }
-		let grey = parts
+		let grey = parts, next = m.shownNext(row)
 		if !grey.isEmpty {
 			var tail = AttributedString(greySeparator)
 			for (i, part) in grey.enumerated() {
 				if i > 0 { tail.append(AttributedString("  ·  ")) }
 				var piece = AttributedString(part.text)
 				if part.note { piece.link = URL(string: "garrick-note:open") }
+				if i == 0 && next { piece.font = PageMeasure.font(PageMeasure.body, .semibold) }
 				tail.append(piece)
 			}
 			tail.foregroundColor = PageMeasure.muted
+			if next, let word = tail.range(of: todoNextWord) { tail[word].foregroundColor = Color.primary }
 			for run in tail.runs where run.link != nil { tail[run.range].foregroundColor = Color.accentColor }          // the name that opens the note looks like a link (L8)
 			text.append(tail)
 		}
@@ -539,6 +577,11 @@ struct TodoRowView: View {
 			.background(GeometryReader { g in
 				Color.clear.modifier(MeasureX(x: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 })
 			})
+	}
+
+	// *Mark as next* and *Not next*: in the menu at the end of the line, and in the one a right-click on the line opens.
+	@ViewBuilder var nextItem: some View {
+		if let title = m.nextTitle(row) { Button(title) { m.setNext(row) } }
 	}
 
 	// The date at the end of every line, wrapped or not. A date that is set is always shown; the empty one is `＋ date`, there for the pointer, the choice and the keyboard.
@@ -550,6 +593,7 @@ struct TodoRowView: View {
 				Button(choice.0 + "  " + choice.2) { m.setDate(row, choice.1) }
 			}
 			if row.when != nil { Divider(); Button("Clear the date") { m.setDate(row, "-") } }
+			if m.nextTitle(row) != nil { Divider(); nextItem }
 		} label: {
 			Text(chip).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(row.late ? .red : (row.when == nil ? PageMeasure.muted : PageMeasure.soft))
 				.padding(.horizontal, 9).padding(.vertical, 3)
@@ -1057,6 +1101,7 @@ final class NativeTodo {
 	func todoNotRead() {
 		todoUnread = true
 		todoWhy()
+		dockBadge.refresh()
 	}
 
 	// The helper is gone (a fatal error, or not running for a few seconds) and nothing it sent is kept: the app's list is dropped. The next
@@ -1066,6 +1111,7 @@ final class NativeTodo {
 		context.gone()
 		nativeStatus.gone()
 		haveDocument = false
+		todo.badge = nil
 		todo.zones = []
 		todo.selected = nil
 		todo.overrides = [:]
@@ -1091,6 +1137,7 @@ final class NativeTodo {
 		haveDocument = true
 		todoUnread = false
 		todoWhy()
+		dockBadge.refresh()
 		maybeEnable()
 	}
 
@@ -1129,7 +1176,7 @@ final class NativeTodo {
 		headTimer?.invalidate()
 		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Updated … ago" moves
 		reshow()
-		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
+		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add", "todo-next", "todo-not-next"], ticks: ["todo-done", "todo-undo"])
 		if workActions.app == nil { workActions.app = app }      // nothing else names the app the tab's requests leave through (P6d)
 		context.refresh()
 		nativeStatus.refresh()

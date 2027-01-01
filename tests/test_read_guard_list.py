@@ -218,6 +218,143 @@ class TestTheTimeoutCount(GuardCase):
         self.assertEqual(0, sg.timed_out([]))
 
 
+class TestATrial(GuardCase):
+    """What the app shows of a trial (#1084): `trial` in the helper's state, words and all."""
+    NOTHING = "In the last 7 days it would have stopped nothing."
+
+    def state_of(self, mode="warn", now=NOW, **lib):
+        lib = types.SimpleNamespace(**dict(dict(read_guard_dir=lambda: self.state, read_guard_mode=lambda ws: mode, settings_readable=lambda ws: True,
+                                                service_name=lambda t: "Gmail" if "Gmail" in t else ""), **lib))
+        guard = types.SimpleNamespace(check_lines=lambda home: (["is registered"], True))
+        with mock.patch.object(sg, "guard_module", return_value=guard), mock.patch.object(sg, "installed_harness", return_value=True):
+            return sg.read_state(self.root, lib, home=self.home, now=now)
+
+    def log(self, lines, extra="", name="read-guard.log"):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / name).write_text("".join(json.dumps({k: v for k, v in l.items() if k != "when"}) + "\n" for l in lines) + extra, encoding="utf-8")
+
+    def test_one_line_for_each_zone_and_a_list_of_when_tool_and_what_would_happen(self):
+        self.log([line(300, session="s1", file="Zones/Personal/Money/Birch loan.md", file_zone="Personal", project="Acme"),
+                  line(200, session="s1", file="Zones/Personal/Money/Birch loan.md", file_zone="Personal", project="Acme"),
+                  line(100, tool="Grep", decision="confirm", session="s1", file="Zones/Personal/Dana.md", file_zone="Personal"),
+                  line(50, tool="mcp__claude_ai_Gmail__search", zone="Ventures", session="s2", source="claude_ai_Gmail", held_zone="Personal"),
+                  line(40, decision="allow", session="s2", file="Zones/Work/x.md")])
+        got = self.state_of().get("trial")
+        self.assertIsNotNone(got)
+        self.assertEqual(["In the last 7 days it would have stopped 1 mail or calendar result across 1 session in Ventures.",
+                          "In the last 7 days it would have stopped 1 file and asked you about 1 more, across 1 session in Work."], got["lines"])
+        self.assertIs(got["unread"], False)
+        self.assertEqual([{"zone": "Ventures", "rows": [{"when": "2026-11-23T15:10:00", "zone": "Ventures", "what": "Gmail, would be stopped"}]},
+                          {"zone": "Work", "rows": [{"when": "2026-11-23T14:20:00", "zone": "Work", "what": "Grep, would ask you first"},
+                                                    {"when": "2026-11-23T12:40:00", "zone": "Work", "what": "Read, would be stopped"}]}], got["zones"])
+        for name in ("Birch", "Dana", "Personal", "Acme", "mcp__", "claude_ai"):
+            self.assertNotIn(name, json.dumps(got))
+
+    def test_the_sentence_says_what_the_list_says_for_every_mix(self):
+        def reads(files, asked, mails, asked_mails):
+            out, n = [], 0
+            for count, decision, mail in ((files, "deny", 0), (asked, "confirm", 0), (mails, "deny", 1), (asked_mails, "confirm", 1)):
+                for _ in range(count):
+                    n += 1
+                    out.append(line(n, decision=decision, session="s1", **({"tool": "mcp__claude_ai_Gmail__t%d" % n, "held_zone": "Personal"} if mail else {"file": "Zones/Personal/%d.md" % n})))
+            return out
+        for mix, said in (((2, 0, 0, 0), "stopped 2 files across"), ((0, 1, 0, 0), "asked you about 1 file, across"), ((1, 1, 0, 0), "stopped 1 file and asked you about 1 more, across"),
+                          ((0, 0, 1, 2), "stopped 1 mail or calendar result and asked you about 2 more, across"), ((0, 0, 0, 1), "asked you about 1 mail or calendar result, across"),
+                          ((2, 0, 0, 1), "stopped 2 files and asked you about 1 mail or calendar result, across"),
+                          ((1, 2, 1, 0), "stopped 1 file and 1 mail or calendar result, and asked you about 2 more files, across"),
+                          ((1, 1, 0, 1), "stopped 1 file and asked you about 1 more file and 1 mail or calendar result, across"), ((1, 0, 2, 0), "stopped 1 file and 2 mail or calendar results across")):
+            with self.subTest(mix):
+                self.log(reads(*mix))
+                got = self.state_of()["trial"]
+                self.assertEqual(["In the last 7 days it would have %s 1 session in Work." % said], got["lines"])
+                rows = [r["what"] for r in got["zones"][0]["rows"]]
+                self.assertEqual((mix[0] + mix[2], mix[1] + mix[3]), (sum("would be stopped" in r for r in rows), sum("would ask you first" in r for r in rows)))
+
+    def test_one_file_met_both_ways_counts_once_as_its_row_says(self):
+        self.log([line(50, session="s1", file="Zones/Personal/Dana.md"), line(5, decision="confirm", session="s1", file="Zones/Personal/Dana.md")])
+        got = self.state_of()["trial"]
+        self.assertEqual((["In the last 7 days it would have asked you about 1 file, across 1 session in Work."], ["Read, would ask you first"]), (got["lines"], [r["what"] for r in got["zones"][0]["rows"]]))
+
+    def test_the_older_block_of_the_same_file_says_it_too(self):
+        would = lambda *kinds: {"Work": [line(n + 1, decision=k) for n, k in enumerate(kinds)]}
+        for kinds, said in ((("deny", "deny"), "stopped 2 reads"), (("confirm",), "asked you about 1 read"), (("deny", "confirm"), "stopped 1 read and asked you about 1 more")):
+            self.assertEqual(["In the last 7 days it would have %s in Work sessions." % said], sg.would_lines(would(*kinds)))
+        self.assertEqual(["In the last 7 days it would have stopped no reads."], sg.would_lines({}))
+
+    def test_a_service_with_no_name_is_a_connected_service(self):
+        self.log([line(5, tool="mcp__acme_box__find", session="s1")])
+        self.assertEqual("a connected service, would be stopped", (self.state_of().get("trial") or {"zones": [{"rows": [{"what": ""}]}]})["zones"][0]["rows"][0]["what"])
+
+    def test_a_trial_that_met_no_wall_says_nothing_was_stopped(self):
+        for lines in (None, [], [line(5, decision="allow")], [line(60 * 24 * 8)]):
+            if lines is not None:
+                self.log(lines)
+            self.assertEqual({"lines": [self.NOTHING], "unread": False, "zones": []}, self.state_of().get("trial"))
+
+    def test_a_log_that_cannot_be_read_never_says_nothing(self):
+        cannot = {"lines": ["Garrick cannot read what the trial found."], "unread": True, "zones": []}
+        self.log([line(5, decision="allow")], extra='{"t": "2026-11')
+        self.assertEqual(cannot, self.state_of().get("trial"))
+        (self.state / "read-guard.log").write_bytes(b"\xff\xfe\x00")
+        self.assertEqual(cannot, self.state_of().get("trial"))
+        self.log([line(5)])
+        (self.state / "read-guard.log").chmod(0)
+        self.assertEqual(cannot, self.state_of().get("trial"))
+        (self.state / "read-guard.log").unlink()
+        (self.state / "read-guard.log").mkdir()
+        self.assertEqual(cannot, self.state_of().get("trial"))
+
+    def test_a_fault_in_the_words_of_the_trial_never_takes_the_guard_away(self):
+        cannot = {"lines": ["Garrick cannot read what the trial found."], "unread": True, "zones": []}
+        self.log([line(5, session="s1", file={"a": 1})])
+        state = self.state_of()
+        self.assertEqual(("warn", cannot), (state["mode"], state["trial"]))
+
+    def test_a_fault_before_the_words_is_no_nothing(self):
+        def broken(tool):
+            raise ValueError(tool)
+        self.log([line(5, session="s1", file="Zones/Personal/Dana.md"), line(6, tool="mcp__birch_drive__read", session="s1")])
+        with mock.patch.object(sg, "would_have_stopped", side_effect=ValueError("x")):
+            self.assertEqual({"lines": ["Garrick cannot read what the trial found."], "unread": True, "zones": []}, self.state_of()["trial"])
+        self.assertIn("There may be more: Garrick cannot read all of what the trial found.", self.state_of(service_name=broken)["trial"]["lines"])
+
+    def test_a_connectors_own_tool_name_is_never_shown_with_a_file_or_without(self):
+        self.log([line(5, tool="mcp__birch_drive__read", decision="confirm", session="s1", file="Zones/Personal/Dana.md"),
+                  line(9, tool="mcp__claude_ai_Gmail__open", session="s1", file="Zones/Personal/Theo.md", file_zone="Personal")])
+        got = self.state_of()["trial"]
+        self.assertEqual(["a connected service, would ask you first", "Gmail, would be stopped"], [r["what"] for r in got["zones"][0]["rows"]])
+        self.assertNotIn("birch", json.dumps(got))
+
+    def test_a_log_read_in_part_shows_what_it_holds_and_that_there_may_be_more(self):
+        self.log([line(5, session="s1", file="Zones/Personal/Dana.md")])
+        self.log([], extra="not a line\n", name="read-guard.log.1")
+        got = self.state_of().get("trial")
+        self.assertIsNotNone(got)
+        self.assertEqual(["In the last 7 days it would have stopped 1 file across 1 session in Work.",
+                          "There may be more: Garrick cannot read all of what the trial found."], got["lines"])
+        self.assertTrue(got["unread"] and got["zones"])
+
+    def test_under_off_and_on_the_state_is_as_it_was(self):
+        self.log([line(5, session="s1", file="Zones/Personal/Dana.md", kind="wall")])
+        self.assertEqual("enforce", self.state_of("enforce")["mode"])
+        self.assertNotIn("trial", self.state_of("enforce"))
+        with mock.patch.object(sg, "guard_module", return_value=None):
+            state = sg.read_state(self.root, types.SimpleNamespace(read_guard_dir=lambda: self.state, read_guard_mode=lambda ws: "off"), home=self.home, now=NOW)
+        self.assertEqual("off", state["mode"])
+        self.assertNotIn("trial", state)
+
+    def test_the_document_of_settings_carries_it(self):
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
+        self.addCleanup(sys.path.remove, str(REPO / "template" / "System" / "tools"))
+        import view_settings
+        self.log([line(5, session="s1", file="Zones/Personal/Dana.md")])
+        state = self.state_of()
+        fake = types.SimpleNamespace(read_state=lambda root, lib: state, guard_block=None)
+        with mock.patch.object(view_settings, "_extra", side_effect=lambda extras, name, need=(): fake if name == "settings_guard" else None):
+            got = view_settings.guard(self.root, REPO / "extras" / "status")
+        self.assertEqual(state["trial"], json.loads(json.dumps(got))["state"]["trial"])
+
+
 class TestTheList(unittest.TestCase):
     def test_a_line_from_0780_for_a_connector_counts_as_a_result_not_a_file(self):
         markup = block([line(5, tool="mcp__fakemail__search")])

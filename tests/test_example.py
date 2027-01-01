@@ -214,7 +214,7 @@ class StandaloneExampleTest(unittest.TestCase):
         by_thread = {}
         for line in owed:
             by_thread.setdefault(re.match(r"- \[ \] \[\[([^\]]+)\]\]", line).group(1), []).append(line)
-        self.assertEqual({"Launch campaign": 1, "Replacement desks": 2, "Pitch": 1},
+        self.assertEqual({"Launch campaign": 1, "Replacement desks": 2, "Pitch": 1, "New prices": 1, "Stand": 1},
                          {k: len(v) for k, v in by_thread.items()})
         week = []
         for line in owed:
@@ -418,8 +418,8 @@ class AddedToAWorkspaceTest(unittest.TestCase):
             work = json.dumps(h.first_docs()["work"]["body"], ensure_ascii=False)
         finally:
             h.stop()
-        for project in WORK:
-            self.assertIn(project, work)
+        for project in WORK:                            # the example is built on the day it is, and one project has next year in its name
+            self.assertIn(project.replace("2027", str(datetime.date.today().year + 1)), work)
 
     def test_check_is_clean_beside_the_users_own_parties(self):
         res, report = check(self.root)

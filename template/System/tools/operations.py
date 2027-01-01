@@ -257,6 +257,9 @@ DECLARED: Dict[str, Op] = {
     # line that has moved is refused. They keep a journal record since 0.82.0, as note-add does (#701).
     "todo-edit": _op(("zone", "file", "key", "text", "confirm"), ("file", "key", "text"), "zone", True, "safe", "line"),
     "todo-retire": _op(("zone", "file", "key", "reason", "confirm"), ("file", "key", "reason"), "zone", True, "safe", "line"),
+    # The next step of a thread (#1082): one open line of Todo.md takes the mark, or loses it. By one key, never `keys`: a thread has one.
+    "todo-next": _op(("zone", "file", "key", "confirm"), ("file", "key"), "zone", True, "safe", "line"),
+    "todo-not-next": _op(("zone", "file", "key", "confirm"), ("file", "key"), "zone", True, "safe", "line"),
     # A note to yourself (#569): the text goes into a dated file under the thread or project it is about, its actions
     # into that zone's Todo.md, one commit. The place is a `destination`, as the owner would say it, or the `zone`,
     # `project` and `thread` the ask box has checked; the handler refuses one that does not settle to one folder.
@@ -449,16 +452,17 @@ DECLARED: Dict[str, Op] = {
 # The verbs that keep a durable record: what the page sends under the zone
 # lock and commits a note. `OPS` is the name page_action.py has used since
 # 0.26.0, and the name read() reports, so it keeps meaning exactly that.
-RECORDED = ("park", "wake", "todo-done", "todo-undo", "todo-date", "todo-add", "note-add", "todo-edit", "todo-retire")
+RECORDED = ("park", "wake", "todo-done", "todo-undo", "todo-date", "todo-add", "note-add", "todo-edit", "todo-retire",
+            "todo-next", "todo-not-next")
 OPS: Dict[str, Op] = {verb: DECLARED[verb] for verb in RECORDED}
 # A roaming machine's copy of the workspace only receives, so a Todo action made there is queued in its zone's outbox
-# and applied on the server, `via: outbox` (#612). It carries these four verbs and no other, and `via_refusal` says so.
-OUTBOX_VERBS = ("todo-done", "todo-undo", "todo-edit", "todo-add")
-OUTBOX_ONLY = "the outbox carries only a tick, an untick, a reworded line and a new line"
+# and applied on the server, `via: outbox` (#612). It carries these verbs and no other, and `via_refusal` says so.
+OUTBOX_VERBS = ("todo-done", "todo-undo", "todo-edit", "todo-add", "todo-next", "todo-not-next")
+OUTBOX_ONLY = "the outbox carries only a tick, an untick, a reworded line, a new line and the mark of a next step"
 
 
 def via_refusal(via, verb) -> Optional[str]:
-    """Why `via` may not send this verb, or None. Only the outbox is limited: its four verbs, and nothing else."""
+    """Why `via` may not send this verb, or None. Only the outbox is limited: its own verbs, and nothing else."""
     if via == "outbox" and verb not in OUTBOX_VERBS:
         return OUTBOX_ONLY
     return None
@@ -629,12 +633,13 @@ def name_of(verb: str, req: dict) -> str:
 WORKING = {"park": "Parking {name}…", "wake": "Waking {name}…", "todo-done": "Ticking that line…",
            "todo-undo": "Reopening that line…", "todo-date": "Changing that line's date…",
            "todo-add": "Adding to {zone}…", "note-add": "Saving the note…", "todo-edit": "Rewording that line…",
-           "todo-retire": "Retiring that line…"}
+           "todo-retire": "Retiring that line…", "todo-next": "Marking that line as next…", "todo-not-next": "Taking the mark off that line…"}
 ALREADY = {"park": "Already parking {name}…", "wake": "Already waking {name}…",
            "todo-done": "Already ticking that line…", "todo-undo": "Already reopening that line…",
            "todo-date": "Already changing that line's date…", "todo-add": "Already adding to {zone}…",
            "note-add": "Already saving the note…", "todo-edit": "Already rewording that line…",
-           "todo-retire": "Already retiring that line…"}
+           "todo-retire": "Already retiring that line…", "todo-next": "Already marking that line as next…",
+           "todo-not-next": "Already taking the mark off that line…"}
 # What a request is told when it repeats one the record holds, past the window:
 # what was done and when, that this one did nothing, and the question. {when}
 # reads "4 minutes ago, at 14:02"; {said} is the earlier action's own sentence,

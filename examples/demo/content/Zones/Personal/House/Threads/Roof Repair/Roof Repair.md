@@ -26,7 +26,7 @@ Ray Lark spotted them while quoting for the kitchen ([[Meetings/wiki/sources/260
 |---|---|
 | Live artifact | None yet |
 | Rebuild with | Nothing to rebuild |
-| Next action | Chase Ray for the roof quote once the kitchen has started; mine |
+| Next action | To-do: Chase Ray for the roof quote. Start: ask him on the day the kitchen starts |
 | Waiting on | Ray Lark, for the scaffolding price and the roof quote |
 | Deadline | Before the first frosts; a wet winter on slipped tiles means a ceiling to repair too |
 

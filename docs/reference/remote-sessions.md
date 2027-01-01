@@ -36,4 +36,6 @@ Ask "what is my session doing?" The answer is *working*, *idle*, *waiting*, *end
 | The Mac restarts | The service restarts |
 | Garrick cannot read its list of connections for some seconds | |
 
+*End its sessions* asks first, on the card: it names the connection and says how many sessions end, and that the work they are doing now stops. The number follows while the question is open. *Cancel* leaves them running. The yes ends the sessions of that connection only.
+
 A program that it started in the background may go on after it. When Garrick cannot tell whether a session still runs, it stops nothing: *End its sessions* takes it off the list, and you look in the Claude app.

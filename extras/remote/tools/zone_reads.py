@@ -25,7 +25,6 @@ PUBLIC_KINDS = ("library", "docs")
 KEPT_BACK = ("raw", "inbox", "archive", "archives")       # folders `browse` never names, as in browse.py
 WIKI_OWN = (("index.md",), ("log.md",))                 # a wiki's own list and log: neither is a page
 OWED_KINDS = ("todos", "next_actions", "both")     # what `owed` gives when it is asked for a kind (#1035); reads.py's
-ROW_KINDS = ("next", "waits")               # the rows of a thread's own note; every other kind of ask_scope.actions() is a Todo line
 UNTICKABLE = " [tick this one at the Mac]"  # the words given do not pick this line out alone
 WIDEST = 20             # how many times the rows asked for at first a search may ask for, while another zone's rows fill the answer
 
@@ -86,9 +85,9 @@ def reader_of(ask):
             return text if self.zone else head.replace(" " + ask.INDEX_DOWN, "") + line + rest      # with no zone it is the way, not a fault
 
         def owed(self, a):
-            """Ask's `owed`, for one kind of line when `kind` is given: Ask's own method answers, from a list that is filtered before it
-            is cut, and each Todo line carries the words that tick it. With no `kind` it is Ask's answer, untouched."""
-            kind = a.get("kind") or None
+            """Ask's `owed`: Ask's own method answers, and each Todo line carries the words that tick it. With no `kind` it gives the
+            to-dos, or, of what is waited on, the lines and the threads' rows (#1082)."""
+            kind = a.get("kind") or ("both" if a.get("waiting") else "todos")
             if kind not in OWED_KINDS or not self.zone:
                 return super().owed(a)
             sc, lib, ctx, names = self.world()
@@ -96,14 +95,12 @@ def reader_of(ask):
 
             def of_kind(*args, **kw):
                 found = real(*args, **kw)
-                if kind != "both":
-                    found = [i for i in found if (i["kind"] in ROW_KINDS) == (kind == "next_actions")]
                 left[0] = max(0, len(found) - ask.MOST_OWED)         # of this zone alone, so it says nothing of another
                 self.tickable(found[:ask.MOST_OWED])
                 return found
             sc.actions = of_kind
             try:
-                out = super().owed(a)
+                out = super().owed(dict(a, kind=kind))
             finally:
                 sc.actions = real
             return out + ("\n%d more not listed." % left[0] if left[0] else "")

@@ -67,7 +67,9 @@ def register(server, run, data):
           "Verbs: %s. Each takes `zone` and only its own fields: " + small + ", "
           "check-name (zone, kind, and the name's own fields: it answers at once and prepares nothing; the check_name tool does the same), new-project (zone, name, party, thread), "
           "new-thread (zone, project, name), rename (zone, project, thread, to), move (zone, project, thread, to), undo (zone, commit), "
-          "wrap (zone, project, thread, resume with stands and all six rows, entry, message, todo, checkpoint). "
+          "wrap (zone, project, thread, resume with stands and all six rows, entry, message, todo, checkpoint, next). "
+          "A wrap's `next` is the words of the one open line of that thread, or of one it adds, that is the owner's next step: send it when they would need a "
+          "reminder if they never reopened the thread, with the Next action row empty or `Start: <small first step>`. Otherwise leave it out and write the step in that row. "
           + todo_words +
           "%s "
           "A rename and a move return a preview and a confirmation value: show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
@@ -82,11 +84,11 @@ def register(server, run, data):
                       commit: str | None = None,
                       drop: list[str] | None = None, operation_id: str | None = None, handle: str | None = None,
                       resume: dict | None = None, entry: str | None = None, message: str | None = None, todo: dict | None = None,
-                      checkpoint: str | None = None, memory: dict | None = None, lock: str | None = None) -> dict:
+                      checkpoint: str | None = None, next: str | None = None, memory: dict | None = None, lock: str | None = None) -> dict:
         given = dict(project=project, thread=thread, text=text, title=title, line=line, date=date, target=target,
                      reason=reason, items=items, drop=drop)
         given.update(name=name, to=to, party=party, kind=kind, commit=commit)
-        given.update({k: v for k, v in dict(resume=resume, entry=entry, message=message, todo=todo, checkpoint=checkpoint,
+        given.update({k: v for k, v in dict(resume=resume, entry=entry, message=message, todo=todo, checkpoint=checkpoint, next=next,
                                             memory=memory, lock=lock).items() if v is not None})
         return await run(ctx, "prepare", handle, lambda s: writes.Writes(s).prepare(verb, zone, operation_id, **given))
 

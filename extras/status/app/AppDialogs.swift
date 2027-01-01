@@ -315,7 +315,8 @@ final class DialogModel: ObservableObject, Identifiable {
 		guard layoutPlan["opens_resume"] as? Bool == true else { return [] }
 		return (layoutPlan["next_actions"] as? [[Any]] ?? []).compactMap { n in
 			guard let name = n.first as? String else { return nil }
-			return (name, (n.count > 1 ? n[1] as? String : nil) ?? "no Next action written")
+			let step = n.count > 1 ? n[1] as? String ?? "" : ""
+			return (name, step.isEmpty ? "No next step chosen" : step)
 		}
 	}
 
@@ -340,7 +341,7 @@ final class DialogModel: ObservableObject, Identifiable {
 			lines.append("The hub still holds a Resume here block, and separate jobs hold none: move it into a thread, or close it as an Outcome.")
 		}
 		if !resumeChoices.isEmpty {
-			lines.append("The project\u{2019}s Resume here block opens with the Next action of one thread. The others stay in Todo.md as they are.")
+			lines.append("The project\u{2019}s Resume here block then says which thread to open. Each thread keeps its own next step:")
 			lists[lines.count - 1] = resumeChoices.map { $0.0 + ": " + $0.1 }
 		}
 		if !left.isEmpty { lines.append("Left for you to place. Nothing here puts them anywhere:"); lists[lines.count - 1] = left }

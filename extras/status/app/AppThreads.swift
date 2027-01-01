@@ -18,6 +18,7 @@ struct ThreadRow: Identifiable, Equatable {
 	var days: Int?, chipN = 0, chipLate = 0, chipTip = "", late = false, session: String?
 	var paZone: String?, paFile: String?
 	var tags: [String] = [], resume = false, resumed: String?, say = ""
+	var step: NextStep?                 // its next step, or that none is chosen (#1082)
 	var id: String { zone + "\u{1}" + project + "\u{1}" + thread + "\u{1}" + note }
 	var parked: Bool { state == "parked" }
 }
@@ -100,7 +101,7 @@ struct ThreadCardInfo {
 	var id = "", name = "", kind = "thread", zone = "", project = ""
 	var tags: [String] = [], parked = false, held = false
 	var park: DialogPark?
-	var layout: String?, stateLine = "", session: String?
+	var layout: String?, stateLine = "", session: String?, step = "", stepNone = false          // `stepNone`: the words say that no step is chosen
 	var ways: [OpenWay] = []
 	var items: [DialogItem] = []
 
@@ -132,6 +133,7 @@ struct ThreadCardInfo {
 		if let layout { chips.append(layout) }
 		out.append("chips: " + chips.filter { !$0.isEmpty }.joined(separator: " | "))
 		if !stateLine.isEmpty { out.append(stateLine) }
+		if !step.isEmpty { out.append(step) }
 		if let session { out.append("Session open in cmux, " + session) }
 		out.append("ways: " + ways.map { $0.label + ($0.isDefault ? " (default)" : "") }.joined(separator: " | "))
 		out.append("menu: " + items.map { $0.label }.joined(separator: " | "))
@@ -311,7 +313,7 @@ final class ThreadsModel: ObservableObject {
 						                           own: u["own"] as? Bool == true, unitSay: u["say"] as? String ?? "", days: t["days"] as? Int,
 						                           chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0, chipTip: chip?["tip"] as? String ?? "", late: t["late"] as? Bool == true,
 						                           session: t["session"] as? String, paZone: pa?.first, paFile: pa?.count == 2 ? pa![1] : nil,
-						                           tags: t["party"] as? [String] ?? [], resume: t["resume"] as? Bool == true, resumed: t["resumed"] as? String, say: t["say"] as? String ?? ""))
+						                           tags: t["party"] as? [String] ?? [], resume: t["resume"] as? Bool == true, resumed: t["resumed"] as? String, say: t["say"] as? String ?? "", step: NextStep(t["step"])))
 					}
 				}
 			}
@@ -470,6 +472,7 @@ final class ThreadsModel: ObservableObject {
 		}
 		c.stateLine = line.joined(separator: " \u{00B7} ")
 		c.session = r.session
+		if let s = r.step { c.step = s.none ? s.said : "Next: " + s.line; c.stepNone = s.none }
 		c.ways = ways?(request(r)) ?? []
 		c.items = moreItems(r)
 		return c
@@ -616,6 +619,7 @@ struct ThreadCardView: View {
 				if let l = info.layout { chip(l) }
 			}
 			if !info.stateLine.isEmpty { Text(info.stateLine).font(.caption).foregroundColor(.secondary) }
+			if !info.step.isEmpty { Text(info.step).font(.caption).foregroundColor(info.stepNone ? .secondary : .primary.opacity(0.85)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("card-next") }
 			if let s = info.session {
 				HStack(spacing: 5) {
 					Circle().fill(s == "working" ? Color.blue : Color.green).frame(width: 7, height: 7)

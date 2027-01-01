@@ -41,7 +41,7 @@ What the assistant reads goes to its provider and stays in the chat, also after 
 
 Both block the very next call. Neither takes back what an assistant has already read.
 
-*Turn off* also stops [work given from the chat](../reference/remote-work.md) within seconds, and what waited for your yes does not run. A command that already runs is cut off in the middle, so look at what it had done. A [session in the Claude app](../reference/remote-sessions.md) is not stopped by it: press *End its sessions* on the connection's card.
+*Turn off* also stops [work given from the chat](../reference/remote-work.md) within seconds, and what waited for your yes does not run. A command that already runs is cut off in the middle, so look at what it had done. A [session in the Claude app](../reference/remote-sessions.md) is not stopped by it: press *End its sessions* on the connection's card, which asks first.
 
 ## When the Mac cannot answer
 

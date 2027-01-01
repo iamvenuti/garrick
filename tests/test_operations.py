@@ -43,6 +43,8 @@ REQUESTS = {
     "note-add": {"verb": "note-add", "zone": "Work", "project": "Acme Review", "thread": "Pricing", "text": "Dana hinted the floor could move"},
     "todo-edit": {"verb": "todo-edit", "zone": "Work", "file": "Todo.md", "key": "0123456789abcdef", "text": "Book the large room"},
     "todo-retire": {"verb": "todo-retire", "zone": "Work", "file": "Todo.md", "key": "0123456789abcdef", "reason": "superseded"},
+    "todo-next": {"verb": "todo-next", "zone": "Work", "file": "Todo.md", "key": "0123456789abcdef"},       # the menu of a line (#1082)
+    "todo-not-next": {"verb": "todo-not-next", "zone": "Work", "file": "Todo.md", "key": "0123456789abcdef"},
 }
 # What the code says when a check refuses or the worker falls over, and what a
 # careless one might: every one of them must come out without a success.
@@ -107,13 +109,14 @@ class TestDeclared(unittest.TestCase):
                 wide = verb in ("walls-unallow", "walls-allow", "finding")
                 self.assertIn(spec.scope, ("zone", "workspace") if wide else ("zone",), verb)
 
-    def test_only_the_nine_that_commit_a_note_under_the_lock_keep_a_record(self):
+    def test_only_the_eleven_that_commit_a_note_under_the_lock_keep_a_record(self):
         """`OPS` is what page_action.py has read since 0.26.0. A newer copy of
         this file found by an older extra must not start recording verbs that
         extra knows nothing of, so the table grew and `OPS` did not. 0.82.0 adds
-        the three a remote caller sends and retries (#701): a note, a reworded line, a retired one."""
+        the three a remote caller sends and retries (#701): a note, a reworded line, a retired one. 0.117.0 adds the mark of a
+        thread's next step and its end (#1082)."""
         self.assertEqual(("park", "wake", "todo-done", "todo-undo", "todo-date", "todo-add",
-                          "note-add", "todo-edit", "todo-retire"), ops.RECORDED)
+                          "note-add", "todo-edit", "todo-retire", "todo-next", "todo-not-next"), ops.RECORDED)
         for verb in ops.RECORDED:
             self.assertEqual(("zone", True), (ops.DECLARED[verb].scope, ops.DECLARED[verb].commits), verb)
             # a second note is a second note, so a retry of it is not safe: the record is what stops it

@@ -25,6 +25,7 @@ Some of Garrick's protections are code: a script that refuses, whatever the assi
 | A name for a zone, project or thread that is taken, sounds like another, or cannot be a folder; the names *Claude* and *Agents*, which an assistant would read as instructions | `scaffold.py`, the app and remote access |
 | A rename or a delete with changes not committed in the way, a merge under way, or a file that history does not hold. A delete needs the exact name | `scaffold.py` |
 | Parking what is parked, or changing a to-do line that changed since you saw it | The app and `scaffold.py` |
+| Marking as next a line you wait on, a finished thread's, or one whose thread cannot be told; a wrap whose next step fits no line or two | The app, `page_action.py`, `todo.py` and `wrap.py`. A `#next` typed by hand is only warned about |
 | A checkpoint with no source, a date nobody gave, or a file that is not there | `scaffold.py checkpoint` |
 | A page moved out of the way that no written list named | [`fade.py apply`](reference/fading.md) |
 | Text from an Office file that could grow to fill the memory | `extract.py` |
@@ -43,7 +44,7 @@ Some of Garrick's protections are code: a script that refuses, whatever the assi
 
 ## What does code only report?
 
-The [check](reference/check.md) reports these and stops nothing: a missing hook, or a git setting that skips it; a path in a resume point that lands in another zone; an entry in memory with no origin, or only an inbound one; a raw record that changed after filing; a page of `System/generated/` or a search index that is committed; an instruction file that is too long or differs from Garrick's; a guard hook that is not this release's; two jobs that save the same sessions; a home server that went quiet.
+The [check](reference/check.md) reports these and stops nothing: two lines of one thread marked as next, or a mark that cannot count; a to-do whose link fits two threads; next steps that no list shows; a missing hook, or a git setting that skips it; a path in a resume point that lands in another zone; an entry in memory with no origin, or only an inbound one; a raw record that changed after filing; a page of `System/generated/` or a search index that is committed; an instruction file that is too long or differs from Garrick's; a guard hook that is not this release's; two jobs that save the same sessions; a home server that went quiet.
 
 The memory index, `MEMORY.md`, has a budget of its own, because every session loads it: 8,000 characters, and 160 for a line. The check reads it only where [`memory`](reference/check-settings.md) names its folder. Before you take a pointer out, make sure that its thread note holds what it says.
 

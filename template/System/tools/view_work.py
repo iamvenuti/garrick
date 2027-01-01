@@ -17,6 +17,7 @@ The document (every field name is stable; `tests/test_contract_work.py` holds ea
 
     WORK  {"api": 1,
            "today": "2026-11-22",
+           "marks": true,                   # these tools can mark a line as a thread's next step (#1082)
            "rows": [ROW, ...],              # Your work: every live piece, most recent first
            "zones": [ZONE, ...],            # the Threads card: one column per zone, in the view model's order
            "left": ["check chips"]}         # what the page still reads for a thread's row, by name
@@ -27,7 +28,8 @@ The document (every field name is stable; `tests/test_contract_work.py` holds ea
            "folder": "/w/Zones/Work/Cedar/Threads/Fence",         # as the host opens it
            "said": "Send the plan" | null,   # the next step as the row says it: the first letter capitalised, a path in backticks as its file name
            "why": "Waiting on Theo Marsh" | "",   # what the row says under its state: who it waits on, or what it asks of the user
-           "next": "Send the plan" | null,   # the Resume block's Next action, else the first open action; the owner taken off
+           "next": "Send the plan" | null,   # the step's words, the owner taken off; null where none is chosen
+           "step": STEP,
            "waiting": "Theo Marsh" | null, "mine": false, "ask": "",   # who it waits on; whether that is the user; what they ask of them
            "moved": "2026-11-20" | null,     # the later of `updated:` and an unwrapped checkpoint's day
            "state": "late" | "act" | "wait" | "look" | "good",
@@ -36,10 +38,15 @@ The document (every field name is stable; `tests/test_contract_work.py` holds ea
            "actions": [ACTION, ...],         # its open lines, late first
            "desk": ["Work", "Cedar", "Fence"]}   # what the desk opens; "" in place of the thread for a project's hub
 
+    STEP   {"kind": "todo" | "start" | "plain" | "none",      # the thread's marked line; that line and its small first step; the row's own words; none
+            "said": "Send the plan",         # as `said`: "No next step chosen" for none
+            "start": "Open the draft" | "", "key": "0f3a..." | "", "file": "Todo.md" | ""}      # next_step.step()
+
     CHIP   {"n": 2, "late": 1, "tip": "1 of 2 open actions late: ..."}      # `tip` as the page's title says it
 
     ACTION {"file": "Todo.md", "key": "0f3a...", "zone": "Work", "text": "...", "waiting": false, "late": false, "when": "2026-11-25" | null,
-            "field": "2026-11-25" | "", "label": "Fence" | null, "also": 0, "in_note": false, "said": "was due Wed 25 Nov" | ""}
+            "field": "2026-11-25" | "", "label": "Fence" | null, "also": 0, "in_note": false, "said": "was due Wed 25 Nov" | "",
+            "marked": false, "markable": true}      # view_todo's
 
     ZONE  {"zone": "Work", "linked": false, "live": 3, "late": 1, "done": 1,     # `late`: rows whose own action is late
            "units": [UNIT, ...],             # live work, a unit for each project, by name
@@ -57,7 +64,7 @@ The document (every field name is stable; `tests/test_contract_work.py` holds ea
            "note": "...", "rel": "...", "folder": "...", "days": 4 | null, "touched": "2026-11-20" | null,
            "resume": true, "resumed": "2026-11-02" | null, "late": false, "urgent": false, "chip": CHIP | null,
            "checkpoint": {"said": "09:30", "full": "...", "stale": false} | null,
-           "session": null | "idle" | "working", "desk": [...], "party": ["cedar"], "verbs": ["park", "rename", ...],
+           "session": null | "idle" | "working", "desk": [...], "party": ["cedar"], "verbs": ["park", "rename", ...], "step": STEP,
            "pa": ["Work", "Cedar/Threads/Fence/Fence.md"] | null}      # what Park and Wake send: zone and file from the zone
 
 The page also marks a thread's row with `check` where the kept check found an error it can explain and fix: that is the page's
@@ -127,15 +134,16 @@ def why_said(waiting, mine: bool, ask: str) -> str:
 
 
 FIELDS = {
-    "work": ("api", "today", "rows", "zones", "left"),
+    "work": ("api", "today", "marks", "rows", "zones", "left"),
     "row": ("id", "name", "zone", "project", "thread", "example", "note", "hub", "rel", "key", "folder", "next", "waiting", "mine", "ask",
-            "moved", "state", "late", "chip", "actions", "desk", "said", "why"),
+            "moved", "state", "late", "chip", "actions", "desk", "said", "why", "step"),
+    "step": ("kind", "said", "start", "key", "file"),
     "chip": ("n", "late", "tip"),
-    "action": ("file", "key", "zone", "text", "waiting", "late", "when", "field", "label", "also", "in_note", "said"),
+    "action": ("file", "key", "zone", "text", "waiting", "late", "when", "field", "label", "also", "in_note", "said", "marked", "markable"),
     "zone": ("zone", "linked", "live", "late", "done", "units", "parked"),
     "unit": ("project", "own", "say", "held", "hub", "note", "folder", "session", "newest", "late", "bare", "verbs", "threads"),
     "trow": ("thread", "project", "zone", "say", "state", "held", "note", "rel", "folder", "days", "touched", "resume", "resumed", "late",
-             "urgent", "chip", "checkpoint", "session", "desk", "party", "verbs", "pa"),
+             "urgent", "chip", "checkpoint", "session", "desk", "party", "verbs", "pa", "step"),
 }
 
 NOBODY = {"", "nobody", "no one", "noone", "none", "nothing", "-", "—", "n/a", "no"}
@@ -163,6 +171,10 @@ def _sibling(name: str, key: str):
 
 def _view():
     return _sibling("view.py", "garrick_view_for_work")
+
+
+def _steps():
+    return _sibling("next_step.py", "next_step")
 
 
 def _sessions():
@@ -293,36 +305,49 @@ def _action(t: dict, zone: str) -> dict:
 
 
 def hang_actions(zones: List[dict], tab: dict, root: Path) -> None:
-    """Hang what a thread owes on each piece of the view model: `actions`, its open task lines, the late ones first; `next`, the
-    first; `late`, whether one is late. The zone's own lines only: a line in `Todo.md` whose `[[label]]` names the thread, and any
-    line in the thread's own folder."""
+    """Hang what a thread owes on each piece of the view model: `actions`, its open task lines, the late ones first; `marked`, those
+    marked as its next step; `late`, whether one is late. The zone's own lines only: a line in `Todo.md` that belongs to the piece's
+    note (`belongs`, work.py's one answer: a name that two notes share is neither's), and any line in the thread's own folder."""
     per_zone = {z["zone"]: [_action(t, z["zone"]) for g in z["groups"] for t in g["rows"]] for z in tab["zones"]}
     for z in zones:
-        labels: Dict[str, List[dict]] = {}
+        owned: Dict[str, List[dict]] = {}
         folders: Dict[str, List[dict]] = {}
         for a in per_zone.get(z["name"], []):
             if a["file"] != "Todo.md":
                 folders.setdefault(Path(a["file"]).parent.as_posix(), []).append(a)
-            elif a["label"]:
-                labels.setdefault(a["label"].casefold(), []).append(a)
+            elif a["belongs"]:
+                owned.setdefault(a["belongs"], []).append(a)
         for p in z.get("work", []):
             if p["shown"] not in ("row", "parked", "hub"):
                 continue
             mine, seen = [], set()
-            for a in labels.get(p["thread"].casefold(), []) + folders.get(Path(p["rel"]).parent.as_posix(), []):
+            for a in owned.get(p["note"], []) + folders.get(Path(p["rel"]).parent.as_posix(), []):
                 if (a["file"], a["key"]) not in seen:
                     seen.add((a["file"], a["key"]))
                     mine.append(a)
             mine.sort(key=lambda a: (0 if a["late"] else 1, a["when"] or dt.date.max, a["alpha"]))
             p["_actions"] = mine
-            p["_next"] = mine[0] if mine else None
+            p["_marked"] = [a["line"] for a in mine if a["marked"]]
             p["_late"] = any(a["late"] for a in mine)
 
 
 def action_json(a: dict, today: dt.date) -> dict:
     return {"file": a["file"], "key": a["key"], "zone": a["zone"], "text": a["text"], "waiting": bool(a["waiting"]), "late": bool(a["late"]),
             "when": a["when"].isoformat() if a["when"] else None, "field": a["field"] if a["when"] else "", "label": a["label"],
-            "also": len(a["also"]), "in_note": a["file"] != "Todo.md", "said": late_said(a, today) if a["late"] and a["when"] else ""}
+            "also": len(a["also"]), "in_note": a["file"] != "Todo.md", "said": late_said(a, today) if a["late"] and a["when"] else "",
+            "marked": a["marked"], "markable": a["markable"]}
+
+
+def step_of(p: dict, owners: Optional[set] = None) -> Tuple[Optional[str], dict]:
+    """(the step's words or None, STEP) of a piece: its marked line, else its row's plain step, else none (next_step.step). The first open
+    line is never taken for the step: only a person chooses it."""
+    got = _steps().step(_view().filled(((p.get("read") or {}).get("rows") or {}).get("Next action")), p.get("_marked") or [])
+    if got["kind"] == "none":
+        nxt = None
+    else:
+        nxt = without_owner(got["said"], owners) if got["kind"] == "plain" else got["said"]
+    return nxt, {"kind": got["kind"], "said": next_said(nxt) if nxt else got["said"], "start": got["start"], "key": got["key"],
+                 "file": "Todo.md" if got["key"] else ""}
 
 
 def chip_json(mine: List[dict], today: dt.date) -> Optional[dict]:
@@ -381,12 +406,7 @@ def short_names(zones: Dict[str, dict]) -> Dict[Tuple[str, str, str], str]:
 
 def rows_of(root: Path, model: dict, today: dt.date, example: Optional[str]) -> List[dict]:
     """Your work: every live piece of work, most recent first."""
-    me = user_name(root)
-    try:
-        ctx = _view()._lib().load_context(root)
-    except Exception:
-        ctx = {}
-    owners = known_owners(ctx, me)
+    me, owners = user_name(root), owners_of(root)
     out = []
     for z in model["zones"]:
         for p in z.get("work", []):
@@ -394,22 +414,19 @@ def rows_of(root: Path, model: dict, today: dt.date, example: Optional[str]) -> 
                 continue
             read = p.get("read") or {}
             rows = read.get("rows") or {}
-            nxt = _view().filled(rows.get("Next action"))
-            if not nxt and p.get("_next"):
-                nxt = p["_next"]["text"]
+            nxt, step = step_of(p, owners)
             waiting = waiting_on(rows.get("Waiting on", ""))
             mine = p.get("_actions") or []
             moved = _moved(p)
             name = work_name_for(root, p)
             key = "%s/%s" % (z["name"], p["rel"])
-            nxt = without_owner(nxt, owners)
             is_mine = waits_on_user(waiting, me)
             folder = (root / p["note"]).parent
             out.append({
                 "id": work_id(name, key), "name": name, "zone": z["name"], "project": p["project"], "thread": p["thread"],
                 "example": z["name"] == example, "note": p["note"], "hub": p["hub"], "rel": p["rel"], "key": key, "folder": str(folder),
-                "next": nxt or None, "waiting": waiting, "mine": is_mine, "ask": user_ask(waiting, me),
-                "said": next_said(nxt) if nxt else None, "why": why_said(waiting, is_mine, user_ask(waiting, me)),
+                "next": nxt, "waiting": waiting, "mine": is_mine, "ask": user_ask(waiting, me),
+                "said": step["said"], "step": step, "why": why_said(waiting, is_mine, user_ask(waiting, me)),
                 "moved": moved.isoformat() if moved else None,
                 "state": work_state(bool(p.get("_late")) or any(a["late"] for a in mine), waiting, is_mine, nxt, moved, today),
                 "late": bool(p.get("_late")), "chip": chip_json(mine, today), "actions": [action_json(a, today) for a in mine],
@@ -421,8 +438,17 @@ def rows_of(root: Path, model: dict, today: dt.date, example: Optional[str]) -> 
     return out
 
 
+def owners_of(root: Path) -> set:
+    try:
+        ctx = _view()._lib().load_context(root)
+    except Exception:
+        ctx = {}
+    return known_owners(ctx, user_name(root))
+
+
 def zones_of(root: Path, model: dict, today: dt.date, open_: Optional[Dict[str, str]]) -> List[dict]:
     """The Threads card: a column for each zone, a unit for each project, its threads under it."""
+    owners = owners_of(root)
     sess = _sessions()
     zmap = {z["name"]: {"rows": [p for p in z.get("work", []) if p["shown"] == "row"],
                         "parked": [p for p in z.get("work", []) if p["shown"] == "parked"]} for z in model["zones"] if not z.get("linked")}
@@ -452,7 +478,7 @@ def zones_of(root: Path, model: dict, today: dt.date, open_: Optional[Dict[str, 
                     "checkpoint": None if parked or not mark else {"said": mark["said"], "full": mark["full"], "stale": bool(mark["stale"])},
                     "session": sess.session_in(open_, note.parent), "desk": [z["name"], p["project"], "" if p["note"] == p["hub"] else p["thread"]],
                     "party": list(p["party"]), "verbs": list(p["actions"]),
-                    "pa": None if p.get("held") else [z["name"], p["rel"]]}
+                    "pa": None if p.get("held") else [z["name"], p["rel"]], "step": step_of(p, owners)[1]}
 
         def units(pieces: List[dict], parked: bool) -> List[dict]:
             groups: Dict[str, list] = {}
@@ -497,7 +523,7 @@ def document(root, today: Optional[dt.date] = None, sessions: Optional[Dict[str,
     tab = view._todo().tab(root, today=today, model=model)
     hang_actions(model["zones"], tab, root)
     open_ = _sessions().normalise(sessions)
-    doc = {"api": API, "today": today.isoformat(), "rows": rows_of(root, model, today, model.get("example")),
+    doc = {"api": API, "today": today.isoformat(), "marks": True, "rows": rows_of(root, model, today, model.get("example")),
            "zones": zones_of(root, model, today, open_), "left": list(LEFT)}
     if not desk:
         for r in doc["rows"]:

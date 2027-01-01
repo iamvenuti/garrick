@@ -3075,6 +3075,12 @@ app_check_finder.attach(globals())
 import app_check_less                      # the cases of what Settings keeps in front and what under More choices (0.116.0, #1072), in a file of their own
 
 app_check_less.attach(globals())
+import app_check_badge                     # the cases of the number on the Dock icon (0.117.0, #1085), in a file of their own
+
+app_check_badge.attach(globals())
+import app_check_next                      # the cases of a thread's next step (0.117.0, #1082), in a file of their own
+
+app_check_next.attach(globals())
 
 
 if __name__ == "__main__":

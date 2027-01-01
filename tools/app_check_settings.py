@@ -994,7 +994,7 @@ def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, ba
         items = ax_wait(d, "set-rg-stopped")
         assert txt(items["set-rg-stopped"]) == "Stopped in the last 7 days: 2 files and 1 mail or calendar result.", txt(items["set-rg-stopped"])
         items = fold(d, "rg-list", "set-rg-row-0")
-        assert txt(items["set-rg-row-0"]) == "10 Dec 09:05, held back from Gmail, in a Work session", txt(items["set-rg-row-0"])
+        assert txt(items["set-rg-row-0"]) == "10 Dec 09:05, held back from Gmail, in a session in Work", txt(items["set-rg-row-0"])
         d.ask("reply", request={"verb": "read-guard", "mode": "enforce"}, said={"ok": True, "say": "Saved."})
         time.sleep(0.2)
         assert rereads(d), "no `reread` for settings after a change of the check"
@@ -1032,6 +1032,48 @@ def case_settings_walls_asks_about_a_service_only_under_on(d, fx, base):
         press(d, "set-svc-change-Birch Recorder")
         svc = {"verb": "connected-service", "service": "Birch Recorder"}
         assert sent(d) == [dict(svc, choice="check"), {"verb": "connected-service", "service": "Acme Notes", "choice": "leave"}, dict(svc, choice="leave")]
+    finally:
+        clean(d)
+
+
+TRIAL = {"lines": ["In the last 7 days it would have stopped 1 mail or calendar result across 1 session in Example.", "In the last 7 days it would have stopped 1 file and asked you about 1 more, across 1 session in Work."],
+         "unread": False, "zones": [{"zone": "Example", "rows": [{"when": "2026-12-10T09:05:00", "zone": "Example", "what": "Gmail, would be stopped"}]},
+                                    {"zone": "Work", "rows": [{"when": "2026-12-10T09:00:00", "zone": "Work", "what": "Read, would be stopped"},
+                                                              {"when": "2026-12-09T18:00:00", "zone": "Work", "what": "Grep, would ask you first"}]}]}
+
+
+def case_settings_walls_on_trial_shows_what_the_trial_found(d, fx, base):
+    """W1 (#1084): on trial, one line for each zone in the helper's words, and *Show* opens the list: when, the tool, whether it would be stopped or asked about, and the session's zone. A
+    trial that found nothing has the sentence and no *Show*; a log that cannot be read is said in place of "nothing"; a helper from before draws neither. Off and On draw nothing of it."""
+    need_screen()
+    rows = {"set-rg-trial-row-0-0": "10 Dec 09:05, Gmail, would be stopped, in a session in Example", "set-rg-trial-row-1-0": "10 Dec 09:00, Read, would be stopped, in a session in Work",
+            "set-rg-trial-row-1-1": "09 Dec 18:00, Grep, would ask you first, in a session in Work"}
+    mine = lambda items: sorted(i for i in items if i.startswith(("set-rg-trial", "set-fold-rg-trial")))
+    try:
+        feed(d, guard_doc(fx, "warn", trial=TRIAL), folds=[])
+
+        def found(items):
+            assert [txt(items["set-rg-trial-%d" % i]) for i in (0, 1)] == TRIAL["lines"]
+            assert items_label(items, "set-fold-rg-trial").startswith("Show") and val(items, "set-fold-rg-trial") == "0" and not [i for i in rows if i in items]
+        each_view(d, "walls", found, shot="Walls, on trial with reads")
+        press(d, "set-fold-rg-trial")
+        ax_wait(d, "set-rg-trial-row-0-0")
+
+        def shown(items):
+            assert {i: txt(items[i]) for i in items if i.startswith("set-rg-trial-row-")} == rows, {i: txt(items[i]) for i in items if i.startswith("set-rg-trial-row-")}
+        each_view(d, "walls", shown, shot="Walls, on trial with the list open")
+        press(d, "set-fold-rg-trial")
+        assert not [i for i in rows if i in ax(d)], "Show does not close its list"
+        for lines, unread, name in ((["In the last 7 days it would have stopped nothing."], False, "that found nothing"), (["Garrick cannot read what the trial found."], True, "that cannot be read")):
+            feed(d, guard_doc(fx, "warn", trial={"lines": lines, "unread": unread, "zones": []}))
+
+            def one(items):
+                assert mine(items) == ["set-rg-trial-0"] and txt(items["set-rg-trial-0"]) == lines[0], (mine(items), lines)
+            each_view(d, "walls", one, shot="Walls, on trial " + name)
+        for mode, st in (("warn", {}), ("off", {"trial": TRIAL}), ("enforce", {"trial": TRIAL})):
+            feed(d, guard_doc(fx, mode, **st))
+            view(d, "walls")
+            assert not mine(ax_wait(d, "set-rg-turn-on" if mode == "warn" else "set-rg-on")), "%s draws a trial" % mode
     finally:
         clean(d)
 
@@ -1965,6 +2007,7 @@ CASES = [
     ("Settings, each row of the sidebar is pressed and opens its section", case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section),
     ("Settings, each section keeps one column of fields and its help at the far right", case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right),
     ("Settings, Older pages' Full list opens the wiki's list through the app's link check", case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check),
+    ("Settings, Walls, on trial shows what the trial found", case_settings_walls_on_trial_shows_what_the_trial_found),      # 0.117.0 (#1084)
 ]
 
 
@@ -2904,6 +2947,8 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
         assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
         assert items_label(ax(d), "set-remote-sessions-end-g2") == "End its sessions"
         press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-yes")                      # it asks first (#1083)
+        press(d, "set-remote-end-yes")
         assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}]
         gone = sessions_view()
         gone["grants"][1]["sessions"]["open"] = 1
@@ -2922,6 +2967,88 @@ def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_i
 
 CASES.append(("Settings, Remote access lets a connection start a session only when it is turned on",
               case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on))
+
+
+def ending_view(open1=2, open2=2):
+    """Two connections with one name, each with sessions open: only the card says which is asked about."""
+    v = sessions_view()
+    for g, n in ((v["grants"][0], open1), (v["grants"][1], open2)):
+        g.update(label="Claude, Acme account", sessions={"on": True, "cannot": "", "open": n})
+    return v
+
+
+def case_settings_remote_access_asks_before_it_ends_the_sessions_of_a_connection(d, fx, base):
+    """E1 (#1083): the first press of *End its sessions* sends nothing and asks on that card, with the connection's name and the number; Cancel closes the question; the yes sends that
+    card's id, though another card has the same name. The number follows the document while the question is open, one is a session, and none closes it for good. *Revoke*'s question
+    and this one are never open together."""
+    need_screen()
+    asks = "End the %s of Claude, Acme account? Work %s doing now stops."
+
+    def two(a, b):
+        feed(d, seed(fx, remote=ending_view(a, b)))
+        time.sleep(0.4)
+        return ax(d)
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=ending_view()))
+        view(d, "remote", 1280, 1500, False)
+        ax_wait(d, "set-remote-sessions-end-g2")
+        sent(d)
+        press(d, "set-remote-sessions-end-g2")
+        assert sent(d) == [], "the first press of End its sessions sent a request"
+        items = ax_wait(d, "set-remote-end-ask")
+        assert val(items, "set-remote-end-ask") == asks % ("2 sessions", "they are"), val(items, "set-remote-end-ask")
+        assert (items_label(items, "set-remote-end-yes"), items_label(items, "set-remote-end-no")) == ("End its sessions", "Cancel")
+        assert frame(items, "set-remote-grant-g2")[1] <= frame(items, "set-remote-end-ask")[1] <= frame(items, "set-remote-grant-g2")[1] + frame(items, "set-remote-grant-g2")[3], "the question is not on the card it is about"
+        press(d, "set-remote-end-no")
+        items = ax(d)
+        assert sent(d) == [] and "set-remote-end-ask" not in items and "set-remote-sessions-end-g2" in items, "Cancel sent a request or left the question"
+        press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-ask")
+        first = len(rereads(d))
+        assert first >= 1, "the press did not ask for the document again"
+        d.wait(lambda: len(rereads(d)) > first + 1, 20, "the document to be asked for again while the question is open")
+        items = two(2, 3)
+        assert val(items, "set-remote-end-ask") == asks % ("3 sessions", "they are"), "the question keeps an old number: %s" % val(items, "set-remote-end-ask")
+        items = two(2, 1)
+        assert val(items, "set-remote-end-ask") == asks % ("1 session", "it is"), val(items, "set-remote-end-ask")
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1500, dark)
+                items = ax_wait(d, "set-remote-end-ask")
+                held_inside(items, width)
+                if SHOTS["dir"]:
+                    shoot(d, "Remote access, end one session", dark, width)
+        view(d, "remote", 1280, 1500, False)
+        press(d, "set-remote-revoke-g1")
+        items = ax_wait(d, "set-remote-revoke-ask")
+        assert "set-remote-end-ask" not in items, "both questions are open"
+        press(d, "set-remote-sessions-end-g2")
+        items = ax_wait(d, "set-remote-end-ask")
+        assert "set-remote-revoke-ask" not in items, "both questions are open"
+        assert "set-remote-end-ask" not in two(2, 0), "the question stays with no session to end"
+        assert "set-remote-end-ask" not in two(2, 2), "the question came back by itself"
+        assert sent(d) == [], "a question that closed by itself sent a request"
+        press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-yes")
+        press(d, "set-remote-end-yes")
+        assert sent(d) == [{"verb": "remote", "action": "sessions-end", "grant": "g2"}], "the yes did not end the sessions of its own card"
+        assert "set-remote-end-ask" not in ax(d), "the question stays after its yes"
+        sent(d)
+        time.sleep(6)
+        assert rereads(d) == [], "the document is still asked for with no question open"
+        press(d, "set-remote-sessions-end-g2")
+        ax_wait(d, "set-remote-end-ask")
+        view(d, "look", 1280, 1500, False)
+        sent(d)
+        time.sleep(6)
+        assert rereads(d) == [], "the question goes on behind another section"
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+CASES.append(("Settings, Remote access asks before it ends the sessions of a connection", case_settings_remote_access_asks_before_it_ends_the_sessions_of_a_connection))
 
 
 # ---- Ask where it does not answer (the design verdict of 0.113.0) -------------------------------------------------------------

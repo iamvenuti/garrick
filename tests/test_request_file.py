@@ -89,6 +89,18 @@ class Wrap(Files):
             git(self.work, "reset", "-q", "--hard", start)
         self.assertEqual(got["pipe"], got["file"])
 
+    def test_a_wrap_with_a_next_step_is_known_as_a_wraps_request(self):
+        """#1082: `next` is one of a request's keys, so its file is read, marks the line, and is removed like any other."""
+        write(self.work / "Todo.md", "# Work\n\n## Inbox\n\n- [ ] [[Pricing]]: Book the room\n\n## Waiting on\n\n## Done\n")
+        commit_all(self.work, "a line")
+        data = payload(next="Book the room")
+        data["resume"]["rows"]["Next action"] = ""
+        self.assertTrue(wl.is_request(data))
+        path = self.put(data)
+        self.shell(path)
+        self.assertFalse(path.exists())
+        self.assertIn("- [ ] [[Pricing]]: Book the room #next", (self.work / "Todo.md").read_text(encoding="utf-8"))
+
     def test_the_file_goes_whatever_the_outcome(self):
         rows = {"refused": payload(entry="See [[260311-home-call]]."), "a missing key": {"zone": "Work"}, "not JSON": "{", "not an object": "[]",
                 "not text": None}

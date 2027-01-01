@@ -95,9 +95,22 @@ var wayAppCache: [String: (path: String?, at: Date)] = [:]
 // One open line of a piece of work, as the helper's `work` document has it (view_work.py's ACTION): what the `todo N` chip lists.
 struct WorkAction: Identifiable, Equatable {
 	var zone = "", file = "", key = "", text = "", said = ""
+	var marked = false                  // its thread's next step (#1082)
 	var late = false, waiting = false
 	var when: String?
 	var id: String { zone + "\u{1}" + file + "\u{1}" + key }
+}
+
+// A thread's next step, ready to show (#1082, view_work.py's `step`): the marked to-do, with a small first step or without, a step on no list, or that none is chosen.
+struct NextStep: Equatable {
+	var kind = "", said = "", start = ""
+	var none: Bool { kind == "none" }
+	var first: String { start.isEmpty ? "" : "First: " + start }
+	var line: String { first.isEmpty ? said : said + ". " + first }
+	init?(_ v: Any?) {
+		guard let d = v as? [String: Any], let k = d["kind"] as? String, let s = d["said"] as? String, !s.isEmpty else { return nil }
+		kind = k; said = s; start = k == "start" ? d["start"] as? String ?? "" : ""
+	}
 }
 
 struct WorkRow: Identifiable, Equatable {
@@ -106,6 +119,8 @@ struct WorkRow: Identifiable, Equatable {
 	var chipN = 0, chipLate = 0, chipTip = ""
 	var actions: [WorkAction] = []
 	var effort: String?, checks: [String] = []
+	var step: NextStep?                 // nil from tools of before 0.117.0: the row then says `said` or `next`, as it did
+	var stepSaid: String { step?.line ?? said ?? next ?? "No next step written yet" }
 	var checkLabel: String {
 		let count = checks.count
 		return count > 99 ? "99+ errors" : "\(count) error" + (count == 1 ? "" : "s")
@@ -159,7 +174,7 @@ final class WorkModel: ObservableObject {
 			let chip = r["chip"] as? [String: Any]
 			let actions = (r["actions"] as? [[String: Any]] ?? []).map { a in
 				WorkAction(zone: a["zone"] as? String ?? "", file: a["file"] as? String ?? "", key: a["key"] as? String ?? "", text: a["text"] as? String ?? "",
-				           said: a["said"] as? String ?? "", late: a["late"] as? Bool == true, waiting: a["waiting"] as? Bool == true, when: a["when"] as? String)
+				           said: a["said"] as? String ?? "", marked: a["marked"] as? Bool == true, late: a["late"] as? Bool == true, waiting: a["waiting"] as? Bool == true, when: a["when"] as? String)
 			}
 			return WorkRow(id: r["id"] as? String ?? "", name: r["name"] as? String ?? "", zone: r["zone"] as? String ?? "",
 			               project: r["project"] as? String ?? "", thread: r["thread"] as? String ?? "", note: r["note"] as? String ?? "",
@@ -168,7 +183,7 @@ final class WorkModel: ObservableObject {
 			               waiting: r["waiting"] as? String, mine: r["mine"] as? Bool == true, ask: r["ask"] as? String ?? "",
 			               moved: r["moved"] as? String, example: r["example"] as? Bool == true,
 			               chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0, chipTip: chip?["tip"] as? String ?? "", actions: actions,
-			               effort: r["effort"] as? String, checks: r["checks"] as? [String] ?? [])
+			               effort: r["effort"] as? String, checks: r["checks"] as? [String] ?? [], step: NextStep(r["step"]))
 		}
 	}
 
@@ -202,7 +217,7 @@ final class WorkModel: ObservableObject {
 			var chip = r.chipN > 0 ? "todo \(r.chipN)" : ""
 			if !r.checks.isEmpty { chip += " | " + r.checkLabel }
 			if let effort = r.effort { chip += " | " + effort }
-			out.append("  row: " + p.name + " | " + p.below + " | " + (r.said ?? r.next ?? "No next step written yet") + " | "
+			out.append("  row: " + p.name + " | " + p.below + " | " + r.stepSaid + " | "
 			           + workTouched(r.moved, today: today) + " | " + (r.state == "good" ? "" : r.stateWord) + " | " + r.why + " | " + chip)
 		}
 		if rows.count > workShown { out.append("  more: " + (all ? "Show fewer" : "Show all \(rows.count)")) }
@@ -236,6 +251,9 @@ struct TodoChip: View {
 	}
 }
 
+// The word on a line that is its thread's next step. Not "Next" alone, which is the name of a section on the same page.
+let todoNextWord = "Next step"
+
 // What the list says, as words: its head and, for each line, its text and its date (a late line says since when). The view and the drive read these.
 func todoListHead(_ actions: [WorkAction]) -> String {
 	let late = actions.filter { $0.late }.count
@@ -243,7 +261,8 @@ func todoListHead(_ actions: [WorkAction]) -> String {
 }
 
 func todoListMeta(_ a: WorkAction, today: String) -> String {
-	a.late && !a.said.isEmpty ? a.said : (a.when == nil ? "" : todoChip(TodoRow(when: a.when, waiting: a.waiting), today: today))
+	let day = a.late && !a.said.isEmpty ? a.said : (a.when == nil ? "" : todoChip(TodoRow(when: a.when, waiting: a.waiting), today: today))
+	return a.marked ? (day.isEmpty ? todoNextWord : todoNextWord + " \u{00B7} " + day) : day
 }
 
 // The list a chip opens: each open line with its box and its date, late first as the document has them. A tick goes the Todo tab's way.
@@ -332,7 +351,10 @@ struct WorkRowView: View {
 				}
 			}.frame(width: 190, alignment: .leading)
 			VStack(alignment: .leading, spacing: 2) {
-				if let n = row.said ?? row.next { Text(n).foregroundColor(.primary.opacity(0.85)) }
+				if let step = row.step {
+					Text(step.said).foregroundColor(step.none ? .secondary : .primary.opacity(0.85))
+					if !step.first.isEmpty { Text(step.first).font(.caption).foregroundColor(PageMeasure.soft) }
+				} else if let n = row.said ?? row.next { Text(n).foregroundColor(.primary.opacity(0.85)) }
 				else { Text("No next step written yet").foregroundColor(.secondary) }
 				Text(workTouched(row.moved, today: m.today)).font(.caption).foregroundColor(.secondary)
 			}.frame(maxWidth: .infinity, alignment: .leading)

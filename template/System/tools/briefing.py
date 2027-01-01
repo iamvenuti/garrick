@@ -492,26 +492,25 @@ def todo_lines(todo, nu, zone: Path, since: datetime.date, today: datetime.date,
     return out
 
 
-def lines_for(found: Dict[str, Dict[str, List[dict]]], row: dict, root_zone: Path, shared: bool) -> Dict[str, List[dict]]:
-    """A thread's lines: those whose link is its note's path, or its name.
-    Where another thread of the zone has the same name, a line linked by the
-    name alone could be either one's: it is listed with `"either": true`, for
-    the briefing to say so rather than guess."""
-    name = (row["thread"] or row["project"]).casefold()
-    rel = row["note"].relative_to(root_zone).as_posix()[:-3].casefold()
+def lines_for(found: Dict[str, Dict[str, List[dict]]], row: dict, owners) -> Dict[str, List[dict]]:
+    """A thread's lines: those that belong to its note (work.py's `Owners`, #1082). One linked by a name that two notes share belongs to
+    neither: `unplaced` lists it once, for the briefing to say so rather than guess."""
     out: Dict[str, List[dict]] = {"added": [], "ticked": [], "open": []}
     for link, kinds in found.items():
-        l = link.casefold()
-        by_path = "/" in l and (l == rel or rel.endswith("/" + l))
-        if not (by_path or l == name):
-            continue
-        for k in out:
-            out[k] += [dict(item, either=True) if shared and not by_path else item for item in kinds[k]]
+        if owners.find(link) == row["note"]:
+            for k in out:
+                out[k] += kinds[k]
     return out
 
 
+def unplaced(found: Dict[str, Dict[str, List[dict]]], owners, zone: str) -> List[dict]:
+    """The lines of a zone whose link fits two notes, by that link, each with the notes it fits."""
+    return [dict(kinds, zone=zone, link=link, fits=[owners.name(n) for n in owners.fits(link)])
+            for link, kinds in found.items() if owners.look(link)[0] == gl.work.TWO]
+
+
 def thread(root: Path, zone: Path, row: dict, since: datetime.date, today: datetime.date,
-           found: Dict[str, Dict[str, List[dict]]], meetings: set, named: bool, shared: bool = False) -> dict:
+           found: Dict[str, Dict[str, List[dict]]], meetings: set, named: bool, owners) -> dict:
     rel_folder = row["folder"].relative_to(zone).as_posix()
     rel_note = row["note"].relative_to(zone).as_posix()
     try:
@@ -534,7 +533,7 @@ def thread(root: Path, zone: Path, row: dict, since: datetime.date, today: datet
     else:
         added = [e for e in now_entries if e["date"] and e["date"] >= since.isoformat()]
     cp = checkpoint(text)
-    todo = lines_for(found, row, zone, shared)
+    todo = lines_for(found, row, owners)
     dirty = uncommitted(zone, rel_folder, skip)
     times = ([c["when"][:10] for c in history or []] + [t["done"] for t in todo["ticked"]]
              + [e["date"] for e in added if e["date"]] + ([today.isoformat()] if dirty else []))
@@ -596,12 +595,13 @@ def gather(root: Path, zones: Optional[List[str]] = None, since: Optional[dateti
     want_t = [re.sub(r"\s*[,/]\s*", "/", t.strip()).casefold() for t in threads or [] if t.strip()]
     todo, nu = todo_lib(), next_up_lib()
     meetings = nu.meeting_names(root) if nu is not None else set()
-    listed, quiet, parked_out, matched = [], [], 0, set()
+    listed, quiet, parked_out, matched, unknown = [], [], 0, set(), []
     for zone in places:
         rows = notes(zone)
         base, known = before(zone, "Todo.md", since=first)
         found = todo_lines(todo, nu, zone, first, today, base, known, meetings)
-        names = [(r["thread"] or r["project"]).casefold() for r in rows]
+        owners = gl.work.Owners(root, zone)
+        unknown += unplaced(found, owners, zone.name)
         for row in rows:
             scope, direct = wanted(row, want_p, want_t)
             if not scope:
@@ -614,8 +614,7 @@ def gather(root: Path, zones: Optional[List[str]] = None, since: Optional[dateti
             if row["status"] == PARKED and not named:
                 parked_out += 1
                 continue
-            got = thread(root, zone, row, first, today, found, meetings, direct,
-                         names.count((row["thread"] or row["project"]).casefold()) > 1)
+            got = thread(root, zone, row, first, today, found, meetings, direct, owners)
             if got["changed"] or direct:
                 if row["status"] == DONE and not got["changed"]:
                     continue
@@ -631,7 +630,7 @@ def gather(root: Path, zones: Optional[List[str]] = None, since: Optional[dateti
                        "default": chosen["period"]},
             "named": {"projects": projects or [], "threads": threads or []}, "unmatched": unmatched,
             "judgment": JUDGMENT, "guidance": [g for g in GUIDANCE if (root / g).is_file()],
-            "threads": listed, "quiet": quiet, "parked_left_out": parked_out}
+            "threads": listed, "quiet": quiet, "parked_left_out": parked_out, "thread_unknown": unknown}
 
 
 def main(argv: Optional[List[str]] = None) -> int:

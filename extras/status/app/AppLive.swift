@@ -440,6 +440,7 @@ extension StatusApp {
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
+			if name == "todo" { dockBadge.answeredBy = helper.token }
 			if let at = liveTime(message["built"] as? String) {
 				helper.built = helper.fresh.count == 1 ? at : max(helper.built ?? at, at)          // the first fresh document's time replaces the kept one
 				nativeTodo?.helperBuilt(helper.built!)
@@ -566,6 +567,7 @@ extension StatusApp {
 	// What the window says of its data (P7d): the head, that what it shows may be old; the native pane, that the workspace cannot be read.
 	func liveShowState() {
 		nativeTodo?.liveState(stale: helper.stale, cannotRead: helper.cannotRead, reason: helper.reason)
+		dockBadge.refresh()
 	}
 
 	// The pane's Try again: the helper starts afresh, its tries given back, as Refresh does.

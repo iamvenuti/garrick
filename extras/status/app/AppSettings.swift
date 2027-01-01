@@ -76,6 +76,22 @@ final class SettingsModel: ObservableObject {
 	var send: (SetJSON) -> Void = { _ in }
 	var idle: () -> Void = {}                         // the queue is empty after a refusal left saves waiting: the document is asked for again (L9)
 	var rereadAtIdle = false
+	var look: (() -> Void)?              // asks for the document again
+	// The connection whose *End its sessions* waits for its yes (#1083). While it does, the document is asked for again at once and every few seconds, so
+	// that the number is the one of now: the helper does not watch the sessions. The timer ends with the question.
+	@Published var ending = "" {
+		didSet {
+			guard ending != oldValue else { return }
+			endingTimer?.invalidate()
+			endingTimer = nil
+			if ending.isEmpty { return }
+			look?()
+			let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.look?() }
+			RunLoop.main.add(t, forMode: .common)
+			endingTimer = t
+		}
+	}
+	private var endingTimer: Timer?
 	var appSet: (SetJSON) -> Void = { _ in }
 	var hand: (String) -> Void = { _ in }
 	var openPage: (String) -> Void = { _ in }
@@ -257,7 +273,7 @@ final class SettingsModel: ObservableObject {
 		var out: [String: (section: String, folds: [String])] = [:]
 		func add(_ section: String, _ folds: [String], _ rows: [String]) { for r in rows { out[r] = (section, folds) } }
 		add("launchers", ["more-launchers"], ["note", "preview", "finder", "cmux", "codex", "claude"].map { "launch-" + $0 } + ["desk-agent", "menu-style", "menu-finder", "m-related"])
-		add("launchers", [], ["resume-in", "open-with", "cmux-reach", "menu-show", "menu-login", "menu-hotkey"])
+		add("launchers", [], ["resume-in", "open-with", "cmux-reach", "menu-show", "menu-login", "menu-hotkey", "dock-number"])
 		add("ask", ["more-ask"], ["menu-askclose", "menu-dictation", "menu-dictkey"])
 		add("ask", [], ["menu-ask", "menu-askkey", "ch-ask-answers", "ch-ask-autonomy", "ch-telegram-answers", "ch-telegram-autonomy"])
 		add("notify", ["more-notify"], ["n-morning"])
@@ -872,6 +888,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		super.init()
 		model.send = { [weak self] request in self?.send(request) }
 		model.idle = { [weak self] in self?.reread() }
+		model.look = { [weak self] in self?.reread() }
 		model.appSet = { [weak self] request in self?.appSet(request) }
 		model.hand = { [weak self] phrase in self?.hand(phrase) }
 		model.openPage = { [weak self] url in self?.openPage(url) }
@@ -1001,6 +1018,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		}
 		if driving { window?.makeKeyAndOrderFront(nil) } else {
 			NSApp.setActivationPolicy(.regular)
+			dockBadge.again()
 			window?.makeKeyAndOrderFront(nil)
 			NSApp.activate(ignoringOtherApps: true)
 		}
@@ -1033,12 +1051,13 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	func windowWillClose(_ notification: Notification) {
 		// Opened over a main window that is shut, in menu-bar mode: the Dock icon goes with the window, as it does with the main window's.
-		if !driving, let a = app, a.resident, !a.window.isVisible { NSApp.setActivationPolicy(.accessory) }
+		if !driving, let a = app, a.resident, !a.window.isVisible { a.leaveDock() }
 		model.adapter = nil; model.remoteUrl = nil          // a pick that was never sent is forgotten with the window: the next one shows the saved way
 		model.typing = false
 		model.rolePanel = false
 		model.zonePending = nil
 		model.powerPending = nil
+		model.ending = ""
 		model.code = ""
 		if model.pick.isEmpty { model.pick = "solo" }
 		if app?.recording == true { appSet(["recording": false]) }

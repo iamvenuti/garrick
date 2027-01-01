@@ -254,7 +254,7 @@ let finderState = (info["GarrickFinderState"] as? String).map { URL(fileURLWithP
 // Left in the menu bar with the window closed, it starts that way again when
 // macOS opens it at login. Opened by you, from the Finder, the Dock or
 // Spotlight, it shows the window all the same: see applicationDidFinishLaunching.
-let startHidden = !checking && defaults.bool(forKey: kMenuBar) && savedMenu() != nil
+let startHidden = !checking && DockRules.staysShut(resident: defaults.bool(forKey: kMenuBar) && savedMenu() != nil, keeps: dockKeeps())
 	&& defaults.object(forKey: kWindowShown) as? Bool == false
 
 // The page names a key by where it sits (KeyboardEvent.code); Carbon by the same place.

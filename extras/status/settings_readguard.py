@@ -161,22 +161,62 @@ def show_list(sg, would: Dict[str, List[dict]], shown: Optional[dict] = None) ->
     return out
 
 
+def plural(n: int, one: str, many: str) -> str:
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def met(groups: List[dict]) -> str:
+    """What the trial would have done with the reads of one list (`fold()`): "stopped 1 file and asked you about 1 more". What it would have
+    asked about first is never counted as stopped. A group is counted by its newest line, as its row in the list says it."""
+    kinds = (("file", "files"), ("mail or calendar result", "mail or calendar results"))
+    stopped, asked = [0, 0], [0, 0]
+    for g in groups:
+        (asked if g["item"].get("decision") == "confirm" else stopped)[g["kind"] == "mail"] += 1
+    held = " and ".join(plural(n, *kinds[k]) for k, n in enumerate(stopped) if n)
+    if not any(asked):
+        return "stopped " + held
+    if not held:
+        return "asked you about %s," % " and ".join(plural(n, *kinds[k]) for k, n in enumerate(asked) if n)
+    if [bool(n) for n in stopped] == [bool(n) for n in asked] and not all(asked):        # one kind, the same: "1 more" says it
+        first = "%d more" % sum(asked)
+    else:
+        first = " and ".join(plural(n, *(("more " if stopped[k] else "") + word for word in kinds[k])) for k, n in enumerate(asked) if n)
+    return "stopped %s%s and asked you about %s," % (held, "," if all(stopped) else "", first)
+
+
 def would_lines(sg, would: Dict[str, List[dict]]) -> List[str]:
-    """The sentences under Watch: how many files, and how many sessions, would have been stopped, one line for each zone, since no
-    count adds two zones. Files and sessions, never reads (#674)."""
-    def plural(n: int, one: str, many: str) -> str:
-        return "%d %s" % (n, one if n == 1 else many)
+    """The sentences under Watch: how many files, and how many sessions, would have been stopped or asked about, one line for each zone,
+    since no count adds two zones. Files and sessions, never reads (#674)."""
     if not would:
         return ["In the last %d days it would have stopped nothing." % sg.WINDOW_DAYS]
     out = []
     for zone, items in would.items():
-        groups = fold(items)
-        files = sum(1 for g in groups if g["kind"] != "mail")
-        results = sum(1 for g in groups if g["kind"] == "mail")
         sessions = len({i.get("session") for i in items if i.get("session")})
-        what = " and ".join(p for p in (plural(files, "file", "files") if files else "", plural(results, "mail or calendar result", "mail or calendar results") if results else "") if p)
-        out.append("In the last %d days it would have stopped %s%s in %s." % (sg.WINDOW_DAYS, what, " across %s" % plural(sessions, "session", "sessions") if sessions else "", zone))
+        out.append("In the last %d days it would have %s%s in %s." % (sg.WINDOW_DAYS, met(fold(items)), " across %s" % plural(sessions, "session", "sessions") if sessions else "", zone))
     return out
+
+
+UNREAD = "Garrick cannot read what the trial found."
+UNREAD_PART = "There may be more: Garrick cannot read all of what the trial found."
+
+
+def trial(sg, would: Dict[str, List[dict]], unread: bool) -> dict:
+    """What the app shows of a trial (#1084), ready to draw: `lines`, the sentences (`would_lines()`, or that the log cannot be read);
+    `unread`, whether some of the log cannot be; and `zones`, a list for each zone's sessions, newest first, at most `LIST_MAX`. A row says
+    when, which tool, and whether the read would be stopped or asked about, in the shape of a row of *What was stopped*. No file, person,
+    project or other zone is named: any session may read this document. A read folded into one line of the sentence is one row."""
+    lines = ([] if unread and not would else would_lines(sg, would)) + ([UNREAD_PART if would else UNREAD] if unread else [])
+    zones = []
+    for zone, items in would.items():
+        rows = []
+        for g in fold(items)[:sg.LIST_MAX]:
+            i = g["item"]
+            named = g["kind"] == "mail" or str(i.get("tool")).startswith("mcp__")       # a connector's own tool name may hold a client's: never shown
+            tool = (i.get("service") or "a connected service") if named else i.get("tool") or "a read"
+            rows.append({"when": g["when"].isoformat(), "zone": zone,
+                         "what": "%s, %s" % (tool, "would ask you first" if i.get("decision") == "confirm" else "would be stopped")})
+        zones.append({"zone": zone, "rows": rows})
+    return {"lines": lines, "unread": bool(unread), "zones": zones}
 
 
 def guard_block(sg, state: dict, codex: bool, help_button: Callable, help_text: Callable, role: str = "solo", shown: Optional[dict] = None) -> str:

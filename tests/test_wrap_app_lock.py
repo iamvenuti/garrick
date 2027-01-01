@@ -421,6 +421,27 @@ class Turns(Case):
         self.go()
         self.assertEqual("saved", self.answer(w)["outcome"])
 
+    def test_an_edit_of_the_note_during_the_wall_check_is_kept_when_the_wrap_fails(self):
+        """An editor takes no lock. What it saved stays, and so do the older entries this wrap moved out of the note."""
+        old = "".join("**%d March 2025.** An old entry %d.\n\n" % (d, d) for d in range(2, 9))
+        write(self.thread, self.thread.read_text(encoding="utf-8") + "\n" + old)
+        commit_all(self.work, "old entries")
+        self.slow_hook(20, refuse=True)
+        w = self.wrap()
+        self.until("in-hook")
+        write(self.thread, self.thread.read_text(encoding="utf-8") + "\nBy hand.\n")
+        self.go()
+        got = self.answer(w)
+        self.assertEqual("refused", got["outcome"])
+        self.assertIn("The note was edited meanwhile, so it was left as it is, with this wrap's entry in it", got["say"])
+        text = self.thread.read_text(encoding="utf-8")
+        self.assertIn("By hand.", text)
+        kept = text + "".join(p.read_text(encoding="utf-8") for p in (self.thread.parent / "history").glob("*.md"))
+        for d in range(2, 9):
+            self.assertIn("An old entry %d." % d, kept)
+        self.assertIn("- [ ] [[Pricing]]: wrap's own", self.todo.read_text(encoding="utf-8"), "the list goes back")
+        self.free()
+
 
 class Stopped(Case):
     """A wrap that is stopped leaves the zone to the next: with TERM and INT the files are back, with KILL they stand and git status shows them."""
@@ -630,7 +651,8 @@ class MixedOldWrap(Case):
         self.assertTrue(said["ok"], said)
         self.assertEqual("conflict", got["outcome"])
         self.assertTrue(self.answer(self.tick(2), 20)["ok"])
-        self.assertEqual("saved", self.answer(self.wrap(), 20)["outcome"])
+        again = self.answer(self.wrap(payload()), 20)           # without its tick, which the older wrap's list still has
+        self.assertEqual("saved", again["outcome"], again)
         with open(self.jobs / "page-action-Work.lock", "a") as f:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             busy = self.answer(self.tick(3, LOCK_WAIT=0.2), 20)

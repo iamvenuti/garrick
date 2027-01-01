@@ -704,7 +704,8 @@ class Snapshot:
         self.files: Dict[Path, Optional[bytes]] = {}
         self.folders: List[Path] = []
         self.existed: Dict[Path, bool] = {}
-        self.wrote: Dict[Path, Optional[bytes]] = {}       # the list and its ledger, as this run last wrote them
+        self.wrote: Dict[Path, Optional[bytes]] = {}       # the note, the list and its ledger, as this run last wrote them
+        self.note: Optional[Tuple[Path, Path, str]] = None     # the note, its history folder, and the entry this run wrote in it
         self.archive: Optional[Path] = None                # where this run moved done lines of the list to
         self.commit: Optional[str] = None                  # the commit, once it is made: from then on nothing is put back
 
@@ -750,8 +751,19 @@ class Snapshot:
                 out.append(ns.words(line)[:80] + (" (done)" if not ns.is_open(line) else " (marked as next)" if ns.tagged(line) else ""))
         return out
 
+    def note_stays(self) -> str:
+        """What to say of a note somebody edited after this run wrote it: `restore()` leaves it as it is. "" for one that goes back."""
+        if self.note is None or not self.saved_since(self.note[0]):
+            return ""
+        path, _, entry = self.note
+        ours = path.is_file() and entry in path.read_text(encoding="utf-8", errors="replace")
+        return "The note was edited meanwhile, so it was left as it is" + (
+            ", with this wrap's entry in it: take that out before you wrap again" if ours else "")
+
     def restore(self) -> None:
-        kept = self.archive if self.archive is not None and self.saved_since(self.archive.parent / "Todo.md") else None
+        kept = [self.archive] if self.archive is not None and self.saved_since(self.archive.parent / "Todo.md") else []
+        if self.note is not None and self.saved_since(self.note[0]):
+            kept.append(self.note[1])                       # the entries that left the note are in its history, and nowhere else
         for folder in self.folders:
             if folder.is_dir():
                 for p in sorted(folder.rglob("*")):
@@ -759,7 +771,7 @@ class Snapshot:
                         self.files[p] = None
         for path, data in self.files.items():
             try:
-                if self.saved_since(path) or (kept is not None and kept in path.parents):    # done lines moved off a list that stays: they stay too
+                if self.saved_since(path) or any(k in path.parents for k in kept):    # what moved off a file that stays: it stays too
                     continue
                 if data is None:
                     if path.is_file():
@@ -906,7 +918,7 @@ def in_turn(root: Path, data, job: dict, zone: Path, first, today: datetime.date
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 raise
             return receipt("saved", "Saved: %s is wrapped." % name_of(job), snap.commit)
-        stay = snap.staying(zone / "Todo.md")
+        stay = snap.staying(zone / "Todo.md"), snap.note_stays()
         snap.restore()
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
@@ -942,9 +954,11 @@ def release_held(root: Path, data) -> None:
             pass
 
 
-def say_for(outcome: str, why: str, job, stay=()) -> str:
-    """The receipt's sentence. `stay` is what `Snapshot.staying()` found: lines of this wrap that are on the list all the same."""
-    left = "Still on the list, because it was saved meanwhile: %s." % "; ".join(stay) if stay else ""
+def say_for(outcome: str, why: str, job, stay=((), "")) -> str:
+    """The receipt's sentence. `stay` is what `Snapshot.staying()` found, lines of this wrap that are on the list all the same, and
+    what `Snapshot.note_stays()` says of a note that was edited."""
+    lines, note = stay
+    left = " ".join((["Still on the list, because it was saved meanwhile: %s." % "; ".join(lines)] if lines else []) + ([note + "."] if note else []))
     if outcome == "refused":
         return ("Refused: %s %s" % (why, left)).rstrip()          # the hook's own sentence, as it said it
     why = why.rstrip(".")
@@ -982,13 +996,15 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     mine = new_text.encode("utf-8")
     if not gl.write_if_unchanged(note, new_text, original):
         raise Stop("conflict", "%s changed while the wrap was being written" % name_of(job))
+    snap.note, snap.wrote[note] = (note, history_dir, job["entry"]), mine
     # 3. the history mover, on the note just written
     moved = hist.apply(root, note, today)
     if moved.error:
         raise failed("the older entries could not be moved to history: %s" % moved.error)
     if moved.skipped:
         notes.append("History: %s" % moved.skipped)
-    after_history = note.read_bytes()
+    snap.written(note)
+    after_history = snap.wrote[note]
     # 4. the archive of what was ticked before today
     if todo is not None:
         archived = todo.archive(zone, today)

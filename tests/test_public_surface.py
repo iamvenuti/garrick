@@ -153,15 +153,18 @@ def shared_constants(trees):
     return {name: next(iter(values)) for name, values in found.items() if len(values) == 1}
 
 
+UPDATE = ("update.py", "update_jobs.py", "update_walls.py")         # one program, in three files
+
+
 def inventory():
     items = {}
-    files = [ROOT / "install.py", ROOT / "update.py", *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
+    files = [ROOT / "install.py", *(ROOT / name for name in UPDATE), *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
     files += list((ROOT / "extras").glob("*/*.py"))
     trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in files}
     shared = shared_constants(trees.values())
     for path in files:
         tree = trees[path]
-        tool = path.name if path.name != "update.py" else "install.py --update"
+        tool = path.name if path.name not in UPDATE else "install.py --update"
         commands(tree, tool, items, shared)
         for key in keys(tree):
             items["frontmatter " + tool + " " + key] = "key"

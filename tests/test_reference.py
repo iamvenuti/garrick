@@ -129,7 +129,7 @@ class Changelog(unittest.TestCase):
         self.assertNotIn("[Unreleased]", self.old)
 
     def test_a_workspace_gets_the_newer_file_alone_and_the_update_skill_leads_to_the_older_one(self):
-        for name in ("install.py", "update.py"):
+        for name in ("install.py", "update.py", "update_jobs.py", "update_walls.py"):
             self.assertNotIn("CHANGELOG-older", (REPO / name).read_text(encoding="utf-8"))
         skill = " ".join((REPO / "template" / "System" / "skills" / "update" / "SKILL.md").read_text(encoding="utf-8").split())
         self.assertIn("When the previous version is older than its oldest entry, say that the rest is at https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md", skill)

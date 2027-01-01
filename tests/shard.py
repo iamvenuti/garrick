@@ -392,6 +392,12 @@ for _key in ("update.py", "tests/test_update_compaction.py"):
 # updater-01190 (0.119.0): a program that loads parts of itself waits for them in an update.
 for _key in ("update.py", "tests/test_update.py", "tests/shared_install.py", "tests/test_update_parts.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_parts"]
+# The parts of update.py itself: what runs for it runs for them.
+for _key in ("update_jobs.py", "update_walls.py", "tests/test_update_download.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update", "test_update_logins", "test_update_telegram", "test_update_download", "test_names",
+                                                 "test_split", "test_morning_brief", "test_release", "test_reference", "test_needs_you_rows", "test_status"]
+for _key in ("update.py", "install.py", "tests/test_update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_download"]
 
 # finder-01140 (#1055): the Finder menu on files, its rules and words in Python and in Swift, and each row of the cmux table with a file.
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/GarrickFinder.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppOpen.swift",
@@ -767,7 +773,7 @@ for _key in ("install.py", "update.py", "extras/jobs/agent.py"):     # #1042: As
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_ask_default"]
 for _key in ("install.py", "tests/test_install_app.py", "tools/app_check.py", "tools/app_seed_overview.py", "examples/"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_app"]      # #1044: the guard on every caller
-PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
+PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "update_jobs.py", "update_walls.py", "docs/updating.md",
                   "tests/public_surface.json")
 # app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.
 for _key in ("template/System/tools/app_hash.py", "tests/test_app_hash.py", "extras/status/app/make-app.sh", "install.py", "update.py",

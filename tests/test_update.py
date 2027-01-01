@@ -2457,7 +2457,7 @@ class TestZoneWallsStep(Case):
         self.assertIn("orphan.md", text[text.index("NEWLY REFUSED"):text.index("Inside one zone")])
         seen = []
         real = update.run_wall_check
-        with mock.patch.object(update, "run_wall_check", lambda c, r, final=False: seen.append(final) or real(c, r, final)):
+        with mock.patch.object(update.walls_part(), "run_wall_check", lambda c, r, final=False: seen.append(final) or real(c, r, final)):
             self.study(self.zone_rule())
         self.assertEqual([False, True], seen)                      # the installed check without the switch, the release's with it
 
@@ -2598,7 +2598,7 @@ class TestZoneWallsStep(Case):
     def test_a_wording_check_that_cannot_run_is_said_above_the_groups(self):
         self.wording_fixture()
         rows = [("Zones/Advisory/BirchAdv/Threads/Entry/Budget.md", self.OLD_MEETING % ("emp", "emp"))]
-        with mock.patch.object(update, "near_wording", lambda *a: None):
+        with mock.patch.object(update.walls_part(), "near_wording", lambda *a: None):
             study, text = update.walls_study(self.root, update.walls_pending(self.root), old_check=self.old_wording(rows))
         self.assertTrue(study["wording_unplaced"])
         said = text.index("could not be run")

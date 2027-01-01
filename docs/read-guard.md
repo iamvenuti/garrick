@@ -19,7 +19,7 @@ A laptop copy says "This is set on the home server."
 
 ### What does a trial show?
 
-Under the sentence, one line for each zone whose sessions met another zone's wall: "In the last 7 days it would have stopped 2 files across 1 session in Work." When it met none: "In the last 7 days it would have stopped nothing."
+Under the sentence, one line for each zone whose sessions met another zone's wall: "In the last 7 days it would have stopped 1 file and asked you about 1 more, across 2 sessions in Work." What it would ask about first is counted apart, and a part with nothing in it is left out. When it met none: "In the last 7 days it would have stopped nothing."
 
 *Show* opens the list, newest first, 50 for each zone at most. A line gives the time, the tool, the zone of the session, and whether the read would be stopped or you would be asked first. It never names a file, a person or a party. A search over several places counts as one file.
 
@@ -67,7 +67,7 @@ If Garrick cannot read the list of parties, or the part of Garrick that matches 
 
 ## The first week
 
-Settings says what the guard did: "Stopped in the last 7 days: 2 files and 1 mail or calendar result." *What was stopped* lists each one with its time and the zone of the session: "10 Dec 09:05, held back from Gmail, in a Work session". It never names the file, its zone or a sender. A search over several zones is not counted.
+Settings says what the guard did: "Stopped in the last 7 days: 2 files and 1 mail or calendar result." *What was stopped* lists each one with its time and the zone of the session: "10 Dec 09:05, held back from Gmail, in a session in Work". It never names the file, its zone or a sender. A search over several zones is not counted.
 
 | You see | Do |
 |---|---|

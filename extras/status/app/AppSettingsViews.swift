@@ -1336,7 +1336,7 @@ struct WallsSettingsView: View {
 						ForEach(Array(zones.enumerated()), id: \.offset) { z, one in
 							VStack(alignment: .leading, spacing: 2) {
 								ForEach(Array((one["rows"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { i, r in
-									Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-trial-row-\(z)-\(i)")
+									Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-trial-row-\(z)-\(i)")
 								}
 							}
 						}
@@ -1434,7 +1434,7 @@ struct WallsSettingsView: View {
 				Fold(m, "rg-list", "What was stopped") {
 					VStack(alignment: .leading, spacing: 2) {
 						ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-							Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-row-\(i)")
+							Text(verbatim: row(r)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).accessibilityIdentifier("set-rg-row-\(i)")
 						}
 					}
 				}
@@ -1448,7 +1448,7 @@ struct WallsSettingsView: View {
 		show.locale = Locale(identifier: "en_US_POSIX"); show.dateFormat = "dd MMM HH:mm"
 		let when = (r["when"] as? String).flatMap { parse.date(from: String($0.prefix(19))) }.map { show.string(from: $0) } ?? ""
 		let zone = r["zone"] as? String ?? ""
-		return when + ", " + (r["what"] as? String ?? "") + (zone.isEmpty ? "" : ", in a \(zone) session")
+		return when + ", " + (r["what"] as? String ?? "") + (zone.isEmpty ? "" : ", in a session in \(zone)")
 	}
 
 	// Where an answer is changed: the services the assistant used that Garrick checks or not.

@@ -161,21 +161,38 @@ def show_list(sg, would: Dict[str, List[dict]], shown: Optional[dict] = None) ->
     return out
 
 
+def plural(n: int, one: str, many: str) -> str:
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def met(groups: List[dict]) -> str:
+    """What the trial would have done with the reads of one list (`fold()`): "stopped 1 file and asked you about 1 more". What it would have
+    asked about first is never counted as stopped. A group is counted by its newest line, as its row in the list says it."""
+    kinds = (("file", "files"), ("mail or calendar result", "mail or calendar results"))
+    stopped, asked = [0, 0], [0, 0]
+    for g in groups:
+        (asked if g["item"].get("decision") == "confirm" else stopped)[g["kind"] == "mail"] += 1
+    held = " and ".join(plural(n, *kinds[k]) for k, n in enumerate(stopped) if n)
+    if not any(asked):
+        return "stopped " + held
+    if not held:
+        return "asked you about %s," % " and ".join(plural(n, *kinds[k]) for k, n in enumerate(asked) if n)
+    if [bool(n) for n in stopped] == [bool(n) for n in asked] and not all(asked):        # one kind, the same: "1 more" says it
+        first = "%d more" % sum(asked)
+    else:
+        first = " and ".join(plural(n, *(("more " if stopped[k] else "") + word for word in kinds[k])) for k, n in enumerate(asked) if n)
+    return "stopped %s%s and asked you about %s," % (held, "," if all(stopped) else "", first)
+
+
 def would_lines(sg, would: Dict[str, List[dict]]) -> List[str]:
-    """The sentences under Watch: how many files, and how many sessions, would have been stopped, one line for each zone, since no
-    count adds two zones. Files and sessions, never reads (#674)."""
-    def plural(n: int, one: str, many: str) -> str:
-        return "%d %s" % (n, one if n == 1 else many)
+    """The sentences under Watch: how many files, and how many sessions, would have been stopped or asked about, one line for each zone,
+    since no count adds two zones. Files and sessions, never reads (#674)."""
     if not would:
         return ["In the last %d days it would have stopped nothing." % sg.WINDOW_DAYS]
     out = []
     for zone, items in would.items():
-        groups = fold(items)
-        files = sum(1 for g in groups if g["kind"] != "mail")
-        results = sum(1 for g in groups if g["kind"] == "mail")
         sessions = len({i.get("session") for i in items if i.get("session")})
-        what = " and ".join(p for p in (plural(files, "file", "files") if files else "", plural(results, "mail or calendar result", "mail or calendar results") if results else "") if p)
-        out.append("In the last %d days it would have stopped %s%s in %s." % (sg.WINDOW_DAYS, what, " across %s" % plural(sessions, "session", "sessions") if sessions else "", zone))
+        out.append("In the last %d days it would have %s%s in %s." % (sg.WINDOW_DAYS, met(fold(items)), " across %s" % plural(sessions, "session", "sessions") if sessions else "", zone))
     return out
 
 

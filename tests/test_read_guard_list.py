@@ -242,13 +242,44 @@ class TestATrial(GuardCase):
         got = self.state_of().get("trial")
         self.assertIsNotNone(got)
         self.assertEqual(["In the last 7 days it would have stopped 1 mail or calendar result across 1 session in Ventures.",
-                          "In the last 7 days it would have stopped 2 files across 1 session in Work."], got["lines"])
+                          "In the last 7 days it would have stopped 1 file and asked you about 1 more, across 1 session in Work."], got["lines"])
         self.assertIs(got["unread"], False)
         self.assertEqual([{"zone": "Ventures", "rows": [{"when": "2026-11-23T15:10:00", "zone": "Ventures", "what": "Gmail, would be stopped"}]},
                           {"zone": "Work", "rows": [{"when": "2026-11-23T14:20:00", "zone": "Work", "what": "Grep, would ask you first"},
                                                     {"when": "2026-11-23T12:40:00", "zone": "Work", "what": "Read, would be stopped"}]}], got["zones"])
         for name in ("Birch", "Dana", "Personal", "Acme", "mcp__", "claude_ai"):
             self.assertNotIn(name, json.dumps(got))
+
+    def test_the_sentence_says_what_the_list_says_for_every_mix(self):
+        def reads(files, asked, mails, asked_mails):
+            out, n = [], 0
+            for count, decision, mail in ((files, "deny", 0), (asked, "confirm", 0), (mails, "deny", 1), (asked_mails, "confirm", 1)):
+                for _ in range(count):
+                    n += 1
+                    out.append(line(n, decision=decision, session="s1", **({"tool": "mcp__claude_ai_Gmail__t%d" % n, "held_zone": "Personal"} if mail else {"file": "Zones/Personal/%d.md" % n})))
+            return out
+        for mix, said in (((2, 0, 0, 0), "stopped 2 files across"), ((0, 1, 0, 0), "asked you about 1 file, across"), ((1, 1, 0, 0), "stopped 1 file and asked you about 1 more, across"),
+                          ((0, 0, 1, 2), "stopped 1 mail or calendar result and asked you about 2 more, across"), ((0, 0, 0, 1), "asked you about 1 mail or calendar result, across"),
+                          ((2, 0, 0, 1), "stopped 2 files and asked you about 1 mail or calendar result, across"),
+                          ((1, 2, 1, 0), "stopped 1 file and 1 mail or calendar result, and asked you about 2 more files, across"),
+                          ((1, 1, 0, 1), "stopped 1 file and asked you about 1 more file and 1 mail or calendar result, across"), ((1, 0, 2, 0), "stopped 1 file and 2 mail or calendar results across")):
+            with self.subTest(mix):
+                self.log(reads(*mix))
+                got = self.state_of()["trial"]
+                self.assertEqual(["In the last 7 days it would have %s 1 session in Work." % said], got["lines"])
+                rows = [r["what"] for r in got["zones"][0]["rows"]]
+                self.assertEqual((mix[0] + mix[2], mix[1] + mix[3]), (sum("would be stopped" in r for r in rows), sum("would ask you first" in r for r in rows)))
+
+    def test_one_file_met_both_ways_counts_once_as_its_row_says(self):
+        self.log([line(50, session="s1", file="Zones/Personal/Dana.md"), line(5, decision="confirm", session="s1", file="Zones/Personal/Dana.md")])
+        got = self.state_of()["trial"]
+        self.assertEqual((["In the last 7 days it would have asked you about 1 file, across 1 session in Work."], ["Read, would ask you first"]), (got["lines"], [r["what"] for r in got["zones"][0]["rows"]]))
+
+    def test_the_older_block_of_the_same_file_says_it_too(self):
+        would = lambda *kinds: {"Work": [line(n + 1, decision=k) for n, k in enumerate(kinds)]}
+        for kinds, said in ((("deny", "deny"), "stopped 2 reads"), (("confirm",), "asked you about 1 read"), (("deny", "confirm"), "stopped 1 read and asked you about 1 more")):
+            self.assertEqual(["In the last 7 days it would have %s in Work sessions." % said], sg.would_lines(would(*kinds)))
+        self.assertEqual(["In the last 7 days it would have stopped no reads."], sg.would_lines({}))
 
     def test_a_service_with_no_name_is_a_connected_service(self):
         self.log([line(5, tool="mcp__acme_box__find", session="s1")])

@@ -865,8 +865,7 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
             began = True
             out = in_turn(root, data, job, zone, first, today, before_commit)
     except ns.Busy:
-        mine = [first[0].relative_to(root).as_posix()] if first is not None and job["lock"] == "held" else []
-        who = wl.busy_words(zone, mine).replace(", and nothing was changed", "")
+        who = wl.busy_words(zone).replace(", and nothing was changed", "")
         return receipt("failed", say_for("failed", "%s, and nothing was written. Wait until it has ended, then run the wrap again" % who, data))
     except Stop as stop:                               # the limit of the whole run, met while it waited
         return receipt(stop.outcome, say_for(stop.outcome, stop.why, data))
@@ -929,6 +928,7 @@ def in_turn(root: Path, data, job: dict, zone: Path, first, today: datetime.date
     saved = False
     snap = Snapshot()
     try:
+        wl.has_turn(root, rel)                         # also in a lock the band took: from now on it is a wrap that runs
         out = transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, snap, before_commit, memory)
         saved = out["outcome"] == "saved"
         return out

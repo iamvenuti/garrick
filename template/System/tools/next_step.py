@@ -377,11 +377,11 @@ class Busy(Exception):
 HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES)       # what flock() answers while somebody else has the lock
 
 
-def busy(zone: Path, but=()) -> str:
+def busy(zone: Path) -> str:
     """Who has the zone, in words: wrap_lock.py knows a wrap by its own lock."""
     try:
         import wrap_lock
-        return wrap_lock.busy_words(zone, but)
+        return wrap_lock.busy_words(zone)
     except (ImportError, AttributeError, OSError):
         return "another action in %s is still running" % Path(zone).resolve().name
 

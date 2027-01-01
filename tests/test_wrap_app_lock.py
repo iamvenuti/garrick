@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -700,9 +701,54 @@ class Waits(Stopped):
         self.assertEqual([], self.generated(".lock"))
         self.assertTrue(self.clean())
         base.wl.start(self.root, "Zones/Work/" + OTHER)
+        self.assertIn("another action in Work is still", self.run_wrap(wait=0.1)["say"], "a session that writes its words has not the zone")
+        base.wl.has_turn(self.root, "Zones/Work/" + OTHER)
         self.assertIn("a wrap is running in Work, and", self.run_wrap(wait=0.1)["say"])
         f.close()
         self.assertEqual("saved", self.run_wrap()["outcome"])
+
+    def test_a_wrap_that_was_killed_is_not_said_to_run(self):
+        w = self.wrap(at="written", most=30)
+        self.until("wrap")
+        w.kill()
+        w.communicate()
+        self.assertEqual(1, len(self.generated(".lock")), "its lock is there still")
+        f = self.holding()
+        said = self.answer(self.tick(1, LOCK_WAIT=0.2))
+        self.assertEqual("Another action in Work is still running, so nothing was changed.", said["plain"]["say"])
+        self.assertIn("another action in Work", self.run_wrap(payload(thread="Terms"), wait=0.1)["say"])
+        f.close()
+
+    def test_a_lock_the_band_took_says_that_a_wrap_runs_once_it_does(self):
+        base.wl.start(self.root, REL)
+        path = self.root / "System" / "generated" / self.generated(".lock")[0]
+        before = json.loads(path.read_text(encoding="utf-8"))
+        w = self.wrap(payload(lock="held"), at="written", most=30)
+        self.until("wrap")
+        self.assertEqual(dict(before, pid=w.pid), json.loads(path.read_text(encoding="utf-8")))
+        self.assertTrue(base.wl.running(path))
+        self.assertFalse(base.wl.start(self.root, REL))
+        self.assertIn("A wrap is running in Work", self.answer(self.tick(1, LOCK_WAIT=0.2))["say"])
+        (self.box / "press").touch()
+        self.assertEqual("saved", self.answer(w)["outcome"])
+        self.free()
+
+    def test_a_process_id_that_is_none(self):
+        for pid in (None, 0, -1, True, "7", 10 ** 30):
+            self.assertFalse(base.wl.alive(pid), pid)
+        base.wl.has_turn(self.root, REL)
+        self.assertEqual([], self.generated(".lock"), "no lock, and none is made")
+
+    def test_a_name_that_leads_to_no_note_is_refused_before_the_wait(self):
+        write(self.work / OTHER, "---\ntype: thread\n---\n\n# Terms\n\nNo block.\n")
+        commit_all(self.work, "a note with no block")
+        self.holding()
+        base.wl.start(self.root, "Zones/Work/" + OTHER)
+        began = time.time()
+        got = self.run_wrap(payload(thread="Terms", lock="held"), wait=20)
+        self.assertIn("no Resume here block was found", got["say"])
+        self.assertLess(time.time() - began, 10)
+        self.assertEqual([], self.generated(".lock"))
 
     def test_a_note_that_changed_during_the_wait_is_a_conflict(self):
         f = self.holding()

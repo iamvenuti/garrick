@@ -5861,8 +5861,8 @@ PATH_MAX = 1024
 
 
 class _FilesAlone:
-    """work_files.py with no page_files.py to keep it: Continue, Stop using and Preview ask it a word or a size, also of a work that has no
-    folder of files, and they go on. Whatever needs more asks the part, and is refused."""
+    """work_files.py with no page_files.py to keep it. Continue, Stop using and Preview need a word or a size from it, also for a work that
+    has no folder of files, and they go on. Whatever needs more goes to the part, and is refused."""
     @staticmethod
     def work_files_lib():
         return import_file("garrick_work_files", HERE / "work_files.py")

@@ -372,7 +372,7 @@ class TheMixedVersionsRunThroughAppFrom(unittest.TestCase):
         updated = cases["P7f: an update from the last release with the app rebuild left for later"]
         old_helper = cases["P7f: this app with the last release's helper draws without the new parts"]
         self.assertEqual(("overview", True), (old_app.seed, old_app.app_from))
-        self.assertEqual(("updated-v0.116.0", True), (updated.seed, updated.app_from))
+        self.assertEqual(("updated-v0.117.0", True), (updated.seed, updated.app_from))
         self.assertFalse(getattr(old_helper, "app_from", False))
         self.assertIsNone(getattr(old_helper, "seed", None))
 

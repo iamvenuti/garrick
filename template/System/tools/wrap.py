@@ -247,6 +247,7 @@ def check_input(data) -> dict:
 # Where the resume point is
 
 
+MIXED = "the tools of this workspace are from two versions of Garrick (System/tools/%s is the older one); finish the update, then wrap again"
 NO_READER = "the reader of the pieces of work (System/tools/work.py, next_step.py) is missing; update Garrick, then wrap again"
 
 
@@ -843,6 +844,9 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
         job = check_input(data)
         if work is None:
             raise failed(NO_READER)
+        for tool, needs in ((ns, "open_lock"), (wl, "has_turn")):       # an update that stopped half way, or a file it left as it was
+            if not hasattr(tool, needs):
+                raise failed(MIXED % (tool.__name__ + ".py"))
         zone = root / "Zones" / job["zone"]
         base = zone / job["project"]
         if not zone.is_dir() or not base.is_dir() or zone.resolve().parent != (root / "Zones").resolve() \

@@ -843,6 +843,49 @@ class Waits(Stopped):
 OLD = os.environ.get("GARRICK_OLD_TREE", "")
 
 
+class HalfUpdated(Waits):
+    """An update that stopped between two files: one tool here is the older one. The older ones are made from these by taking out what this
+    version added; GARRICK_OLD_TREE, where it is set, gives the real ones too."""
+    for _name in [n for n in dir(Waits) if n.startswith("test_")]:
+        locals()[_name] = None
+    del _name
+
+    def older(self, name):
+        path = self.root / "System" / "tools" / name
+        new = path.read_text(encoding="utf-8")
+        olds = [re.sub(r"(?m)^def (open_lock|zone_lock|has_turn|busy_words)\(", r"def not_yet_\1(", new)]
+        if OLD:
+            olds.append((Path(OLD) / "template" / "System" / "tools" / name).read_text(encoding="utf-8"))
+        for text in olds:
+            write(path, text)
+            yield
+        write(path, new)
+
+    def test_the_wrap_says_which_tool_is_older_and_writes_nothing(self):
+        for name in ("next_step.py", "wrap_lock.py"):
+            for n, _ in enumerate(self.older(name)):
+                for lock in ("take", "held"):
+                    with self.subTest(name, n=n, lock=lock):
+                        if lock == "held":
+                            base.wl.start(self.root, REL)
+                        got = self.answer(self.wrap(payload(lock=lock)))
+                        self.assertEqual("failed", got["outcome"])
+                        self.assertIn("System/tools/%s is the older one" % name, got["say"])
+                        self.assertEqual([], self.generated(".lock"))
+                        self.assertTrue(self.clean())
+
+    def test_the_app_beside_each_older_tool(self):
+        f = None
+        for i, name in enumerate(("next_step.py", "wrap_lock.py")):
+            for n, _ in enumerate(self.older(name)):
+                with self.subTest(name, n=n):
+                    f = self.holding()
+                    self.assertIn("nother action in Work is still running", self.answer(self.tick(2 * i + n + 1, LOCK_WAIT=0.2))["say"])
+                    f.close()
+                    self.assertTrue(self.answer(self.tick(2 * i + n + 1))["ok"])
+        self.free()
+
+
 @unittest.skipUnless(OLD, "GARRICK_OLD_TREE names no older Garrick")
 class Mixed(Turns):
     """The new wrap with an older app. The older app says "another action", and waits for the same lock."""

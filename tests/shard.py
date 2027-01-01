@@ -866,6 +866,14 @@ TOUCH_MAP["template/System/tools/check.py"] = TOUCH_MAP["template/System/tools/c
 TOUCH_MAP["template/System/tools/check_more.py"] = TOUCH_MAP["template/System/tools/check.py"]
 TOUCH_MAP["tests/test_check_more.py"] = ["test_check_more"]
 
+# The size limits of the longest files (0.119.0): a branch that makes one longer hears it from its own run.
+for _key in ("tests/test_file_sizes.py", "extras/status/page_action.py", "template/System/tools/check.py", "template/System/tools/garrick_lib.py",
+             "update.py", "template/System/tools/check_more.py", "template/System/tools/nurture.py", "extras/status/ask.py",
+             "template/System/tools/scaffold.py", "template/System/tools/recall.py", "extras/status/finding_queue.py",
+             "extras/status/app/AppSettingsViews.swift", "extras/status/status_reads.py",
+             "template/System/tools/recover.py", "template/System/tools/fade.py"):
+    TOUCH_MAP[_key] = list(TOUCH_MAP.get(_key, [])) + ["test_file_sizes"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

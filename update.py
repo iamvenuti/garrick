@@ -181,6 +181,50 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# --------------------------------------------------------------------------- the parts of the update (0.119.0)
+#
+# Two parts of this program are files beside it, in the download and never in a workspace. Each is handed this file as `core`, and reads what
+# stayed here by name at the time of the call, so that a second copy of this file in one process has parts of its own.
+
+UPDATE_PARTS = {}                       # {file: its last function, by which a file cut short is known}
+_parts = {}
+
+
+class _Core:
+    """This file, as its parts see it: reading or setting an attribute reads or sets the name here."""
+
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __setattr__(self, name, value):
+        globals()[name] = value
+
+
+def update_part(path):
+    """The part in the file at `path`, loaded once."""
+    name = path.stem
+    if name not in _parts:
+        spec = importlib.util.spec_from_file_location("garrick_" + name, str(path))
+        module = importlib.util.module_from_spec(spec)
+        module.core = _Core()
+        spec.loader.exec_module(module)
+        _parts[name] = module
+    return _parts[name]
+
+
+def whole_download():
+    """Load every part before anything is written. A download that lost one, or holds a broken one, stops here."""
+    for name, last in UPDATE_PARTS.items():
+        try:
+            getattr(update_part(Path(__file__).with_name(name)), last)
+        except Exception:
+            raise UpdateError("This Garrick is not whole: %s, which the update needs, is missing or cannot be read. Nothing was changed. "
+                              "Download Garrick again, and update from the new folder." % name) from None
+
+
 # --------------------------------------------------------------------------- what Garrick writes
 
 
@@ -5392,6 +5436,7 @@ def main(argv=None):
             return 0
         if not args.workspace:
             ap.error("name the workspace to update, such as ~/Garrick")
+        whole_download()
         NO_PROMPT = bool(args.json)
         REFRESH_HOOKS = bool(args.refresh_hooks and args.apply)       # without --apply nothing runs, the flag included
         install.check_git()

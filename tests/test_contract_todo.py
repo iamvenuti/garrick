@@ -242,15 +242,15 @@ class TestDockCounts(unittest.TestCase):
     def test_a_line_under_waiting_on_waits_for_both_counts_and_the_tabs_groups_stay(self):
         path = self.root / "Zones" / "Work" / "Todo.md"
         path.write_text("# Todo\n\n## Next\n\n- [ ] Send the plan 📅 2026-11-22\n\n## Waiting on\n\n- [ ] Lee: owes the figures ⏳ 2026-11-20\n- [ ] Jo: owes the plan ⏳ 2026-11-29\n"
-                        "- [ ] Dana: owes the sheet 📅 2026-11-20\n", encoding="utf-8")
+                        "- [ ] Dana: owes the sheet 📅 2026-11-20\n- [ ] Kim: owes the list ⏳ 2026-11-29 📅 2026-11-20\n", encoding="utf-8")
         tab = view_todo.tab(self.root, self.DAY)
         work = [z for z in tab["zones"] if z["zone"] == "Work"][0]
         rows = {r["text"]: r for g in work["groups"] for r in g["rows"]}
-        self.assertEqual({"Send the plan": ["today", "every"], "Lee: owes the figures": ["today"], "Jo: owes the plan": [], "Dana: owes the sheet": ["today"]}, {t: r["badge"] for t, r in rows.items()})
-        self.assertEqual({"today": 3, "every": 1}, tab["badge"]["Work"])        # what the tab shows as late is in the number of today
-        self.assertEqual([("Inbox", 0), ("Next", 1), ("Waiting on", 3)], sorted((g["name"], len(g["rows"])) for g in work["groups"] + [{"name": "Inbox", "rows": []}]))
+        self.assertEqual({"Send the plan": ["today", "every"], "Lee: owes the figures": ["today"], "Jo: owes the plan": [], "Dana: owes the sheet": ["today"], "Kim: owes the list": ["today"]}, {t: r["badge"] for t, r in rows.items()})
+        self.assertEqual({"today": 4, "every": 1}, tab["badge"]["Work"])        # what the tab shows as late is in the number of today
+        self.assertEqual([("Inbox", 0), ("Next", 1), ("Waiting on", 4)], sorted((g["name"], len(g["rows"])) for g in work["groups"] + [{"name": "Inbox", "rows": []}]))
         self.assertEqual({(False, None, False), (False, "2026-11-20", True)}, {(r["waiting"], r["when"], r["late"]) for t, r in rows.items() if t != "Send the plan"})     # the tab reads the tag, as before
-        self.assertEqual((4, 1, 2), (work["open"], work["late"], work["undated"]))
+        self.assertEqual((5, 2, 2), (work["open"], work["late"], work["undated"]))
 
     def test_what_the_list_never_reads_takes_no_number_away(self):
         for rel in ("archive/Old.md", "Acme/build/Out.md"):

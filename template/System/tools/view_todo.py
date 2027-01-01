@@ -387,9 +387,12 @@ def _row(t: dict, today: dt.date, done: bool) -> dict:
     out["also"] = [list(a) for a in t["also"]]
     out.update({"when": when.isoformat() if when else None, "field": field if when else "", "late": late, "done": done})
     waits = t["waiting"] or t["section"] == _sibling("next_step.py", "next_step").WAITING_ON      # the heading says it too (#1082); the tab's own facts go by the tag
-    # A line under that heading with no tag and no chase day counts on its due day, since the tab shows it as late then: the icon never says less.
-    day = t["scheduled"] or (None if t["waiting"] else t["due"]) if waits else t["due"]
-    out["badge"] = dock_sums(_day(day), waits, today)
+    # Under that heading with no tag, the earlier of the chase day and the due day counts: the tab shows such a line as late by its due day, and the icon never says less.
+    if waits and not t["waiting"]:
+        day = min((d for d in (_day(t["scheduled"]), _day(t["due"])) if d), default=None)
+    else:
+        day = _day(t["scheduled"] if waits else t["due"])
+    out["badge"] = dock_sums(day, waits, today)
     return out
 
 

@@ -3840,8 +3840,9 @@ GUARD_FIX_POINT = "Point the hook at the Garrick download you keep, as the hooks
 
 class _Core:
     """This file, as check_more.py sees it: each attribute is the name in this module's globals when it is read, so it does not
-    matter under which name this file was loaded, and a name that a test replaces here is replaced there. Read only: no check
-    there binds a name of this file, so an assignment is a fault, and it raises before it reaches a name the walls read."""
+    matter under which name this file was loaded, and a name that a test replaces here is replaced there. No check there binds a
+    name of this file, so `core.name = ...` and `del core.name` are faults, and raise. `vars(core)` is this module's own globals
+    and can be written: this finds a mistake, and is no boundary."""
 
     def __init__(self):
         object.__setattr__(self, "__dict__", globals())

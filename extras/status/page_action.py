@@ -4994,6 +4994,8 @@ def check_counts(ws: Path) -> Optional[dict]:
     found = run("check.py", "--json")
     if found is None or not isinstance(found.get("findings"), list):
         return None
+    if any(isinstance(f, dict) and f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error" for f in found["findings"]):
+        return None                 # most of the check did not run
     for f in found["findings"]:
         if isinstance(f, dict):
             key = "check:%s" % (f.get("severity") or "warning")

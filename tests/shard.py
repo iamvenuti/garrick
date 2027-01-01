@@ -848,7 +848,7 @@ TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_pla
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
 
 # actions-01190 (S2): the parts of page_action.py. A part runs what page_action.py runs, and the modules that read it as text.
-TOUCH_MAP["extras/status/page_action.py"] += ["test_page_parts"]
+TOUCH_MAP["extras/status/page_action.py"] += ["test_page_parts", "test_question_transaction"]
 for _key in ("extras/status/page_updates.py", "extras/status/page_walls.py", "extras/status/page_files.py"):
     TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock"]
 TOUCH_MAP["tests/page_source.py"] = ["test_page_parts", "test_page_action", "test_release", "test_settings_destinations", "test_walls_page"]

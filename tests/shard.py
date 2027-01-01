@@ -389,6 +389,9 @@ for _key in ("template/System/tools/notifications.py", "template/System/tools/re
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 for _key in ("update.py", "tests/test_update_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
+# updater-01190 (0.119.0): a program that loads parts of itself waits for them in an update.
+for _key in ("update.py", "tests/test_update.py", "tests/shared_install.py", "tests/test_update_parts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_parts"]
 
 # finder-01140 (#1055): the Finder menu on files, its rules and words in Python and in Swift, and each row of the cmux table with a file.
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/GarrickFinder.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppOpen.swift",

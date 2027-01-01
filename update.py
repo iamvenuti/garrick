@@ -508,7 +508,10 @@ def plan(root, zones=None):
             continue
         have = digest(on_disk)
         if have == target:
-            current.append(path)
+            if half_written(root, path, new):       # an update stopped before its commit: this one commits it
+                actions["add" if path not in recorded else "replace"].append(path)
+            else:
+                current.append(path)
             continue
         instruction = lib.is_instruction_file(path)
         if recorded.get(path) == target:
@@ -725,7 +728,8 @@ def report(p, applied=None):
                 lines.append("  Run the update again with --split to see how your text would move there, "
                              "and what you would settle.")
                 continue
-            lines += ["  " + path + ("  (nothing overlaps, so the update merges it and leaves no .new)" if path in p.get("merges", ()) else "")
+            lines += ["  " + path + ("  (nothing overlaps, so the update merges it and leaves no .new)" if path in p.get("merges", ()) else
+                                     "  (waits: %s)" % p["held"][path] if path in p.get("held", ()) else "")
                       for path in paths]
     if p["hooks"]:
         lines += ["", "Wall check: %d zone%s get%s the newer pre-commit check and the merge hooks: %s." % (
@@ -863,7 +867,7 @@ def uncommitted_files(root, p):
             if kind == "merge":
                 held = state not in ("", "??") and (root / dest).exists()
             else:
-                held = bool(state)
+                held = bool(state) and not half_written(root, path, p["files"])
             if held:
                 out.append({"path": dest, "repo": os.path.relpath(repo, root)})
     return out
@@ -966,6 +970,86 @@ VIEW_TOOL = "System/tools/view.py"
 VIEW_EXTRAS = ("System/status/",)
 VIEW_HELD = "its view model (%s) is not in this workspace yet, so it waits; update again once the tool is there" % VIEW_TOOL
 WORK_HELD = "its reader (%s) is not in this workspace yet, so it waits; update again once the tool is there" % WORK_TOOL
+
+# Two programs load parts of themselves from files beside them (0.119.0): (the part, the program that loads it). The program waits while a
+# part is neither in the workspace nor in the same update. A part counts only when this Garrick ships it.
+PARTS = (
+    ("System/status/page_updates.py", "System/status/page_action.py"),
+    ("System/status/page_walls.py", "System/status/page_action.py"),
+    ("System/status/page_files.py", "System/status/page_action.py"),
+    ("System/tools/check_more.py", "System/tools/check.py"),
+)
+CHECK = "System/tools/check.py"
+PART_HELD = "its part"                  # how the reason begins, by which skip_group() knows it
+
+
+def with_parts(files):
+    """The programs that have a part in `files`, what a Garrick ships."""
+    return {main for part, main in PARTS if part in files}
+
+
+def half_written(root, path, files):
+    """Whether `path`, a program with parts or one of its parts, is as this Garrick ships it and not committed so: an update was stopped
+    between its writes and its commit. The next one commits it, so that no commit holds a program without its parts."""
+    mains = with_parts(files)
+    if path not in mains and not any(path == part and main in mains for part, main in PARTS):
+        return False
+    return (install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]
+            and uncommitted(repo_of(root, path), path_in_repo(root, path)))
+
+
+def defined(data):
+    """The functions and classes at the top of a Python file, None when it does not read as one."""
+    try:
+        return {node.name for node in ast.parse(data).body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    except (SyntaxError, ValueError, RecursionError, TypeError):
+        return None
+
+
+def part_there(root, p, part):
+    """Whether the part on disk has every function this Garrick's has: one you changed may do, an older one or another file may not."""
+    have, want = defined(read(root / part)), defined(p["files"][part][0])
+    return have is not None and (want or set()) <= have
+
+
+def parts_held(root, p, todo):
+    """{program: why it waits} for each program of `todo`, {path: kind}, with a part that is neither in the workspace nor written by this
+    update. Its `.new` waits too: merged, it would be the program without its part."""
+    out = {}
+    for main in sorted(with_parts(p["files"]) & set(todo)):
+        missing = [part for part, of in PARTS if of == main and part in p["files"] and todo.get(part, "merge") == "merge"
+                   and not part_there(root, p, part)]
+        if not missing:
+            continue
+        one = len(missing) == 1
+        why = PART_HELD + ("" if one else "s") + " (%s) %s not in this workspace yet, so it waits; update again once %s there" % (
+            ", ".join(missing), "is" if one else "are", "it is" if one else "they are")
+        gone = [part for part in missing if part in p["actions"]["restore"]]
+        behind = [part for part in missing if part not in gone and (root / part).exists()]
+        if gone:
+            why += ". You removed %s: to have %s again, name %s with --only" % (", ".join(gone), *(("it",) * 2 if len(gone) == 1 else ("them",) * 2))
+        if behind:
+            why += ". Another version of %s is there" % ", ".join(behind)
+        if main == CHECK and todo[main] != "merge":
+            why += ". The commit hooks stay as they are until then"
+        out[main] = why
+    return out
+
+
+def would_wait(root, p, only=None):
+    """parts_held() for a run that only says what it would do: what apply() would write, by its tests for a link and for changes not committed."""
+    todo = {}
+    for kind in ("replace", "add", "restore", "merge"):
+        for path in p["actions"][kind]:
+            if path not in only if only else kind == "restore":
+                continue
+            dest = path + NEW_SUFFIX if kind == "merge" else path
+            if install.lib().link_on_the_way(root, root / dest) is not None:
+                continue
+            if kind != "merge" and uncommitted(repo_of(root, path), path_in_repo(root, path)) and not half_written(root, path, p["files"]):
+                continue
+            todo[path] = kind
+    return parts_held(root, p, todo)
 
 
 # --------------------------------------------------------------------------- a merge with nothing to decide (#956)
@@ -1297,10 +1381,10 @@ def apply(root, p, only=None, today=None):
                     skipped.append((path, "its .new has changes not committed; commit or discard them, "
                                           "then run again"))
                     continue
-            elif state:
+            elif state and not half_written(root, path, p["files"]):
                 skipped.append((path, "it has changes not committed; commit or discard them, then run again"))
                 continue
-            if kind in ("add", "restore") and (root / path).exists():
+            if kind in ("add", "restore") and (root / path).exists() and not half_written(root, path, p["files"]):
                 skipped.append((path, "a file is there now"))
                 continue
             todo.append((kind, path, dest, data, mode))
@@ -1331,23 +1415,28 @@ def apply(root, p, only=None, today=None):
         waits = [item for item in todo if item[0] != "merge" and item[1].startswith(VIEW_EXTRAS)]
         skipped += [(item[1], VIEW_HELD) for item in waits]
         todo = [item for item in todo if item not in waits]
+    held = parts_held(root, p, {path: kind for kind, path, _, _, _ in todo})
+    hooks_wait = any(path == CHECK and path in held and kind != "merge" for kind, path, _, _, _ in todo)
+    skipped += sorted(held.items())
+    todo = [item for item in todo if item[1] not in held]
 
     by_repo = {}
     for kind, path, dest, data, mode in todo:
         by_repo.setdefault(repo_of(root, dest), []).append((kind, path, dest, data, mode))
     commits = []
     to = p["to"].get("commit") or "unknown"
+    mains = with_parts(p["files"])              # written last and put back first, so that a stop never leaves one without its parts
     for repo, items in sorted(by_repo.items()):
         before = {}        # where it is written: (bytes, mode, folder made), bytes None where there was no file
         rels = [path_in_repo(root, dest) for _, _, dest, _, _ in items]
         try:
-            for _, _, dest, _, _ in items:
+            for _, _, dest, _, _ in sorted(items, key=lambda item: item[1] not in mains):
                 target = root / dest
                 if target.exists() or target.is_symlink():
                     before[dest] = (target.read_bytes(), target.stat().st_mode & 0o777, None)
                 else:
                     before[dest] = (None, None, first_missing(root, target))
-            for _, _, dest, data, mode in items:
+            for _, _, dest, data, mode in sorted(items, key=lambda item: item[1] in mains):
                 write_bytes(root / dest, data, mode)
             git(repo, "add", "--", *rels)
             git(repo, "commit", "-q", "-m", "Garrick: update to %s, %d file%s" % (
@@ -1383,7 +1472,7 @@ def apply(root, p, only=None, today=None):
             commits.append(git(root, "rev-parse", "--short", "HEAD").stdout.strip() + " in the workspace")
 
     hooks, added = [], []
-    for zone in p["hooks"]:
+    for zone in p["hooks"] if not hooks_wait else ():
         try:
             lib.install_wall_hook(root / "Zones" / zone)
         except lib.MergeHookNotGarricks as exc:      # the others are written; this one is left as it is, and named
@@ -1393,7 +1482,7 @@ def apply(root, p, only=None, today=None):
             skipped.append(("Zones/%s/.git/hooks" % zone, "the wall check was not refreshed: %s" % exc))
             continue
         hooks.append(zone)
-    if p.get("wiki_hook") in ("add", "refresh"):
+    if p.get("wiki_hook") in ("add", "refresh") and not hooks_wait:
         try:
             lib.install_wall_hook(root / "Wikis", wiki=True, root=root)
             hooks.append("Wikis")
@@ -1408,7 +1497,7 @@ def apply(root, p, only=None, today=None):
         except (FileExistsError, FileNotFoundError) as exc:
             skipped.append(("Wikis/.git/hooks/pre-commit", "the wikis' wall check was not installed: %s" % exc))
 
-    if picked is None:
+    if picked is None and not hooks_wait:
         said = {path.split("/.git/hooks")[0] for path, _ in skipped if "/.git/hooks" in path}    # a repository the update said already
         skipped += [(path, why) for path, why in install_missing_hooks(root)
                     if not (path.endswith("/.git/hooks") and (path[:-len("/.git/hooks")] in said or "Zones/" + path[:-len("/.git/hooks")] in said))]
@@ -1828,7 +1917,7 @@ def skip_group(path, why):
         return "uncommitted"
     if why.startswith("a symbolic link stands"):
         return "link"
-    if why in (WRAP_HELD, WORK_HELD, VIEW_HELD) or path == RULES and why.startswith("the skills that carry"):
+    if why in (WRAP_HELD, WORK_HELD, VIEW_HELD) or why.startswith(PART_HELD) or path == RULES and why.startswith("the skills that carry"):
         return "waits"
     if path == RETIRED_FONTS and why.startswith("it holds files Garrick did not ship"):
         return None                          # an old folder with a file of the user's: theirs to keep, and nothing waits for it
@@ -3817,7 +3906,7 @@ def next_steps(root, p, done=None):
     `done` is apply()'s record; without it, what the plan would write. Returns
     [(what it is, a function that does it, or None when it is for you)]."""
     if done is None:
-        written = set(p["actions"]["replace"]) | set(p["actions"]["add"]) | set(p.get("merges", ()))
+        written = (set(p["actions"]["replace"]) | set(p["actions"]["add"]) | set(p.get("merges", ()))) - set(p.get("held", ()))
         merged = set(p["actions"]["merge"]) - set(p.get("merges", ()))
     else:
         written = {path for kind in ("replace", "add", "restore", "merged") for path in done.get(kind, ())}
@@ -5332,6 +5421,11 @@ def main(argv=None):
             known = known_hashes(zones_of(root, install.lib().read_version(root))) if p["actions"]["merge"] else {}
             p["merges"] = [path for path in p["actions"]["merge"] if not isinstance(clean_merge(root, p, path, known), str)
                            or merged_before(repo_of(root, path), path_in_repo(root, path), p["files"][path][0])]
+            held = would_wait(root, p, only)
+            if held:                # said as the real run does it: the program waits, and with check.py the commit hooks
+                p["held"] = held
+                if CHECK in held and CHECK not in p["actions"]["merge"]:
+                    p["hooks"], p["wiki_hook"] = [], ""
             p["then"] = [what for what, _ in next_steps(root, p)]
             _, said, walls = walls_step(root, False, False)
             if args.json:

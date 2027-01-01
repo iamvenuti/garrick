@@ -302,6 +302,8 @@ TOUCH_MAP["tools/app_check_next.py"] = ["test_app_check", "test_app_snapshot"]
 # app-01170 (#1085): the number on the Dock icon.
 TOUCH_MAP["tools/app_check_badge.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["extras/status/app/AppBadge.swift"] = ["test_app_check", "test_app_snapshot", "test_settings_native"]
+# app-01180 (#1090): what macOS allows the icon and the notices.
+TOUCH_MAP["extras/status/app/AppPermission.swift"] = ["test_app_check", "test_app_snapshot", "test_settings_native", "test_status_more"]
 TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):

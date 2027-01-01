@@ -271,5 +271,9 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	}
 
 	// Coming forward builds nothing (0.97.0, P7a): a helper that ended and has tries left starts again; the helper reads what changed by itself.
-	func applicationDidBecomeActive(_ note: Notification) { if !checking { liveNudge(); syncFinderOpeners(); refreshFinder() } }
+	// What macOS allows may have changed in System Settings meanwhile (#1090).
+	func applicationDidBecomeActive(_ note: Notification) {
+		dockBadge.look()
+		if !checking { liveNudge(); syncFinderOpeners(); refreshFinder() }
+	}
 }

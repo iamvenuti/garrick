@@ -488,7 +488,7 @@ class TestSorting(Case):
         with mock.patch.object(update, "git", counting):
             p = self.plan()
         self.assertEqual(sorted(gone), p["actions"]["restore"])
-        self.assertEqual(["log", "ls-files"], calls)
+        self.assertEqual(["status", "log", "ls-files"], calls)      # "status": once for all the programs that have parts, and their parts
 
 
 class TestRetiredState(Case):
@@ -3990,7 +3990,7 @@ class TestCheckOnlyWhatWasWritten(ExtrasCase):
         real = subprocess.run
 
         def spy(cmd, *a, **kw):
-            if any(str(c).endswith("check.py") for c in cmd) and "--staged" not in cmd and "--paths" not in cmd:
+            if cmd[0] != "git" and any(str(c).endswith("check.py") for c in cmd) and "--staged" not in cmd and "--paths" not in cmd:
                 starts.append(list(cmd))
             return real(cmd, *a, **kw)
         with mock.patch.object(subprocess, "run", spy):

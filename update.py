@@ -529,6 +529,7 @@ def plan(root, zones=None):
     current, kept = [], []
     history = {}        # repository: every path it ever committed, read once, for a stamp with no list
     ignores = lib.garrick_ignores(zones)
+    unfinished = all_half_written(root, new)
     for path in sorted(set(new) | set(recorded) | retired_app_files(root, new, known)):
         if path in lib.UNLISTED:
             continue
@@ -550,7 +551,7 @@ def plan(root, zones=None):
             continue
         have = digest(on_disk)
         if have == target:
-            if half_written(root, path, new):       # an update stopped before its commit: this one commits it
+            if path in unfinished:       # an update stopped before its commit: this one commits it
                 actions["add" if path not in recorded else "replace"].append(path)
             else:
                 current.append(path)
@@ -1028,6 +1029,19 @@ PART_HELD = "its part"                  # how the reason begins, by which skip_g
 def with_parts(files):
     """The programs that have a part in `files`, what a Garrick ships."""
     return {main for part, main in PARTS if part in files}
+
+
+def all_half_written(root, files):
+    """Every path of `files` that half_written() names, with one question to git for each repository."""
+    repos = {}
+    for path in sorted(with_parts(files) | {part for part, _ in PARTS if part in files}):
+        if install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]:
+            repos.setdefault(repo_of(root, path), {})[path_in_repo(root, path)] = path
+    out = set()
+    for repo, rels in repos.items():
+        if git(repo, "status", "--porcelain", "--", *rels, check=False).stdout.strip():
+            out |= {path for rel, path in rels.items() if uncommitted(repo, rel)}
+    return out
 
 
 def half_written(root, path, files):

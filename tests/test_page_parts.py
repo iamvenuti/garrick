@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib.util
+import json
 import re
 import shutil
 import sys
@@ -22,7 +23,10 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 import page_source  # noqa: E402
+from fixtures import write  # noqa: E402
+from test_extract import manifest  # noqa: E402
 from test_page_action import ActionCase, git  # noqa: E402
+from test_work_files import NOTE, Stored  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 STATUS = REPO / "extras" / "status"
@@ -33,9 +37,10 @@ ACTIONS = {
     "page_walls.py": [{"verb": "walls-look", "place": "Zones/Work"}, {"verb": "walls-look", "place": "Zones/Work", "path": "Zones/Work/Todo.md"},
                       {"verb": "walls-allow", "path": "Zones/Work/Todo.md", "id": "0123456789", "blob": "a" * 40},
                       {"verb": "walls-unallow", "path": "Zones/Work/Todo.md", "id": "0123456789"}],
+    "page_files.py": [dict({"zone": "Work", "file": "Acme Review/Threads/Pricing/Pricing.md"}, **more) for more in (
+        {"verb": "files", "do": "copy"}, {"verb": "files", "do": "refresh"}, {"verb": "files", "do": "move"}, {"verb": "files", "do": "undo"},
+        {"verb": "files", "do": "delete-copy"}, {"verb": "files-stop"}, {"verb": "files-progress"}, {"verb": "work-file", "do": "finder"})],
 }
-# A function of a part that the main file calls too, for an action of its own: a test of that action replaces the name there.
-ALSO_READ_IN_THE_MAIN_FILE = set()
 OLD_RELEASES = "test_update.py"     # it runs page_action.py of 0.104.0, which was one file
 
 
@@ -96,12 +101,16 @@ class TestThePartsAsText(unittest.TestCase):
 
     def test_no_test_replaces_a_name_where_its_part_does_not_read_it(self):
         """A moved function calls another of its part by its plain name. A test that replaces that one in the main file replaces the thin
-        call there, or nothing at all, and then proves nothing: page_source.replace() is for it."""
+        call there, or nothing at all, and then proves nothing: page_source.replace() is for it. A name that the main file reads too, for
+        an action of its own, may be replaced there for a test of that action."""
+        thin = {n for name in page_source.parts() for n in vars(load("garrick_parts_thin")._PARTS[name])}
+        main = {n.id for d in ast.parse((STATUS / "page_action.py").read_text(encoding="utf-8")).body if getattr(d, "name", "") not in thin
+                for n in ast.walk(d) if isinstance(n, ast.Name)}
         for name in page_source.parts():
             tree = ast.parse((STATUS / name).read_text(encoding="utf-8"))
             defined = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
-            inside = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} & defined - ALSO_READ_IN_THE_MAIN_FILE
-            self.assertTrue(inside, name)
+            inside = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} & defined - main
+            self.assertTrue(inside & defined, name)
             wrong = re.compile(r"patch\.object\((?:self\.|cls\.)?(?:pa|page), [\"'](%s)[\"']" % "|".join(sorted(inside)))
             for test in sorted((REPO / "tests").glob("*.py")) + sorted((REPO / "extras" / "remote" / "tests").glob("*.py")):
                 if test.name not in ("page_source.py", OLD_RELEASES):
@@ -154,6 +163,43 @@ class TestAPartThatIsNotThere(ActionCase):
                 shutil.rmtree(self.root / "System" / "status")
 
 
+class TestWithoutTheFilesPart(Stored):
+    """Continue, Stop using and Preview ask page_files.py's functions too, and only a work with a folder of files needs the part."""
+
+    def setUp(self):
+        super().setUp()
+        status = copy_status(self.root / "System" / "status")
+        (status / "page_files.py").unlink()
+        self.pa = load("garrick_parts_no_files", status)
+
+    def ask(self, **req):
+        return self.pa.perform(self.root, req, via="page")[0]
+
+    def test_a_work_with_a_folder_is_refused_and_nothing_is_written(self):
+        # A moved work: stopping its use would first put its files back. Its folder on the drive is as this test left it.
+        self.files_act("move")
+        self.before = manifest(self.drive)
+        head, before = self.git("rev-parse", "HEAD"), every_file(self.root)
+        for verb in ("continue", "stop-using"):
+            with self.subTest(verb):
+                out = self.ask(verb=verb, zone="Work", file=NOTE)
+                self.assertFalse(out["ok"])
+                self.assertIn("System/status/page_files.py is missing or does not load, so nothing was done", out["say"])
+        self.assertEqual((head, before), (self.git("rev-parse", "HEAD"), every_file(self.root)))
+        self.assertEqual([], [c for c in self.calls() if "--resume" in json.dumps(c)])
+
+    def test_any_other_work_goes_on(self):
+        acme = "Acme Review/Threads/Pricing/Pricing.md"
+        out = self.ask(verb="continue", zone="Work", file=acme)
+        self.assertTrue(out["ok"], out)
+        out = self.ask(verb="stop-using", zone="Work", file=acme)
+        self.assertTrue(out["ok"], out)
+        write(self.work / "Big.md", "x" * 500000)
+        self.assertIn("is too large to preview here (500 KB)", self.ask(verb="note-read", path="Zones/Work/Big.md")["say"])
+        self.assertTrue(self.ask(verb="note-open", path="Zones/Work/Todo.md")["ok"])
+        self.assertEqual(1, len(self.opens()))
+
+
 class TestTwoCopies(unittest.TestCase):
     """page_action.py runs under several names in one process, and a class or a cache of one copy is not the other's."""
 
@@ -174,6 +220,15 @@ class TestTwoCopies(unittest.TestCase):
             with self.assertRaises(pa.Refused) as caught:
                 pa.release_update(Path("/nowhere"), "everything")
             self.assertNotIsInstance(caught.exception, other.Refused)
+
+    def test_each_copy_keeps_its_own_work_files(self):
+        """_WF, the one thing a part keeps between two actions."""
+        self.assertFalse(hasattr(self.one, "_WF"))
+        self.assertIsNone(self.one._PARTS["page_files.py"]._WF)
+        kept = self.one.work_files_lib()
+        self.assertIs(kept, self.one.work_files_lib())
+        self.assertIsNone(self.two._PARTS["page_files.py"]._WF)
+        self.assertIsNot(kept, self.two.work_files_lib())
 
     def test_a_name_replaced_or_set_in_one_reaches_its_own_part_alone(self):
         for name in page_source.parts():

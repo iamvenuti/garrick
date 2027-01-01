@@ -352,7 +352,9 @@ focus, as under *No name given*). Then:
 - **conflict**: another session moved the zone's repository, or the note,
   while the wrap ran. Nothing was committed and the files are back as they
   were. Re-read the note, fold in what the other session did, and call again.
-- **failed**, with the reason in plain words: nothing was committed. Say what
+- **failed**, with the reason in plain words: nothing was committed. When it
+  says that a wrap or another action is still running in the zone, wait until
+  that has ended and call again once, with a new request file. Else say what
   failed, in the reply, and stop. Do not do the steps by hand. A wrap that
   failed or was refused releases the lock and writes no finish record, so
   the band still offers *Wrap*.

@@ -52,7 +52,7 @@ import sys
 import time
 import unicodedata
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 try:
     import fcntl
@@ -113,6 +113,30 @@ def running(path: Path, now: Optional[float] = None) -> bool:
     if taken is None:
         return False
     return abs((time.time() if now is None else now) - taken) < MAX_AGE     # one dated far ahead counts as gone, as in the band
+
+
+def wraps_in(root: Path, zone: str, but=()) -> List[str]:
+    """The notes of `zone` whose wrap is running, by their locks; `but` are notes that do not count, the caller's own."""
+    found = []
+    try:
+        for path in sorted(root.joinpath(*FOLDER).glob("wrap-*.lock")):
+            try:
+                note = str(json.loads(path.read_text(encoding="utf-8"))["note"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if note.split("/")[:2] == ["Zones", zone] and note not in but and running(path):
+                found.append(note)
+    except OSError:
+        pass
+    return found
+
+
+def busy_words(zone: Path, but=()) -> str:
+    """Why an action in `zone`, a zone's folder, could not have its turn: a wrap where a wrap's own lock says so, else another action."""
+    zone = Path(zone).resolve()
+    if zone.parent.name == "Zones" and wraps_in(zone.parent.parent, zone.name, but):
+        return "a wrap is running in %s, and nothing was changed" % zone.name
+    return "another action in %s is still running" % zone.name
 
 
 def start(root: Path, note: str, now: Optional[float] = None) -> bool:

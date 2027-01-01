@@ -295,7 +295,9 @@ for it, goes through. A new project or thread stays made, unstaged.
 Every click is its own process, so two quick clicks, or a click and an ask,
 can run at once. Each takes a lock on the zone first (page-action-<zone>.lock
 in the jobs folder) and holds it from reading the note to committing it; a
-second request waits for the first. The rekey map has a lock of its own.
+second request waits for the first. A wrap takes the same lock for its whole
+run (#1089); a request that gives up after 45 seconds says that a wrap is
+running, when one is. The rekey map has a lock of its own.
 
 The cmux verbs need the cmux extra and cmux itself.
 
@@ -592,8 +594,8 @@ def flag_on(ws: Path, name: str) -> bool:
 def held(name: str, wait: float = None, strict: bool = True, busy: str = "another action is still running"):
     """An exclusive lock on `name` in the jobs folder for the length of the
     block, waiting up to `wait` seconds for another process to let it go.
-    Strict, a lock that cannot be had is refused, saying `busy`; otherwise
-    the block runs without it."""
+    Strict, a lock that cannot be had is refused, saying `busy`, which for a
+    zone is asked for only then; otherwise the block runs without it."""
     wait = LOCK_WAIT if wait is None else wait
     if fcntl is None:
         yield
@@ -616,7 +618,8 @@ def held(name: str, wait: float = None, strict: bool = True, busy: str = "anothe
             except OSError:
                 if time.time() >= deadline:
                     if strict:
-                        raise Refused("%s; try again in a moment" % busy)
+                        say = "%s; try again in a moment" % (busy() if callable(busy) else busy)
+                        raise fails("busy", say) if callable(busy) else Refused(say)
                     break
                 time.sleep(0.05)
         yield
@@ -624,10 +627,19 @@ def held(name: str, wait: float = None, strict: bool = True, busy: str = "anothe
         os.close(fd)                # and with it the lock
 
 
+def zone_busy(zone: Path) -> str:
+    """Who has the zone: a wrap, where the workspace's wrap_lock.py says that one is running (#1089), else another action."""
+    try:
+        said = import_file("garrick_wrap_lock", zone.parent.parent / "System" / "tools" / "wrap_lock.py").busy_words(zone)
+    except Exception:                   # no such tool, or one from before it could say
+        said = ""
+    return said if isinstance(said, str) and said else "another action in %s is still running" % zone.name
+
+
 @contextlib.contextmanager
 def zone_lock(zone: Path):
-    """One request at a time per zone, from reading a note to committing it."""
-    with held("page-action-%s.lock" % zone.name, busy="another action in %s is still running" % zone.name):
+    """One request at a time per zone, from reading a note to committing it. A wrap takes the same lock, for all of its run (#1089)."""
+    with held("page-action-%s.lock" % zone.name, busy=lambda: zone_busy(zone)):
         note_event("running")           # queued until the lock is had
         yield
 
@@ -8225,6 +8237,8 @@ FAILURES = (
     # The layout dialog (#511): its look only reads, so it may be asked again; its change writes, so it may not.
     ("layout-look", "Garrick could not show what would move.", "Try again", "retry", "Open the dialog and choose Try again."),
     ("layout", "Nothing was moved.", "Show why", "why", "Open the dialog and choose Show why."),
+    # A wrap, or another action, has the zone (#1089). The reply's own words name the zone; these stand in for a reply that has none.
+    ("busy", "Another action is still running in that zone, so nothing was changed.", "Try again", "retry", "Try again in a moment."),
     ("lock", LOCK_REFUSAL, "Try again", "retry", "Open the page and choose Try again."),
     # cmux did not let Garrick in (#901). The app keeps the sentence until it is closed, and its button opens the setup steps in the Guide.
     ("cmux-closed", "cmux does not let Garrick open tabs yet.", "Show me how", "setup", ""),
@@ -8252,12 +8266,20 @@ def failure_code(out: dict, req) -> str:
     return outcome if outcome in ("refused", "crashed", "unknown", "lost") else "other"
 
 
+BUSY_SAYS = re.compile(r"(?i)a wrap is running in [^/;]+, and nothing was changed|another action in [^/;]+ is still running")
+
+
 def plain_failure(code: str, say: str = "") -> dict:
     """The row for `code` as the reply carries it: {"code", "say", "next", "band"}. The wall's row is the reply's own
-    sentence; a code the table has not got is "other"."""
+    sentence, and so is that of a busy zone, which it names; a code the table has not got is "other"."""
     row = next((r for r in FAILURES if r[0] == code), FAILURES[-1])
     if row[0] == "wall":
         return {"code": "wall", "say": say, "next": "", "band": say}
+    if row[0] == "busy":
+        own = BUSY_SAYS.search(say)
+        if own:
+            own = own.group(0)[0].upper() + own.group(0)[1:] + (", so nothing was changed." if own.group(0).endswith("running") else ".")
+            return {"code": "busy", "say": own, "next": row[2], "band": own + " " + row[4]}
     return {"code": row[0], "say": row[1], "next": row[2], "band": (row[1] + " " + row[4]).strip()}
 
 

@@ -25,7 +25,7 @@ The record of keys
 
 Writing
 - `put_all()` writes the list, the note and the ledger together: each is checked against what was read, and a failure puts all back.
-- `zone_lock()` is the lock that the page's executor takes, for a tool that a session runs beside it.
+- `zone_lock()` is the lock that the page's executor takes, for a tool that a session runs beside it, and for the wrap (#1089).
 
 Pure text, but for those two, `read_ledger()`, `write_ledger()` and `record()`. Standard library only, Python 3.9.
 """
@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
@@ -373,30 +374,63 @@ class Busy(Exception):
     """Another action in the zone is still running."""
 
 
-@contextlib.contextmanager
-def zone_lock(zone: Path, wait: float = 45):
-    """The lock of extras/status/page_action.py's zone_lock(): one change to a zone at a time, from the reading to the writing."""
-    if fcntl is None:
-        yield
-        return
+HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES)       # what flock() answers while somebody else has the lock
+
+
+def busy(zone: Path, but=()) -> str:
+    """Who has the zone, in words: wrap_lock.py knows a wrap by its own lock."""
+    try:
+        import wrap_lock
+        return wrap_lock.busy_words(zone, but)
+    except (ImportError, AttributeError, OSError):
+        return "another action in %s is still running" % Path(zone).resolve().name
+
+
+def open_lock(zone: Path) -> int:
+    """The zone's lock file, open. Where it may not be written, as in a sandbox, it is opened to be read: that gives the same lock."""
     given = os.environ.get("GARRICK_JOBS_DIR")
     folder = Path(given).expanduser() if given else \
         Path.home() / ("Library/Logs/garrick-jobs" if sys.platform == "darwin" else ".local/state/garrick-jobs")
-    folder.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(folder / ("page-action-%s.lock" % Path(zone).name)), os.O_RDWR | os.O_CREAT, 0o600)
+    path = str(folder / ("page-action-%s.lock" % Path(zone).resolve().name))
     try:
-        until = time.time() + wait
-        while True:
+        folder.mkdir(parents=True, exist_ok=True)
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        with contextlib.suppress(OSError):
+            return os.open(path, os.O_RDONLY)
+        raise
+
+
+@contextlib.contextmanager
+def zone_lock(zone: Path, wait: float = 45, strict: bool = True):
+    """The lock of extras/status/page_action.py's zone_lock(): one change to a zone at a time, from the reading to the writing. Yields
+    whether it is held. Where there can be no lock at all (no such folder can be made, a disk that knows none), `strict` fails, and
+    without it the block runs with none. A process that has it must not take it again: it would wait for itself."""
+    if fcntl is None:
+        yield False
+        return
+    try:
+        fd = open_lock(zone)
+    except (OSError, RuntimeError):                  # RuntimeError: there is no home folder to be found
+        if strict:
+            raise
+        yield False
+        return
+    try:
+        until, has = time.time() + wait, False
+        while not has:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
+                has = True
+            except OSError as e:
+                if e.errno not in HELD and not strict:
+                    break
                 if time.time() >= until:
-                    raise Busy("another action in %s is still running" % Path(zone).name)
+                    raise Busy(busy(zone))
                 time.sleep(0.05)
-        yield
+        yield has
     finally:
-        os.close(fd)
+        os.close(fd)                                 # and with it the lock, as when the process dies
 
 
 def settle_said(lines: List[str], owners, note: Path, said: str, text: str) -> Tuple[str, List[Tuple[str, str]]]:

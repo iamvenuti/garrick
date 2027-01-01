@@ -102,7 +102,9 @@ class Base(unittest.TestCase):
         self.root = base / "Workspace"
         self.home = base / "home"
         (self.home / ".claude" / "projects" / "ws" / "memory").mkdir(parents=True)
-        env = mock.patch.dict(os.environ, dict(GIT_ENV, HOME=str(self.home)))
+        jobs = tempfile.TemporaryDirectory()                # the lock of the app's actions, which a wrap takes (#1089), lies outside the tree the tests compare
+        self.addCleanup(jobs.cleanup)
+        env = mock.patch.dict(os.environ, dict(GIT_ENV, HOME=str(self.home), GARRICK_JOBS_DIR=jobs.name))
         env.start()
         self.addCleanup(env.stop)
         build(self.root)

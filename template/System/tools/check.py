@@ -7049,19 +7049,21 @@ def raw_events(data: Optional[bytes]) -> Iterable[Tuple[Optional[str], bool, str
 
 def raw_now(top: Path, names: Iterable[str]) -> Dict[str, List[RawBlob]]:
     """What is on the disk now under each of `names` in the repository `top`,
-    as git would store it: as it is, and with its line endings and other
-    filters applied. No entry for a name with no file there, one past a folder
-    that is a link included; an empty list for one that cannot be read."""
+    as git would store it: as it is, and with its line endings as git keeps
+    them. A file with a `filter` of the user's own is read only as it is: a
+    filter can make any content look like any other. No entry for a name with
+    no file there, one past a folder that is a link included; an empty list
+    for one that cannot be read."""
     out: Dict[str, List[RawBlob]] = {}
     plain = []
 
     def ask(args: List[str], given: bytes) -> List[str]:
         try:
-            res = subprocess.run(["git", "hash-object", *args], cwd=str(top), input=given, capture_output=True,
+            res = subprocess.run(["git", *args], cwd=str(top), input=given, capture_output=True,
                                  timeout=60, env=_git_env(top))
         except (OSError, subprocess.SubprocessError):
             return []
-        return res.stdout.decode("ascii", "replace").split() if res.returncode == 0 else []
+        return res.stdout.decode("utf-8", "replace").split("\0" if "-z" in args else None) if res.returncode == 0 else []
 
     for name in names:
         path = top / name
@@ -7069,7 +7071,7 @@ def raw_now(top: Path, names: Iterable[str]) -> Dict[str, List[RawBlob]]:
             if os.path.realpath(str(path.parent)) != str(path.parent) or not os.path.lexists(str(path)):
                 continue
             if path.is_symlink():
-                out[name] = [(True, sha) for sha in ask(["--stdin"], os.fsencode(os.readlink(str(path))))]
+                out[name] = [(True, sha) for sha in ask(["hash-object", "--stdin"], os.fsencode(os.readlink(str(path))))]
             elif path.is_file():
                 out[name] = []
                 if os.access(str(path), os.R_OK):
@@ -7077,13 +7079,16 @@ def raw_now(top: Path, names: Iterable[str]) -> Dict[str, List[RawBlob]]:
         except (OSError, ValueError):
             continue
     if plain:
-        # Quoted as git quotes a path, so that one with a line break in it stays one line.
-        given = "".join('"%s"\n' % "".join("\\%03o" % b if b < 32 or b in b'"\\' else chr(b) for b in n.encode("utf-8"))
-                        for n in plain).encode("latin-1")
-        for args in (["--no-filters", "--stdin-paths"], ["--stdin-paths"]):
-            shas = ask(args, given)
-            if len(shas) == len(plain):
-                for name, sha in zip(plain, shas):
+        about = ask(["check-attr", "-z", "--stdin", "filter"], "\0".join(plain).encode("utf-8") + b"\0")
+        own = {name for name, value in zip(about[0::3], about[2::3]) if value in ("unspecified", "unset")}
+        for args, asked in ((["hash-object", "--no-filters", "--stdin-paths"], plain),
+                            (["hash-object", "--stdin-paths"], [n for n in plain if n in own])):
+            # Quoted as git quotes a path, so that one with a line break in it stays one line.
+            given = "".join('"%s"\n' % "".join("\\%03o" % b if b < 32 or b in b'"\\' else chr(b) for b in n.encode("utf-8"))
+                            for n in asked).encode("latin-1")
+            shas = ask(args, given) if asked else []
+            if len(shas) == len(asked):
+                for name, sha in zip(asked, shas):
                     out[name].append((False, sha))
     return out
 
@@ -7206,8 +7211,7 @@ def raw_changes(ws: Workspace, top_path: Path, paths: List[str], waiting: Option
 
     def listed(*args: str) -> set:
         got = _git_bytes(["ls-files", "-z", *args, "--", *paths], top_path) or b""
-        names = [n for n in got.decode("utf-8", "replace").split("\0") if n and not (waiting and n.startswith(waiting))]
-        return set(names)
+        return {n for n in got.decode("utf-8", "replace").split("\0") if n and not (waiting and n.startswith(waiting))}
 
     def as_accepted(ok: str, name: str) -> Optional[RawBlob]:
         for entry in (_git_bytes(["ls-tree", "-z", ok, "--", name], top_path) or b"").decode("utf-8", "replace").split("\0"):

@@ -1529,6 +1529,10 @@ class TestRawRestored(CheckCase):
             self.says({})
             self.put("call.txt", self.edit)                     # and edited once more
             self.says({"call.txt": "edited"})
+            self.put("call.txt")
+            git(self.wiki, "update-index", "--assume-unchanged", self.top + "call.txt")
+            self.put("call.txt", self.edit, commit=False)       # an edit git is told not to look for
+            self.says({"call.txt": "edited"})
 
     def test_it_came_back_with_other_content(self):
         for last in self.each():
@@ -1688,6 +1692,23 @@ class TestRawRestored(CheckCase):
             crlf.write_bytes(self.call.replace("\n", "\r\n").encode())
             self.says({"call.txt": "edited"})
             git(self.wiki, "config", "core.autocrlf", "false")
+
+    def test_a_filter_of_the_users_own_hides_no_edit(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.put("call.txt", self.edit)
+            first = self.wiki.parent / ("first%d.txt" % self.n)
+            write(first, self.call)
+            git(self.wiki, "config", "filter.same.clean", "cat '%s'" % first)
+            write(self.wiki / ".gitattributes", "*.txt filter=same\n")     # git would store the first content again
+            self.says({"call.txt": "edited"})
+            git(self.wiki, "config", "filter.same.clean", "tr a-z A-Z")     # and one that always changes what is stored
+            self.put("memo.txt")
+            self.put("memo.txt", self.edit)
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            self.put("memo.txt")                            # as it was; what a filter makes of it is not trusted
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            write(self.wiki / ".gitattributes", "")
 
     def test_a_link_in_the_place_of_a_record(self):
         for last in self.each():

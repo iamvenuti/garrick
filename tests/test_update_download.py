@@ -6,6 +6,7 @@
 import importlib.util
 import os
 os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home
+os.environ["GARRICK_INSTALL_APP"] = "off"   # and none builds the app
 import shutil
 import subprocess
 import sys

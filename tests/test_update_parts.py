@@ -10,6 +10,7 @@ this Garrick, in which a part this Garrick does not ship yet is a small one made
 import json
 import os
 os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home
+os.environ["GARRICK_INSTALL_APP"] = "off"   # and none builds the app
 import shutil
 import subprocess
 import sys

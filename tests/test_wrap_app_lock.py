@@ -130,6 +130,14 @@ class Case(base.Base):
         self.running = []
         self.addCleanup(self.stop_all)
 
+    @staticmethod
+    def there(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
     def stop_all(self):
         for p in self.running:
             if p.poll() is None:
@@ -379,6 +387,25 @@ class Turns(Case):
         self.assertEqual([False] * 3, self.wrapped())
         self.assertTrue(self.clean())
         self.free()
+
+    def test_a_child_of_the_hook_that_does_not_hear_term_is_ended_too(self):
+        hook = self.work / ".git" / "hooks" / "pre-commit"
+        write(hook, "#!/bin/sh\n# Garrick wall check (test)\ntrap '' TERM\necho $$ > '%s/in-hook'\nfor i in $(seq 1 300); do sleep 0.1; done\n" % self.box)
+        hook.chmod(0o755)
+        self.assertEqual("failed", self.answer(self.wrap(COMMIT_LIMIT=1), 20)["outcome"])
+        pid, end = int((self.box / "in-hook").read_text()), time.time() + 5
+        while self.there(pid) and time.time() < end:
+            time.sleep(0.05)
+        self.assertFalse(self.there(pid), "the hook runs on")
+        self.assertTrue(self.clean())
+        self.free()
+
+    def test_a_group_whose_number_another_process_has_by_now_is_left_alone(self):
+        p = subprocess.Popen(["true"], start_new_session=True)
+        p.wait()
+        with mock.patch.object(base.wrap.os, "getpgid", return_value=p.pid), mock.patch.object(base.wrap.os, "killpg") as kill:
+            base.wrap.end_group(p)
+        kill.assert_not_called()
 
     def test_the_whole_run_has_a_limit(self):
         w = self.wrap(at="read", most=60, RUN_LIMIT=1.5)

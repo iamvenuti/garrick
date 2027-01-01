@@ -583,9 +583,24 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git"] + list(args), cwd=str(repo), env=gl.own_repo_env(), capture_output=True, text=True)
 
 
+def end_group(p: subprocess.Popen) -> None:
+    """End what a stopped command left behind in its own process group: a hook's child that does not hear TERM. The group keeps its number as
+    long as one of it lives, so only when no process has that number now is it still the group of `p`, and not a stranger's."""
+    try:
+        if p.poll() is not None:
+            try:
+                os.getpgid(p.pid)
+                return                                 # the number is another process's by now
+            except ProcessLookupError:
+                pass
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:                                    # nothing is left
+        pass
+
+
 def git_within(repo: Path, limit: float, *args: str) -> Tuple[Optional[int], str]:
     """One git command with its hooks, in a process group of its own: (its exit code, what it said), None for one stopped at `limit`.
-    Stopped, or this run with it, it is asked first, so that git takes away its own lock file, and ended after five seconds. What it says
+    Stopped, or this run with it, it is asked first, so that git takes away its own lock file, and ended after five seconds, with all that its hooks started in that group. What it says
     goes to a file: a process that a hook leaves behind holds no pipe that this would wait for."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(["git"] + list(args), cwd=str(repo), env=gl.own_repo_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
@@ -601,6 +616,7 @@ def git_within(repo: Path, limit: float, *args: str) -> Tuple[Optional[int], str
                     break
                 except (OSError, subprocess.TimeoutExpired):
                     continue
+            end_group(p)
             if not isinstance(exc, subprocess.TimeoutExpired):
                 raise
             late = p.returncode != 0

@@ -41,7 +41,7 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 - **Zones.** One box for each, all ticked at first. A zone you add later is counted too.
 - **Keep Garrick in the Dock.** When you close the window, the icon goes away and its number with it. Tick this to keep both. A click on the icon opens the window, and *Quit* still quits.
 
-It changes when a line is ticked, added or dated, in the app or in the file, and when the day changes. At zero there is no number. When Garrick cannot be sure, for example because it cannot read a note in one of the zones, it shows none either, and the row says why: "Garrick cannot read Acme/Acme.md in Work. There is no number now."
+It changes when a line is ticked, added or dated, in the app or in the file, and when the day changes. At zero there is no number. When Garrick cannot be sure, for example because it cannot read a note in one of the zones, it shows none either, and the row says why: "Garrick cannot read the note Acme in Work. There is no number now."
 
 [Opening work](../reference/app-launchers.md) says what each app does when you press it, and [Menu bar, panel and Finder](menu-bar.md) has the menu.
 

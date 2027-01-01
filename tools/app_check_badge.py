@@ -136,11 +136,17 @@ def case_the_number_is_the_total_or_none(d, fx, base):
         older = copy.deepcopy(work)
         del older["badge"]
         for doc, kw, why in ((work, {"answered": False}, "Garrick has not read your to-dos yet."), (document(Work=None), {}, "Garrick cannot read all of Work."),
-                             (dict(document(Work=None), unread={"Work": "Acme/Acme.md"}), {}, "Garrick cannot read Acme/Acme.md in Work."),
+                             (dict(document(Work=None), unread={"Work": ""}), {}, "Garrick cannot read all of Work."),
+                             (dict(document(Work=None), unread={"Work": "Todo.md"}), {}, "Garrick cannot read the to-do list of Work."),
+                             (dict(document(Work=None), unread={"Work": "Acme/Acme.md"}), {}, "Garrick cannot read the note Acme in Work."),
+                             (dict(document(Work=None), unread={"Work": "Acme/Threads/Fence/Fence v1.2.md"}), {}, "Garrick cannot read the note Fence v1.2 in Work."),
+                             (dict(document(Work=None), unread={"Work": "Acme/Threads"}), {}, "Garrick cannot read a folder in Work."),
                              (older, {}, "Update this workspace to get the number."), (work, {"day": NEXT}, "Garrick is reading your to-dos for today.")):
             got = show(d, doc, **kw)
             assert got["badge"] == "" and got["says"] == why + " There is no number now.", (why, got)
-            assert show(d, work)["badge"] == "3", "the number does not come back after: " + why
+            assert got.get("fault") == why.startswith("Garrick cannot read"), ("a place that cannot be read is a fault, and nothing else is", why, got)
+            got = show(d, work)
+            assert got["badge"] == "3" and not got["fault"], "the number does not come back after: " + why
         got = show(d, document(Home=None), set={"dockzone": "Home", "on": False})
         assert got["badge"] == "3", got
         # a zone left out is forgotten once the helper's own list has it no more, and not before: no answer, no counts and no zone say nothing of it

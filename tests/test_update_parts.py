@@ -78,7 +78,7 @@ class Parts(Case):
         self.src = self.base / "newer" / "garrick"
         shutil.copytree(REPO, self.src, ignore=shutil.ignore_patterns(".git", "tests", "presentation", "examples", "__pycache__"))
         (self.src / "VERSION").write_text("commit: 1190aaa\ndate: 2027-01-01\n")
-        self.new, self.alone = {}, {}           # alone: a program that needs no part, as the releases before had them
+        self.new = {}
         for part in PARTS:
             there = self.src / source_of(part)
             there.write_bytes((there.read_bytes() if there.exists() else b'"""A part."""\n') + b"\n\ndef only_in_this_garrick():\n    return 1\n")
@@ -87,7 +87,6 @@ class Parts(Case):
             text = (self.src / source_of(main)).read_text()
             self.assertIn(BEGIN, text)
             need = "\nfor _needed in %r:\n    Path(__file__).with_name(_needed).read_bytes()\n\n" % (names,)
-            self.alone[main] = text
             (self.src / source_of(main)).write_text(text.replace(BEGIN, need + BEGIN))
             self.new[main] = (self.src / source_of(main)).read_bytes()
         stamp = self.stamp()
@@ -171,7 +170,7 @@ class TestAWholeUpdate(Parts):
         for part in PARTS:
             (self.src / source_of(part)).unlink()
         for main in (PAGE, CHECK):
-            (self.src / source_of(main)).write_text(self.alone[main] + "\n# newer\n")
+            (self.src / source_of(main)).write_bytes(last_release(main) + b"\n# newer, and still with no parts\n")
         said = self.update("--json")
         self.assertNotIn("held", said)
         result = self.update("--apply", "--json")

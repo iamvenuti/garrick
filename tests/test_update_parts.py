@@ -373,8 +373,9 @@ class TestTheCheckThatWaits(Parts):
         other = self.root / "Zones" / "Personal" / "House" / "House.md"
         other.parent.mkdir(parents=True, exist_ok=True)
         other.write_text("---\ntype: project\nzone: Personal\n---\n# House\n")
-        (zone / "crossing.md").write_text("See [[Zones/Personal/House/House]].\n")
-        self.git(zone, "add", "crossing.md")
+        (zone / "Cedar").mkdir()
+        (zone / "Cedar" / "crossing.md").write_text("See [[Zones/Personal/House/House]].\n")
+        self.git(zone, "add", "Cedar")
         r = subprocess.run(["git", "-C", str(zone), "commit", "-m", "x"], capture_output=True, text=True, env=dict(os.environ, **case_env(self.base)))
         self.assertNotEqual(0, r.returncode, r.stdout + r.stderr)
         self.assertIn("Commit refused", r.stdout + r.stderr)

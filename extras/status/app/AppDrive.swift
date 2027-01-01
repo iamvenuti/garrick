@@ -331,7 +331,7 @@ extension StatusApp {
 			if command["doc"] as? Bool == true { said["doc"] = helper.docs["todo"] ?? NSNull() }
 			// Each line's place in its thread (#1082): whether it is drawn as next, and its menu's item, "" for none.
 			if command["next"] as? Bool == true, let t = nativeTodo?.todo {
-				said["next"] = Dictionary(t.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { ($0.key, [t.shownNext($0) ? "Next" : "", t.nextTitle($0) ?? ""]) }, uniquingKeysWith: { a, _ in a })
+				said["next"] = Dictionary(t.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { ($0.key, [t.shownNext($0) ? todoNextWord : "", t.nextTitle($0) ?? ""]) }, uniquingKeysWith: { a, _ in a })
 			}
 			// Another of the helper's documents, by name, for a case that reads what the page used to hold (0.97.0, P7e). Read only.
 			if let name = command["docname"] as? String { said["doc"] = helper.docs[name] ?? NSNull() }

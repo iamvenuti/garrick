@@ -251,6 +251,9 @@ struct TodoChip: View {
 	}
 }
 
+// The word on a line that is its thread's next step. Not "Next" alone, which is the name of a section on the same page.
+let todoNextWord = "Next step"
+
 // What the list says, as words: its head and, for each line, its text and its date (a late line says since when). The view and the drive read these.
 func todoListHead(_ actions: [WorkAction]) -> String {
 	let late = actions.filter { $0.late }.count
@@ -259,7 +262,7 @@ func todoListHead(_ actions: [WorkAction]) -> String {
 
 func todoListMeta(_ a: WorkAction, today: String) -> String {
 	let day = a.late && !a.said.isEmpty ? a.said : (a.when == nil ? "" : todoChip(TodoRow(when: a.when, waiting: a.waiting), today: today))
-	return a.marked ? (day.isEmpty ? "Next" : "Next \u{00B7} " + day) : day
+	return a.marked ? (day.isEmpty ? todoNextWord : todoNextWord + " \u{00B7} " + day) : day
 }
 
 // The list a chip opens: each open line with its box and its date, late first as the document has them. A tick goes the Todo tab's way.
@@ -350,7 +353,7 @@ struct WorkRowView: View {
 			VStack(alignment: .leading, spacing: 2) {
 				if let step = row.step {
 					Text(step.said).foregroundColor(step.none ? .secondary : .primary.opacity(0.85))
-					if !step.first.isEmpty { Text(step.first).font(.caption).foregroundColor(.secondary) }
+					if !step.first.isEmpty { Text(step.first).font(.caption).foregroundColor(PageMeasure.soft) }
 				} else if let n = row.said ?? row.next { Text(n).foregroundColor(.primary.opacity(0.85)) }
 				else { Text("No next step written yet").foregroundColor(.secondary) }
 				Text(workTouched(row.moved, today: m.today)).font(.caption).foregroundColor(.secondary)

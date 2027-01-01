@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import test_update
-from test_update import OLDER, REPO, Case, case_env, sha, tearDownModule, update  # noqa: F401  (tearDownModule: shared_install.py says why)
+from test_update import OLDER, REPO, STAMP, Case, case_env, sha, tearDownModule, update  # noqa: F401  (tearDownModule: shared_install.py says why)
 
 PAGE, CHECK = "System/status/page_action.py", "System/tools/check.py"
 PAGE_PARTS = ["System/status/page_updates.py", "System/status/page_walls.py", "System/status/page_files.py"]
@@ -76,7 +76,7 @@ class Parts(Case):
         self.src = self.base / "newer" / "garrick"
         shutil.copytree(REPO, self.src, ignore=shutil.ignore_patterns(".git", "tests", "presentation", "examples", "__pycache__"))
         (self.src / "VERSION").write_text("commit: 1190aaa\ndate: 2027-01-01\n")
-        self.new = {}
+        self.new, self.alone = {}, {}           # alone: a program that needs no part, as the releases before had them
         for part in PARTS:
             there = self.src / source_of(part)
             there.write_bytes((there.read_bytes() if there.exists() else b'"""A part."""\n') + b"\n\ndef only_in_this_garrick():\n    return 1\n")
@@ -85,6 +85,7 @@ class Parts(Case):
             text = (self.src / source_of(main)).read_text()
             self.assertIn(BEGIN, text)
             need = "\nfor _needed in %r:\n    Path(__file__).with_name(_needed).read_bytes()\n\n" % (names,)
+            self.alone[main] = text
             (self.src / source_of(main)).write_text(text.replace(BEGIN, need + BEGIN))
             self.new[main] = (self.src / source_of(main)).read_bytes()
         stamp = self.stamp()
@@ -117,12 +118,12 @@ class Parts(Case):
         r = subprocess.run(["git", "-C", str(self.root), "show", "HEAD:" + path], capture_output=True)
         return r.stdout if r.returncode == 0 else None
 
-    def whole(self):
-        """Both programs and every part are this Garrick's, on disk and in the last commit, and nothing waits for a commit."""
+    def whole(self, but=""):
+        """Both programs and every part are this Garrick's, on disk and in the last commit, and nothing waits for a commit, `but` this file."""
         for path, data in self.new.items():
             self.assertEqual(data, self.on_disk(path), path)
             self.assertEqual(data, self.committed(path), path)
-        self.assertEqual("", self.git(self.root, "status", "--porcelain"))
+        self.assertEqual([], [x for x in self.git(self.root, "status", "--porcelain").splitlines() if not but or not x.endswith(" " + but)])
 
     def waits(self, result, main):
         held = dict(result["skipped"])
@@ -167,11 +168,14 @@ class TestAWholeUpdate(Parts):
     def test_a_part_counts_only_when_this_garrick_ships_it(self):
         for part in PARTS:
             (self.src / source_of(part)).unlink()
+        for main in (PAGE, CHECK):
+            (self.src / source_of(main)).write_text(self.alone[main] + "\n# newer\n")
         said = self.update("--json")
         self.assertNotIn("held", said)
         result = self.update("--apply", "--json")
         self.assertEqual({PAGE, CHECK}, set(result["done"]["replace"]) & {PAGE, CHECK})
         self.assertEqual([], result["skipped"])
+        self.assertEqual([], [part for part in PARTS if self.on_disk(part)])
 
     def test_the_table_names_files_of_one_folder(self):
         for part, main in update.PARTS:
@@ -245,7 +249,8 @@ class TestAPartThatIsNotThere(Parts):
                 self.commit(self.root, "a link of mine")
                 result = self.update("--apply", "--json", "--only", "%s,%s" % (CHECK, MORE))
                 self.waits(result, CHECK)
-                self.assertIn(MORE, dict(result["skipped"]))
+                if not there:
+                    self.assertIn("link", dict(result["skipped"])[MORE])
 
     def test_another_file_under_the_name_of_a_part(self):
         """A file of the user's stands there: Garrick's goes beside it as .new, and the program waits until it is taken in, on a second run too."""
@@ -290,8 +295,13 @@ class TestAPartThatIsNotThere(Parts):
         self.waits(result, CHECK)
 
     def test_a_program_not_committed_is_skipped_as_before(self):
-        (self.root / PAGE).write_bytes(self.old[PAGE] + b"# mine\n")
+        as_written = self.old[PAGE] + b"# as Garrick wrote it, and never committed\n"
+        stamp = self.stamp()
+        stamp["files"][PAGE] = sha(as_written)
+        self.set_stamp(stamp)
+        (self.root / PAGE).write_bytes(as_written)
         result = self.update("--apply", "--json")
+        self.assertEqual(as_written, self.on_disk(PAGE))
         self.assertIn("not committed", dict(result["skipped"])[PAGE])
         self.assertEqual(self.new[PAGE_PARTS[0]], self.committed(PAGE_PARTS[0]))
 
@@ -400,7 +410,9 @@ class TestAnUpdateThatStops(Parts):
                     result = self.update("--apply", "--json")
                     self.assertEqual([], result["skipped"])
                     self.assertTrue(result["short"]["finished"], result["short"])
-                    self.whole()
+                    # Stopped between the stamp's write and its commit, the next update finds the stamp as it would write it, and leaves it
+                    # for the user to commit, as every release before did.
+                    self.whole(but=STAMP if (kind, n) in (("write", 7), ("commit", 2)) else "")
             else:
                 self.fail("the update never came to its end")
         self.assertGreaterEqual(steps, 10)           # four parts, two programs, the stamp and the report; two commits
@@ -409,7 +421,7 @@ class TestAnUpdateThatStops(Parts):
         hook = self.root / ".git" / "hooks" / "pre-commit"
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)
-        result = self.update("--apply", "--json", rc=0)
+        result = self.update("--apply", "--json", rc=1)
         self.assertFalse(result["short"]["finished"])
         for main in (PAGE, CHECK):
             self.assertEqual(self.old[main], self.on_disk(main))

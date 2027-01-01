@@ -251,7 +251,7 @@ def case_keep_in_the_dock_changes_only_a_closed_window(d, fx, base):
 
 REFUSAL = "macOS does not let Garrick show a number. Allow it in System Settings, Notifications, Garrick: Badge application icon."
 SILENT = "macOS has not said yet whether Garrick may show a number."
-OPEN = SILENT + " Allow Garrick's notifications when macOS asks."
+OPEN = "Allow Garrick's notifications when macOS asks."
 COUNTED = "Now 3: late or due today, or a chase day that has come."
 OFF = "How many to-dos need you, on Garrick's icon."
 SAID = {"refused": REFUSAL, "badgesOff": REFUSAL, "notCovered": REFUSAL, "notAsked": OPEN, "unanswered": SILENT, "unknown": "Garrick cannot tell whether macOS shows the number.", "allowed": COUNTED}
@@ -299,6 +299,59 @@ def case_the_row_says_what_macos_allows(d, fx, base):
         d.ask("dock", macos="unanswered", set={"docknumber": False})
         show(d, document(Work=None), set={"docknumber": True})
         assert says(d, "Garrick cannot read all of Work. There is no number now.")["fault"], "a place that cannot be read is a fault before macOS has answered too"
+    finally:
+        end(d)
+
+
+def case_the_row_that_waits_for_macos_is_one_line_that_reads_well(d, fx, base):
+    """Before macOS has answered, and while its question is open, the hint is drawn with 4.5 to 1 or more, light and dark, and is one line at 840 and 1280, as it is once macOS allows the
+    number: the choices under it do not move when the answer comes. Allowed, the hint keeps its own grey."""
+    S.need_screen()
+    hint = "set-hint-dock-number"
+    places = {}
+    try:
+        begin(d)
+        S.feed(d, S.seed(fx), folds=[])
+        show(d, document(home=[]))
+        for answer in ("unanswered", "notAsked", "allowed"):
+            d.ask("dock", set={"docknumber": False}, macos=answer)
+            d.ask("dock", set={"docknumber": True})
+            says(d, SAID[answer])
+            for width in (840, 1280):
+                for dark in (False, True):
+                    S.view(d, "launchers", width, 1100, dark)
+                    items = S.ax_wait(d, "set-dock-counts")
+                    got = S.contrast(*S.seen(d, items, [hint])[hint])
+                    print("%s, %d, %s: %.2f" % (answer, width, "dark" if dark else "light", got))
+                    if answer != "allowed":
+                        assert got >= 4.5, "the line that waits for macOS is too faint (%s, %d, %s): %.2f" % (answer, width, "dark" if dark else "light", got)
+                    elif not dark:
+                        assert got < 4.5, "the allowed row changed its ink: %.2f" % got
+                    places.setdefault(width, set()).add(round(items["set-dock-counts"]["y"] - items[ROW]["y"]))
+        assert all(len(p) == 1 for p in places.values()), "the choices move when macOS answers: %s" % places
+    finally:
+        end(d)
+
+
+def case_a_yes_that_macos_shows_a_moment_later_is_read_again(d, fx, base):
+    """macOS says yes to the question while its settings still hold alerts alone: the row does not say the refusal, and a second later it is read once more, with nobody touching the app.
+    Once: a permission that stays for alerts alone is the refusal then, and the next read is when Garrick comes forward. Nothing more is asked."""
+    try:
+        begin(d)
+        show(d, document(home=[]))
+        d.ask("dock", macos="notCovered", set={"docknumber": True})
+        first = d.ask("dock", macos="allowed")
+        got = says(d, COUNTED, 4)
+        assert first["says"] == SILENT, ("before the second read the row says it waits", first["says"])
+        assert got["asked"] == [["alert", "badge"]] and got["badge"] == "3" and got["drawnAgain"] > first["drawnAgain"], (first, got)
+        d.ask("dock", macos="notCovered", set={"docknumber": False})
+        d.ask("dock", set={"docknumber": True})
+        says(d, REFUSAL, 4)
+        d.ask("dock", macos="allowed")
+        time.sleep(2.5)
+        assert d.ask("dock")["says"] == REFUSAL, "it is read more than once more"
+        d.ask("dock", active=True)
+        assert says(d, COUNTED)["asked"] == [["alert", "badge"]] * 2
     finally:
         end(d)
 
@@ -391,6 +444,8 @@ CASES = [
     ("Dock icon: the number agrees with the helper and the file", case_the_number_agrees_with_the_helper_and_the_file),
     ("Dock icon: Keep Garrick in the Dock changes only a closed window", case_keep_in_the_dock_changes_only_a_closed_window),
     ("Dock icon: the row says what macOS allows", case_the_row_says_what_macos_allows),
+    ("Dock icon: the row that waits for macOS is one line that reads well", case_the_row_that_waits_for_macos_is_one_line_that_reads_well),
+    ("Dock icon: a yes that macOS shows a moment later is read again", case_a_yes_that_macos_shows_a_moment_later_is_read_again),
     ("Dock icon: a change in System Settings shows when Garrick comes forward", case_a_change_in_system_settings_shows_when_garrick_comes_forward),
     ("Dock icon: a notice asks macOS for what the number needs", case_a_notice_asks_for_what_the_number_needs),
     ("Dock icon: on at the start, macOS is asked then", case_on_at_the_start_macos_is_asked_then),

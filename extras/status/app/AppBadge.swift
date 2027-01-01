@@ -126,20 +126,22 @@ final class DockBadge: ObservableObject {
 		looks += 1                                     // an answer still on its way is not for this one
 		guard on else { return }
 		asking = true
-		askMacOS { [weak self] _ in
+		askMacOS { [weak self] granted in
 			self?.asking = false
-			self?.look()
+			self?.look(granted: granted)
 		}
 		look()
 	}
 
 	// What macOS allows now: read at the start, when the number goes on, and when the app becomes active, since System Settings may have changed it.
-	func look() {
+	// Right after a yes that the settings do not show yet (`granted`, and alerts alone), it is read once more a second later, before a refusal is said.
+	func look(granted: Bool = false) {
 		guard on else { return }
 		looks += 1
 		let mine = looks
 		notices.read { [weak self] said in
 			guard let self, self.on, mine == self.looks else { return }
+			if granted, said == .notCovered { return DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.look() } }
 			// A permission for alerts alone is no refusal while the request for the badge is out.
 			let now = said == .notCovered && self.asking ? .unanswered : said
 			guard now != self.leave else { return }
@@ -151,13 +153,16 @@ final class DockBadge: ObservableObject {
 
 	static let refusal = "macOS does not let Garrick show a number. Allow it in System Settings, Notifications, Garrick: Badge application icon."
 
+	static let silent = "macOS has not said yet whether Garrick may show a number.", open = "Allow Garrick's notifications when macOS asks."
+	var unsaid: Bool { says == DockBadge.silent || says == DockBadge.open }        // words that must be read, and no fault: Settings draws them in the lede's ink
+
 	// The row's words with the number on. A refusal comes first: it is the one the person can act on, and no other repair brings the number while it stands.
 	func words(_ n: Int?, _ why: String) -> String {
 		if leave.no { return DockBadge.refusal }
 		guard let n else { return why + " There is no number now." }
 		switch leave {
-		case .unanswered: return "macOS has not said yet whether Garrick may show a number."
-		case .notAsked: return "macOS has not said yet whether Garrick may show a number. Allow Garrick's notifications when macOS asks."
+		case .unanswered: return DockBadge.silent
+		case .notAsked: return DockBadge.open
 		case .allowed: return n == 0 ? "Nothing to count now, so there is no number." : "Now \(n): " + DockBadge.meaning[counts]! + "."
 		default: return "Garrick cannot tell whether macOS shows the number."
 		}
@@ -262,7 +267,7 @@ struct DockRowsView: View {
 	static let title = "Show a number on the Dock icon"
 
 	var body: some View {
-		SRow("dock-number", DockRowsView.title, hint: b.says, help: "One total for the zones you choose. It never says which zone it comes from, and it is not there at zero.", bad: b.fault) {
+		SRow("dock-number", DockRowsView.title, hint: b.says, help: "One total for the zones you choose. It never says which zone it comes from, and it is not there at zero.", bad: b.fault, soft: b.unsaid) {
 			Check(id: "dock-number", label: DockRowsView.title + ". " + b.says, on: b.on) { m.tell(["docknumber": $0]) }
 		}
 		if b.on {

@@ -6,14 +6,14 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [0.118.0] - 2027-01-01
 
-This release repairs five things and adds no new function. The number on the Dock icon now shows on a Mac where you had only allowed Garrick's alerts, and a wrap and the app no longer undo each other's work.
+This release holds repairs and no new function. The number on the Dock icon now shows on a Mac where you had only allowed Garrick's alerts, and a wrap and the app no longer undo each other's work.
 
 **What to do once, after the update.** Nothing, unless you use the number on the Dock icon. If it doesn't show, look at its row in Settings, *Opening work*: it says whether macOS allows the number, and where to allow it.
 
 ### Fixed
 
 - The Dock icon could stay without its number although you had switched the number on (#1090). macOS needs a permission for it that Garrick never asked for. Garrick now asks when you switch the number on, and at the next start if it was on already. When macOS doesn't allow the number, the row in Settings says so. With the number off, Garrick asks for nothing new. See [Settings](docs/app/settings.md#the-number-on-the-dock-icon).
-- A tick or *Mark as next* pressed while a wrap was saving could be lost, and a wrap could take a note the app was saving into its own commit (#1089). The two now take turns in a zone. Your press waits for the wrap; after 45 seconds the app says that a wrap is running and that nothing was changed, and you can press again. See [While a wrap runs](docs/app/todo.md#while-a-wrap-runs).
+- A tick or *Mark as next* pressed while a wrap was saving could be lost, and a wrap could take a note the app was saving into its own commit (#1089). The two now take turns in a zone. Your press waits for the wrap; after 45 seconds the app says that a wrap is running and that nothing was changed, and you can press again. A wrap waits for the app too, and after 45 seconds says that it did not run and wrote nothing. See [While a wrap runs](docs/app/todo.md#while-a-wrap-runs).
 - A wrap whose wall check hangs stops after five minutes and puts its files back. If you edited the note by hand in the meantime, your edit stays.
 - *Undo the move* and *Stop using this* wait for a running wrap before they move a file (#1089). A *Keep a copy* or *Move into Garrick* that was refused puts an older copy back exactly as it was.
 - A raw record that you restored from git was still reported as deleted or edited (#1076). The check now compares it with what it held when it was filed. One that came back with other content is reported as edited.

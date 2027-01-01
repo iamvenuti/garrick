@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -44,11 +45,15 @@ cx = desk.cx
 pa = _load("garrick_page_action_cmux", REPO / "extras" / "status" / "page_action.py")
 
 FAKE = """#!%s
-import json, os, sys, time
+import atexit, json, os, sys, time
 state = json.load(open(os.environ["FAKE_CMUX_STATE"]))
 with open(os.environ["FAKE_CMUX_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "password": bool(os.environ.get("CMUX_SOCKET_PASSWORD"))}) + "\\n")
 time.sleep(state.get("sleep", 0))
+def linger():                                   # its output is closed and it has not ended: the caller waits for it in steps
+    sys.stdout.flush(), sys.stderr.flush(), os.close(1), os.close(2), time.sleep(state["linger"])
+if state.get("linger"):
+    atexit.register(linger)
 if state.get("fail"):
     sys.stderr.write("Error: socket refused\\n")
     sys.exit(1)
@@ -113,6 +118,12 @@ elif a[:1] == ["restore-session"] and "after_restore" in state:
 else:
     print("OK")
 """
+
+
+def desk_time(sleep=lambda _: None, **own):
+    """`desk`'s own clock, with `sleep` in place of its sleep. Only `desk` reads it: `desk.time` is the `time` module
+    itself, and a sleep replaced there is replaced for `subprocess` too, which sleeps while a command is slow to end."""
+    return patch.object(desk, "time", types.SimpleNamespace(**dict(vars(time), sleep=sleep, **own)))
 
 
 def claude_rows(done=True):
@@ -550,7 +561,7 @@ class DeskVerbTest(CmuxCase):
             sent.append(text)
             self.append(s["transcript_path"], [event("task_started", "w"), event("task_complete", "w")])
 
-        with patch.object(desk, "send", side_effect=answer), patch.object(desk.time, "sleep"):
+        with patch.object(desk, "send", side_effect=answer), desk_time():
             self.assertEqual(self.run_desk("close", "pricing", "--wrap", "--yes")[0], 0)
         self.assertTrue(sent[0].startswith("Use the threads skill to wrap it. "))
 
@@ -817,14 +828,20 @@ class DeskVerbTest(CmuxCase):
             self.append(s["transcript_path"], [{"type": "user", "message": {"content": text}},
                                                {"type": "system", "subtype": "turn_duration"}])
 
-        with patch.object(desk, "send", side_effect=answer), patch.object(desk.time, "sleep"):
+        with patch.object(desk, "send", side_effect=answer), desk_time():
             self.assertEqual(self.run_desk("close", "pricing", "--wrap", "--yes")[0], 0)
         self.assertTrue(sent[0].startswith("/threads wrap it. "))
         self.assertIn("close-surface", self.verbs())
 
     def test_wrap_one_tab_waits_for_the_wrap_and_leaves_the_tab_open(self):
+        self.wrap_one_tab()
+
+    def test_wrap_one_tab_waits_for_the_wrap_when_every_command_is_slow_to_end(self):
+        self.wrap_one_tab(linger=0.3)
+
+    def wrap_one_tab(self, **state):
         s = self.session("a", self.pricing, claude_rows())
-        self.state({"sessions": [s]})
+        self.state(dict(state, sessions=[s]))
         sent = []
         note = "Zones/Work/Acme Review/Threads/Pricing/Pricing.md"
         write(self.ws / note, "# Pricing\n")
@@ -846,11 +863,11 @@ class DeskVerbTest(CmuxCase):
                 done = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 1))
                 write(generated / (name + ".done"), json.dumps({"note": note, "finished": done}))
 
-        with patch.object(desk, "send", side_effect=answer), patch.object(desk.time, "sleep", side_effect=sleep):
+        with patch.object(desk, "send", side_effect=answer), desk_time(sleep):
             code, out, _ = self.run_desk("wrap", "pricing", "--yes")
         self.assertEqual(code, 0)
         self.assertTrue(sent[0].startswith("/threads wrap it. "))
-        self.assertGreaterEqual(len(polls), 2)           # it waited for the lock, not only for the turn
+        self.assertEqual(len(polls), 2)                  # it waited for the lock, not only for the turn
         self.assertIn("wrapped (Pricing) (%s" % note, out)
         self.assertIn("record written", out)
         self.assertNotIn("close-surface", self.verbs())
@@ -864,7 +881,7 @@ class DeskVerbTest(CmuxCase):
         def answer(surface, text):
             self.append(s["transcript_path"], claude_rows())
 
-        with patch.object(desk, "send", side_effect=answer), patch.object(desk.time, "sleep"):
+        with patch.object(desk, "send", side_effect=answer), desk_time():
             code, out, _ = self.run_desk("wrap", "pricing", "--yes")
         self.assertEqual(code, 0)
         self.assertIn("no wrap record: check " + note, out)
@@ -899,7 +916,7 @@ class DeskVerbTest(CmuxCase):
                 self.append(second["transcript_path"], [{"type": "user", "message": {"content": "deploy it"}},
                                                         {"type": "assistant", "message": {"model": "m"}}])
 
-        with patch.object(desk, "send", side_effect=answer), patch.object(desk.time, "sleep"):
+        with patch.object(desk, "send", side_effect=answer), desk_time():
             code, out, _ = self.run_desk("wrap", "--folder", str(self.work), "--yes")
         self.assertEqual((code, sent), (3, ["a-surface"]))
         self.assertIn("skipped (Pricing)", out)
@@ -909,7 +926,7 @@ class DeskVerbTest(CmuxCase):
         for path in (first["transcript_path"], second["transcript_path"]):
             Path(path).write_text("".join(json.dumps(r) + "\n" for r in claude_rows()), encoding="utf-8")
         sent.clear()
-        with patch.object(desk, "send", side_effect=answer), patch.object(desk.time, "sleep"):
+        with patch.object(desk, "send", side_effect=answer), desk_time():
             code, out, err = self.run_desk("close", "--folder", str(self.work), "--wrap", "--yes")
         self.assertEqual((code, sent), (2, ["a-surface"]))
         self.assertEqual([c["argv"][2] for c in self.calls() if c["argv"][0] == "close-surface"], ["a-surface"])
@@ -964,8 +981,7 @@ class DeskVerbTest(CmuxCase):
         def tick(_):
             clock[0] += desk.WRAP_LIMIT_S + 1
 
-        with patch.object(desk, "send"), patch.object(desk.time, "sleep", side_effect=tick), \
-                patch.object(desk.time, "time", side_effect=lambda: clock[0]):
+        with patch.object(desk, "send"), desk_time(tick, time=lambda: clock[0]):
             code, _, err = self.run_desk("wrap", "pricing", "--yes")
         self.assertEqual(code, 2)
         self.assertIn("never started", err)
@@ -1411,7 +1427,7 @@ class HandOverTest(CmuxCase):
 
     def setUp(self):
         super().setUp()
-        patcher = patch.object(desk.time, "sleep")
+        patcher = desk_time()
         patcher.start()
         self.addCleanup(patcher.stop)
         self.s = self.session("a", self.pricing, claude_rows())

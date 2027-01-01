@@ -768,15 +768,20 @@ def show_list(would: Dict[str, List[dict]]) -> str:
     return out
 
 
-def would_lines(would: Dict[str, List[dict]]) -> str:
-    """The sentence under Watch only: one line, or one for each zone when sessions of more than one zone are in the log."""
-    def said(n: int) -> str:
-        return "no reads" if n == 0 else "1 read" if n == 1 else "%d reads" % n
+def would_lines(would: Dict[str, List[dict]]) -> List[str]:
+    """The sentence under Watch only: one line, or one for each zone when sessions of more than one zone are in the log. A read that would
+    only have been asked about is never counted as stopped."""
+    def said(items: List[dict]) -> str:
+        asked = sum(1 for i in items if i.get("decision") == "confirm")
+        stopped = len(items) - asked
+        reads = lambda n: "no reads" if n == 0 else "1 read" if n == 1 else "%d reads" % n
+        if not asked:
+            return "stopped " + reads(stopped)
+        return "stopped %s and asked you about %d more" % (reads(stopped), asked) if stopped else "asked you about " + reads(asked)
     if len(would) <= 1:
-        n = sum(len(v) for v in would.values())
         zone = " in %s sessions" % next(iter(would)) if would else ""
-        return ['In the last %d days it would have stopped %s%s.' % (WINDOW_DAYS, said(n), zone)]
-    return ["In %s sessions, in the last %d days it would have stopped %s." % (z, WINDOW_DAYS, said(len(v))) for z, v in would.items()]
+        return ["In the last %d days it would have %s%s." % (WINDOW_DAYS, said([i for v in would.values() for i in v]), zone)]
+    return ["In %s sessions, in the last %d days it would have %s." % (z, WINDOW_DAYS, said(v)) for z, v in would.items()]
 
 
 def title(text: str, button: str) -> str:

@@ -533,7 +533,7 @@ struct TodoRowView: View {
 	// `note` marks the one that names the line's thread: where the line has a note to open, that name opens it, as the name column's did.
 	var parts: [(text: String, note: Bool)] {
 		var out: [(text: String, note: Bool)] = []
-		if m.shownNext(row) { out.append(("Next", false)) }
+		if m.shownNext(row) { out.append((todoNextWord, false)) }
 		let p = row.place
 		let opens = place && row.note != nil && !p.unsure
 		let sameName = p.name.lowercased() == row.source.lowercased()
@@ -568,7 +568,7 @@ struct TodoRowView: View {
 				tail.append(piece)
 			}
 			tail.foregroundColor = PageMeasure.muted
-			if next, let word = tail.range(of: "Next") { tail[word].foregroundColor = Color.primary }
+			if next, let word = tail.range(of: todoNextWord) { tail[word].foregroundColor = Color.primary }
 			for run in tail.runs where run.link != nil { tail[run.range].foregroundColor = Color.accentColor }          // the name that opens the note looks like a link (L8)
 			text.append(tail)
 		}

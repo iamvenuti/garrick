@@ -86,7 +86,8 @@ extension StatusApp {
 			}
 			guard let info else { driveSay(["id": id, "error": "no such row"]); return true }
 			if command["do"] as? String == "menu" {
-				driveSay(["id": id, "entries": info.entryWords(), "resume": info.resumeWay?.k ?? NSNull(), "open": info.openWay?.k ?? NSNull(), "resumeHelp": info.resumeHelp, "openHelp": info.openHelp, "card": info.lines()])
+				driveSay(["id": id, "entries": info.entryWords(), "resume": info.resumeWay?.k ?? NSNull(), "open": info.openWay?.k ?? NSNull(), "resumeHelp": info.resumeHelp, "openHelp": info.openHelp, "card": info.lines(),
+				          "step": info.step, "stepNone": info.stepNone])
 			} else {
 				driveSay(["id": id, "ways": info.ways.map { ["label": $0.label, "title": $0.title, "default": $0.isDefault, "k": $0.k, "app": $0.app ?? NSNull()] as [String: Any] }])
 			}

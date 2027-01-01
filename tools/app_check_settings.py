@@ -994,7 +994,7 @@ def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, ba
         items = ax_wait(d, "set-rg-stopped")
         assert txt(items["set-rg-stopped"]) == "Stopped in the last 7 days: 2 files and 1 mail or calendar result.", txt(items["set-rg-stopped"])
         items = fold(d, "rg-list", "set-rg-row-0")
-        assert txt(items["set-rg-row-0"]) == "10 Dec 09:05, held back from Gmail, in a Work session", txt(items["set-rg-row-0"])
+        assert txt(items["set-rg-row-0"]) == "10 Dec 09:05, held back from Gmail, in a session in Work", txt(items["set-rg-row-0"])
         d.ask("reply", request={"verb": "read-guard", "mode": "enforce"}, said={"ok": True, "say": "Saved."})
         time.sleep(0.2)
         assert rereads(d), "no `reread` for settings after a change of the check"
@@ -1036,7 +1036,7 @@ def case_settings_walls_asks_about_a_service_only_under_on(d, fx, base):
         clean(d)
 
 
-TRIAL = {"lines": ["In the last 7 days it would have stopped 1 mail or calendar result across 1 session in Example.", "In the last 7 days it would have stopped 2 files across 1 session in Work."],
+TRIAL = {"lines": ["In the last 7 days it would have stopped 1 mail or calendar result across 1 session in Example.", "In the last 7 days it would have stopped 1 file and asked you about 1 more, across 1 session in Work."],
          "unread": False, "zones": [{"zone": "Example", "rows": [{"when": "2026-12-10T09:05:00", "zone": "Example", "what": "Gmail, would be stopped"}]},
                                     {"zone": "Work", "rows": [{"when": "2026-12-10T09:00:00", "zone": "Work", "what": "Read, would be stopped"},
                                                               {"when": "2026-12-09T18:00:00", "zone": "Work", "what": "Grep, would ask you first"}]}]}
@@ -1046,8 +1046,8 @@ def case_settings_walls_on_trial_shows_what_the_trial_found(d, fx, base):
     """W1 (#1084): on trial, one line for each zone in the helper's words, and *Show* opens the list: when, the tool, whether it would be stopped or asked about, and the session's zone. A
     trial that found nothing has the sentence and no *Show*; a log that cannot be read is said in place of "nothing"; a helper from before draws neither. Off and On draw nothing of it."""
     need_screen()
-    rows = {"set-rg-trial-row-0-0": "10 Dec 09:05, Gmail, would be stopped, in a Example session", "set-rg-trial-row-1-0": "10 Dec 09:00, Read, would be stopped, in a Work session",
-            "set-rg-trial-row-1-1": "09 Dec 18:00, Grep, would ask you first, in a Work session"}
+    rows = {"set-rg-trial-row-0-0": "10 Dec 09:05, Gmail, would be stopped, in a session in Example", "set-rg-trial-row-1-0": "10 Dec 09:00, Read, would be stopped, in a session in Work",
+            "set-rg-trial-row-1-1": "09 Dec 18:00, Grep, would ask you first, in a session in Work"}
     mine = lambda items: sorted(i for i in items if i.startswith(("set-rg-trial", "set-fold-rg-trial")))
     try:
         feed(d, guard_doc(fx, "warn", trial=TRIAL), folds=[])

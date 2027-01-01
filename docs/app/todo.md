@@ -18,7 +18,7 @@ In the Mac app, the page has buttons that change your notes. On the Todo tab, a 
 
 One line of each thread can be its next step. It carries the tag `#next` in `Todo.md`, before its dates. Marking another line takes the mark off the first, and writes the new step in the thread's note, in the same commit.
 
-In the Mac app, *Mark as next* is in the menu at the end of a line, and on a right-click on it. *Not next* takes the mark off. The marked line has the word *Next*, and the thread's row in *Your work* says the step. A line that cannot be marked has neither button, nor has one that stands in a thread's own note.
+In the Mac app, *Mark as next* is in the menu at the end of a line, and on a right-click on it. *Not next* takes the mark off. The marked line has the words *Next step*, and the thread's row in *Your work* says the step. A line that cannot be marked has neither button, nor has one that stands in a thread's own note.
 
 - **It stays.** The nightly sweep never lets a marked line expire. Once the mark is off, its days start again.
 - **Tick it** and the thread says *No next step chosen*. The note is not changed. Untick it and it is next again, unless you marked another line meanwhile.

@@ -101,7 +101,7 @@ struct ThreadCardInfo {
 	var id = "", name = "", kind = "thread", zone = "", project = ""
 	var tags: [String] = [], parked = false, held = false
 	var park: DialogPark?
-	var layout: String?, stateLine = "", session: String?, step = ""
+	var layout: String?, stateLine = "", session: String?, step = "", stepNone = false          // `stepNone`: the words say that no step is chosen
 	var ways: [OpenWay] = []
 	var items: [DialogItem] = []
 
@@ -472,7 +472,7 @@ final class ThreadsModel: ObservableObject {
 		}
 		c.stateLine = line.joined(separator: " \u{00B7} ")
 		c.session = r.session
-		if let s = r.step { c.step = s.none ? s.said : "Next: " + s.line }
+		if let s = r.step { c.step = s.none ? s.said : "Next: " + s.line; c.stepNone = s.none }
 		c.ways = ways?(request(r)) ?? []
 		c.items = moreItems(r)
 		return c
@@ -619,7 +619,7 @@ struct ThreadCardView: View {
 				if let l = info.layout { chip(l) }
 			}
 			if !info.stateLine.isEmpty { Text(info.stateLine).font(.caption).foregroundColor(.secondary) }
-			if !info.step.isEmpty { Text(info.step).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("card-next") }
+			if !info.step.isEmpty { Text(info.step).font(.caption).foregroundColor(info.stepNone ? .secondary : .primary.opacity(0.85)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("card-next") }
 			if let s = info.session {
 				HStack(spacing: 5) {
 					Circle().fill(s == "working" ? Color.blue : Color.green).frame(width: 7, height: 7)

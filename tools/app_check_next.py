@@ -70,17 +70,17 @@ def pictures(d, name):
 
 def case_a_line_is_marked_as_next_from_its_menu(d, fx, base):
     """The menu's item on each open line that can be a next step, *Not next* on the marked one, and none on a line that waits, stands in a note, has no thread, or whose thread cannot be
-    told; nor on a ticked one. The word *Next* is on the marked line alone. The press sends one request, with the line's one key, through the app's one owner of requests."""
+    told; nor on a ticked one. The words *Next step* are on the marked line alone. The press sends one request, with the line's one key, through the app's one owner of requests."""
     try:
         done = [T.line(8, "Sent the quote", "Fence", done=True, marked=False, markable=False, belongs=FENCE, tags=["#next"])]
         T.open_tab(d, doc(rows(), done=done), "flat")
         got = d.ask("todo", next=True).get("next")
         assert got is not None, "the app says nothing of a thread's next step"
-        assert got == {key(1): ["Next", "Not next"], key(2): ["", "Mark as next"], key(3): ["", "Mark as next"], key(4): ["", ""], key(5): ["", ""], key(6): ["", ""], key(7): ["", ""],
+        assert got == {key(1): ["Next step", "Not next"], key(2): ["", "Mark as next"], key(3): ["", "Mark as next"], key(4): ["", ""], key(5): ["", ""], key(6): ["", ""], key(7): ["", ""],
                        key(8): ["", ""]}, got
         tree = T.wait_drawn(d, "todo-line-", 7, "the lines")
         words = {n: tree["todo-line-" + key(n)]["text"].split("·") for n in (1, 2, 4, 7)}
-        assert "Next" in [w.strip() for w in words[1]] and not any("Next" in [w.strip() for w in words[n]] for n in (2, 4, 7)), words
+        assert "Next step" in [w.strip() for w in words[1]] and not any("Next step" in [w.strip() for w in words[n]] for n in (2, 4, 7)), words
         assert any("thread?" in w for w in words[7]), words
         pictures(d, "Todo, a marked line")
         requests(d)
@@ -114,16 +114,16 @@ def case_a_mark_that_waits_for_the_server_shows_as_asked(d, fx, base):
         T.open_tab(d, doc(rows()), "flat")
         other = {"_3": {"marked": True}}
         got = show(d, doc(rows(_2={"waitsNext": "todo-next"}, **other)))
-        assert [got[key(n)][0] for n in (1, 2, 3)] == ["", "Next", "Next"], got
+        assert [got[key(n)][0] for n in (1, 2, 3)] == ["", "Next step", "Next step"], got
         assert got[key(1)][1] == "Mark as next" and got[key(2)][1] == "Not next", got
         T.wait_drawn(d, "todo-line-", 7, "the lines")
         time.sleep(0.5)
         text = T.drawn(d)["todo-line-" + key(2)]["text"]
         assert "marked, waits for the server" in text, text
         got = show(d, doc(rows(_1={"waitsNext": "todo-not-next"}, **other)))
-        assert [got[key(n)][0] for n in (1, 2, 3)] == ["", "", "Next"], got
+        assert [got[key(n)][0] for n in (1, 2, 3)] == ["", "", "Next step"], got
         got = show(d, doc(rows(_1={"waitsNext": ""}, _2={"waitsNext": ""}, **other)))
-        assert [got[key(n)][0] for n in (1, 2, 3)] == ["Next", "", "Next"], got
+        assert [got[key(n)][0] for n in (1, 2, 3)] == ["Next step", "", "Next step"], got
     finally:
         T.clean(d)
 
@@ -147,7 +147,7 @@ STEPS = {"todo": ({"kind": "todo", "said": "Send the plan", "start": "", "key": 
 
 
 def case_a_threads_row_has_its_next_step_or_that_none_is_chosen(d, fx, base):
-    """The row of Your work and the thread's card say the step the document has: the marked line, with a small first step where there is one, a plain step, or "No next step chosen". A
+    """The row of Your work and the thread's card say the step the document has: the marked line, with a small first step where there is one, a plain step, or "No next step chosen", which alone is quiet on the card. A
     document from older tools has no `step`: the row then says what it said before."""
     T.A.native_ready(d)
     d.wait(lambda: d.ask("worklist").get("enabled"), 60, "the app to draw Your work")
@@ -173,6 +173,8 @@ def case_a_threads_row_has_its_next_step_or_that_none_is_chosen(d, fx, base):
                             t["step"] = step
             out = feed(body)
             assert any(" | %s | " % want in l for l in out), (kind, [l for l in out if l.startswith("  row")][:2])
+            card = d.ask("rowact", do="menu", work=row["id"])
+            assert (card.get("step"), card.get("stepNone")) == (want if kind == "none" else "Next: " + want, kind == "none"), (kind, card.get("step"), card.get("stepNone"))
             pictures(d, "Your work, " + kind)
         for said, want in (("Send the plan", "Send the plan"), (None, "No next step written yet")):
             body = copy.deepcopy(held)
@@ -216,7 +218,7 @@ case_a_join_says_which_thread_the_project_opens.live = True
 
 
 def case_the_mark_agrees_with_the_helper_and_the_file(d, fx, base):
-    """With the real tools and the file, no fixture: the app offers the mark on the lines view_todo says can have it, the workspace's own page_action.py applies what it sends (told that the scratch app is the page), and the word *Next*
+    """With the real tools and the file, no fixture: the app offers the mark on the lines view_todo says can have it, the workspace's own page_action.py applies what it sends (told that the scratch app is the page), and the words *Next step*
     and the thread's row in Your work follow. A mark on the thread's other line moves it, and *Not next* leaves "No next step chosen" or the note's own words."""
     import view_todo
     import view_work
@@ -226,7 +228,7 @@ def case_the_mark_agrees_with_the_helper_and_the_file(d, fx, base):
         return {r["key"]: r for z in view_todo.tab(fx.ws, today)["zones"] for g in z["groups"] for r in g["rows"]}
 
     def wants():
-        return {k: ["Next" if r["marked"] else "", ("Not next" if r["marked"] else "Mark as next") if r["markable"] else ""] for k, r in listed().items() if r["file"].startswith("Todo.md")}
+        return {k: ["Next step" if r["marked"] else "", ("Not next" if r["marked"] else "Mark as next") if r["markable"] else ""] for k, r in listed().items() if r["file"].startswith("Todo.md")}
 
     def agrees(what):
         def same():

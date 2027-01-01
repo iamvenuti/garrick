@@ -24,6 +24,7 @@ enum DockRules {
 final class DockBadge: ObservableObject {
 	@Published private(set) var label: String?         // what the icon shows; nil for no badge
 	@Published private(set) var says = ""              // the same in words, for Settings and VoiceOver
+	@Published private(set) var fault = false          // a place that cannot be read took the number away: Settings shows `says` as a fault
 	@Published private(set) var zones: [String] = []   // the zones there are to choose from
 	weak var todo: NativeTodo?
 	var answeredBy = -1                                // the start of the helper that sent the list on show
@@ -82,6 +83,14 @@ final class DockBadge: ObservableObject {
 		if left.isEmpty { defaults.removeObject(forKey: kDockOut) } else { defaults.set(left.sorted(), forKey: kDockOut) }
 	}
 
+	// Why a zone has no number, in words: the helper names the place as a path, and no path is on the page.
+	static func cannot(_ place: String, _ zone: String) -> String {
+		if place.isEmpty { return "Garrick cannot read all of \(zone)." }
+		if place == "Todo.md" { return "Garrick cannot read the to-do list of \(zone)." }
+		if !place.hasSuffix(".md") { return "Garrick cannot read a folder in \(zone)." }
+		return "Garrick cannot read the note \((place as NSString).lastPathComponent.dropLast(3)) in \(zone)."
+	}
+
 	// The total, or why there is none.
 	func total() -> (n: Int?, why: String) {
 		guard let todo, driveAnswered ?? (helper.running && answeredBy == helper.token), todo.haveDocument else {
@@ -94,10 +103,7 @@ final class DockBadge: ObservableObject {
 		if chosen.isEmpty { return (nil, "No zone is ticked.") }
 		var n = 0
 		for z in chosen {
-			guard let count = (read[z] as? [String: Any])?[counts] as? Int else { 
-				let place = todo.todo.unreadPlaces[z] ?? ""
-				return (nil, place.isEmpty ? "Garrick cannot read all of \(z)." : "Garrick cannot read \(place) in \(z).")
-			}
+			guard let count = (read[z] as? [String: Any])?[counts] as? Int else { return (nil, DockBadge.cannot(todo.todo.unreadPlaces[z] ?? "", z)) }
 			n += count
 		}
 		// A tick on its way, or one that waits for the server, counts as the box shows it: gone at once, and back when it is refused.
@@ -116,6 +122,8 @@ final class DockBadge: ObservableObject {
 		let words = !on ? "How many to-dos need you, on Garrick's icon."
 			: n.map { $0 == 0 ? "Nothing to count now, so there is no number." : "Now \($0): " + DockBadge.meaning[counts]! + "." } ?? why + " There is no number now."
 		if words != says { says = words }
+		let broken = why.hasPrefix("Garrick cannot read")
+		if broken != fault { fault = broken }
 		let text = n.flatMap { $0 > 0 ? String($0) : nil }
 		if text != label { label = text }
 		if NSApp.dockTile.badgeLabel != text { NSApp.dockTile.badgeLabel = text }
@@ -150,7 +158,7 @@ final class DockBadge: ObservableObject {
 			rules[resident ? "menu" : "nomenu"] = ["quits": DockRules.quits(resident: resident, keeps: dockKeeps()), "iconGoes": DockRules.iconGoes(resident: resident, keeps: dockKeeps()),
 			                                       "staysShut": DockRules.staysShut(resident: resident, keeps: dockKeeps())]
 		}
-		return ["badge": NSApp.dockTile.badgeLabel ?? "", "says": says, "zones": zones, "out": out.sorted(), "on": on, "counts": counts, "daysTold": daysTold, "keeps": dockKeeps(), "rules": rules,
+		return ["badge": NSApp.dockTile.badgeLabel ?? "", "says": says, "fault": fault, "zones": zones, "out": out.sorted(), "on": on, "counts": counts, "daysTold": daysTold, "keeps": dockKeeps(), "rules": rules,
 		        "opens": ["none": DockRules.opens(anyWindow: false, mainWindow: false, keeps: dockKeeps()), "other": DockRules.opens(anyWindow: true, mainWindow: false, keeps: dockKeeps()),
 		                  "main": DockRules.opens(anyWindow: true, mainWindow: true, keeps: dockKeeps())],
 		        "policy": NSApp.activationPolicy() == .regular ? "regular" : NSApp.activationPolicy() == .accessory ? "accessory" : "prohibited"]
@@ -194,7 +202,7 @@ struct DockRowsView: View {
 	static let title = "Show a number on the Dock icon"
 
 	var body: some View {
-		SRow("dock-number", DockRowsView.title, hint: b.says, help: "One total for the zones you choose. It never says which zone it comes from, and it is not there at zero.") {
+		SRow("dock-number", DockRowsView.title, hint: b.says, help: "One total for the zones you choose. It never says which zone it comes from, and it is not there at zero.", bad: b.fault) {
 			Check(id: "dock-number", label: DockRowsView.title + ". " + b.says, on: b.on) { m.tell(["docknumber": $0]) }
 		}
 		if b.on {

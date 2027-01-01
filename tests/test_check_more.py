@@ -171,6 +171,19 @@ class AFullCheckWithoutIt(Workspace):
                 self.assertIn(words, out)
 
 
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class TwoChecksNoOtherTestHolds(Workspace):
+    def test_a_zone_whose_hooks_are_elsewhere_and_a_person_page_of_another_type(self):
+        git(self.work, "config", "core.hooksPath", str(self.root.parent / "other hooks"))
+        page = self.root / "Wikis" / "Meetings" / "wiki" / "people" / "jo-finch.md"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("---\ntype: meeting\ntitle: Jo Finch\n---\n", encoding="utf-8")
+        found = json.loads(self.run_check("--json")[1])["findings"]
+        self.assertEqual([("Zones/Work", "warning")], [(f["path"], f["severity"]) for f in found if f["check"] == "hooks" and "core.hooksPath" in f["message"]])
+        self.assertEqual([("Wikis/Meetings/wiki/people/jo-finch.md", "warning", "`type` is 'meeting', should be person")],
+                         [(f["path"], f["severity"], f["message"]) for f in found if f["check"] == "people"])
+
+
 class TwoCopies(unittest.TestCase):
     def setUp(self):
         self.a, self.b = load("check_copy_a"), load("check_copy_b")

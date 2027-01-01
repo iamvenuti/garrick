@@ -258,6 +258,13 @@ final class TodoModel: ObservableObject {
 	// A tick or an untick waiting for the server shows as asked, as the page shows it (P6d).
 	func shownDone(_ row: TodoRow) -> Bool { overrides[row.id] ?? ((row.done || row.waits == "todo-done") && row.waits != "todo-undo") }
 
+	// A tick that is not saved and takes longer than a quick save, such as behind a wrap (#1089): the zone's running request, its own or the one it waits behind, is past
+	// its first seconds (`shown` and `why`, AppActions.swift). Its box stays ticked, and its words are not drawn as a finished line's until it is saved.
+	func tickWaits(_ row: TodoRow) -> Bool {
+		guard overrides[row.id] == true, inFlight(row.id), let e = workActions.running(row.zone) else { return false }
+		return e["shown"] != nil || e["why"] != nil
+	}
+
 	// A held request's two answers (P6d): Show me the line opens what it was and what reads nearest now; Drop it asks page_action.py, through the
 	// app's one owner of what is in flight, with the page's own verb. Applying it anyway is not one.
 	func showHeld(_ h: TodoHeld) { if heldOpen.contains(h.id) { heldOpen.remove(h.id) } else { heldOpen.insert(h.id) } }
@@ -498,7 +505,7 @@ struct TodoRowView: View {
 		let done = m.shownDone(row)
 		HStack(alignment: .top, spacing: TodoMeasure.rowGap) {
 			box(done).frame(width: TodoMeasure.tickColumn, alignment: .leading)
-			words(done).frame(maxWidth: .infinity, alignment: .leading)
+			words(done && !m.tickWaits(row)).frame(maxWidth: .infinity, alignment: .leading)
 			dateMenu(done)
 		}
 		.padding(.vertical, TodoMeasure.rowY).padding(.horizontal, TodoMeasure.rowX)

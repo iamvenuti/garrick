@@ -14,6 +14,7 @@ macOS's `open` are never run: stand-ins write down how they were called.
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import json
 import os
 import subprocess
@@ -353,6 +354,118 @@ class TestMoveIntoGarrick(Stored):
         self.assertEqual("", self.git("status", "--porcelain"))
         pa.act(self.root, {"verb": "bring-back", "zone": "Work", "project": "Catalogue 2027"})
         self.assertTrue((self.files / ".git").is_dir())
+
+
+class TestABusyZone(Stored):
+    """#1089: an action that finds the zone busy says "nothing was changed" only when that is so."""
+
+    def setUp(self):
+        super().setUp()
+        self.lock = open(pa.jobs_dir() / "page-action-Work.lock", "a")
+        self.addCleanup(self.lock.close)
+        wait = mock.patch.object(pa, "LOCK_WAIT", 0.2)
+        self.drive_now = lambda: setattr(self, "before", manifest(self.drive))      # the folder is to be as it is now
+        wait.start()
+        self.addCleanup(wait.stop)
+
+    def take(self):
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+
+    def after(self, where, name):
+        """The zone is another's from the moment `name` has done its work."""
+        real = getattr(where, name)
+
+        def then(*a, **kw):
+            out = real(*a, **kw)
+            self.take()
+            return out
+        return mock.patch.object(where, name, then)
+
+    def refused(self, req, who="another action in Work is still running"):
+        """What the app shows for it."""
+        with mock.patch.object(pa, "zone_busy", lambda _: who), self.assertRaises(pa.Refused) as got:
+            pa.act(self.root, dict({"zone": "Work", "file": NOTE}, **req), today=self.today)
+        fcntl.flock(self.lock, fcntl.LOCK_UN)
+        self.assertIn("try again in a moment", str(got.exception))
+        self.assertEqual("busy", got.exception.reply["failure"])
+        return pa.plain_failure("busy", str(got.exception))["say"]
+
+    BACK = "but the files are back in their folder already, so press again to finish."
+    UNDO, STOP = {"verb": "files", "do": "undo"}, {"verb": "stop-using"}
+
+    def test_a_zone_that_is_busy_first_leaves_every_file_where_it_is(self):
+        self.files_act("move")
+        before = manifest(self.drive), manifest(self.project)
+        for req in (self.UNDO, self.STOP):
+            with self.subTest(req):
+                self.take()
+                self.assertEqual("Another action in Work is still running, so nothing was changed.", self.refused(req))
+                self.assertEqual(before, (manifest(self.drive), manifest(self.project)))
+        self.drive_now()
+
+    def test_undo_says_that_the_files_are_back_and_a_second_press_finishes(self):
+        before = files_only(manifest(self.drive))
+        self.files_act("move")
+        with self.after(F, "put_back"):
+            self.assertEqual("A wrap is running in Work, " + self.BACK, self.refused(self.UNDO, "a wrap is running in Work, and nothing was changed"))
+        self.assertEqual(before, files_only(manifest(self.drive)))
+        self.assertIn("are back in Catalogue 2027", self.files_act("undo")["say"])
+        self.assertEqual(before, files_only(manifest(self.drive)))
+        self.assertEqual("", self.git("status", "--porcelain"))
+        self.drive_now()
+
+    def test_stop_using_this_says_it_too_at_each_place(self):
+        for where, name in ((F, "put_back"), (pa, "put_moved_back")):
+            with self.subTest(name):
+                self.files_act("move")
+                with self.after(where, name):
+                    self.assertEqual("Another action in Work is still running, " + self.BACK, self.refused(self.STOP))
+                self.assertIn("is put away", pa.act(self.root, dict(self.STOP, zone="Work", file=NOTE), today=self.today))
+                pa.act(self.root, {"verb": "bring-back", "zone": "Work", "project": "Catalogue 2027"})
+        self.drive_now()
+
+    def test_continue_says_that_the_copy_was_refreshed(self):
+        self.files_act("copy")
+        with self.after(pa, "refresh_copy"):
+            self.assertEqual("A wrap is running in Work, but Garrick's copy of the files was refreshed.",
+                             self.refused({"verb": "continue"}, "a wrap is running in Work, and nothing was changed"))
+        self.take()
+        with mock.patch.object(pa, "refresh_copy", side_effect=pa.Refused("Stopped. Garrick's copy is as it was")):
+            self.assertIn("so nothing was changed", self.refused({"verb": "continue"}))
+
+    def busy(self, do):
+        def rows():                                     # git's own files in the copy's history are not the user's
+            return manifest(self.drive), [r for r in files_only(manifest(self.project)) if "/.git/" not in r[1]], \
+                self.history("log", "--format=%H") if (self.files / ".git").is_dir() else ""
+        before = rows()
+        self.take()
+        self.assertIn("so nothing was changed", self.refused({"verb": "files", "do": do}))
+        after = rows()
+        for was, now in zip(before, after):
+            self.assertEqual(was, now, do)
+
+    def test_the_other_actions_on_files_change_nothing_as_they_say(self):
+        self.busy("copy")
+        self.busy("move")
+        self.files_act("copy")
+        write(self.folder / "A later page.txt", "later\n")
+        for do in ("move", "media-in", "keep-copy", "delete-copy"):
+            self.busy(do)
+        self.drive_now()
+
+    def test_a_refused_move_takes_back_no_version_it_did_not_make(self):
+        self.files_act("copy")
+        write(self.folder / "A later page.txt", "later\n")
+        self.files_act("refresh")
+        self.busy("move")                               # the copy is as the folder is, so the move keeps no version
+        self.drive_now()
+
+    def test_a_refused_copy_leaves_the_older_copy_as_it_was(self):
+        self.files_act("copy")
+        self.files_act("keep-copy")
+        write(self.folder / "A later page.txt", "later\n")
+        self.busy("copy")
+        self.drive_now()
 
 
 if __name__ == "__main__":

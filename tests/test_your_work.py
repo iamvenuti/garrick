@@ -14,6 +14,7 @@ called and answers as the CLI does.
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import json
 import os
 os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
@@ -326,6 +327,29 @@ class TestStartWithThisOne(Case):
         self.assertIn("--disallowedTools=Bash,Edit,Write,MultiEdit,NotebookEdit", args)
         self.assertEqual(Y.FIRST_LOOK_BRIEF, args[args.index("--append-system-prompt") + 1])
         self.assertIn(real, args[args.index("-p") + 1])
+
+    def test_a_zone_that_is_busy_after_the_look_has_the_rule_file_as_it_was(self):
+        """#1089: the refusal says that nothing was changed, and the rule was written before Claude read the folder."""
+        self.add()
+        settings = self.work / "Catalogue 2027" / ".claude" / "settings.json"
+        real = pa.handoff().prime
+        for before in (None, b'{"model": "x"}\n'):
+            if before is None:
+                settings.unlink()
+            else:
+                settings.write_bytes(before)
+            self.git("commit", "-qam" if before is None else "-qm", "the settings as they were", *([] if before is None else ["--allow-empty"]))
+            seen = []
+            with open(pa.jobs_dir() / "page-action-Work.lock", "a") as f:
+                def prime(*a, **kw):
+                    seen.append(settings.read_bytes())
+                    fcntl.flock(f, fcntl.LOCK_EX)
+                    return real(*a, **kw)
+                with mock.patch.object(pa.handoff(), "prime", prime), mock.patch.object(pa, "LOCK_WAIT", 0.2), \
+                        self.assertRaisesRegex(pa.Refused, "another action in Work is still running"):
+                    self.act(verb="start", zone="Work", file="Catalogue 2027/Threads/Catalogue 2027/Catalogue 2027.md")
+            self.assertIn(b"Edit(", seen[0])
+            self.assertEqual(before, settings.read_bytes() if settings.exists() else None)
 
     def test_edit_is_denied_in_the_settings_of_the_folder_the_session_starts_in(self):
         """Claude Code reads a project's settings only from the session's own

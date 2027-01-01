@@ -1,8 +1,24 @@
 # Changelog
 
-What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.98.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.99.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
 
 ## [Unreleased]
+
+## [0.118.0] - 2027-01-01
+
+This release holds repairs and no new function. The number on the Dock icon now shows on a Mac where you had only allowed Garrick's alerts, and a wrap and the app no longer undo each other's work.
+
+**What to do once, after the update.** Nothing, unless you use the number on the Dock icon. If it doesn't show, look at its row in Settings, *Opening work*: it says whether macOS allows the number, and where to allow it.
+
+### Fixed
+
+- The Dock icon could stay without its number although you had switched the number on (#1090). macOS needs a permission for it that Garrick never asked for. Garrick now asks when you switch the number on, and at the next start if it was on already. When macOS doesn't allow the number, the row in Settings says so. With the number off, Garrick asks for nothing new. See [Settings](docs/app/settings.md#the-number-on-the-dock-icon).
+- A tick or *Mark as next* pressed while a wrap was saving could be lost, and a wrap could take a note the app was saving into its own commit (#1089). The two now take turns in a zone. Your press waits for the wrap; after 45 seconds the app says that a wrap is running and that nothing was changed, and you can press again. A wrap waits for the app too, and after 45 seconds says that it did not run and wrote nothing. See [While a wrap runs](docs/app/todo.md#while-a-wrap-runs).
+- A wrap whose wall check hangs stops after five minutes and puts its files back. If you edited the note by hand in the meantime, your edit stays.
+- *Undo the move* and *Stop using this* wait for a running wrap before they move a file (#1089). A *Keep a copy* or *Move into Garrick* that was refused puts an older copy back exactly as it was.
+- A raw record that you restored from git was still reported as deleted or edited (#1076). The check now compares it with what it held when it was filed. One that came back with other content is reported as edited.
+- The check could miss a raw record that was replaced by a link, moved back into the inbox, changed in a merge, or lost together with its whole folder. It reports these now.
+- A path on a shared drive, such as `share:Shared Projects/plan.md`, was reported as a path in another zone when its table row also held a link with an escaped bar (#945).
 
 ## [0.117.0] - 2027-01-01
 
@@ -424,28 +440,5 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 - *The graph follows the zone you read* works again: opening a folded zone on the Threads card moves Explore's graph to it (#895).
 - Settings › Remote access shows the full address to give your assistant, with `/mcp`. You can select it or use *Copy* (#896).
 - An update now refreshes a Garrick band that was copied from `main` just after a release. Before, it took that copy for one you had changed and left it (#898).
-
-## [0.98.0] - 2026-12-18
-
-### Added
-
-- `recall.py eval <fixture>` runs a set of questions against the index and reports, per question and in total, the rank of the first expected note and whether it is in the top 5 and the top 10. It writes nothing, and two runs give the same numbers (#868).
-- A zone session's searches and reads leave one line each in a log beside the zone's index, ignored by git like the index and trimmed to 90 days; `recall.py eval --log` says how often a search was followed by a read of a top result. A session opened at the workspace root writes no log (#868).
-- `recall.py search --pack <chars>` returns, for each hit, the part of its note that answers it: a thread's *Resume here* block, or the short part of a wiki page. All of them fit within the limit (#869).
-- Each extra has a manifest, `extras/<name>/extra.json`: what it needs, which secrets it uses and where they are kept, its health checks, its setup time and cost, and what leaves the Mac (#872).
-- The setup skill offers the extras in the order they depend on each other, with time and cost. `check.py` runs each installed extra's health checks. Settings › About shows each extra as installed, working or not, and what it sends. `docs/extras/every-extra.md` lists them all.
-
-### Changed
-
-- No command builds `status.html` any more. Install, update, the nightly job, `scaffold.py` and `correct.py` run the background duties and Explore's page instead, and finish sooner.
-- The first update to 0.98.0 removes the old `System/generated/status.html` and its `.settle` and `.generation` files once, and says so in one line. `--no-graph` and `--no-cmux` still work: the app passes them to Explore, and the update keeps the file that holds them.
-- The update removes an app source that Garrick no longer ships, such as `AppPage.swift` and `AppWebView.swift`, when it is unchanged from a release, and says so. A changed copy stays, marked as yours to keep or delete.
-- A search's header gives the newest date among its hits, and a hit on a corrected page carries its `superseded:` line (#869).
-- On a machine whose outbox could not be read, the Overview's Todo list is held back as the Todo tab's is: it shows no lines to tick, only why.
-
-### Fixed
-
-- *Commit them* works when the jobs extra is not installed (#880).
-- A quit while the app keeps a document no longer leaves a digest that does not match its file.
 
 [Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD

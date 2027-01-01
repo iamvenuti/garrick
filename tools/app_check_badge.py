@@ -2,6 +2,7 @@
 """
 The cases of the number on the Dock icon (0.117.0, #1085). The number is read from the scratch app's own state (`NSApp.dockTile.badgeLabel`, by the drive's `dock`): a scratch app
 has no icon, so no case shows one, and none reads or changes the installed Garrick's. The day is the drive's: no case waits for midnight or changes this Mac's clock.
+What macOS allows (0.118.0, #1090) is the drive's too: a stand-in answers (`macos`), and no case asks macOS, sends a notice or brings the app to the front.
 """
 
 import copy
@@ -248,6 +249,193 @@ def case_keep_in_the_dock_changes_only_a_closed_window(d, fx, base):
         end(d)
 
 
+REFUSAL = "macOS does not let Garrick show a number. Allow it in System Settings, Notifications, Garrick: Badge application icon."
+SILENT = "macOS has not said yet whether Garrick may show a number."
+OPEN = "Allow Garrick's notifications when macOS asks."
+COUNTED = "Now 3: late or due today, or a chase day that has come."
+OFF = "How many to-dos need you, on Garrick's icon."
+SAID = {"refused": REFUSAL, "badgesOff": REFUSAL, "notCovered": REFUSAL, "notAsked": OPEN, "unanswered": SILENT, "unknown": "Garrick cannot tell whether macOS shows the number.", "allowed": COUNTED}
+
+
+def says(d, want, seconds=6):
+    """The row's words, waited for: macOS answers a moment after it is asked."""
+    end = time.time() + seconds
+    got = d.ask("dock")
+    while got["says"] != want and time.time() < end:
+        time.sleep(0.1)
+        got = d.ask("dock")
+    assert got["says"] == want, "the row says %r, not %r" % (got["says"], want)
+    return got
+
+
+def case_the_row_says_what_macos_allows(d, fx, base):
+    """For each answer of macOS: the row's words, whether it is drawn as a fault, and the label of the icon, which is set either way. Not allowed, it never says "Now 3"; not answered,
+    neither that nor a refusal. VoiceOver reads the same words in the box's label, also once they change. A refusal comes before another reason for no number."""
+    S.need_screen()
+    try:
+        begin(d)
+        S.feed(d, S.seed(fx), folds=[])
+        show(d, document(home=[]))
+        for answer, words in SAID.items():
+            d.ask("dock", set={"docknumber": False}, macos=answer)
+            says(d, OFF)
+            d.ask("dock", set={"docknumber": True})
+            got = says(d, words)
+            assert got["fault"] == (words == REFUSAL), ("only a refusal is a fault", answer, got)
+            assert got["badge"] == "3", ("the label is not set for macOS to draw", answer, got)
+            S.view(d, "launchers", 1280, 800, False)
+            items = S.ax_wait(d, ROW)
+            assert S.items_label(items, ROW) == "Show a number on the Dock icon. " + words, (answer, S.items_label(items, ROW))
+            assert S.txt(items["set-hint-dock-number"]) == words, (answer, items["set-hint-dock-number"])
+        # the words change while the row is on show: the box's label with them
+        d.ask("dock", macos="refused", active=True)
+        says(d, REFUSAL)
+
+        def refused(items):
+            assert S.items_label(items, ROW).endswith(REFUSAL), S.items_label(items, ROW)
+        S.each_view(d, "launchers", refused, shot="Opening work, macOS refuses the number")
+        for doc in (document(Work=None), document(work=[], home=[])):        # no number to make, and a refusal: the refusal
+            assert show(d, doc)["says"] == REFUSAL and d.ask("dock")["fault"], d.ask("dock")
+        d.ask("dock", macos="unanswered", set={"docknumber": False})
+        show(d, document(Work=None), set={"docknumber": True})
+        assert says(d, "Garrick cannot read all of Work. There is no number now.")["fault"], "a place that cannot be read is a fault before macOS has answered too"
+    finally:
+        end(d)
+
+
+def case_the_row_that_waits_for_macos_is_one_line_that_reads_well(d, fx, base):
+    """Before macOS has answered, and while its question is open, the hint is drawn with 4.5 to 1 or more, light and dark, and is one line at 840 and 1280, as it is once macOS allows the
+    number: the choices under it do not move when the answer comes. Allowed, the hint keeps its own grey."""
+    S.need_screen()
+    hint = "set-hint-dock-number"
+    places = {}
+    try:
+        begin(d)
+        S.feed(d, S.seed(fx), folds=[])
+        show(d, document(home=[]))
+        for answer in ("unanswered", "notAsked", "allowed"):
+            d.ask("dock", set={"docknumber": False}, macos=answer)
+            d.ask("dock", set={"docknumber": True})
+            says(d, SAID[answer])
+            for width in (840, 1280):
+                for dark in (False, True):
+                    S.view(d, "launchers", width, 1100, dark)
+                    items = S.ax_wait(d, "set-dock-counts")
+                    got = S.contrast(*S.seen(d, items, [hint])[hint])
+                    print("%s, %d, %s: %.2f" % (answer, width, "dark" if dark else "light", got))
+                    if answer != "allowed":
+                        assert got >= 4.5, "the line that waits for macOS is too faint (%s, %d, %s): %.2f" % (answer, width, "dark" if dark else "light", got)
+                    elif not dark:
+                        assert got < 4.5, "the allowed row changed its ink: %.2f" % got
+                    places.setdefault(width, set()).add(round(items["set-dock-counts"]["y"] - items[ROW]["y"]))
+        assert all(len(p) == 1 for p in places.values()), "the choices move when macOS answers: %s" % places
+    finally:
+        end(d)
+
+
+def case_a_yes_that_macos_shows_a_moment_later_is_read_again(d, fx, base):
+    """macOS says yes to the question while its settings still hold alerts alone: the row does not say the refusal, and a second later it is read once more, with nobody touching the app.
+    Once: a permission that stays for alerts alone is the refusal then, and the next read is when Garrick comes forward. Nothing more is asked."""
+    try:
+        begin(d)
+        show(d, document(home=[]))
+        d.ask("dock", macos="notCovered", set={"docknumber": True})
+        first = d.ask("dock", macos="allowed")
+        got = says(d, COUNTED, 4)
+        assert first["says"] == SILENT, ("before the second read the row says it waits", first["says"])
+        assert got["asked"] == [["alert", "badge"]] and got["badge"] == "3" and got["drawnAgain"] > first["drawnAgain"], (first, got)
+        d.ask("dock", macos="notCovered", set={"docknumber": False})
+        d.ask("dock", set={"docknumber": True})
+        says(d, REFUSAL, 4)
+        d.ask("dock", macos="allowed")
+        time.sleep(2.5)
+        assert d.ask("dock")["says"] == REFUSAL, "it is read more than once more"
+        d.ask("dock", active=True)
+        assert says(d, COUNTED)["asked"] == [["alert", "badge"]] * 2
+    finally:
+        end(d)
+
+
+def case_a_change_in_system_settings_shows_when_garrick_comes_forward(d, fx, base):
+    """Badges switched on, off and on again in System Settings while Garrick is away: the row follows when the app becomes active, with no restart, and the number is set again on the icon
+    after each yes. A yes to the question itself is followed with the app still in front. Off and on again asks again."""
+    try:
+        begin(d)
+        d.ask("dock", macos="badgesOff")
+        show(d, document(home=[]), set={"docknumber": True})
+        before = says(d, REFUSAL)["drawnAgain"]
+        for answer, words in (("allowed", COUNTED), ("badgesOff", REFUSAL), ("allowed", COUNTED)):
+            assert d.ask("dock", macos=answer)["says"] != words, "the row knew before the app came forward"
+            d.ask("dock", active=True)
+            got = says(d, words)
+        assert got["drawnAgain"] == before + 2 and got["badge"] == "3", ("the number is not set again after a yes", before, got)
+        assert got["asked"] == [["alert", "badge"]], ("coming forward asks nothing", got["asked"])
+        d.ask("dock", set={"docknumber": False}, macos="notAsked")
+        d.ask("dock", set={"docknumber": True})
+        before = says(d, OPEN)["drawnAgain"]
+        d.ask("dock", macos="allowed")                     # the person answers the question: nothing else tells the app
+        got = says(d, COUNTED)
+        assert got["drawnAgain"] == before + 1 and got["asked"] == [["alert", "badge"]] * 2, got
+        d.ask("dock", macos="refused", set={"docknumber": False})
+        assert not d.ask("dock", active=True)["fault"] and d.ask("dock")["says"] == OFF, "with the number off the row tells of macOS"
+    finally:
+        end(d)
+
+
+def case_a_notice_asks_for_what_the_number_needs(d, fx, base):
+    """One place asks macOS. With the number off nothing is asked at all but at a notice, and then for alerts alone; with it on, a notice asks for alerts and badges, and the number stays.
+    Refused, no notice is sent."""
+    try:
+        got = begin(d)
+        show(d, document(home=[]))
+        got = d.ask("dock", active=True)
+        assert got.get("standIn") is True and got["asked"] == [], ("the scratch app does not reach macOS, and with the number off nothing is asked", got)
+        d.ask("dock", notice="The line was added.")
+        got = d.ask("dock")
+        assert (got["asked"], got["sent"]) == ([["alert"]], ["The line was added."]), got
+        d.ask("dock", set={"docknumber": True})
+        says(d, COUNTED)
+        d.ask("dock", notice="The line was moved.")
+        got = says(d, COUNTED)
+        assert got["asked"] == [["alert"], ["alert", "badge"], ["alert", "badge"]] and got["sent"][-1] == "The line was moved." and got["badge"] == "3", got
+        d.ask("dock", macos="refused", notice="Not seen.")
+        assert "Not seen." not in d.ask("dock")["sent"], "a notice was sent against a refusal"
+    finally:
+        end(d)
+
+
+def case_on_at_the_start_macos_is_asked_then(d, fx, base):
+    """Somebody who switched the number on in 0.117.0, whose permission is for alerts alone: the start asks for badges too, once, and the row says what came of it. With the number off a
+    start asks nothing."""
+    d2 = None
+    try:
+        begin(d)
+        for on, answer, asked, words in ((True, "notCovered", [["alert", "badge"]], REFUSAL), (True, "allowed", [["alert", "badge"]], COUNTED), (False, "allowed", [], OFF)):
+            d.ask("dock", set={"docknumber": on})
+            d2 = S.A.Drive(d.app, fx, d.log.name + ".macos", extra=["--macos", answer])
+            S.A.native_ready(d2)
+            show(d2, document(home=[]))
+            got = says(d2, words)
+            assert got["asked"] == asked, (answer, got["asked"])
+            d2.close()
+            d2 = None
+    finally:
+        if d2:
+            d2.close()
+        end(d)
+
+
+def case_each_answer_of_macos_is_read_as_it_is(d, fx, base):
+    """The table: a row for each authorization status (not asked, denied, authorized, provisional, one that is not on a Mac, one this app does not know), a column for each badge setting
+    (not in the permission, off, on, one this app does not know). Only a permission that holds and a badge that is on is a yes, and what is not known is never a yes or a no."""
+    try:
+        begin(d)
+        held = ["notCovered", "badgesOff", "allowed", "unknown"]
+        assert d.ask("dock", table=True).get("table") == [["notAsked"] * 4, ["refused"] * 4, held, held, ["unknown"] * 4, ["unknown"] * 4]
+    finally:
+        end(d)
+
+
 CASES = [
     ("Dock icon: the row and its choices in Settings", case_the_row_and_its_choices),
     ("Dock icon: the number is the total, or none", case_the_number_is_the_total_or_none),
@@ -255,4 +443,11 @@ CASES = [
     ("Dock icon: the day changes the number", case_the_day_changes_the_number),
     ("Dock icon: the number agrees with the helper and the file", case_the_number_agrees_with_the_helper_and_the_file),
     ("Dock icon: Keep Garrick in the Dock changes only a closed window", case_keep_in_the_dock_changes_only_a_closed_window),
+    ("Dock icon: the row says what macOS allows", case_the_row_says_what_macos_allows),
+    ("Dock icon: the row that waits for macOS is one line that reads well", case_the_row_that_waits_for_macos_is_one_line_that_reads_well),
+    ("Dock icon: a yes that macOS shows a moment later is read again", case_a_yes_that_macos_shows_a_moment_later_is_read_again),
+    ("Dock icon: a change in System Settings shows when Garrick comes forward", case_a_change_in_system_settings_shows_when_garrick_comes_forward),
+    ("Dock icon: a notice asks macOS for what the number needs", case_a_notice_asks_for_what_the_number_needs),
+    ("Dock icon: on at the start, macOS is asked then", case_on_at_the_start_macos_is_asked_then),
+    ("Dock icon: each answer of macOS is read as it is", case_each_answer_of_macos_is_read_as_it_is),
 ]

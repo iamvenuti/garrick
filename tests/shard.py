@@ -302,6 +302,8 @@ TOUCH_MAP["tools/app_check_next.py"] = ["test_app_check", "test_app_snapshot"]
 # app-01170 (#1085): the number on the Dock icon.
 TOUCH_MAP["tools/app_check_badge.py"] = ["test_app_check", "test_app_snapshot"]
 TOUCH_MAP["extras/status/app/AppBadge.swift"] = ["test_app_check", "test_app_snapshot", "test_settings_native"]
+# app-01180 (#1090): what macOS allows the icon and the notices.
+TOUCH_MAP["extras/status/app/AppPermission.swift"] = ["test_app_check", "test_app_snapshot", "test_settings_native", "test_status_more"]
 TOUCH_MAP["tools/app_check_turns.py"] = ["test_app_check", "test_app_snapshot"]
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
@@ -400,6 +402,11 @@ for _key in ("install.sh", "tests/install_sh_case.py", "tests/test_install_sh.py
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_sh"]
 for _key in ("install.sh", "tools/release_script.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_release_script"]
+# lock-01180 (#1089): a wrap and the app's actions take turns in a zone.
+for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/next_step.py", "extras/status/page_action.py",
+             "extras/status/outbox.py", "tests/test_wrap_tool.py", "tests/test_wrap_app_lock.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_wrap_app_lock"]
+TOUCH_MAP["extras/status/page_action.py"] += ["test_your_work", "test_work_files"]
 # todo-01170 (#1082): whose line a link names, the mark of a thread's next step, and each program that writes or reads one.
 _NEXT = ("test_owners", "test_next_step", "test_next_verbs", "test_next_wrap", "test_next_asked", "test_next_review", "test_next_sweep", "test_next_rename", "test_next_holds")
 for _key in ("template/System/tools/next_step.py", "template/System/tools/work.py", "template/System/skills/todo/todo.py", "tests/test_owners.py"):

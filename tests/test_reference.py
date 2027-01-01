@@ -118,8 +118,8 @@ class Changelog(unittest.TestCase):
     def test_every_release_is_in_one_file_once_newest_first(self):
         new, old = self.releases(self.new), self.releases(self.old)
         self.assertGreaterEqual(len(new), 20)
-        self.assertEqual("0.97.0", old[0])
-        self.assertEqual("0.98.0", new[-1])
+        self.assertEqual("0.98.0", old[0])
+        self.assertEqual("0.99.0", new[-1])
         both = [tuple(int(x) for x in v.split(".")) for v in new + old]
         self.assertEqual(sorted(set(both), reverse=True), both)
 

@@ -29,6 +29,10 @@ Say "that's my next step" at a wrap and the assistant marks the line for you. "W
 
 **After an update from before 0.117.0**, some next steps may stand in your notes and on no list. The check says so, once for each zone. Say "review my next steps in Work" to go through them, or say that you do not want to, and it is not said again. Nothing changes until you say yes to a line.
 
+## While a wrap runs
+
+A wrap and the app write the same list, so they take turns. What you press while a wrap saves waits, and the zone says *working…*. After 45 seconds the app says that a wrap is running in that zone and that nothing was changed, and the row is as it was. Press again when the wrap has ended.
+
 ## On a roaming machine
 
 On a roaming machine (see [One workspace on more than one machine](../machines.md)), a tick on the Todo tab waits for the server: the row shows "ticked, waits for the server" and the request is applied on the server. *Mark as next* waits too: "marked, waits for the server". A request the server could not apply, because the line changed, shows as a question at the top of that zone's list on the server, with *Show me the line* and *Drop it*. The header names the role when the machine is not solo.

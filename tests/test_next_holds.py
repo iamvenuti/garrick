@@ -118,7 +118,7 @@ class TestTheLock(review.Review):
     def test_next_waits_for_the_pages_lock_and_never_writes_over_a_save(self):
         self.list(PLAN)
         held = (self.zone / "Todo.md").read_bytes()
-        with pa.zone_lock(self.zone), mock.patch.object(todo.steps_tool().zone_lock.__wrapped__, "__defaults__", (0.2,)):
+        with pa.zone_lock(self.zone), mock.patch.object(todo.steps_tool().zone_lock.__wrapped__, "__defaults__", (0.2, True)):
             with self.assertRaises(SystemExit) as got:
                 todo.next_for(self.root, self.zone, "Fence", "Send the plan", own.TODAY)
         self.assertIn("still running", str(got.exception))
@@ -280,19 +280,20 @@ class TestACommitThatIsLost(wraps.NextCase):
     ADDED = "[[Pricing]]: Ring the printer"
 
     def lost(self, other=lambda: None, **over):
-        real, lock = wraps.wrap.git, self.work / ".git" / "index.lock"
+        lock = self.work / ".git" / "index.lock"
 
-        def run(repo, *args):
-            if args[0] != "commit":
-                return real(repo, *args)
+        def run(repo, limit, *args):
+            self.assertEqual("commit", args[0])
             other()
             lock.write_bytes(b"")
             timer = threading.Timer(0.6, lock.unlink)
             timer.start()
             self.addCleanup(timer.join)
-            return subprocess.CompletedProcess(args, 128, "", "fatal: cannot lock ref 'HEAD': is at 1 but expected 2")
-        with mock.patch.object(wraps.wrap, "git", run):
-            return self.go(None, "Book the room", todo={"add": [self.ADDED]}, **over)
+            return 128, "fatal: cannot lock ref 'HEAD': is at 1 but expected 2"
+        with mock.patch.object(wraps.wrap, "git_within", side_effect=run) as commit:
+            got = self.go(None, "Book the room", todo={"add": [self.ADDED]}, **over)
+        commit.assert_called_once()
+        return got
 
     def staged(self):
         return git(self.work, "diff", "--cached", "--name-only").split()

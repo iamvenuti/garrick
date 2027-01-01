@@ -2646,6 +2646,8 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     is there in the other zone ("work/life balance" is not a path). A marked
     path on a remote drive (`share:Shared Projects/x`), or in a folder whose
     name only ends as a zone's does, is not that zone's (#945, elsewhere())."""
+    # A remote path's start: `share:` or `user@host:`, and no file, drive letter or line number.
+    prefix = re.compile(r"(?!file:|\d+:)(?:[\w+-]{2,}|[\w.+-]+@[\w.-]+):(?=[^\s/])", re.I)
     try:
         mine = next((z.resolve() for z in ws.zones if z.resolve() in note.resolve().parents), None)
         others = [_folded(z.resolve().parts) for z in ws.zones if z.resolve() != mine]
@@ -2673,7 +2675,7 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
 
     def elsewhere(text: str) -> bool:
         """Is the marked `text` surely no path into another zone, for every zone's name in it? In doubt, no."""
-        remote = re.match(r"(?!file:|\d+:)(?:[\w+-]{2,}|[\w.+-]+@[\w.-]+):(?=[^\s/])", text, re.I)
+        remote = prefix.match(text)
         path = text[remote.end():] if remote else text
         spelled = [(z, re.escape(unicodedata.normalize("NFC", z.name)).replace("\\ ", r"\s+").replace("'", "['’]"))
                    for z in ws.zones if z.name in names]
@@ -2701,13 +2703,18 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
     for line in lines:
-        # A line that is rewritten to be read, or whose backticks do not pair, keeps every path in it.
-        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\|``", line)
+        # A line that is rewritten to be read, or whose backticks do not pair, keeps every path in it. The escaped
+        # bar of a table row, `\|`, rewrites nothing outside the marked text it stands in, and a text that holds it
+        # is never clear; on such a line only a remote path can be, and none that starts with a folder there is. Any
+        # other backslash keeps every path, and so does a bar straight after a mark that may close a path, as before.
+        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\(?!\|)|(?:[.,:!?]|:\d+)\\|``", line)
         if asis and line.count("`") % 2 == 0 and not any(unicodedata.category(ch) == "Cf" for ch in line):
             for a, b in _marked_spans(line):
                 text = line[a:b].strip("`[]()<>")
                 try:
-                    clear = line[a] != "<" and elsewhere(text)      # `<2 of these, then -> that` is prose
+                    clear = (line[a] != "<" and ("\\" not in line or prefix.match(text) is not None
+                                                 and not any(os.path.lexists(str(b / text.split("/")[0])) for b in bases))
+                             and elsewhere(text))                   # `<2 of these, then -> that` is prose
                 except (OSError, ValueError):                       # the disk cannot say (a name too long): reported
                     clear = False
                 if clear:
@@ -7008,9 +7015,98 @@ def name_status(data: str) -> Iterable[Tuple[Optional[str], str, str, Optional[s
             i += 1
 
 
+# What git stores for one file: whether it is a symbolic link, and the id of its content.
+RawBlob = Tuple[bool, str]
+
+
+def raw_events(data: Optional[bytes]) -> Iterable[Tuple[Optional[str], bool, str, str, Optional[str], RawBlob]]:
+    """(commit, whether it has no parent, status, path, renamed from, what the
+    file then was) for each entry of git's `--raw --no-abbrev -z` output, from
+    `log -c` (each commit opened by `\\x01<hash> <parents>`) or from `diff` (no
+    commit). An entry a merge made itself, unlike every parent, has one letter
+    for each: gone is D, changed is M, and new is A."""
+    tokens = (data or b"").decode("utf-8", "replace").split("\0")
+    commit, first, i = None, False, 0
+    while i < len(tokens):
+        token = tokens[i].lstrip("\n")
+        i += 1
+        if token.startswith("\x01"):
+            commit, _, parents = token[1:].partition(" ")
+            first = not parents.strip()
+            continue
+        olds = len(token) - len(token.lstrip(":"))
+        fields = token[olds:].split(" ")
+        if not olds or len(fields) != 2 * olds + 3 or i >= len(tokens):
+            continue
+        status, blob, before = fields[-1], (fields[olds].startswith("12"), fields[2 * olds + 1]), None
+        if olds > 1:
+            status = "D" if "D" in status else "M" if set(status) & set("MT") else "A"
+        elif status[:1] in "RC" and i + 1 < len(tokens):
+            before = tokens[i] if status[0] == "R" else None
+            status = status if before is not None else "A"
+            i += 1
+        yield commit, first, status, tokens[i], before, blob
+        i += 1
+
+
+def raw_now(top: Path, names: Iterable[str]) -> Dict[str, List[RawBlob]]:
+    """What is on the disk now under each of `names` in the repository `top`,
+    as git would store it: as it is, and with its line endings as git keeps
+    them. A file with a `filter` of the user's own, an `ident` or a
+    `working-tree-encoding` is read only as it is: each can make other content
+    look the same. No entry for a name with no file there, one past a folder
+    that is a link included; an empty list for one that cannot be read."""
+    out: Dict[str, List[RawBlob]] = {}
+    plain = []
+
+    def ask(args: List[str], given: bytes) -> List[str]:
+        try:
+            res = subprocess.run(["git", *args], cwd=str(top), input=given, capture_output=True,
+                                 timeout=60, env=_git_env(top))
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return res.stdout.decode("utf-8", "replace").split("\0" if "-z" in args else None) if res.returncode == 0 else []
+
+    for name in names:
+        path = top / name
+        try:
+            if os.path.realpath(str(path.parent)) != str(path.parent) or not os.path.lexists(str(path)):
+                continue
+            if path.is_symlink():
+                out[name] = [(True, sha) for sha in ask(["hash-object", "--stdin"], os.fsencode(os.readlink(str(path))))]
+            elif path.is_file():
+                out[name] = []
+                if os.access(str(path), os.R_OK):
+                    plain.append(name)
+        except (OSError, ValueError):
+            continue
+    if plain:
+        about = ask(["check-attr", "-z", "--stdin", "filter", "ident", "working-tree-encoding"],
+                    "\0".join(plain).encode("utf-8") + b"\0")
+        changed = {name for name, value in zip(about[0::3], about[2::3]) if value not in ("unspecified", "unset")}
+        own = set(about[0::3]) - changed                # git changes the line endings of these at most
+        for args, asked in ((["hash-object", "--no-filters", "--stdin-paths"], plain),
+                            (["hash-object", "--stdin-paths"], [n for n in plain if n in own])):
+            # Quoted as git quotes a path, so that one with a line break in it stays one line.
+            given = "".join('"%s"\n' % "".join("\\%03o" % b if b < 32 or b in b'"\\' else chr(b) for b in n.encode("utf-8"))
+                            for n in asked).encode("latin-1")
+            shas = ask(args, given) if asked else []
+            if len(shas) == len(asked):
+                for name, sha in zip(asked, shas):
+                    out[name].append((False, sha))
+    return out
+
+
 def check_raw(ws: Workspace) -> List[Finding]:
-    """A raw record is never changed after its first commit, unless the check
-    settings accept that change (`raw-accepted`): then only a later one counts.
+    """A raw record holds what it held at its first commit, unless the check
+    settings accept a change (`raw-accepted`): then it holds what it held in
+    that commit, and only a later change counts.
+
+    The history says which records were ever changed; of those, one that is on
+    the disk now with its first content is not reported, whatever happened in
+    between (#1076). Where git cannot say what the first content was, it is.
+    Line endings that git is set to convert (`text`, `core.autocrlf`) are not
+    content: a record that differs in them alone is not reported.
 
     A rename that keeps the content byte for byte is not a change: a name heard
     wrong gets corrected, and a record moves with its page when the page fades
@@ -7025,8 +7121,6 @@ def check_raw(ws: Workspace) -> List[Finding]:
     root = ws.root.resolve()
     tops: Dict[Path, Optional[Path]] = {}
     for wiki in visible_dirs(wikis):
-        if not any((wiki / home).is_dir() for home in RAW_HOMES):
-            continue
         # One pathspec for each home, so that a move from one to another is
         # seen whole: a rename out of the pathspecs shows as a deletion.
         specs: Dict[Path, List[str]] = {}
@@ -7050,50 +7144,133 @@ def check_raw(ws: Workspace) -> List[Finding]:
             if home == "raw":
                 inbox = (top_path, spec + "/inbox/")
         for top_path, paths in specs.items():
-            after: Dict[str, Optional[set]] = {}
-
-            def counts(name: str, commit: Optional[str]) -> bool:
-                """Whether a change to `name` in `commit` counts: it does
-                unless the check settings accept a change to that record in
-                that commit or one before it."""
-                ok = accepted.get(rel(ws, top_path / name))
-                if commit is None or not ok:
-                    return True
-                if ok not in after:
-                    later = _git(["rev-list", ok + "..HEAD"], top_path)
-                    after[ok] = set(later.split()) if later is not None else None
-                    if later is None:
-                        out.append(Finding(WARNING, "raw", rel(ws, top_path / name),
-                                           "the check settings accept a change to it in commit %s, which git does not know" % ok,
-                                           "An accepted change names a commit git does not know"))
-                return after[ok] is None or commit in after[ok]
-
-            changed: Dict[str, str] = {}
-            log = _git(["log", "-z", "-M", "--reverse", "--diff-filter=DMR", "--name-status", "--format=%x01%H",
-                        "--", *paths], top_path) or ""
-            # What is uncommitted, staged or not, against the last commit.
-            diff = _git(["diff", "HEAD", "-z", "-M", "--diff-filter=DMR", "--name-status", "--", *paths], top_path) or ""
             waiting = inbox[1] if inbox and inbox[0] == top_path else None
-            # Oldest first, so that a change follows its record through every
-            # later move, and the newest change to a name is the one reported.
-            for commit, status, name, before in [*name_status(log), *name_status(diff)]:
-                if before is not None and waiting and before.startswith(waiting):
-                    continue                                # filed out of the inbox: its first commit as a record
-                if before is not None:
-                    earlier = changed.pop(before, None)     # the record keeps its history under its new name
-                    if status != "R100" and counts(name, commit):
-                        changed[name] = "edited"
-                    elif earlier:
-                        changed[name] = earlier
-                elif counts(name, commit):
-                    changed[name] = "deleted" if status.startswith("D") else "edited"
-            for name, how in sorted(changed.items()):
-                if waiting and name.startswith(waiting):
-                    continue
+            for name, how in sorted(raw_changes(ws, top_path, paths, waiting, accepted, out).items()):
                 out.append(Finding(ERROR, "raw", rel(ws, top_path / name),
                                    "raw record %s after its first commit; restore it from git and correct the summary instead" % how,
                                    "A raw record in %s was %s" % (wiki.name, how)))
     return out
+
+
+def raw_changes(ws: Workspace, top_path: Path, paths: List[str], waiting: Optional[str], accepted: Dict[str, str],
+                out: List[Finding]) -> Dict[str, str]:
+    """{record: "edited" or "deleted"} for the raw folders `paths` of one
+    repository. `waiting` is its inbox, whose files are no records yet. An
+    accepted commit that git does not know is added to `out`."""
+    after: Dict[str, Optional[set]] = {}
+    unknown = set()
+
+    def settled(name: str, commit: Optional[str], change: bool) -> Optional[str]:
+        """The accepted commit that settles what `commit` did to `name`: the
+        check settings accept that record as it was in it, and `commit` is it
+        or one before it."""
+        ok = accepted.get(rel(ws, top_path / name)) if accepted else None
+        if commit is None or not ok:
+            return None
+        if ok not in after:
+            later = _git(["rev-list", ok + "..HEAD"], top_path)
+            after[ok] = set(later.split()) if later is not None else None
+        if after[ok] is None and change and ok not in unknown:
+            unknown.add(ok)
+            out.append(Finding(WARNING, "raw", rel(ws, top_path / name),
+                               "the check settings accept a change to it in commit %s, which git does not know" % ok,
+                               "An accepted change names a commit git does not know"))
+        return None if after[ok] is None or commit in after[ok] else ok
+
+    # A record: `first`, its first content, None when git did not show it; `root`, whether that commit has no
+    # parent; `born`, that commit, for a name no record had; `how` it changed, and `gone`, the last commit that
+    # deleted it; `ok`, the accepted commit and the record's name in it.
+    records: Dict[str, dict] = {}
+    lost: List[Tuple[str, dict]] = []                # a deleted record whose name another one was moved to
+    log = _git_bytes(["log", "-z", "-M", "-c", "--reverse", "--diff-filter=ADMRT", "--raw", "--no-abbrev",
+                      "--format=%x01%H %P", "--", *paths], top_path)
+    # What is uncommitted, staged or not, against the last commit.
+    diff = _git_bytes(["diff", "HEAD", "-z", "-M", "--diff-filter=ADMRT", "--raw", "--no-abbrev", "--", *paths], top_path)
+    # Oldest first, so that a change follows its record through every later move.
+    for commit, root, status, name, before, blob in [*raw_events(log), *raw_events(diff)]:
+        if before is not None and waiting and before.startswith(waiting):
+            status, before = "A", None                  # filed out of the inbox: its first commit as a record
+        elif before is not None and waiting and name.startswith(waiting):
+            status, name, before = "D", before, None    # back in the inbox, where anything may be edited: no record
+        if waiting and name.startswith(waiting):
+            continue
+        if before is not None:
+            record = records.pop(before, None) or {}    # the record keeps its history under its new name
+            if (records.get(name) or {}).get("how"):
+                lost.append((name, records[name]))
+            records[name] = record
+        elif name in records:
+            record = records[name]
+        else:
+            record = records[name] = {"born": commit, "first": blob if commit else None, "root": root} if status == "A" else {}
+        changed = status not in ("A", "R100")
+        ok = settled(name, commit, changed)
+        if ok:
+            record["ok"] = (ok, name)
+        elif changed:
+            record["how"] = "deleted" if status == "D" else "edited"
+            if status == "D":
+                record["gone"] = commit
+    hurt = [(name, r, False) for name, r in records.items() if r.get("how")] + [(name, r, True) for name, r in lost]
+    if not hurt:
+        return {}
+
+    def listed(*args: str) -> set:
+        got = _git_bytes(["ls-files", "-z", *args, "--", *paths], top_path) or b""
+        return {n for n in got.decode("utf-8", "replace").split("\0") if n and not (waiting and n.startswith(waiting))}
+
+    def as_accepted(ok: str, name: str) -> Optional[RawBlob]:
+        for entry in (_git_bytes(["ls-tree", "-z", ok, "--", name], top_path) or b"").decode("utf-8", "replace").split("\0"):
+            about, _, path = entry.partition("\t")
+            if path == name and len(about.split(" ")) == 3:
+                return about.startswith("12"), about.split(" ")[2]
+        return None                                     # not there in that commit: nothing to compare with
+
+    shallow = (_git(["rev-parse", "--is-shallow-repository"], top_path) or "").strip() != "false"
+    for name, r, _ in hurt:
+        if r.get("ok"):
+            r["first"] = as_accepted(*r["ok"])
+        elif shallow and r.get("root"):
+            r["first"] = None                           # the history is cut there: what came before is not known
+    # A file git neither holds nor would take in is no record, whatever it says.
+    new = listed("--others", "--exclude-standard")
+    held = {unicodedata.normalize("NFC", n) for n in listed("--cached") | new}
+    now = raw_now(top_path, [name for name, _, other in hurt if not other and unicodedata.normalize("NFC", name) in held])
+    changes: Dict[str, str] = {}
+    missing = []
+    for name, r, other in hurt:
+        if other or name not in now:
+            missing.append((name, r))
+        elif r.get("first") is None:
+            changes[name] = r["how"]
+        elif r["first"] not in now[name]:
+            changes[name] = "edited"
+    if missing:
+        # A record restored under another name: a file whose own first commit comes after the deletion, with the
+        # deleted record's first content. Each one stands for one record: of two alike, one is still gone.
+        wanted = {r["first"] for _, r in missing if r.get("first") and "gone" in r}
+        young = {n: r["born"] for n, r in records.items() if "born" in r and (r["born"] is None or r["first"] in wanted)}
+        young.update((n, None) for n in new if n not in records)
+        there = raw_now(top_path, sorted(young)) if wanted else {}
+        spare: Dict[RawBlob, List[str]] = {}
+        for n in sorted(there):
+            for blob in set(there[n]) & wanted:
+                spare.setdefault(blob, []).append(n)
+        follows: Dict[Tuple[Optional[str], Optional[str]], bool] = {}
+        for name, r in sorted(missing, key=lambda x: x[0]):
+            for n in spare.get(r.get("first"), []) if "gone" in r else []:
+                pair = (r["gone"], young[n])
+                if pair not in follows:
+                    follows[pair] = pair[1] is None or pair[0] is not None and _git_bytes(
+                        ["merge-base", "--is-ancestor", *pair], top_path) is not None
+                if follows[pair]:
+                    for names in spare.values():
+                        if n in names:
+                            names.remove(n)
+                    break
+            else:
+                changes.setdefault(name, "deleted")
+    return changes
 
 
 def check_generated(ws: Workspace) -> List[Finding]:

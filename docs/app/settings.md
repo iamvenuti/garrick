@@ -43,6 +43,19 @@ Press ⌘, or the cog beside the page's name. Settings opens in a window of its 
 
 It changes when a line is ticked, added or dated, in the app or in the file, and when the day changes. At zero there is no number. When Garrick cannot be sure, for example because it cannot read a note in one of the zones, it shows none either, and the row says why: "Garrick cannot read the note Acme in Work. There is no number now."
 
+**macOS has to allow the number.** Garrick asks macOS for permission to send notifications and to put a number on its icon: when you switch the number on, and at the next start if it was on already. Once you have answered, macOS does not ask again. If you allowed Garrick's notifications before, it may ask nothing. While the question is open, the row says "Allow Garrick's notifications when macOS asks."
+
+When macOS does not allow it, the row says: "macOS does not let Garrick show a number. Allow it in System Settings, Notifications, Garrick: Badge application icon." To allow it:
+
+1. Open System Settings, then *Notifications*, then *Garrick*.
+2. Switch on *Allow notifications*, if it is off.
+3. Switch on *Badge application icon*.
+4. Go back to Garrick. The row now says the number, and the icon shows it. You do not have to start Garrick again.
+
+A Focus can hide the number on the icon although the row says that it shows.
+
+With the number off, Garrick asks for nothing more than its notices need.
+
 [Opening work](../reference/app-launchers.md) says what each app does when you press it, and [Menu bar, panel and Finder](menu-bar.md) has the menu.
 
 ### Ask

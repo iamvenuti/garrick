@@ -1035,7 +1035,7 @@ def all_half_written(root, files):
     """Every path of `files` that half_written() names, with one question to git for each repository."""
     repos = {}
     for path in sorted(with_parts(files) | {part for part, _ in PARTS if part in files}):
-        if install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]:
+        if path in files and install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]:
             repos.setdefault(repo_of(root, path), {})[path_in_repo(root, path)] = path
     out = set()
     for repo, rels in repos.items():

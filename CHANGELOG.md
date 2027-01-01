@@ -8,16 +8,12 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 You use Garrick as before. Three of its longest program files are now split into smaller ones, and about 600 lines that nothing used are gone. That makes the next changes easier to write and to check.
 
-**What to do once, after the update.** Nothing. The update may list `System/status/settings_help.py` as a file Garrick no longer ships. You can delete it.
+**What to do once, after the update.** Nothing, unless you changed one of these programs yourself. The update may list `System/status/settings_help.py` as a file Garrick no longer ships. You can delete it. If you changed `page_action.py` or `check.py` yourself, the update puts the new one beside yours as `.new`, as before. The function you changed may now be in one of the parts named below.
 
 ### Changed
 
-- `page_action.py`, which carries out what you press in the app, loads three parts of itself from files beside it: `page_updates.py`, `page_walls.py` and `page_files.py`. `check.py` does the same with `check_more.py`. An update installs a program together with its parts. When it can't install one of them, the program waits and the update says so. If an update stops before it has saved these files in git, the next one does it. See [Updating](docs/updating.md).
+- `page_action.py`, which carries out what you press in the app, loads three parts of itself from files beside it: `page_updates.py`, `page_walls.py` and `page_files.py`. `check.py` does the same with `check_more.py`. An update installs a program together with its parts. When it can't install one of them, the program waits and the update says so. If an update stops before it has saved these files in git, the next one does it.
 - The wall check before a commit still needs only `check.py` and `garrick_lib.py`. If `check_more.py` is missing, the full check reports an error and still checks the walls.
-
-### Fixed
-
-- A Garrick download that has lost a file the update needs now says so before it changes anything.
 
 ## [0.118.0] - 2027-01-01
 

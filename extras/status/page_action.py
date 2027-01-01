@@ -527,7 +527,7 @@ def _load_part(name: str):
     """One part as a module of this copy's own, never in sys.modules, where a second copy of this file would find it; None for one that is
     missing or does not load, which then refuses its own actions (_part()) and stops no other."""
     try:
-        spec = importlib.util.spec_from_file_location("garrick_" + name[:-3], str(Path(__file__).with_name(name)))
+        spec = importlib.util.spec_from_file_location("garrick_" + name[:-3], str(HERE / name))
         module = importlib.util.module_from_spec(spec)
         module.core = _Core()
         spec.loader.exec_module(module)

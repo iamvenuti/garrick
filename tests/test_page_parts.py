@@ -16,6 +16,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -61,6 +62,15 @@ def copy_status(to):
 
 def every_file(root):
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file() and not p.is_symlink()}
+
+
+class TestALinkToTheFile(unittest.TestCase):
+    def test_page_action_loaded_through_a_link_finds_its_parts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / "page_action.py"
+            link.symlink_to(STATUS / "page_action.py")
+            module = load("page_action_linked", tmp)
+        self.assertEqual([], [name for name, part in module._PARTS.items() if part is None])
 
 
 class TestThePartsAsText(unittest.TestCase):

@@ -2456,7 +2456,7 @@ class TestZoneWallsStep(Case):
         self.assertEqual(1, study["newly_refused"])
         self.assertIn("orphan.md", text[text.index("NEWLY REFUSED"):text.index("Inside one zone")])
         seen = []
-        real = update.run_wall_check
+        real = update.walls_part().run_wall_check
         with mock.patch.object(update.walls_part(), "run_wall_check", lambda c, r, final=False: seen.append(final) or real(c, r, final)):
             self.study(self.zone_rule())
         self.assertEqual([False, True], seen)                      # the installed check without the switch, the release's with it

@@ -505,6 +505,48 @@ def ops_lib(ws: Optional[Path] = None):
     return _OPS_LIBS[key]
 
 
+# The parts of this file: sections that stand in files of their own, beside it. Each is loaded here, as this file is, and not when it is
+# first asked for: a process that lives long (the read helper, the remote service) then keeps the parts that came with its copy of
+# this file, also after an update has put newer ones on the disk. A part takes no name from here while it loads, only when it runs.
+PARTS = ()
+
+
+class _Core:
+    """What a part sees as `core`: this file, whatever name it was loaded under. A name is read from this file, and written to it, when
+    the part uses it, so that one replaced here is replaced for the part too."""
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError("page_action.py has no %s" % name) from None
+
+    def __setattr__(self, name, value):
+        globals()[name] = value
+
+
+def _load_part(name: str):
+    """One part as a module of this copy's own, never in sys.modules, where a second copy of this file would find it; None for one that is
+    missing or does not load, which then refuses its own actions (_part()) and stops no other."""
+    try:
+        spec = importlib.util.spec_from_file_location("garrick_" + name[:-3], str(Path(__file__).with_name(name)))
+        module = importlib.util.module_from_spec(spec)
+        module.core = _Core()
+        spec.loader.exec_module(module)
+    except Exception:
+        return None
+    return module
+
+
+_PARTS = {name: _load_part(name) for name in PARTS}
+
+
+def _part(name: str):
+    """A part, for the thin calls that stand here in its functions' names."""
+    if _PARTS.get(name) is None:
+        raise Refused("System/status/%s is missing or does not load, so nothing was done; ask your assistant to update Garrick again" % name)
+    return _PARTS[name]
+
+
 # operations.py's clock (#137): how long a commit and a git command may take,
 # every client's wait derived from them, and how long the record recognises a
 # request sent again, in one place. Without operations.py, or with one older

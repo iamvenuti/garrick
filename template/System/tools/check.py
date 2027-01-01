@@ -7828,6 +7828,66 @@ def check_machines(ws: Workspace) -> List[Finding]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# The checks in check_more.py
+#
+# What only a full check runs is in check_more.py, beside this file. It is
+# opened when one of its checks runs, and never for the wall check alone:
+# --walls-only, --staged, --changed, --paths and `allow` run from this file
+# and garrick_lib.py. Nothing that check_walls() reaches may move there.
+# ---------------------------------------------------------------------------
+
+class _Core:
+    """This file, as check_more.py sees it: each attribute is the name in this module's globals when it is read, so it does not
+    matter under which name this file was loaded, and a name that a test replaces here is replaced there. Read only: no check
+    there binds a name of this file, so an assignment is a fault, and it raises before it reaches a name the walls read."""
+
+    def __init__(self):
+        object.__setattr__(self, "__dict__", globals())
+
+    def __setattr__(self, name, value):
+        raise AttributeError("check_more.py may not set check.py's %s" % name)
+
+    def __delattr__(self, name):
+        raise AttributeError("check_more.py may not delete check.py's %s" % name)
+
+
+_MORE = None        # check_more.py, loaded once for this copy of check.py; never in sys.modules, where a second copy would find it
+
+
+def _more():
+    """check_more.py, loaded on first use. Raises what stopped it when the file is missing or does not load."""
+    global _MORE
+    if _MORE is None:
+        import importlib.util
+        path = Path(__file__).resolve().with_name("check_more.py")
+        if not path.is_file():
+            raise FileNotFoundError("%s is missing" % path)
+        spec = importlib.util.spec_from_file_location("garrick_check_more", str(path))
+        module = importlib.util.module_from_spec(spec)
+        module.core = _Core()
+        spec.loader.exec_module(module)
+        _MORE = module
+    return _MORE
+
+
+def _run_more(name: str, ws: Workspace) -> List[Finding]:
+    """One check of check_more.py. When the file cannot be loaded, the first of its checks says so, as one error for them all."""
+    if getattr(ws, "more_stopped", False):
+        return []
+    try:
+        part = _more()
+    except (Exception, SystemExit) as e:
+        ws.more_stopped = True
+        gone = isinstance(e, FileNotFoundError)
+        return [Finding(ERROR, "updates", "System/tools/check_more.py",
+                        "%s, so most checks did not run, and no finding of theirs does not mean that all is well; the walls were "
+                        "checked. It is Garrick's, so take it back from an update"
+                        % ("is missing" if gone else "does not load (%s: %s)" % (type(e).__name__, e)),
+                        "Most checks did not run, because a file Garrick ships %s" % ("is missing" if gone else "does not load"))]
+    return getattr(part, name)(ws)
+
+
 # The checks a run over named paths makes whole, because each reads a handful of
 # fixed files and walks no notes (run_path_checks).
 PATH_CHECKS = [check_instructions, check_settings, check_context, check_skills]

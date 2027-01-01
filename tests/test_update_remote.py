@@ -301,8 +301,9 @@ class TestAServiceThatStaysAsItIs(Case):
             self.assertEqual([], update.remote_steps(self.root, self.plan(), {SERVICE}))
 
     def test_an_answer_that_does_not_come_is_one_line(self):
+        plan = self.plan()          # the plan asks git about a program's parts: only the service's answer stays out here
         with mock.patch.object(update.subprocess, "run", side_effect=update.subprocess.TimeoutExpired("python3", 1)):
-            [(what, fn)] = update.remote_steps(self.root, self.plan(), {SERVICE})
+            [(what, fn)] = update.remote_steps(self.root, plan, {SERVICE})
         self.assertIsNone(fn)
         self.assertIn("could not tell whether its service runs", what)
 

@@ -821,13 +821,12 @@ def name_of(job: dict) -> str:
     return "%s, %s" % (job["project"], job["thread"]) if job.get("thread") else job["project"]
 
 
-def note_now(root: Path, job: dict) -> Optional[Tuple[Path, bytes]]:
-    """The note this wrap is about, and what it holds now: what the words of the wrap may rest on. None where it cannot be read yet."""
-    try:
-        note = resume_note(root, job["zone"], job["project"], job.get("thread"))
-        return None if note is None else (note, note.read_bytes())
-    except (Stop, OSError, ValueError):
-        return None
+def the_note(root: Path, job: dict) -> Path:
+    """The note this wrap is about, or the refusal of a name that leads to none."""
+    note = resume_note(root, job["zone"], job["project"], job.get("thread"))
+    if note is None:
+        raise failed("no Resume here block was found for it: not in the thread's note, and the project's hub keeps none")
+    return note
 
 
 def run(root, data, today: Optional[datetime.date] = None, before_commit: Optional[Callable[[], None]] = None,
@@ -854,8 +853,9 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
             raise failed("that zone or project is not in this workspace")
         if job.get("thread") and not (base / "Threads" / job["thread"]).is_dir():
             raise failed("that thread is not in this project")
-        first = note_now(root, job)
-        if first is not None and job["lock"] == "take" and wl.running(wl.lock_path(root, first[0].relative_to(root).as_posix())):
+        note = the_note(root, job)
+        first = note, note.read_bytes()                # what the words of the wrap may rest on
+        if job["lock"] == "take" and wl.running(wl.lock_path(root, note.relative_to(root).as_posix())):
             return receipt("failed", "Failed: a wrap of %s is already running." % name_of(job))
     except Stop as stop:
         release_held(root, data)
@@ -884,13 +884,11 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
 def in_turn(root: Path, data, job: dict, zone: Path, first, today: datetime.date, before_commit) -> dict:
     """The wrap itself, in its turn. `first` is the note as it was before the wait."""
     try:
-        note = resume_note(root, job["zone"], job["project"], job.get("thread"))
-        if note is None:
-            raise failed("no Resume here block was found for it: not in the thread's note, and the project's hub keeps none")
+        note = the_note(root, job)
         if zone.resolve() not in note.resolve().parents:
             raise failed("the note is not inside its zone")
         text = note.read_text(encoding="utf-8")
-        if first is not None and first != (note, text.encode("utf-8")):
+        if first != (note, text.encode("utf-8")):
             raise Stop("conflict", "%s changed while the wrap waited for its turn" % name_of(job))
         status = str(gl.parse_frontmatter_text(text).get("status") or "active").lower()
         if status in ("done", "parked"):

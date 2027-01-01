@@ -7050,10 +7050,10 @@ def raw_events(data: Optional[bytes]) -> Iterable[Tuple[Optional[str], bool, str
 def raw_now(top: Path, names: Iterable[str]) -> Dict[str, List[RawBlob]]:
     """What is on the disk now under each of `names` in the repository `top`,
     as git would store it: as it is, and with its line endings as git keeps
-    them. A file with a `filter` of the user's own is read only as it is: a
-    filter can make any content look like any other. No entry for a name with
-    no file there, one past a folder that is a link included; an empty list
-    for one that cannot be read."""
+    them. A file with a `filter` of the user's own, an `ident` or a
+    `working-tree-encoding` is read only as it is: each can make other content
+    look the same. No entry for a name with no file there, one past a folder
+    that is a link included; an empty list for one that cannot be read."""
     out: Dict[str, List[RawBlob]] = {}
     plain = []
 
@@ -7079,8 +7079,10 @@ def raw_now(top: Path, names: Iterable[str]) -> Dict[str, List[RawBlob]]:
         except (OSError, ValueError):
             continue
     if plain:
-        about = ask(["check-attr", "-z", "--stdin", "filter"], "\0".join(plain).encode("utf-8") + b"\0")
-        own = {name for name, value in zip(about[0::3], about[2::3]) if value in ("unspecified", "unset")}
+        about = ask(["check-attr", "-z", "--stdin", "filter", "ident", "working-tree-encoding"],
+                    "\0".join(plain).encode("utf-8") + b"\0")
+        changed = {name for name, value in zip(about[0::3], about[2::3]) if value not in ("unspecified", "unset")}
+        own = set(about[0::3]) - changed                # git changes the line endings of these at most
         for args, asked in ((["hash-object", "--no-filters", "--stdin-paths"], plain),
                             (["hash-object", "--stdin-paths"], [n for n in plain if n in own])):
             # Quoted as git quotes a path, so that one with a line break in it stays one line.
@@ -7101,6 +7103,8 @@ def check_raw(ws: Workspace) -> List[Finding]:
     The history says which records were ever changed; of those, one that is on
     the disk now with its first content is not reported, whatever happened in
     between (#1076). Where git cannot say what the first content was, it is.
+    Line endings that git is set to convert (`text`, `core.autocrlf`) are not
+    content: a record that differs in them alone is not reported.
 
     A rename that keeps the content byte for byte is not a change: a name heard
     wrong gets corrected, and a record moves with its page when the page fades

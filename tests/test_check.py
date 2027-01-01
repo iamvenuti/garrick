@@ -1710,6 +1710,28 @@ class TestRawRestored(CheckCase):
             self.says({"call.txt": "edited", "memo.txt": "edited"})
             write(self.wiki / ".gitattributes", "")
 
+    def test_words_that_git_itself_rewrites_hide_no_edit(self):
+        for last in self.each():
+            self.put("call.txt", self.call + "$Id$\n")
+            self.put("call.txt", self.call + "$Id: Lee said no, not Dana $\n")
+            self.put("memo.txt", self.call + "caff\u00e8\n")
+            (self.wiki / self.top / "memo.txt").write_bytes((self.call + "caff\u00e8\n").encode("latin-1"))
+            commit_all(self.wiki, "other bytes")
+            write(self.wiki / ".gitattributes", "call.txt ident\nmemo.txt working-tree-encoding=ISO-8859-1\n")
+            last()
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            write(self.wiki / ".gitattributes", "")
+
+    def test_a_restore_where_git_writes_other_line_endings(self):
+        for last in self.each():
+            write(self.wiki / ".gitattributes", "*.txt text eol=crlf\n")
+            path = self.put("call.txt")
+            self.put("call.txt", self.edit)
+            path.write_bytes(self.call.replace("\n", "\r\n").encode())
+            last()
+            self.says({})
+            write(self.wiki / ".gitattributes", "")
+
     def test_a_link_in_the_place_of_a_record(self):
         for last in self.each():
             path = self.put("call.txt")

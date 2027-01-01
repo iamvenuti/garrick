@@ -210,6 +210,64 @@ class TestWhatOnlyLooksLikeOne(Case):
         self.refused("`team-share:Shared%20Projects/Birch/new.md`", "`team-share:Shared Projects\\Birch\\new.md`",
                      "`team-share:Shared \u200bProjects/Birch/new.md`", "`Shared Projects/Birch/re\u0301sume\u0301.md`")
 
+    def reader(self):
+        """`other_zone_paths()` itself on one line of the note, for a table too long to check note by note."""
+        ws = check.discover(self.root)
+        bases, local = check.path_bases(ws, self.project, self.note), check.local_base_count(self.project, self.note)
+        return lambda line: check.other_zone_paths(ws, self.note, bases, [line], local)
+
+    def test_a_remote_path_on_a_line_with_an_escaped_bar(self):
+        share = "`team-share:Shared Projects/Acme/%s`" % DECK
+        self.clear("| [[Pricing\\|the note]] | %s |" % share, "| %s | [[Pricing\\|the note]] |" % share,
+                   "%s \\| `git@host.example:Projects/birch.git` \\| [[Pricing\\|a]] and [[Pricing\\|b]]" % share,
+                   "| a\\|b | [deck](<team-share:Shared Projects/Birch/new.md>) | `c\\|d` |")
+
+    def test_its_twins_with_an_escaped_bar_are_refused(self):
+        """A real path on the same row, before and after the remote one, is the one path that is named."""
+        share, row = "`team-share:Shared Projects/Birch/new.md`", "| %s | [[Pricing\\|the note]] | %s |"
+        read = self.reader()
+        for real in ("`Projects/Acme/note.md`", "`../../../Projects/Acme/note.md`", "Projects/Acme/note.md", "[[Projects/Acme/note\\|n]]",
+                     "[[n\\|Projects/Acme/note]]", "[n](<../../../Projects/Acme/note.md>)", "`Projects\\|/x`", "[[Pricing\\|p]]Projects/Acme/note.md"):
+            for line in (row % (share, real), row % (real, share), share + " " + real + "\\|", real + "\\|" + share):
+                found = read(line)
+                self.assertTrue(found, line)
+                self.assertFalse([f for f in found if "Birch" in f], line)
+        self.refused(row % (share, "`Projects/Birch/real.md`"), row % ("[[Projects/Acme/note\\|n]]", share))
+
+    def test_any_other_backslash_keeps_every_path(self):
+        share = "`team-share:Shared Projects/Birch/new.md`"
+        read = self.reader()
+        for other in ("\\\\|", "\\\\\\|", "\\", "\\` \\|", "\\* \\|", "``x`` \\|", "` \\|", "\\|\u200b", "%20 \\|", "re\u0301sume\u0301 \\|", "x\\y \\|"):
+            for line in ("%s %s" % (share, other), "%s %s" % (other, share), other + share):
+                self.assertTrue(read(line), line)
+        for marked in ("`team-share:Shared Projects\\|/Birch/new.md`", "[[team-share:Shared Projects/Birch/new.md\\|deck]]",
+                       "`team-share:Shared Projects/Birch\\|new.md`", "`team-share:Shared Projects\\Birch\\new.md` \\|",
+                       "`\\|team-share:Shared Projects/Birch/new.md`",
+                       "`Shared Projects/Birch/new.md` \\|", "team-share:Shared Projects/Birch/new.md \\|",     # no prefix, no marks
+                       "`Master:Projects/Acme/new.md` \\|", "`team-share:../Projects/Birch/new.md` \\|"):
+            self.assertTrue(read(marked), marked)
+
+    def test_an_escaped_bar_changes_no_other_answer(self):
+        """A generated table: with escaped bars a row names what the same row names with words in their place, and
+        beside that only a path that is no remote one."""
+        self.zone("Side Work")
+        self.zone("Jo's Stuff")
+        read = self.reader()
+        bars, seen = ("\\|", "[[Pricing\\|the note]]", "`a\\|b`", "a\\|b\\|c"), 0
+        for zone in ("Projects", "Side Work", "Jo's Stuff"):
+            shares = ["`team-share:Shared %s/Birch/new.md`" % zone, "`team-share:%s/Birch/new.md`" % zone, "[[team-share:Old %s/Birch/new.md]]" % zone]
+            reals = ["", "`%s/Cedar/real.md`" % zone, "%s/Cedar/real.md" % zone, "[[%s/Cedar/real\\|x]]" % zone, "`../../../%s/Cedar/real.md`" % zone]
+            for share in shares:
+                for real in reals:
+                    for bar in bars:
+                        for parts in ((bar, share, real), (share, bar, real), (real, bar, share), (real, share, bar), (bar, real, share)):
+                            line, seen = "| %s | %s | %s |" % parts, seen + 1
+                            found = read(line)
+                            self.assertEqual(bool(real), bool(found), line)
+                            self.assertFalse([f for f in found if "Birch" in f], line)
+                            self.assertEqual(read("| %s | %s | %s |" % tuple("words" if x is bar else x for x in parts)), found, line)
+        self.assertEqual(900, seen)
+
     def test_backticks_that_do_not_pair(self):
         self.refused("a` and `Shared Projects/Birch/new.md` b `c", "``x`` Shared Projects/Birch/new.md ``y``")
 

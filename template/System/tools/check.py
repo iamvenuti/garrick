@@ -2646,6 +2646,8 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     is there in the other zone ("work/life balance" is not a path). A marked
     path on a remote drive (`share:Shared Projects/x`), or in a folder whose
     name only ends as a zone's does, is not that zone's (#945, elsewhere())."""
+    # A remote path's start: `share:` or `user@host:`, and no file, drive letter or line number.
+    prefix = re.compile(r"(?!file:|\d+:)(?:[\w+-]{2,}|[\w.+-]+@[\w.-]+):(?=[^\s/])", re.I)
     try:
         mine = next((z.resolve() for z in ws.zones if z.resolve() in note.resolve().parents), None)
         others = [_folded(z.resolve().parts) for z in ws.zones if z.resolve() != mine]
@@ -2673,7 +2675,7 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
 
     def elsewhere(text: str) -> bool:
         """Is the marked `text` surely no path into another zone, for every zone's name in it? In doubt, no."""
-        remote = re.match(r"(?!file:|\d+:)(?:[\w+-]{2,}|[\w.+-]+@[\w.-]+):(?=[^\s/])", text, re.I)
+        remote = prefix.match(text)
         path = text[remote.end():] if remote else text
         spelled = [(z, re.escape(unicodedata.normalize("NFC", z.name)).replace("\\ ", r"\s+").replace("'", "['’]"))
                    for z in ws.zones if z.name in names]
@@ -2701,13 +2703,16 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
     for line in lines:
-        # A line that is rewritten to be read, or whose backticks do not pair, keeps every path in it.
-        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\|``", line)
+        # A line that is rewritten to be read, or whose backticks do not pair, keeps every path in it. The escaped
+        # bar of a table row, `\|`, rewrites nothing outside the marked text it stands in, and a text that holds it
+        # is never clear; on such a line only a remote path can be. Any other backslash keeps every path.
+        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\(?!\|)|``", line)
         if asis and line.count("`") % 2 == 0 and not any(unicodedata.category(ch) == "Cf" for ch in line):
             for a, b in _marked_spans(line):
                 text = line[a:b].strip("`[]()<>")
                 try:
-                    clear = line[a] != "<" and elsewhere(text)      # `<2 of these, then -> that` is prose
+                    clear = (line[a] != "<" and ("\\" not in line or bool(prefix.match(text)))
+                             and elsewhere(text))                   # `<2 of these, then -> that` is prose
                 except (OSError, ValueError):                       # the disk cannot say (a name too long): reported
                     clear = False
                 if clear:

@@ -30,8 +30,6 @@ The entries as they were written, moved out of [CHANGELOG.md](CHANGELOG.md) sinc
 - Settings › Remote access shows the full address to give your assistant, with `/mcp`. You can select it or use *Copy* (#896).
 - An update now refreshes a Garrick band that was copied from `main` just after a release. Before, it took that copy for one you had changed and left it (#898).
 
-[Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD
-
 ## [0.98.0] - 2026-12-18
 
 ### Added

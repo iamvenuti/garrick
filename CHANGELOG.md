@@ -427,3 +427,5 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 
 - An update that changes remote access starts its running service again on the new files. A service that is paused or off stays so. Before, the phone kept the old release until you chose *Pause* and then *Resume* (#909).
 - An update no longer deletes an older copy of Garrick that holds your changes. It removes a copy it set aside only when every file equals the release it came from. It keeps any other copy and names it in the report (#907).
+
+[Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD

@@ -1080,10 +1080,10 @@ def parts_held(root, p, todo):
 
 def would_wait(root, p, only=None):
     """parts_held() for a run that only says what it would do: what apply() would write, by its tests for a link and for changes not committed."""
-    todo = {}
+    todo, ours = {}, {name for pair in PARTS for name in pair}
     for kind in ("replace", "add", "restore", "merge"):
         for path in p["actions"][kind]:
-            if path not in only if only else kind == "restore":
+            if path not in ours or (path not in only if only else kind == "restore"):
                 continue
             dest = path + NEW_SUFFIX if kind == "merge" else path
             if install.lib().link_on_the_way(root, root / dest) is not None:

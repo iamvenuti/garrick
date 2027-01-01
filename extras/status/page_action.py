@@ -637,13 +637,15 @@ def zone_busy(zone: Path) -> str:
 
 
 @contextlib.contextmanager
-def zone_lock(zone: Path, given_up=None):
+def zone_lock(zone: Path, given_up=None, done: str = ""):
     """One request at a time per zone, from reading a note to committing it. A wrap takes the same lock, for all of its run (#1089).
-    `given_up` puts back what the request wrote before this, when it does not get the lock: the refusal says that nothing was changed."""
+    `given_up` puts back what the request wrote before this, when it does not get the lock: the refusal says that nothing was changed.
+    Where that cannot be put back, `done` is what the request did already, and the refusal says so instead."""
     def busy():
         if given_up is not None:
             given_up()
-        return zone_busy(zone)
+        who = zone_busy(zone)
+        return "%s, but %s" % (who.replace(", and nothing was changed", ""), done) if done else who
     with held("page-action-%s.lock" % zone.name, busy=busy):
         note_event("running")           # queued until the lock is had
         yield
@@ -5973,14 +5975,15 @@ def continue_work(ws: Path, req: dict, now: Optional[dt.datetime] = None) -> str
     F, hub = work_files_lib(), zone / parts[0] / (parts[0] + ".md")
     w = stored_work(ws, req) if (name == parts[0] and hub.is_file() and hub_value(hub, Y.DISCOVERED)
                                  and hub_value(hub, "folder")) else None
-    moved, walked, refreshed = bool(w and w["mode"] == F.MOVED), files, ""
+    moved, walked, refreshed, done = bool(w and w["mode"] == F.MOVED), files, "", ""
     if w and w["mode"] == F.COPY:
         try:
             with files_lock(w):
                 refreshed = "Garrick refreshed its copy first. " + refresh_copy(ws, w, now or dt.datetime.now(), "continue")["said"]
+            done = "Garrick's copy of the files was refreshed"
         except Refused as e:
             refreshed = str(e).rstrip(".") + "."
-    with zone_lock(zone):
+    with zone_lock(zone, done=done):
         extracts = (Y.first_looks(ws).get(key) or {}).get("extracts")
         extracts = [ws / extracts] if extracts and (ws / extracts).is_dir() else []
         if moved:
@@ -6425,7 +6428,7 @@ def stop_using(ws: Path, req: dict, today: dt.date) -> str:
             n, renamed = put_moved_back(ws, w)
         back = "All %s are back in %s first" % (F.said_files(n), w["given"].name) + (
             ". " + renamed_said(renamed) if renamed else "")
-    with zone_lock(zone):
+    with zone_lock(zone, done=FILES_BACK if back else ""):
         if uncommitted(zone, project):
             raise Refused("%s has changes not saved yet. Continue it once, or wrap it, then stop using it" % name)
         hub = project / (parts[0] + ".md")
@@ -6581,13 +6584,13 @@ def deny_arg(w: dict, moved: bool) -> str:
 
 
 def commit_storage(ws: Path, w: dict, values: dict, drop: tuple, moved: bool, message: str,
-                   copy: Optional[bool] = None) -> None:
+                   copy: Optional[bool] = None, done: str = "") -> None:
     """Garrick's record of where the work's files live, committed by name in
     one commit: the hub's keys, the project's .gitignore, and the Claude
     settings of the folder its sessions start in (storage_rules()). Only what
-    changed; all of it put back if the commit is refused."""
+    changed; all of it put back if the commit is refused. `done` is zone_lock()'s."""
     F = work_files_lib()
-    with zone_lock(w["zone"]):
+    with zone_lock(w["zone"], done=done):
         hub_before = w["hub"].read_bytes()
         hub_text = set_front(hub_before.decode("utf-8"), values, drop=drop)
         files = []
@@ -6612,12 +6615,15 @@ def commit_storage(ws: Path, w: dict, values: dict, drop: tuple, moved: bool, me
             commit_all(w["zone"], files, ("%s: %s" % (w["name"], message))[:200], wall=wall_refusal(ws))
 
 
-def let_go(w: dict, new: bool) -> None:
+def let_go(w: dict, new: bool, versions: int = 0) -> None:
     """What a copy or a move made, taken back: a new copy deleted, one that
-    was there before put back to its last version."""
+    was there before put back to its last version, as it was when it had
+    `versions` of them: a version made since goes too, and no other."""
     F = work_files_lib()
     if new:
         shutil.rmtree(str(w["files"]), ignore_errors=True)
+    elif 0 < versions < F.history_count(w["files"]):
+        F.history_drop_last(w["files"])
     else:
         F.history_back(w["files"])
 
@@ -6673,6 +6679,7 @@ def keep_a_copy(ws: Path, w: dict, now: dt.datetime) -> dict:
     if w["folder"] is None:
         raise Refused("the folder %s is not there now, so there is nothing to copy" % w["given"].name)
     new = not F.has_copy(w["project"])
+    versions = 0 if new else F.history_count(w["files"])
     job = F.Job(ws, w["key"], "copy")
     try:
         done = F.refresh(w["folder"], w["members"], w["files"], w["media"], job,
@@ -6682,7 +6689,7 @@ def keep_a_copy(ws: Path, w: dict, now: dt.datetime) -> dict:
         let_go(w, new)
         return {"say": "Stopped. Garrick kept nothing, and your folder is as it was", "view": view_of(w), "stopped": True}
     except Refused:
-        let_go(w, new)
+        let_go(w, new, versions)
         raise
     except (F.Refused, OSError) as e:
         let_go(w, new)
@@ -6762,6 +6769,7 @@ def move_in(ws: Path, w: dict, today: dt.date) -> dict:
     if w["folder"] is None:
         raise Refused("the folder %s is not there now, so there is nothing to move" % w["given"].name)
     new = not F.has_copy(w["project"])
+    versions = 0 if new else F.history_count(w["files"])
     job = F.Job(ws, w["key"], "move")
     try:
         try:
@@ -6778,10 +6786,7 @@ def move_in(ws: Path, w: dict, today: dt.date) -> dict:
             commit_storage(ws, w, {F.STORAGE: F.MOVED, F.MOVED_ON: today.isoformat()}, (F.MEDIA_KEY,), True,
                            "its files moved into Garrick")
         except Refused:
-            if new:
-                shutil.rmtree(str(w["files"]), ignore_errors=True)
-            else:
-                F.history_drop_last(w["files"])
+            let_go(w, new, versions)
             raise
         stayed = F.remove_moved(w["folder"], files, job)
     finally:
@@ -6795,10 +6800,16 @@ def move_in(ws: Path, w: dict, today: dt.date) -> dict:
     return {"say": said, "view": view_of(w)}
 
 
+FILES_BACK = "the files are back in their folder already, so press again to finish"
+
+
 def put_moved_back(ws: Path, w: dict) -> tuple:
     """Every file of a moved work back in its folder, checked there, and the
-    record back to left in place: (the files put back, the ones renamed)."""
+    record back to left in place: (the files put back, the ones renamed).
+    A zone that is busy now is refused before any file goes back (#1089)."""
     F = work_files_lib()
+    with zone_lock(w["zone"]):
+        pass                                    # only a look: commit_storage() takes it again, and it does not nest
     job = F.Job(ws, w["key"], "undo")
     try:
         n = len(F.listing(w["files"]))
@@ -6808,7 +6819,8 @@ def put_moved_back(ws: Path, w: dict) -> tuple:
             raise Refused("%s. The files are still in Garrick; Undo the move again to put the rest back" % (
                 e.strerror if isinstance(e, OSError) and e.strerror else str(e)).rstrip("."))
         job.phase("saving")
-        commit_storage(ws, w, {}, (F.STORAGE, F.MOVED_ON, F.MEDIA_KEY), False, "its files put back in the folder")
+        commit_storage(ws, w, {}, (F.STORAGE, F.MOVED_ON, F.MEDIA_KEY), False, "its files put back in the folder",
+                       done=FILES_BACK)
     finally:
         job.end()
     F.keep_state(ws, w["key"], renamed=[b for _, b in renamed], moved="", stayed=[])
@@ -8271,7 +8283,7 @@ def failure_code(out: dict, req) -> str:
     return outcome if outcome in ("refused", "crashed", "unknown", "lost") else "other"
 
 
-BUSY_SAYS = re.compile(r"(?i)a wrap is running in [^/;]+, and nothing was changed|another action in [^/;]+ is still running")
+BUSY_SAYS = re.compile(r"(?i)a wrap is running in [^/;]+, (?:and nothing was changed|but [^/;]+)|another action in [^/;]+ is still running(?:, but [^/;]+)?")
 
 
 def plain_failure(code: str, say: str = "") -> dict:

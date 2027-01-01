@@ -1073,7 +1073,7 @@ def parts_held(root, p, todo):
         if behind:
             why += ". Another version of %s is there" % ", ".join(behind)
         if main == CHECK and todo[main] != "merge":
-            why += ". The commit hooks stay as they are until then"
+            why += ". Until then the commit hooks run the check.py you have"
         out[main] = why
     return out
 
@@ -1539,7 +1539,7 @@ def apply(root, p, only=None, today=None):
         except (FileExistsError, FileNotFoundError) as exc:
             skipped.append(("Wikis/.git/hooks/pre-commit", "the wikis' wall check was not installed: %s" % exc))
 
-    if picked is None and not hooks_wait:
+    if picked is None:          # also while check.py waits: the workspace's own, whole one runs here, and a repository with no wall check gets it
         said = {path.split("/.git/hooks")[0] for path, _ in skipped if "/.git/hooks" in path}    # a repository the update said already
         skipped += [(path, why) for path, why in install_missing_hooks(root)
                     if not (path.endswith("/.git/hooks") and (path[:-len("/.git/hooks")] in said or "Zones/" + path[:-len("/.git/hooks")] in said))]

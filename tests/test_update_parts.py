@@ -342,25 +342,43 @@ class TestTheCheckThatWaits(Parts):
         stamp["files"][MORE] = sha(self.new[MORE])          # removed by the user
         self.set_stamp(stamp)
 
-    def test_the_hooks_stay_as_they_are_and_work(self):
+    def test_the_hooks_are_from_the_check_that_is_there_and_work(self):
+        whole = self.hooks()
         self.old_hook()
         (self.root / "Wikis" / ".git" / "hooks" / "pre-commit").unlink()
-        before = self.hooks()
         said = self.update("--json")
         self.assertEqual(([], ""), (said["hooks"], said["wiki_hook"]))
         text = self.update()
         self.assertNotIn("Wall check:", text)
         self.assertIn("  %s  (waits: %s)" % (CHECK, said["held"][CHECK]), text)
         result = self.update("--apply", "--json")
-        self.assertIn("The commit hooks stay as they are", self.waits(result, CHECK))
-        self.assertEqual(([], []), (result["hooks"], result["hooks_added"]))
-        self.assertEqual(before, self.hooks())
+        self.assertIn("Until then the commit hooks run the check.py you have", self.waits(result, CHECK))
+        self.assertEqual(([], []), (result["hooks"], result["hooks_added"]))         # this Garrick's own refresh waits
+        self.assertEqual(whole, self.hooks())                                        # the workspace's own check put both right
         self.commit_runs_the_check()
         # Once the part is back, the same update goes on and refreshes them.
+        self.old_hook()
         result = self.update("--apply", "--json", "--only", "%s,%s" % (CHECK, MORE))
-        self.assertEqual({"Work", "Wikis"}, set(result["hooks"]))
-        self.assertNotEqual(before, self.hooks())
+        self.assertEqual(["Work"], result["hooks"])
+        self.assertEqual(whole, self.hooks())
         self.commit_runs_the_check()
+
+    def test_a_zone_with_no_hook_gets_one_that_refuses_a_commit_across_a_wall(self):
+        zone = self.root / "Zones" / "Work"
+        hook = zone / ".git" / "hooks" / "pre-commit"
+        hook.unlink()
+        result = self.update("--apply", "--json")
+        self.waits(result, CHECK)
+        self.assertTrue(hook.is_file(), "the zone has no wall check while check.py waits")
+        other = self.root / "Zones" / "Personal" / "House" / "House.md"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text("---\ntype: project\nzone: Personal\n---\n# House\n")
+        (zone / "crossing.md").write_text("See [[Zones/Personal/House/House]].\n")
+        self.git(zone, "add", "crossing.md")
+        r = subprocess.run(["git", "-C", str(zone), "commit", "-m", "x"], capture_output=True, text=True, env=dict(os.environ, **case_env(self.base)))
+        self.assertNotEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertIn("Commit refused", r.stdout + r.stderr)
+        self.assertEqual(self.old[CHECK], self.on_disk(CHECK))
 
     def test_the_short_report_counts_it_with_the_rest(self):
         stamp = self.stamp()

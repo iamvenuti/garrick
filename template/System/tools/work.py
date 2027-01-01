@@ -204,14 +204,6 @@ def by_project(records: List[Work]) -> Dict[tuple, List[Work]]:
     return out
 
 
-def work_root(path: Path) -> Path:
-    """The workspace a note or folder inside a zone belongs to: the folder above `Zones`."""
-    for p in [Path(path)] + list(Path(path).parents):
-        if p.parent.name == "Zones":
-            return p.parent.parent
-    return Path(path)
-
-
 def own_needs_type(records: List[Work]) -> List[Work]:
     """A display filter, kept from the status page: a hub is a row of the page, as its project's single thread,
     only when it says `type: project`. Every other reader counts a hub with no `type:` as a piece of work."""

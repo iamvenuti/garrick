@@ -130,12 +130,6 @@ def discovery(ws: Path) -> dict:
     return data if isinstance(data.get("folders"), dict) else {"folders": {}}
 
 
-def said_folder(path: str) -> str:
-    """A folder as the page names it: its name and the folder it is in, never a path."""
-    p = Path(path)
-    return "%s, in %s" % (p.name, p.parent.name) if p.parent.name else p.name
-
-
 def folder_value(path: str) -> str:
     """A folder as a hub's `folder:` keeps it: from `~/` when it is under the home folder."""
     real = os.path.realpath(path)

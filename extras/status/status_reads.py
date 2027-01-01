@@ -818,8 +818,7 @@ def queue_mod():
 
 def forecast_items(ws: Path, day: dt.date) -> List[dict]:
     """The standing findings of the Nurture record of `day` that weigh anything, each with its scope: the one-pass
-    forecast, as nurture.py's day_outcome() counts it. The list the card's lines and the queue are both made from, so
-    a line's number and its queue's are one. [] without a record or a nurture.py that keeps them."""
+    forecast, which the queue is made from. [] without a record or a nurture.py that keeps them."""
     lib = nurture_lib(ws)
     N = lib[0] if lib is not None else None
     if N is None or not getattr(N, "REPORTS", None) or not callable(getattr(N, "debt_settings", None)) or not callable(getattr(N, "debt_scope", None)):

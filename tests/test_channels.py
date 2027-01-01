@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -146,9 +147,12 @@ class TestAnswers(EngineCase):
         self.assertEqual({"tier": "opus", "effort": "high", "autonomy": "act"}, self.channels.settings(self.root)["telegram"])
 
     def test_a_pair_that_is_none_of_the_three_reads_as_custom(self):
-        self.assertEqual("custom", self.channels.answers_of("opus", "low"))
-        self.assertEqual("fuller", self.channels.answers_of("opus", "high"))
-        self.assertEqual("balanced", self.channels.answers_of(*self.channels.ANSWERS["balanced"]))
+        """Settings reads the stored pair (AppSettings.answers), by the same table the writer stores it from."""
+        swift = (STATUS / "app" / "AppSettings.swift").read_text(encoding="utf-8")
+        body = swift[swift.index("func answers("):].split("\n\t}\n", 1)[0]
+        self.assertEqual(dict(self.channels.ANSWERS), {name: (tier, effort) for tier, effort, name in
+                                                       re.findall(r'case \("(\w+)", "(\w+)"\): return "(\w+)"', body)})
+        self.assertIn('default: return "custom"', body)
 
     def test_custom_and_anything_else_is_refused_and_nothing_is_written(self):
         self.settings(ask={"tier": "opus", "effort": "low"})

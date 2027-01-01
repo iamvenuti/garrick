@@ -286,7 +286,6 @@ TODO_RE = re.compile(r"(\d+) lines? (?:is|are) longer than \d+ characters")
 # `repeats wording from ..., a meeting of the <Z> zone; that zone is walled ...`, `... in project P of the <Z> zone; ...`,
 # `is a symbolic link into the <Z> zone; ...`, `is a copy, whole, of a file of the <Z> zone; ...`.
 WALL_OTHER_RE = re.compile(r"\b(?:of|into) the ((?:(?!\b(?:of|into) the )[^;\[\]`])+?) zone; (?:that zone|a page with no zone) is walled")
-NOTE_PATH_RE = re.compile(r"(?:Zones|Wikis)/[^\s;,`'\"()\[\]]+?\.md")
 
 
 HOOK_LINE = re.compile(r"no pre-commit wall check|has the pre-commit wall check but not|no wall check before its commits")
@@ -976,17 +975,6 @@ def free_prefix(plain: str, item: dict) -> str:
     if plain in ("wall", "wall-template"):
         return "About %s in %s (%s, from %s): " % (path, place(path), label, wall_other(item) or "another zone")
     return "About %s (%s): " % (path, label)
-
-
-def other_files(item: dict) -> List[str]:
-    """The files a wall finding names in the other zone, from the check's text, for Show me both texts."""
-    other = wall_other(item)
-    text = str(item.get("message") or "")
-    found = []
-    for p in NOTE_PATH_RE.findall(text):
-        if p != item["path"] and (not other or p.startswith("Zones/%s/" % other)) and p not in found:
-            found.append(p)
-    return found[:1]
 
 
 _KINDS = None

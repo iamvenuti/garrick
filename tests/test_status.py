@@ -1083,7 +1083,8 @@ class TestLinksOpenAsChosen(StatusCase):
     # Where `obsidian://` may stand in what Garrick ships (#318, #747): the code
     # that reads links, and the text that says what is read. Nothing writes one.
     OBSIDIAN_READERS = {
-        "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
+        "template/System/tools/check.py": "reads links: the wall check",
+        "template/System/tools/check_more.py": "holds the warning about a live note that writes one",
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
         "template/System/tools/recall.py": "takes the address out of a note before it reads the note's links",
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",

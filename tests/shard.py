@@ -848,7 +848,8 @@ TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_pla
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
 
 # S3 (0.119.0): the checks that are not the wall check, in a file that check.py loads.
-TOUCH_MAP["template/System/tools/check.py"] = TOUCH_MAP["template/System/tools/check.py"] + ["test_check_more"]
+TOUCH_MAP["template/System/tools/check.py"] = TOUCH_MAP["template/System/tools/check.py"] + [
+    "test_check_more", "test_skills", "test_decisions", "test_machine_checks", "test_nurture"]
 TOUCH_MAP["template/System/tools/check_more.py"] = TOUCH_MAP["template/System/tools/check.py"]
 TOUCH_MAP["tests/test_check_more.py"] = ["test_check_more"]
 

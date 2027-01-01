@@ -281,7 +281,7 @@ class TestTheTelegramService(Case):
     def test_a_garrick_with_no_shipped_plists_does_not_stop_the_update(self):
         """L9."""
         self.put_telegram()
-        with mock.patch.object(update, "shipped_jobs", lambda: {}):
+        with mock.patch.object(update.jobs_part(), "shipped_jobs", lambda: {}):
             p = self.plan()
             result = update.apply(self.root, p)
             self.assertEqual([], self.logins(p)["offers"])

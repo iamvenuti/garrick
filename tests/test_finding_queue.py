@@ -52,6 +52,9 @@ TODO = "Zones/Work/Todo.md"
 MEETING = "Wikis/Meetings/wiki/261012 - Call.md"
 DECK = "Zones/Work/Acme Review/Deliverables/261027 - Sales deck.md"
 
+# A day of another year is said with its year, and the pages here are of 2026.
+OF_2026 = "" if dt.date.today().year == 2026 else " 2026"
+
 
 def item(kind, check, path, line, **more):
     d = {"kind": kind, "check": check, "path": path, "line": line % {"p": path}, "scope": "System"}
@@ -183,7 +186,7 @@ class TestPlainWording(unittest.TestCase):
                           ["Move older entries to history", "Show me what would move", "Leave it", "Not now"]),
             "resume-long": ("The resume point of Pricing is getting long: about 500 words.", ["Shorten it", "Leave it", "Not now"]),
             "todo-long": ("3 lines in the Work to-do list are longer than an action should be.", ["Shorten the line", "Leave it", "Not now"]),
-            "meeting-long": ("The meeting note “Call”, 12 Oct, is longer than usual: about 600 words.", ["Shorten it", "Let me open it", "Leave it", "Not now"]),
+            "meeting-long": ("The meeting note “Call”, 12 Oct%s, is longer than usual: about 600 words." % OF_2026, ["Shorten it", "Let me open it", "Leave it", "Not now"]),
             "hooks-blocked": ("The Work zone does not check the walls before a commit.", ["Add the wall check to my hook"]),
             "wall": ("“261027 - Sales deck” in Work points into private material from Personal.", ["Show me both texts", "Take it out", "The words are mine, keep them"]),
         }
@@ -1362,8 +1365,8 @@ class TestEveryQuestionNamesItsSubject(unittest.TestCase):
         b = self.meeting("261013 - b.md", "Birch kickoff", "2026-04-21", 600)
         qa = fq.question(self.long_meeting(a), "Wikis/Meetings", ws=self.ws)
         qb = fq.question(self.long_meeting(b, 600), "Wikis/Meetings", ws=self.ws)
-        self.assertEqual("The meeting note “Acme pricing review”, 3 Mar, is longer than usual: about 600 words.", qa["sentence"])
-        self.assertIn("“Birch kickoff”, 21 Apr,", qb["sentence"])
+        self.assertEqual("The meeting note “Acme pricing review”, 3 Mar%s, is longer than usual: about 600 words." % OF_2026, qa["sentence"])
+        self.assertIn("“Birch kickoff”, 21 Apr%s," % OF_2026, qb["sentence"])
         self.assertNotEqual(qa["sentence"], qb["sentence"])
         for q in (qa, qb):
             self.assertNotIn("/", q["sentence"])
@@ -1372,15 +1375,15 @@ class TestEveryQuestionNamesItsSubject(unittest.TestCase):
     def test_the_title_falls_back_to_the_files_name_and_its_day(self):
         path = self.meeting("261012 - Budget call.md")
         q = fq.question(self.long_meeting(path), "Wikis/Meetings", ws=self.ws)
-        self.assertTrue(q["sentence"].startswith("The meeting note “Budget call”, 12 Oct, is longer than usual"), q["sentence"])
+        self.assertTrue(q["sentence"].startswith("The meeting note “Budget call”, 12 Oct%s, is longer than usual" % OF_2026), q["sentence"])
         q = fq.question(self.long_meeting("Wikis/Meetings/wiki/261012 - Budget call.md"), "Wikis/Meetings")                 # no workspace at all
-        self.assertTrue(q["sentence"].startswith("The meeting note “Budget call”, 12 Oct,"), q["sentence"])
+        self.assertTrue(q["sentence"].startswith("The meeting note “Budget call”, 12 Oct%s," % OF_2026), q["sentence"])
 
     def test_details_opens_with_the_title_and_the_wiki_and_says_the_limit_in_plain_words(self):
         path = self.meeting("261012 - a.md", "Acme pricing review", "2026-03-03", 521)
         it = self.long_meeting(path, 521)
         q = fq.question(it, "Wikis/Meetings", ws=self.ws)
-        self.assertEqual("“Acme pricing review”, 3 Mar, in the Meetings wiki. 521 words; the limit is 450, and a meeting page aims at about 350.",
+        self.assertEqual("“Acme pricing review”, 3 Mar%s, in the Meetings wiki. 521 words; the limit is 450, and a meeting page aims at about 350." % OF_2026,
                          q["details"])
         for kind, it2 in KINDS.items():
             if kind in ("note-long", "resume-long", "todo-long", "meeting-long"):

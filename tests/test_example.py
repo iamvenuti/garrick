@@ -418,8 +418,8 @@ class AddedToAWorkspaceTest(unittest.TestCase):
             work = json.dumps(h.first_docs()["work"]["body"], ensure_ascii=False)
         finally:
             h.stop()
-        for project in WORK:
-            self.assertIn(project, work)
+        for project in WORK:                            # the example is built on the day it is, and one project has next year in its name
+            self.assertIn(project.replace("2027", str(datetime.date.today().year + 1)), work)
 
     def test_check_is_clean_beside_the_users_own_parties(self):
         res, report = check(self.root)

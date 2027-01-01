@@ -3882,8 +3882,8 @@ def _run_more(name: str, ws: Workspace) -> List[Finding]:
         ws.more_stopped = True
         gone = isinstance(e, FileNotFoundError)
         return [Finding(ERROR, "updates", "System/tools/check_more.py",
-                        "%s, so most checks did not run, and no finding of theirs does not mean that all is well; the walls were "
-                        "checked. It is Garrick's, so take it back from an update"
+                        "%s, so the check stopped before most of its checks, and no finding of theirs does not mean that all is "
+                        "well; the walls were checked. It is Garrick's, so take it back from an update"
                         % ("is missing" if gone else "does not load (%s: %s)" % (type(e).__name__, e)),
                         "Most checks did not run, because a file Garrick ships %s" % ("is missing" if gone else "does not load"))]
     return getattr(part, name)(ws)

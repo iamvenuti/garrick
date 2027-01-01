@@ -270,6 +270,8 @@ class TestGone(WallsPageCase):
             self.assertEqual([], self.gone(tool=tool))
         with mock.patch.object(tool, "run_checks", side_effect=TimeoutError("slow")):
             self.assertEqual([], self.gone(tool=tool))
+        with mock.patch.object(tool, "_more", side_effect=FileNotFoundError("check_more.py is missing")):      # S3: most checks did not run
+            self.assertEqual([], self.gone(tool=tool))
 
     def test_a_file_the_check_cannot_read_stays(self):
         self.mend()

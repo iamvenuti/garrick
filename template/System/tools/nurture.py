@@ -380,6 +380,8 @@ def from_check(ctx: Ctx) -> List[Item]:
     found = run_tool(ctx, "check.py", "--json")
     out = []
     for f in (found or {}).get("findings", []) if isinstance(found, dict) else []:
+        if f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error":
+            ctx.failed.append("check.py --json: check_more.py did not load")      # most of the check did not run
         out += check_items(f)
     return out
 

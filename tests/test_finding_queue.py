@@ -501,7 +501,8 @@ class TestQueueOnThePage(QueueCase):
 
     def check_json(self):
         """check.py --json of the fixture workspace, run for real."""
-        shutil.copy2(REPO / "template" / "System" / "tools" / "check.py", self.root / "System" / "tools" / "check.py")
+        for name in ("check.py", "check_more.py"):
+            shutil.copy2(REPO / "template" / "System" / "tools" / name, self.root / "System" / "tools" / name)
         out = subprocess.run([sys.executable, str(self.root / "System" / "tools" / "check.py"), "--root", str(self.root), "--json"],
                              capture_output=True, text=True, timeout=300, cwd=str(self.root))
         data = json.loads(out.stdout)

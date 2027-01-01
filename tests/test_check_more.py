@@ -157,14 +157,14 @@ class AFullCheckWithoutIt(Workspace):
                 said = [f for f in found if f["path"] == PART]
                 self.assertEqual(1, len(said), said)
                 self.assertEqual(("error", "updates"), (said[0]["severity"], said[0]["check"]))
-                self.assertIn("most checks did not run", said[0]["message"])
+                self.assertIn("the check stopped", said[0]["message"])       # the words by which finding_queue.walls_again() settles nothing
                 self.assertEqual(walls, [f for f in found if f["check"] == "walls"])
-                self.assertFalse([f for f in found if "the check stopped" in f["message"]])
+                self.assertEqual(said, [f for f in found if "the check stopped" in f["message"]])
 
     def test_a_clean_workspace_is_not_called_clean(self):
         (self.root / NOTE).unlink()
         self.part.unlink()
-        for args, words in (((), "most checks did not run"), (("--quick",), "most checks did not run"), (("--ear",), "Most checks did not run")):
+        for args, words in (((), "stopped before most of its checks"), (("--quick",), "stopped before most of its checks"), (("--ear",), "Most checks did not run")):
             with self.subTest(args=args):
                 code, out, _ = self.run_check(*args)
                 self.assertEqual(1, code)

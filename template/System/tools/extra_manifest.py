@@ -513,7 +513,7 @@ CHECK_KEPT = ("System", "generated", "status.check.json")
 def kept_failures(ws: Path) -> Optional[Dict[str, List[str]]]:
     """{extra: [what failed]} from the check's kept result (System/generated/status.check.json): the extras region's findings, by their
     token "<extra>: <what>". None when there is no kept result of this workspace, or the check did not read the extras (no
-    System/setup.md): then no finding says nothing."""
+    System/setup.md, or check_more.py, which holds that check, did not load): then no finding says nothing."""
     ws = Path(ws)
     if not (ws / "System" / "setup.md").is_file():
         return None
@@ -529,6 +529,8 @@ def kept_failures(ws: Path) -> Optional[Dict[str, List[str]]]:
     result = data.get("result") if isinstance(data, dict) else None
     findings = result.get("findings") if isinstance(result, dict) and not result.get("failed") else None
     if data.get("workspace") not in mine or not isinstance(findings, list):
+        return None
+    if any(isinstance(f, dict) and f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error" for f in findings):
         return None
     out: Dict[str, List[str]] = {}
     for f in findings:

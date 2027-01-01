@@ -51,7 +51,7 @@ class Region(unittest.TestCase):
         self.home, self.bin, self.ws = self.tmp / "home", self.tmp / "bin", self.tmp / "ws"
         for d in (self.home, self.bin, self.ws / "System" / "tools", self.ws / "System" / "remote", self.ws / "Zones"):
             d.mkdir(parents=True)
-        for f in ("check.py", "garrick_lib.py", "extra_manifest.py", "machine.py"):
+        for f in ("check.py", "check_more.py", "garrick_lib.py", "extra_manifest.py", "machine.py"):
             if (TOOLS / f).is_file():
                 shutil.copy(TOOLS / f, self.ws / "System" / "tools" / f)
         (self.ws / "System" / "context.md").write_text("# Context\n", encoding="utf-8")

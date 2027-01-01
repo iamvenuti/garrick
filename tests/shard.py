@@ -860,6 +860,12 @@ for _key in ("extras/status/page_updates.py", "extras/status/page_walls.py", "ex
     TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock"]
 TOUCH_MAP["tests/page_source.py"] = ["test_page_parts", "test_page_action", "test_release", "test_settings_destinations", "test_walls_page"]
 
+# S3 (0.119.0): the checks that are not the wall check, in a file that check.py loads.
+TOUCH_MAP["template/System/tools/check.py"] = TOUCH_MAP["template/System/tools/check.py"] + [
+    "test_check_more", "test_skills", "test_decisions", "test_machine_checks", "test_nurture"]
+TOUCH_MAP["template/System/tools/check_more.py"] = TOUCH_MAP["template/System/tools/check.py"]
+TOUCH_MAP["tests/test_check_more.py"] = ["test_check_more"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

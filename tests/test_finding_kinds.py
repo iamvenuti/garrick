@@ -39,8 +39,24 @@ def functions(tree):
 
 
 def sites():
-    """(line, check, message) for every finding check.py can make. A check's name that is a parameter is read at the calls of its function."""
-    tree = ast.parse((TOOLS / "check.py").read_text(encoding="utf-8"))
+    """(line, check, message) for every finding check.py and its part check_more.py can make. A check's name that is a parameter is read
+    at the calls of its function."""
+    out = set()
+    for name in ("check.py", "check_more.py"):
+        found, registry = sites_in(Uncore().visit(ast.parse((TOOLS / name).read_text(encoding="utf-8"))))
+        out |= {("%s:%d" % (name, line), check, text) for line, check, text in found}
+    return sorted(out), registry
+
+
+class Uncore(ast.NodeTransformer):
+    """In the part, `core.Finding` is check.py's `Finding`."""
+
+    def visit_Attribute(self, n):
+        self.generic_visit(n)
+        return ast.copy_location(ast.Name(id=n.attr, ctx=n.ctx), n) if isinstance(n.value, ast.Name) and n.value.id == "core" else n
+
+
+def sites_in(tree):
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
     import check
     codes = {code for code, _ in check.CHECKS}
@@ -66,7 +82,7 @@ def sites():
                     if name not in codes and not isinstance(code, ast.Constant) and not text.startswith("the check stopped"):
                         continue                     # a function's name is a check's name only where the check stopped
                     out.add((n.lineno, name, text))
-    return sorted(out), registry
+    return out, registry
 
 
 def items_of(path):
@@ -102,7 +118,7 @@ class TestEveryKindHasARow(unittest.TestCase):
         for line, check, message in self.sites:
             with self.subTest(line=line, check=check, message=message[:80]):
                 item = judged(check, message)
-                self.assertTrue(FK.known(item), "check.py:%d gives a finding of `%s`, which finding_kinds.TABLE does not know" % (line, check))
+                self.assertTrue(FK.known(item), "%s gives a finding of `%s`, which finding_kinds.TABLE does not know" % (line, check))
                 r = FK.row(item)
                 self.assertIn(r.cls, FK.CLASSES)
                 self.assertTrue(r.what.strip() and r.why.strip())

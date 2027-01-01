@@ -855,6 +855,11 @@ def quick_messages(ws: Path, C: Optional[dict]) -> Dict[Tuple[str, str], str]:
     return out
 
 
+def part_missing(C: Optional[dict]) -> List[dict]:
+    """The check's own error that check_more.py is missing or did not load: most checks did not run then, so what the result does not list is not gone."""
+    return [f for f in (C or {}).get("findings") or [] if f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error"]
+
+
 def quick_needs(ws: Path, C: Optional[dict], covered: Dict[str, List[dict]]) -> List[dict]:
     """The quick check's wall findings and errors in a scope no question covers (#535): items for the queue, built
     from the card's own check result, so a wall or an error the check lists is never behind "Nothing needs you."
@@ -893,7 +898,10 @@ def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[di
         fq = queue_mod()
         items = forecast_items(ws, history[-1][0])
         quick = quick_messages(ws, C)
-        if C and not C.get("failed") and not C.get("pending"):
+        short = part_missing(C)
+        if short:                              # the recorded findings stay, and the error is one of them, so that no other question of its place hides it
+            items += [it for it in quick_needs(ws, dict(C, findings=short), {}) if (it["path"], it["check"]) not in {(i["path"], i["check"]) for i in items}]
+        elif C and not C.get("failed") and not C.get("pending"):
             # the quick check is current: a finding it no longer lists is gone now (an answer applied since the record
             # was written), so it is not asked again. A wall is never dropped this way.
             items = [it for it in items if it["kind"] == "wall" or (it["path"], it["check"]) in quick]
@@ -907,7 +915,7 @@ def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[di
                 it["message"] = message
             elif plain in fq.PLAIN_KINDS and it["kind"] != "wall":
                 it["message"] = it["line"][len(it["path"]) + 2:] if it["line"].startswith(it["path"] + ": ") else it["line"]
-        if tidy_items is not None:
+        if tidy_items is not None and not short:                # nothing is tidied on a check that did not look
             tidy_items.extend(items)       # what Garrick may tidy up itself after this build (#763)
         hidden = fq.later_hidden(ws, today)
         planner = fq.Planner(ws)           # one plan budget for the whole build

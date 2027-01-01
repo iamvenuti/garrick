@@ -663,6 +663,16 @@ class SettingsRows(unittest.TestCase):
         r = self.rows()["remote"]
         self.assertEqual((r["state"], r["healthy"], r["why"]), ("Not working", False, "Garrick checks that the service is loaded, and found otherwise." + " " + self.m.PUT_RIGHT))
 
+    def test_a_kept_result_of_a_check_that_lacks_its_other_file_says_nothing(self):
+        """0.119.0: without check_more.py the check did not read the extras, so finding nothing about one does not make it Working."""
+        self.remote_on()
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.keep([])
+        self.assertEqual("Working", self.rows()["remote"]["state"])
+        self.keep([{"check": "updates", "severity": "error", "path": "System/tools/check_more.py", "message": "is missing"}])
+        self.assertEqual("Not checked yet", self.rows()["remote"]["state"])
+        self.assertIsNone(self.m.kept_failures(self.ws))
+
     def test_a_kept_result_of_another_workspace_says_nothing(self):
         self.remote_on()
         (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")

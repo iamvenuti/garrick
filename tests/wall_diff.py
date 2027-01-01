@@ -14,6 +14,9 @@ no name is read any more; or *other*. A passed -> refused row is never by
 design. Exits 1 when *other* is not 0 or a row went from passed to refused.
 `diff(tag)` returns the same numbers as a dict, for a test or a session.
 
+Two files are enough: the wall check never opens check_more.py, the part that only a full
+check runs (tests/test_check_more.py holds it to that).
+
 Each side runs in a process of its own, so that two copies of `check` never
 share a module table.
 """

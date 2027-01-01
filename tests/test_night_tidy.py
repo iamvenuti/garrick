@@ -553,6 +553,20 @@ if __name__ == "__main__":"""
         shutil.rmtree(self.jobs, ignore_errors=True)
         (self.bin / "git").unlink(missing_ok=True)
 
+    def test_a_check_that_lacks_its_other_file_has_not_checked_the_new_page(self):
+        """S3 (0.119.0): check.py without check_more.py answers with one error for that file, which is no word on the pages."""
+        for there in (True, False):
+            with self.subTest(there=there):
+                self.long()
+                before, head = self.text(PRICING), self.head()
+                if not there:
+                    (self.ws / "System/tools/check_more.py").unlink()
+                said = self.night('{"move": [1]}')
+                self.assertIn("1 tidied" if there else "the check did not run", said)
+                if not there:
+                    self.assertEqual((before, [], head), (self.text(PRICING), self.new(), self.head()))
+            self.tearAway(head)
+
     def test_a_page_taken_away_leaves_the_words_that_had_moved(self):
         self.long()
         head = self.head()

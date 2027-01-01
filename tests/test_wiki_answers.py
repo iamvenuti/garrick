@@ -37,7 +37,7 @@ def snapshot(root: Path) -> dict:
 class WikiAnswerCase(ActionCase):
     def setUp(self):
         super().setUp()
-        for tool in ("check.py", "wiki_lint.py", "correct.py", "nurture.py"):
+        for tool in ("check.py", "check_more.py", "wiki_lint.py", "correct.py", "nurture.py"):
             shutil.copy2(pa.HERE.parent.parent / "template" / "System" / "tools" / tool, self.root / "System" / "tools" / tool)
         self.meetings = self.root / "Wikis" / "Meetings"
         self.knowledge = self.root / "Wikis" / "Knowledge"

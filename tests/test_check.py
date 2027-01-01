@@ -7,7 +7,9 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import tempfile
+import unicodedata
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -1458,6 +1460,430 @@ class TestRaw(CheckCase):
         shutil.rmtree(self.meetings / ".git")
         self.record.write_text("changed\n")
         self.assertClean("raw")
+
+
+CALL = "".join("Dana: line %d of the call.\n" % n for n in range(1, 21))
+EDIT = CALL.replace("line 5 ", "line five ")
+OTHER = "".join("Lee: another record, line %d.\n" % n for n in range(1, 21))
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class TestRawRestored(CheckCase):
+    """#1076: a raw record is what it is now against its first commit, whatever happened in between."""
+
+    def setUp(self):
+        super().setUp()
+        self.knowledge = self.root / "Wikis" / "Knowledge"
+        for wiki in (self.meetings, self.knowledge):
+            git_init(wiki)
+            write(wiki / "raw" / "inbox" / ".gitkeep", "")
+            commit_all(wiki, "first ingest")
+
+    def start(self, wiki, top):
+        """A round in the folder `top` of `wiki`, with words of its own: a record is never taken for another round's."""
+        self.wiki, self.top = wiki, top
+        self.call, self.edit, self.other = (text + "In %s.\n" % top for text in (CALL, EDIT, OTHER))
+
+    def each(self):
+        """One round for each wiki, with the last step committed and not."""
+        for wiki in (self.meetings, self.knowledge):
+            for committed in (True, False):
+                self.n = getattr(self, "n", 0) + 1
+                self.start(wiki, "raw/r%d/" % self.n)
+                self.round = "%s, %s" % (wiki.name, "committed" if committed else "not committed")
+                yield lambda: commit_all(wiki, "last step") if committed else None
+                commit_all(wiki, "end of the round")
+
+    def put(self, name, text=None, commit=True):
+        path = write(self.wiki / self.top / name, self.call if text is None else text)
+        if commit:
+            commit_all(self.wiki, "put " + name.replace("\n", " "))
+        return path
+
+    def drop(self, name):
+        (self.wiki / self.top / name).unlink()
+        commit_all(self.wiki, "drop")
+
+    def says(self, expected, top=None):
+        top = "Wikis/%s/%s" % (self.wiki.name, top or self.top)
+        found = {unicodedata.normalize("NFC", f.path[len(top):]): f.message.split(" after ")[0][len("raw record "):]
+                 for f in check.check_raw(check.discover(self.root)) if f.path.startswith(top)}
+        self.assertEqual({unicodedata.normalize("NFC", n): how for n, how in expected.items()}, found, getattr(self, "round", ""))
+
+    def test_deleted_and_restored(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.drop("call.txt")
+            self.says({"call.txt": "deleted"})
+            self.put("call.txt", commit=False)
+            last()
+            self.says({})
+
+    def test_edited_and_put_back(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.put("call.txt", self.edit)
+            self.says({"call.txt": "edited"})
+            self.put("call.txt", commit=False)
+            last()
+            self.says({})
+            self.put("call.txt", self.edit)                     # and edited once more
+            self.says({"call.txt": "edited"})
+            self.put("call.txt")
+            git(self.wiki, "update-index", "--assume-unchanged", self.top + "call.txt")
+            self.put("call.txt", self.edit, commit=False)       # an edit git is told not to look for
+            self.says({"call.txt": "edited"})
+
+    def test_it_came_back_with_other_content(self):
+        for last in self.each():
+            # An edit, and another record in its place.
+            for name, text in (("call.txt", self.edit), ("memo.txt", self.other)):
+                self.put(name)
+                self.drop(name)
+                self.put(name, text, commit=False)
+            last()
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            commit_all(self.wiki, "came back")
+            self.put("call.txt", commit=False)
+            self.says({"memo.txt": "edited"})                   # the first is right again
+
+    def test_a_record_that_is_missing(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.put("call.txt", self.edit)
+            (self.wiki / self.top / "call.txt").unlink()
+            last()
+            self.says({"call.txt": "deleted"})
+
+    def test_renamed_and_edited_then_the_edit_taken_back(self):
+        for last in self.each():
+            self.put("call.txt")
+            git(self.wiki, "mv", self.top + "call.txt", self.top + "kick-off.txt")
+            self.put("kick-off.txt", self.edit)
+            self.says({"kick-off.txt": "edited"})
+            self.put("kick-off.txt", commit=False)
+            last()
+            self.says({})
+
+    def test_moved_to_the_archive_edited_and_put_back(self):
+        for last in self.each():
+            self.put("call.txt")
+            away = "archive/" + self.top
+            (self.wiki / away).mkdir(parents=True)
+            git(self.wiki, "mv", self.top + "call.txt", away + "call.txt")
+            commit_all(self.wiki, "faded")
+            write(self.wiki / away / "call.txt", self.edit)
+            commit_all(self.wiki, "edited there")
+            self.says({"call.txt": "edited"}, away)
+            write(self.wiki / away / "call.txt", self.call)
+            last()
+            self.says({}, away)
+            self.says({})
+
+    def test_restored_under_another_name(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.drop("call.txt")
+            self.put("kick-off.txt", commit=False)
+            last()
+            self.says({})
+            commit_all(self.wiki, "restored")
+            self.put("kick-off.txt", self.edit)                 # the one that stands for it is changed
+            self.says({"call.txt": "deleted", "kick-off.txt": "edited"})
+
+    def test_of_two_records_alike_one_is_deleted(self):
+        for last in self.each():
+            self.put("a.txt")
+            self.put("b.txt")
+            (self.wiki / self.top / "a.txt").unlink()
+            last()
+            self.says({"a.txt": "deleted"})
+            commit_all(self.wiki, "gone")
+            self.drop("b.txt")
+            self.put("b.txt", commit=False)                     # b is back, and stands for itself alone
+            self.says({"a.txt": "deleted"})
+            self.put("c.txt", commit=False)                     # this one stands for a
+            self.says({})
+
+    def test_a_record_moved_onto_the_name_of_a_deleted_one(self):
+        for last in self.each():
+            self.put("a.txt")
+            self.put("b.txt")
+            self.drop("b.txt")
+            git(self.wiki, "mv", self.top + "a.txt", self.top + "b.txt")
+            last()
+            self.says({"b.txt": "deleted"})
+
+    def test_moved_back_into_the_inbox_it_is_no_record(self):
+        for last in self.each():
+            self.put("call.txt")
+            git(self.wiki, "mv", self.top + "call.txt", "raw/inbox/call%d.txt" % self.n)
+            last()
+            self.says({"call.txt": "deleted"})
+            commit_all(self.wiki, "put back")
+            write(self.wiki / "raw" / "inbox" / ("call%d.txt" % self.n), self.edit)
+            commit_all(self.wiki, "edited in the inbox")
+            git(self.wiki, "mv", "raw/inbox/call%d.txt" % self.n, self.top + "call.txt")
+            self.says({"call.txt": "edited"})
+            self.put("call.txt")
+            self.says({})
+
+    def test_filed_out_of_the_inbox_its_first_content_is_the_filed_one(self):
+        for last in self.each():
+            write(self.wiki / "raw" / "inbox" / "new.txt", self.call)
+            commit_all(self.wiki, "dropped in")
+            (self.wiki / self.top).mkdir(parents=True)
+            git(self.wiki, "mv", "raw/inbox/new.txt", self.top + "call.txt")
+            self.put("call.txt", self.edit)
+            self.says({})
+            self.put("call.txt", commit=False)                  # what the inbox held, not what was filed
+            last()
+            self.says({"call.txt": "edited"})
+            self.put("call.txt", self.edit, commit=False)
+            self.says({})
+
+    def test_born_or_changed_in_a_merge(self):
+        for last in self.each():
+            main = git(self.wiki, "rev-parse", "--abbrev-ref", "HEAD").strip()
+            self.put("old.txt")
+            git(self.wiki, "checkout", "-q", "-b", "side%d" % self.n)
+            self.put("side.txt", self.other)
+            git(self.wiki, "checkout", "-q", main)
+            self.put("main.txt", self.other + "main\n")
+            git(self.wiki, "merge", "-q", "--no-commit", "--no-ff", "side%d" % self.n)
+            self.put("call.txt", commit=False)
+            self.put("old.txt", self.edit)                           # the merge commit itself
+            self.says({"old.txt": "edited"})
+            self.put("call.txt", self.edit)
+            self.put("old.txt", self.other)
+            self.put("old.txt", self.edit, commit=False)             # as the merge left it: still not its first content
+            self.says({"call.txt": "edited", "old.txt": "edited"})
+            self.put("call.txt", commit=False)
+            self.put("old.txt", commit=False)
+            last()
+            self.says({})
+
+    def test_the_mode_or_the_line_endings_alone(self):
+        for last in self.each():
+            path = self.put("call.txt")
+            path.chmod(0o755)
+            last()
+            self.says({})
+            commit_all(self.wiki, "mode")
+            self.put("call.txt", self.edit)
+            write(self.wiki / ".gitattributes", "*.txt text\n")
+            path.write_bytes(self.call.replace("\n", "\r\n").encode())
+            last()
+            self.says({})                                       # git stores what it stored
+            write(self.wiki / ".gitattributes", "")
+            self.says({"call.txt": "edited"})                   # here the line endings are content
+
+    def test_line_endings_git_keeps_as_they_are(self):
+        for last in self.each():
+            path = self.put("call.txt", "")
+            path.write_bytes(self.call.replace("\n", "\r\n").encode())
+            commit_all(self.wiki, "no first content yet")
+            crlf = self.put("memo.txt", "").with_name("minutes.txt")
+            crlf.write_bytes(self.call.replace("\n", "\r\n").encode())
+            commit_all(self.wiki, "a record with its own line endings")
+            crlf.unlink()
+            commit_all(self.wiki, "gone")
+            git(self.wiki, "config", "core.autocrlf", "true")
+            crlf.write_bytes(self.call.replace("\n", "\r\n").encode())
+            self.says({"call.txt": "edited"})
+            git(self.wiki, "config", "core.autocrlf", "false")
+
+    def test_a_filter_of_the_users_own_hides_no_edit(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.put("call.txt", self.edit)
+            first = self.wiki.parent / ("first%d.txt" % self.n)
+            write(first, self.call)
+            git(self.wiki, "config", "filter.same.clean", "cat '%s'" % first)
+            write(self.wiki / ".gitattributes", "*.txt filter=same\n")     # git would store the first content again
+            self.says({"call.txt": "edited"})
+            git(self.wiki, "config", "filter.same.clean", "tr a-z A-Z")     # and one that always changes what is stored
+            self.put("memo.txt")
+            self.put("memo.txt", self.edit)
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            self.put("memo.txt")                            # as it was; what a filter makes of it is not trusted
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            write(self.wiki / ".gitattributes", "")
+
+    def test_words_that_git_itself_rewrites_hide_no_edit(self):
+        for last in self.each():
+            self.put("call.txt", self.call + "$Id$\n")
+            self.put("call.txt", self.call + "$Id: Lee said no, not Dana $\n")
+            self.put("memo.txt", self.call + "caff\u00e8\n")
+            (self.wiki / self.top / "memo.txt").write_bytes((self.call + "caff\u00e8\n").encode("latin-1"))
+            commit_all(self.wiki, "other bytes")
+            write(self.wiki / ".gitattributes", "call.txt ident\nmemo.txt working-tree-encoding=ISO-8859-1\n")
+            last()
+            self.says({"call.txt": "edited", "memo.txt": "edited"})
+            write(self.wiki / ".gitattributes", "")
+
+    def test_a_restore_where_git_writes_other_line_endings(self):
+        for last in self.each():
+            write(self.wiki / ".gitattributes", "*.txt text eol=crlf\n")
+            path = self.put("call.txt")
+            self.put("call.txt", self.edit)
+            path.write_bytes(self.call.replace("\n", "\r\n").encode())
+            last()
+            self.says({})
+            write(self.wiki / ".gitattributes", "")
+
+    def test_a_link_in_the_place_of_a_record(self):
+        for last in self.each():
+            path = self.put("call.txt")
+            self.put("copy.txt", self.other)
+            write(self.wiki / "elsewhere.txt", self.call)
+            path.unlink()
+            path.symlink_to(self.wiki / "elsewhere.txt")        # the same words, in a file no one protects
+            last()
+            self.says({"call.txt": "edited"})
+            path.unlink()
+            self.put("call.txt", commit=False)
+            self.says({})
+            path.unlink()
+            path.symlink_to("copy.txt")
+            commit_all(self.wiki, "a link again")
+            self.says({"call.txt": "edited"})
+
+    def test_a_folder_that_is_a_link_holds_no_record(self):
+        for last in self.each():
+            self.put("2026/call.txt")
+            away = self.wiki / ("away%d" % self.n)
+            os.rename(str(self.wiki / self.top / "2026"), str(away))
+            (self.wiki / self.top / "2026").symlink_to(away)
+            last()
+            self.says({"2026/call.txt": "deleted"})
+
+    def test_names_with_a_space_a_line_break_a_quote_and_accents(self):
+        names = ["the call.txt", "the\ncall.txt", '"quoted" \\ call.txt', "caff\u00e8.txt", "cafe\u0301.txt"]
+        for last in self.each():
+            for name in names:
+                self.put(name, name + self.call)
+            for name in names:
+                self.drop(name)
+            self.says({name: "deleted" for name in names})
+            for name in names:
+                self.put(name, name + self.call, commit=False)
+            last()
+            self.says({})
+
+    def test_staged_but_not_on_the_disk_and_the_reverse(self):
+        for last in self.each():
+            path = self.put("call.txt")
+            self.drop("call.txt")
+            self.put("call.txt", commit=False)
+            git(self.wiki, "add", "-A")
+            path.unlink()
+            self.says({"call.txt": "deleted"})                  # staged only
+            git(self.wiki, "rm", "-q", "--cached", self.top + "call.txt")
+            self.put("call.txt", commit=False)
+            self.says({})                                       # on the disk only
+            write(self.wiki / ".gitignore", self.top + "\n")
+            self.says({"call.txt": "deleted"})                  # and git would never take it in
+            write(self.wiki / ".gitignore", "")
+
+    def test_a_shallow_clone_does_not_know_what_came_before(self):
+        for wiki in (self.meetings, self.knowledge):
+            self.start(wiki, "raw/s/")
+            self.put("call.txt", self.edit)
+            self.put("call.txt")
+            away = self.root / "Wikis" / (wiki.name + "-full")
+            os.rename(str(wiki), str(away))
+            git(self.root, "clone", "-q", "--depth", "1", "file://" + str(away), str(wiki))
+            shutil.rmtree(str(away))
+            self.says({})                                       # as before: nothing changed since
+            self.put("new.txt", self.other)
+            for name in ("call.txt", "new.txt"):
+                text = (wiki / self.top / name).read_text()
+                self.put(name, self.edit)
+                self.put(name, text)
+            self.says({"call.txt": "edited"})                   # its first content is cut off; the other's is there
+
+    def test_a_repository_with_no_commit(self):
+        shutil.rmtree(str(self.meetings / ".git"))
+        git_init(self.meetings)
+        self.start(self.meetings, "raw/")
+        self.says({})
+        git(self.meetings, "add", "-A")
+        self.says({})
+
+    def test_when_git_cannot_say_the_finding_stays(self):
+        self.start(self.meetings, "raw/g/")
+        self.put("call.txt")
+        self.put("call.txt", self.edit)
+        self.put("call.txt")
+        self.says({})
+        real = subprocess.run
+
+        def run(args, *a, **k):
+            if "hash-object" in args:
+                raise OSError("no such program")
+            return real(args, *a, **k)
+        with mock.patch.object(check.subprocess, "run", side_effect=run):
+            self.says({"call.txt": "edited"})
+
+    def test_every_record_of_a_wiki_is_deleted_with_its_folder(self):
+        self.start(self.knowledge, "raw/w/")
+        self.put("call.txt")
+        shutil.rmtree(str(self.knowledge / "raw"))
+        self.says({"call.txt": "deleted"})
+        commit_all(self.knowledge, "all gone")
+        self.says({"call.txt": "deleted"})
+
+    def accept(self, name, commit="HEAD"):
+        sha = git(self.wiki, "rev-parse", commit).strip()
+        write(self.root / "System" / "garrick-checks.json",
+              json.dumps({"raw-accepted": {"Wikis/%s/%s%s" % (self.wiki.name, self.top, name): sha}}))
+
+    def test_an_accepted_change_is_what_the_record_is_compared_with(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.put("call.txt", self.edit)
+            self.accept("call.txt")
+            self.says({})
+            self.put("call.txt", self.other, commit=False)
+            last()
+            self.says({"call.txt": "edited"})
+            self.put("call.txt")                                # its first content, which is not the accepted one
+            self.says({"call.txt": "edited"})
+            self.put("call.txt", self.edit, commit=False)
+            last()
+            self.says({})
+            self.drop("call.txt")
+            self.says({"call.txt": "deleted"})
+            self.put("call.txt", self.edit, commit=False)
+            last()
+            self.says({})
+
+    def test_an_accepted_deletion(self):
+        for last in self.each():
+            self.put("call.txt")
+            self.drop("call.txt")
+            self.accept("call.txt")
+            self.says({})
+            self.put("call.txt", self.other)
+            self.says({})                                       # as before: nothing changed after the accepted commit
+            self.put("call.txt", self.edit)
+            self.put("call.txt", self.other, commit=False)
+            last()
+            self.says({"call.txt": "edited"})                   # the accepted commit holds nothing to compare with
+
+    def test_an_accepted_commit_git_does_not_know(self):
+        self.start(self.meetings, "raw/u/")
+        self.put("call.txt")
+        write(self.root / "System" / "garrick-checks.json",
+              json.dumps({"raw-accepted": {"Wikis/Meetings/raw/u/call.txt": "0123abc"}}))
+        self.assertClean("raw")                                 # nothing changed, so nothing was accepted
+        self.put("call.txt", self.edit)
+        self.assertFinds("raw", "warning", "git does not know")
+        self.assertFinds("raw", "error", "edited")
+        self.put("call.txt")
+        hits = self.assertFinds("raw", "warning", "git does not know")
+        self.assertEqual(["warning"], [f.severity for f in hits])
 
 
 class TestTextReport(CheckCase):

@@ -157,7 +157,7 @@ A meeting or mail page in one shape: one line on who was there and how long, `##
 
 ### `raw/`
 
-Each wiki keeps the record as it arrived in `raw/`, such as a transcript, a mail or a frozen copy of a page, and writes its pages in `wiki/`. Nothing in `raw/` is edited, and the check reports a raw record changed after it was filed. A page that fades takes its raw record with it, renamed and unchanged.
+Each wiki keeps the record as it arrived in `raw/`, such as a transcript, a mail or a frozen copy of a page, and writes its pages in `wiki/`. Nothing in `raw/` is edited, and the check reports a raw record that is gone or no longer holds what it held when it was filed. A page that fades takes its raw record with it, renamed and unchanged.
 
 ### Fading
 

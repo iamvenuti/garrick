@@ -21,7 +21,7 @@ You now have one to-do list, and a thread's next step is one of its lines. Befor
 - "What do I owe?" answers with your to-dos alone. Ask "what are my next actions?" for one step per piece of work (#1082). A chat you opened before the update may still mix the two, so start a new one.
 - A marked to-do never expires in the nightly sweep. When you take the mark off, its days start again.
 - A deadline in a thread's note no longer puts its next step in the answer to what is due this week. Give the to-do itself a date and it shows there (#1082).
-- If your keep-apart switch is still on trial, *Walls* shows what the trial found: how many files it would have stopped in the last seven days, in which zone's sessions, and when (#1084). It never names a file.
+- If your keep-apart switch is still on trial, *Walls* shows what the trial found: how many files it would have stopped, or asked you about first, in the last seven days, in which zone's sessions, and when (#1084). It never names a file.
 - *End its sessions*, on a connection's card in Remote access, asks before it ends them, and says how many there are (#1083).
 
 ### Fixed

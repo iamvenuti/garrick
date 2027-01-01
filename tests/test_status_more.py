@@ -316,7 +316,27 @@ class TestAppNotifies(unittest.TestCase):
         swift = app_source.read(Path(status.__file__).parent / "app")
         toast = swift[swift.index("func toast("):swift.index("func notify(")]
         self.assertIn("!window.isVisible || !NSApp.isActive { notify(text) }", toast)
-        self.assertIn("UNUserNotificationCenter.current()", swift[swift.index("func notify("):])
+        said = swift[swift.index("func notify("):]
+        self.assertIn("askMacOS { granted in if granted { notices.send(text) } }", said[:said.index("\n\t}\n")])
+
+    def test_one_place_asks_macos_and_no_test_app_reaches_it(self):
+        """#1090: the notification centre is behind one private type, made only where the app is neither a scratch build nor under --check or --drive, and one
+        function says what is asked for: badges too while the number is on, alerts alone while it is off."""
+        folder = Path(status.__file__).parent / "app"
+        texts = {n: app_source.read(folder, only=n) for n in app_source.names(folder)}
+        code = {n: "\n".join(line.split("//")[0] for line in t.splitlines()) for n, t in texts.items()}
+        for word in ("UNUserNotificationCenter", "requestAuthorization(", "getNotificationSettings", "UNNotificationRequest("):
+            self.assertEqual(["AppPermission.swift"], [n for n, t in code.items() if word in t], word)
+        mine = code["AppPermission.swift"]
+        real = mine[mine.index("private final class MacNotices"):mine.index("final class StandInNotices")]
+        self.assertEqual(mine.count("UNUserNotificationCenter"), real.count("UNUserNotificationCenter"))
+        self.assertEqual(["let notices: Notices = checking || scratchApp ? StandInNotices(driveLeave()) : MacNotices()"], [line.strip() for line in mine.splitlines() if "MacNotices()" in line])
+        self.assertIn('private let scratchApp = (Bundle.main.bundleIdentifier ?? "").hasSuffix(".scratch")', mine)
+        self.assertIn('let checking = CommandLine.arguments.contains("--check") || driving', code["Garrick.swift"])
+        everywhere = "\n".join(code.values())
+        self.assertEqual(1, everywhere.count("notices.ask("))
+        self.assertIn("notices.ask(dockBadge.on ? [.alert, .badge] : [.alert], done)", mine)
+        self.assertEqual(2, everywhere.count("askMacOS {"))          # a notice, and the number as it goes on
 
 
 class TestKindsFromPages(StatusCase):

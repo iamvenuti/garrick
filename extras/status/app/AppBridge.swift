@@ -37,15 +37,7 @@ extension StatusApp {
 	}
 
 	func notify(_ text: String) {
-		if checking { return }
-		let center = UNUserNotificationCenter.current()
-		center.requestAuthorization(options: [.alert]) { granted, _ in
-			guard granted else { return }
-			let note = UNMutableNotificationContent()
-			note.title = "Garrick"
-			note.body = text
-			center.add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
-		}
+		askMacOS { granted in if granted { notices.send(text) } }         // AppPermission.swift: the one place that asks
 	}
 
 	// A folder of this workspace that still exists, or nil, with the workspace read again.

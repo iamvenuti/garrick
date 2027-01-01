@@ -1023,7 +1023,9 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     # 3. the history mover, on the note just written. An edit saved while it runs is none of the texts below, so it stays, and the
     # history with it; only one saved between the mover's last look at the note and its write, a moment later, is lost to the mover.
     snap.take(note.with_name(note.name + ".tmp-history"))
-    snap.ours[note].append(hist.compute(root, note, today)[0].new_text.encode("utf-8"))
+    plan = hist.compute(root, note, today)[0]
+    if plan.moves:                                     # with none its text is empty, and an emptied note is not this run's
+        snap.ours[note].append(plan.new_text.encode("utf-8"))
     moved = hist.apply(root, note, today)
     if moved.error:
         raise failed("the older entries could not be moved to history: %s" % moved.error)

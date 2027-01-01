@@ -368,6 +368,18 @@ class Turns(Case):
         self.assertTrue(self.answer(self.tick(1))["ok"], "the same press, once the wrap has ended")
         self.assertEqual([True] * 3, self.ticked(1))
 
+    def test_a_note_that_another_program_empties_is_not_committed_empty(self):
+        """With nothing to move to history, no empty text is the wrap's own."""
+        real = base.wrap.hist.apply
+
+        def emptied(*a):
+            self.thread.write_bytes(b"")
+            return real(*a)
+        with mock.patch.object(base.wrap.hist, "apply", emptied):
+            self.assertEqual("conflict", self.run_wrap()["outcome"])
+        self.assertEqual(b"", self.thread.read_bytes())
+        self.assertEqual([], list(self.commits()))
+
     def test_a_hook_that_refuses_gives_the_zone_back(self):
         self.slow_hook(10, refuse=True)
         w = self.wrap()

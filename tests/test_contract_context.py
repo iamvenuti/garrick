@@ -591,6 +591,28 @@ class OnAWorkspace(QueueCase):
             fq.build_document(self.root, status, self.now)
         self.assertEqual(before, live_case.listing(self.root))
 
+    def test_the_cards_lines_are_the_debt_the_checks_age_and_what_the_check_could_not_do(self):
+        """Plain sentences in that order, whatever the queue holds (0.119.0). A queue that holds something adds no line: the app draws it."""
+        day = dt.date(2026, 11, 21)
+        now = dt.datetime(2026, 11, 22, 9, 0)
+        kept = {"errors": 1, "warnings": 2, "kept": True, "at": now.timestamp() - 3 * 3600}
+        aged = "As the check found it 3 h ago; a build by hand or on schedule runs it again."
+        debt = "Context debt 12, under 40 \u00b7 Last nurture " + day.strftime("%a %d %b")
+        queues = seeds.queues(fq)
+        for name, history, C, want in (
+                ("nothing yet", [], {"errors": 0}, []),
+                ("no check", [], None, ["No System/tools/check.py in this workspace."]),
+                ("none kept", [(day, {"total": 12})], {"failed": True, "pending": True},
+                 [debt, "No check result yet. A build by hand, on schedule or by the app runs the check and keeps it."]),
+                ("it did not run", [], {"failed": True}, ["The check did not run. Run python3 System/tools/check.py to see why."]),
+                ("all well", [(day, {"total": 12, "threshold": 40})], kept, [debt, aged]),
+                ("over", [(day, {"total": 41.5, "threshold": 40})], {}, [debt.replace("12, under", "41.5, over")]),
+                ("at", [(day, {"total": 40, "threshold": 40})], {}, [debt.replace("12, under", "40, at")]),
+                ("a record with no figure", [(day, {"total": "x"})], kept, [])):
+            for q in (None, {}, queues):
+                got = fq.lower_document(self.root, status, now, C, history, lambda scope: (scope, ""), q, None, [])
+                self.assertEqual(want, got["lines"], (name, q is None, bool(q)))
+
     def test_no_nurture_record_and_no_wiki_question_is_unreadable_not_empty(self):
         queues, _, _ = fq.queues_of(self.root, status, self.now)
         self.assertIsNone(queues)

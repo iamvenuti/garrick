@@ -125,7 +125,6 @@ TOUCH_MAP = {
     "template/System/tools/usage.py": ["test_usage_report"],
     "extras/status/usage_counts.py": ["test_usage_counts"],
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
-    "extras/status/settings_help.py": ["test_settings_ui"],
     "extras/status/agents_working.py": ["test_agents_working", "test_phone_notice"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
@@ -201,7 +200,7 @@ TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_l
 for _key in ("template/System/tools/view.py", "extras/status/status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_settings"]
 # settings-0790 (#673, #674, #675): Settings as one grid, the read guard's list, plain words.
-for _key in ("extras/status/status.py", "extras/status/settings_help.py", "extras/status/settings_guard.py", "extras/status/settings_readguard.py"):
+for _key in ("extras/status/status.py", "extras/status/settings_guard.py", "extras/status/settings_readguard.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]

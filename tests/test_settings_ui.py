@@ -25,7 +25,6 @@ from test_status import REPO, StatusCase, status  # noqa: E402
 
 sys.path.insert(0, str(REPO / "extras" / "status"))
 import settings_guard as sg  # noqa: E402
-import settings_help as sh  # noqa: E402
 import settings_readguard as rgs  # noqa: E402
 
 # The texts of #621, word for word.
@@ -41,9 +40,25 @@ ISSUE = {
     "rg-skip": "Tools that return nothing tied to a person or a company, such as a weather service. Garrick does not check them and does not warn you about them.",
     "rg-services": "A mail or calendar search can return messages from every zone. Garrick takes out what sits behind another wall before your assistant sees it.",
 }
+# The class of each kind of row: an element with one of these, holding a control, is a setting row.
+ROW_CLASSES = ("launcher-row", "zrow", "gkrow", "wallrow", "mkind", "mlists", "mpin", "setrelrow", "nsitem", "nsq", "rgrow")
 CODEX = "Codex cannot have its mail and calendar results checked. Only the instructions keep them apart."
 FORBIDDEN = re.compile(r"\.json|\.py|--|#\d|\.md\b|System/|garrick-settings|read-guard|connector-tools|machine\.|python3|--role|\bhook\b", re.I)
 WORDS_MAX = 62
+
+
+def find_close(markup: str, start: int, tag: str) -> int:
+    """The index just after the element that opens at `start`, or -1 when it does not close."""
+    depth, pos = 0, start
+    token = re.compile(r"<(/?)%s\b[^>]*?(/?)>" % tag)
+    for m in token.finditer(markup, start):
+        if m.group(1):
+            depth -= 1
+            if depth == 0:
+                return m.end()
+        elif not m.group(2):
+            depth += 1
+    return -1
 
 
 class Rows(HTMLParser):
@@ -52,7 +67,7 @@ class Rows(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.stack, self.controls, self.helps, self.ids, self.targets = [], [], {}, [], []
-        self.row_classes = set(sh.ROW_CLASSES)
+        self.row_classes = set(ROW_CLASSES)
         self._help = None
 
     def handle_starttag(self, tag, attrs):
@@ -144,7 +159,7 @@ class SettingsCase(StatusCase):
         """A section of Settings, or a part of one (#682), by its id, whole."""
         m = re.search(r'<(section|div|details) class="(?:setsec|setpart|setfold)[^"]*" id="%s"' % re.escape(sid), markup)
         self.assertIsNotNone(m, sid)
-        return markup[m.start():sh.find_close(markup, m.start(), m.group(1))]
+        return markup[m.start():find_close(markup, m.start(), m.group(1))]
 
 
 class TestThisMachine(SettingsCase):

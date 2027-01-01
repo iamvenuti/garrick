@@ -149,14 +149,6 @@ def name() -> str:
     return read()["name"]
 
 
-def is_roaming() -> bool:
-    return role() == "roaming"
-
-
-def is_server() -> bool:
-    return role() == "server"
-
-
 def known_names() -> set:
     """The machine names the file knows: this machine's, its server's and its peers', lower case."""
     rec = read()

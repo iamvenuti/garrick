@@ -505,11 +505,6 @@ def take_lock(lock: Path, hold: float, notes: Optional[List[str]] = None) -> boo
     return False
 
 
-def is_stale(lock: Path, hold: float) -> bool:
-    """Held by nobody: the next fire takes it over (holder)."""
-    return not holder(lock, hold)[0]
-
-
 def mark_child(lock: Path, group: int, started: float) -> None:
     """Add the command's process group to this process's lock record, so a
     later run knows the command still runs even if this process is killed

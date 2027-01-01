@@ -55,7 +55,7 @@ class TestStartSmall(unittest.TestCase):
             "The assistant's memory index, `MEMORY.md`": sorted([number(lib, r"^MEMORY_INDEX_MAX = (\d+)"), number(lib, r"^MEMORY_LINE_MAX = (\d+)")]),
             "A thread's Resume here block": [default("resume-max-words")],
             "A hub or thread note": sorted([default("note-max-words"), default("history-months")]),
-            "A meeting page": [number(check, r"^MEETING_MAX_WORDS = (\d+)")],
+            "A meeting page": [number(TOOLS / "check_more.py", r"^MEETING_MAX_WORDS = (\d+)")],
         }
 
     def test_every_number_in_the_limit_column_is_the_one_in_the_code(self):

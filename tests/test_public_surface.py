@@ -161,7 +161,8 @@ def inventory():
     shared = shared_constants(trees.values())
     for path in files:
         tree = trees[path]
-        tool = path.name if path.name != "update.py" else "install.py --update"
+        # A part is read as the file that loads it: what it holds is that file's, as before it had parts.
+        tool = {"update.py": "install.py --update", "check_more.py": "check.py"}.get(path.name, path.name)
         commands(tree, tool, items, shared)
         for key in keys(tree):
             items["frontmatter " + tool + " " + key] = "key"

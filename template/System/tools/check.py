@@ -3874,7 +3874,7 @@ def _more():
 
 def _run_more(name: str, ws: Workspace) -> List[Finding]:
     """One check of check_more.py. When the file cannot be loaded, the first of its checks says so, as one error for them all."""
-    if getattr(ws, "more_stopped", False):
+    if getattr(ws, "more_stopped", None) is True:
         return []
     try:
         part = _more()

@@ -302,7 +302,7 @@ class TheRoleFile(Base):
 
 class TheCheck(Base):
     def found(self, **how):
-        with mock.patch.object(check, "launchd_labels", return_value=[]):
+        with mock.patch.object(check._more(), "launchd_labels", return_value=[]):
             return [f for f in check.run_checks(self.root, **how) if f.check == "machines"]
 
     def test_an_old_sign_is_one_warning_in_the_ordinary_check_and_the_quick_one(self):

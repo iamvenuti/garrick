@@ -109,7 +109,7 @@ class PathMismatch(Machine):
     def test_a_roaming_copy_at_another_path_is_warned(self):
         self.role("roaming", name="laptop", server="mini")
         write(self.server_file(), json.dumps({"path": "/Users/other/Garrick"}))
-        with mock.patch.object(check, "launchd_labels", return_value=[]):
+        with mock.patch.object(check._more(), "launchd_labels", return_value=[]):
             found = self.findings()
         self.assertEqual(1, len(found))
         self.assertEqual("warning", found[0].severity)
@@ -119,17 +119,17 @@ class PathMismatch(Machine):
     def test_the_same_path_is_clean(self):
         self.role("roaming", name="laptop", server="mini")
         write(self.server_file(), json.dumps({"path": str(self.root)}))
-        with mock.patch.object(check, "launchd_labels", return_value=[]):
+        with mock.patch.object(check._more(), "launchd_labels", return_value=[]):
             self.assertEqual([], self.findings())
 
     def test_no_record_yet_is_not_a_mismatch(self):
         self.role("roaming", name="laptop")
-        with mock.patch.object(check, "launchd_labels", return_value=[]):
+        with mock.patch.object(check._more(), "launchd_labels", return_value=[]):
             self.assertEqual([], self.findings())
 
     def test_a_recorded_workspace_that_is_not_this_one_is_warned(self):
         self.role("roaming", name="laptop", workspace="/Users/other/Garrick")
-        with mock.patch.object(check, "launchd_labels", return_value=[]):
+        with mock.patch.object(check._more(), "launchd_labels", return_value=[]):
             found = self.findings()
         self.assertEqual(1, len(found))
         self.assertIn("machine.json", found[0].path)
@@ -138,7 +138,7 @@ class PathMismatch(Machine):
 class LoadedAgent(Machine):
     def test_a_loaded_agent_on_a_roaming_machine_is_an_error(self):
         self.role("roaming", name="laptop")
-        with mock.patch.object(check, "launchd_labels", return_value=["garrick.gr-nightly"]):
+        with mock.patch.object(check._more(), "launchd_labels", return_value=["garrick.gr-nightly"]):
             found = self.findings()
         self.assertEqual(["error"], [f.severity for f in found])
         self.assertIn("garrick.gr-nightly", found[0].message)
@@ -146,7 +146,7 @@ class LoadedAgent(Machine):
     def test_a_server_and_a_solo_machine_may_load_agents(self):
         for role in ("server", "solo"):
             self.role(role, name="mini")
-            with mock.patch.object(check, "launchd_labels", return_value=["garrick.gr-nightly"]) as labels:
+            with mock.patch.object(check._more(), "launchd_labels", return_value=["garrick.gr-nightly"]) as labels:
                 self.assertEqual([], self.findings(), role)
                 labels.assert_not_called()
 

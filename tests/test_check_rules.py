@@ -310,7 +310,7 @@ class TestCheckpointFindings(CheckCase):
     def setUp(self):
         super().setUp()
         self.note = self.acme / "Threads" / "Pricing" / "Pricing.md"
-        clock = mock.patch.object(check, "_now", lambda: self.NOW)
+        clock = mock.patch.object(check._more(), "_now", lambda: self.NOW)
         clock.start()
         self.addCleanup(clock.stop)
 

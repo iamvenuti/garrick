@@ -33,6 +33,7 @@ from pathlib import Path
 from unittest import mock
 
 import fixtures
+import page_source
 from test_skills import flat, section
 
 sys.dont_write_bytecode = True
@@ -708,8 +709,7 @@ class WallRefusalTest(unittest.TestCase):
         and the ask box adds no "Refused:" of its own to it. A verb added later
         with a commit of its own fails here until it does the same."""
         status = REPO / "extras" / "status"
-        tree = ast.parse((status / "page_action.py").read_text(encoding="utf-8"))
-        functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+        functions = page_source.functions(status)
 
         def names_in(node):
             return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}

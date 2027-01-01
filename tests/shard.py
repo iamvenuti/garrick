@@ -854,6 +854,12 @@ TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference
 for _key in ("update_jobs.py", "update_walls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status"]
 
+# actions-01190 (S2): the parts of page_action.py. A part runs what page_action.py runs, and the modules that read it as text.
+TOUCH_MAP["extras/status/page_action.py"] += ["test_page_parts", "test_question_transaction"]
+for _key in ("extras/status/page_updates.py", "extras/status/page_walls.py", "extras/status/page_files.py"):
+    TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock"]
+TOUCH_MAP["tests/page_source.py"] = ["test_page_parts", "test_page_action", "test_release", "test_settings_destinations", "test_walls_page"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
@@ -1062,7 +1068,7 @@ def branch_matrix(picked):
 
 
 # What the remote access extra's job tests: a change here is one the branch leaves for the release pull request.
-REMOTE_PATHS = re.compile(r"(extras/remote/|extras/status/page_action\.py|extras/status/ask_tools\.py|"
+REMOTE_PATHS = re.compile(r"(extras/remote/|extras/status/page_(?:action|updates|walls|files)\.py|extras/status/ask_tools\.py|"
                           r"template/System/tools/operations\.py|template/System/tools/scaffold\.py)")
 
 

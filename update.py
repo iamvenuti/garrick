@@ -217,7 +217,7 @@ def whole_download():
     """Load every part before anything is written. A download that lost one, or holds a broken one, stops here."""
     for name, last in UPDATE_PARTS.items():
         try:
-            getattr(update_part(Path(__file__).with_name(name)), last)
+            getattr(update_part(Path(__file__).resolve().with_name(name)), last)
         except Exception:
             raise UpdateError("This Garrick is not whole: %s, which the update needs, is missing or cannot be read. Nothing was changed. "
                               "Download Garrick again, and update from the new folder." % name) from None
@@ -2094,7 +2094,7 @@ def on_mac():
 
 
 def jobs_part():
-    return update_part(Path(__file__).with_name("update_jobs.py"))
+    return update_part(Path(__file__).resolve().with_name("update_jobs.py"))
 
 
 def job_names(*args, **kwargs):
@@ -4006,7 +4006,7 @@ def release_hashes(repo=REPO):
 
 
 def walls_part():
-    return update_part(Path(__file__).with_name("update_walls.py"))
+    return update_part(Path(__file__).resolve().with_name("update_walls.py"))
 
 
 def zone_flags(*args, **kwargs):

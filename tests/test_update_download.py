@@ -98,6 +98,14 @@ class TestTheDownload(Case):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("Up to date", r.stdout)
 
+    def test_a_start_through_a_link_to_the_file(self):
+        link = self.base / "up.py"
+        link.symlink_to(self.garrick() / "update.py")
+        r = subprocess.run([sys.executable, str(link), str(self.root)], capture_output=True, text=True,
+                           env=dict(os.environ, **case_env(self.base)), cwd=str(self.base))
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("Up to date", r.stdout)
+
     def test_a_damaged_download_says_so_before_it_writes_anything(self):
         top = self.garrick()
         self.as_if_older("System/tools/scaffold.py", "# older\n")

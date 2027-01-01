@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "tests"))
 
 from remote_fixture import EXTRA, REPO, mod  # noqa: E402
-from test_settings_ui import SettingsCase, sh  # noqa: E402
+from test_settings_ui import SettingsCase  # noqa: E402
 from test_status import status  # noqa: E402
 
 TOOLS = REPO / "template" / "System" / "tools"

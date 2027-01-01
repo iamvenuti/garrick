@@ -776,19 +776,6 @@ def debt_points(n):
     return int(n) if float(n).is_integer() else round(n, 2)
 
 
-def nurture_outcome(ws: Path, day: dt.date) -> Optional[dict]:
-    """What Nurture's record for `day` says it fixed, was answered and left,
-    as nurture.py's day_outcome() reads it; None without one."""
-    lib = nurture_lib(ws)
-    N = lib[0] if lib is not None else None
-    if N is None or not callable(getattr(N, "day_outcome", None)):
-        return None
-    try:
-        return N.day_outcome(ws, day)
-    except Exception:
-        return None
-
-
 def noun(n: int, one: str, many: str = "") -> str:
     """The noun that agrees with a count: "error" for 1, "errors" for any other. Every place the page joins a count to a
     noun goes through here (or counted(), or the script's pl()), so none reads "1 errors"."""
@@ -799,9 +786,8 @@ def counted(n: int, one: str, many: str = "") -> str:
     return "%d %s" % (n, noun(n, one, many))
 
 
-# What the Context card says (#530, #542): which scopes need the user, and for how long, from the one-pass forecast (the
-# latest Nurture record's standing findings by scope), and one word for the trend over the last TREND_DAYS nights.
-# The minutes are a fixed cost per kind, summed and rounded up to five; never a range.
+# How long a place's questions take (#530, #542): a fixed cost per kind, summed and rounded up to five; never a range. The app
+# works it out itself (AppContext.swift), and a test holds the two rules together.
 MINUTES_WALL, MINUTES_CALL, MINUTES_STEP = 2, 1, 5
 
 
@@ -815,25 +801,6 @@ def minutes_for(walls: int, calls: int) -> int:
 def scope_order(scope: str) -> Tuple[int, str]:
     """Zones first, by name, then the wikis, then System."""
     return (0 if scope.startswith("Zones/") else 1 if scope.startswith("Wikis/") else 2, scope.casefold())
-
-
-def needing_you(scopes: Dict[str, Dict[str, int]]) -> List[dict]:
-    """One entry for each scope whose standing findings need the user: `walls`, and `calls`, every kind that is
-    neither a wall nor mechanical. A scope with only mechanical findings has none."""
-    out = []
-    for scope in sorted(scopes, key=scope_order):
-        kinds = scopes[scope]
-        walls = int(kinds.get("wall", 0))
-        calls = sum(int(n) for k, n in kinds.items() if k not in ("wall", "mechanical"))
-        if walls or calls:
-            out.append({"scope": scope, "walls": walls, "calls": calls, "minutes": minutes_for(walls, calls)})
-    return out
-
-
-def need_said(n: dict) -> str:
-    parts = [p for p in (counted(n["walls"], "wall finding") if n["walls"] else "",
-                         counted(n["calls"], "judgment call") if n["calls"] else "") if p]
-    return "%s, about %s" % (" and ".join(parts), counted(n["minutes"], "minute"))
 
 
 _FQ = None
@@ -851,8 +818,7 @@ def queue_mod():
 
 def forecast_items(ws: Path, day: dt.date) -> List[dict]:
     """The standing findings of the Nurture record of `day` that weigh anything, each with its scope: the one-pass
-    forecast, as nurture.py's day_outcome() counts it. The list the card's lines and the queue are both made from, so
-    a line's number and its queue's are one. [] without a record or a nurture.py that keeps them."""
+    forecast, which the queue is made from. [] without a record or a nurture.py that keeps them."""
     lib = nurture_lib(ws)
     N = lib[0] if lib is not None else None
     if N is None or not getattr(N, "REPORTS", None) or not callable(getattr(N, "debt_settings", None)) or not callable(getattr(N, "debt_scope", None)):
@@ -1669,55 +1635,6 @@ def plist_facts(plist: Optional[dict], name: Optional[str] = None) -> dict:
             "garrick": garrick_job(label, name)}
 
 
-CAP_VARS = (("calls_day", "GARRICK_CAP_CALLS_DAY"), ("calls_hour", "GARRICK_CAP_CALLS_HOUR"), ("cost_day", "GARRICK_CAP_COST_DAY"))
-
-
-def caps_in_use(agent, sched: Dict[str, dict]) -> Tuple[Dict[str, float], str]:
-    """The caps the assistant's calls run under, and where the page read them.
-    agent.py takes its caps from the environment of the job that calls it, so
-    a scheduled job's caps are the ones in its launchd plist, and a cap the
-    plist leaves out is agent.py's default. Where jobs set different caps the
-    lowest is shown: it is the first to stop a call. With no plist for a job
-    that calls the assistant, the caps are this environment's."""
-    defaults = dict(getattr(agent, "DEFAULT_CAPS", None) or {"calls_day": 48, "calls_hour": 12, "cost_day": 20.0})
-
-    def read(env) -> Dict[str, float]:
-        out = {}
-        for key, var in CAP_VARS:
-            try:
-                out[key] = float(env.get(var, defaults[key]))
-            except (TypeError, ValueError):
-                out[key] = float(defaults[key])
-        return out
-    calling = sorted(name for name, j in sched.items() if j.get("agent"))
-    if calling:
-        each = [read(sched[name]["env"]) for name in calling]
-        caps = {key: min([c[key] for c in each if c[key]] or [0.0]) for key, _ in CAP_VARS}
-        if len(calling) == 1:
-            return caps, "Caps from the launchd plist of %s." % calling[0]
-        return caps, "Caps from the launchd plists of %s; where they differ, the lowest." % (
-            ", ".join(calling[:-1]) + " and " + calling[-1])
-    if any(var in os.environ for _, var in CAP_VARS):
-        return agent.caps(), "Caps from the GARRICK_CAP_* settings the page was built with; a scheduled job may run under others."
-    return agent.caps(), "Caps are agent.py's defaults; a job that sets GARRICK_CAP_* runs under its own."
-
-
-def call_budget(agent, sched: Dict[str, dict]) -> float:
-    """What one Claude call may spend before it is stopped: GARRICK_MAX_CALL_USD
-    in the plists of the jobs that call the assistant, the lowest where they
-    differ, or agent.py's default. 0 means no budget."""
-    default = float(getattr(agent, "DEFAULT_MAX_CALL_USD", 5.0))
-    calling = [j for j in sched.values() if j.get("agent")]
-    envs = [j.get("env") or {} for j in calling] or [os.environ]
-    found = []
-    for env in envs:
-        try:
-            found.append(float(env.get("GARRICK_MAX_CALL_USD", default)))
-        except (TypeError, ValueError):
-            found.append(default)
-    return min([b for b in found if b > 0] or [0.0])
-
-
 def deny_list(agent) -> Optional[set]:
     """The tools a headless call may never use: the deny list in the jobs
     extra's headless-settings.json, beside agent.py. None when it is missing,
@@ -1748,20 +1665,13 @@ def denied_by_list(tool: str, deny: Optional[set]) -> bool:
 
 
 def ledger(agent, folder: Path, now: dt.datetime, sched: Optional[Dict[str, dict]] = None) -> Optional[dict]:
+    """What the attention rows need of the calls ledger: each job's calls, failed runs and refused tools, the calls a cap refused or
+    their own budget stopped in the last 24 hours, and the deny list. The calls card's meters and caps are view_status.py's (calls_card)."""
     path = folder / "ledger.jsonl"
     if agent is None or not path.is_file():
         return None
     entries = agent.read_ledger(path, now.timestamp(), DAYS * 24)
     sched = launchd_jobs() if sched is None else sched
-    caps, caps_from = caps_in_use(agent, sched)
-    calls = [e for e in entries if not e.get("refused")]
-    # Ask's calls count against Ask's own caps (#282), so the jobs' meters
-    # count the jobs' calls alone. An agent.py from before that has one
-    # budget for every call, and the meters count them all, as it does.
-    ask = getattr(agent, "ASK", None) if hasattr(agent, "cap_reached") else None
-    jobs = [e for e in calls if ask is None or e.get("job") != ask]
-    day = [e for e in jobs if now.timestamp() - e["ts"] < 86400]
-    hour = [e for e in jobs if now.timestamp() - e["ts"] < 3600]
     earlier, _ = superseded(folder, sched)
     was = {old: (new, cut) for new, olds in earlier.items() for old, cut in olds}   # a renamed job's calls from before its cutoff
 
@@ -1771,37 +1681,18 @@ def ledger(agent, folder: Path, now: dt.datetime, sched: Optional[Dict[str, dict
         return new if new and e["ts"] < cut else name
     by = {}
     for e in entries:
-        j = by.setdefault(whose(e), {"calls": 0, "cost": 0.0, "failed": 0, "refused": 0, "denied": set(), "denied_n": {}, "turns": [],
-                                              "unknown": 0, "estimated": 0})
+        j = by.setdefault(whose(e), {"calls": 0, "failed": 0, "denied": set()})
         if e.get("refused"):
-            j["refused"] += 1
             continue
         j["calls"] += 1
-        j["cost"] += float(e.get("cost_usd") or 0)
-        j["unknown"] += 1 if e.get("cost_usd") is None else 0      # no cost recorded: not $0.00 (#566)
-        j["estimated"] += 1 if e.get("estimated") and e.get("cost_usd") is not None else 0
         # A request ended with Ask's Stop is billed with exit 1, but it did not fail (#294).
         j["failed"] += 1 if e.get("exit") and e.get("subtype") != "stopped" else 0
         j["denied"] |= set(e.get("denied") or [])
-        for t in set(e.get("denied") or []):           # in how many of the job's calls each tool was refused (#568)
-            j["denied_n"][t] = j["denied_n"].get(t, 0) + 1
-        if isinstance(e.get("turns"), (int, float)):
-            j["turns"].append(e["turns"])
-    per_day: Dict[dt.date, list] = {}
-    for e in calls:
-        d = dt.datetime.fromtimestamp(e["ts"]).date()
-        c = per_day.setdefault(d, [0, 0.0])
-        c[0] += 1
-        c[1] += float(e.get("cost_usd") or 0)
-    days = [(now.date() - dt.timedelta(days=i)) for i in range(DAYS - 1, -1, -1)]
-    return {"caps": caps, "caps_from": caps_from, "day": len(day), "hour": len(hour),
-            "cost_day": sum(float(e.get("cost_usd") or 0) for e in day),
-            "by": by, "refused_today": [e for e in entries if e.get("refused") and now.timestamp() - e["ts"] < 86400],
-            "per_day": [(d,) + tuple(per_day.get(d, (0, 0.0))) for d in days],
-            "began": dt.datetime.fromtimestamp(entries[0]["ts"]) if entries else None,
-            "over_budget": [e for e in calls if now.timestamp() - e["ts"] < 86400 and e.get("subtype") == "error_max_budget_usd"],
-            "budget": call_budget(agent, sched), "deny": deny_list(agent), "ask_job": ask,
-            "ask": ask_calls(agent, calls, now) if ask and any(e.get("job") == ask for e in entries) else None}
+    today = [e for e in entries if now.timestamp() - e["ts"] < 86400]
+    return {"by": by, "refused_today": [e for e in today if e.get("refused")],
+            "over_budget": [e for e in today if not e.get("refused") and e.get("subtype") == "error_max_budget_usd"],
+            # an agent.py from before Ask's own caps (#282) has one budget for every call, and no job of Ask's
+            "deny": deny_list(agent), "ask_job": getattr(agent, "ASK", None) if hasattr(agent, "cap_reached") else None}
 
 
 # Which of Ask's own caps refused a call, from the reason agent.py wrote for
@@ -1822,21 +1713,6 @@ def ask_cap_stopped(cap: str, n: int) -> str:
     cap, never "the spending cap" when it was the requests an hour (#294)."""
     times = "" if n == 1 else " %d times in 24 hours" % n
     return "Ask's limit on %s stopped it%s" % (cap, times) if cap else "One of Ask's limits stopped it%s" % times
-
-
-def ask_calls(agent, calls: List[dict], now: dt.datetime) -> dict:
-    """The ask box's calls against its own caps (#282), shown once the
-    ledger holds a line of Ask's. Ask runs in the Garrick App's environment,
-    not a launchd plist's, so its caps are the GARRICK_CAP_ASK_* this page
-    was built with, or agent.py's defaults."""
-    mine = [e for e in calls if e.get("job") == agent.ASK]
-    day = [e for e in mine if now.timestamp() - e["ts"] < 86400]
-    hour = [e for e in mine if now.timestamp() - e["ts"] < 3600]
-    named = any(var in os.environ for var in agent.CAP_VARS[agent.ASK].values())
-    return {"caps": agent.caps(agent.ASK), "day": len(day), "hour": len(hour),
-            "cost_day": sum(float(e.get("cost_usd") or 0) for e in day),
-            "caps_from": "Ask's own caps, from the GARRICK_CAP_ASK_* settings the page was built with; the app may run under others."
-                         if named else "Ask's own caps, agent.py's defaults; GARRICK_CAP_ASK_* in the app's environment changes them."}
 
 
 def age(t: dt.datetime, now: dt.datetime) -> str:

@@ -561,19 +561,6 @@ def midnight() -> float:
     return time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
 
 
-def touched_today(folder) -> int:
-    """Files under the folder changed since midnight, leaving out build output and caches."""
-    start, n = midnight(), 0
-    for root, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("build", "__pycache__")]
-        for f in files:
-            try:
-                n += os.path.getmtime(os.path.join(root, f)) >= start
-            except OSError:
-                pass
-    return n
-
-
 def used_today(s: dict) -> bool:
     """The session took a turn since midnight: its transcript moved today."""
     try:

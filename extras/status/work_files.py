@@ -156,18 +156,6 @@ def said_files(n: int) -> str:
     return "%d file%s" % (n, "" if n == 1 else "s")
 
 
-def disk_size(folder: Path) -> int:
-    """Every byte under `folder`, its history included."""
-    total = 0
-    for dirpath, _, filenames in os.walk(str(folder)):
-        for name in filenames:
-            try:
-                total += os.lstat(os.path.join(dirpath, name)).st_size
-            except OSError:
-                pass
-    return total
-
-
 # --------------------------------------------------------------------------- the hub's record
 
 def mode(fm: dict) -> str:
@@ -281,12 +269,6 @@ def history_count(folder: Path) -> int:
         return int(str(said).strip()) if code == 0 else 0
     except ValueError:
         return 0
-
-
-def history_first(folder: Path) -> Optional[dt.datetime]:
-    code, said = git(folder, "log", "--reverse", "--format=%ct", "-n", "1000000")
-    lines = str(said).split() if code == 0 else []
-    return dt.datetime.fromtimestamp(int(lines[0])) if lines else None
 
 
 def history_of(folder: Path) -> Dict[str, List[Tuple[str, int]]]:
@@ -659,12 +641,6 @@ def ago(day: dt.date, today: dt.date) -> str:
     if n < 60:
         return "%d weeks ago" % (n // 7)
     return "%d months ago" % (n // 30)
-
-
-def when_said(t: dt.datetime, today: dt.date) -> str:
-    """A version's time as its list says it: Today, 09:14; 3 days ago, 17:40."""
-    word = ago(t.date(), today)
-    return "%s, %s" % (word[:1].upper() + word[1:], t.strftime("%H:%M"))
 
 
 # --------------------------------------------------------------------------- what this Mac keeps

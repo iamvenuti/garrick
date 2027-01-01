@@ -325,11 +325,6 @@ def scopes_of(root: Path, ctx: dict) -> List[Scope]:
     return [ROOT] + [Scope("zone", zone) for zone in zone_names(root)]
 
 
-def project_path(root: Path, place: Place) -> str:
-    parts = ["Zones", place.zone, place.project] + (["Threads", place.thread] if place.thread else [])
-    return "/".join(parts)
-
-
 def scope_for_project(root: Path, ctx: dict, project: Optional[PathLike], cache: Optional[dict] = None) -> Optional[Scope]:
     """The scope a session opened in `project` holds. Only a literal None is
     the root. An empty string, ".", a place no zone owns (a wiki, Zones/

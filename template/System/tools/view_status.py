@@ -459,13 +459,6 @@ def history(folder: Path, name: str, now: dt.datetime, earlier: Tuple[Tuple[str,
     return [(dt.datetime.strptime(w, "%Y-%m-%d %H:%M:%S"), c, q) for w, c, q in _jobs().runs(Path(folder), name, since, earlier)]
 
 
-def _failing_since(hb: dict, when: Optional[dt.datetime]):
-    try:
-        return dt.datetime.strptime(str(hb.get("failing_since"))[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S").date()
-    except ValueError:
-        return when.date() if when else None
-
-
 def _panel(row: dict, folder: Path, olds, runs: list) -> dict:
     """What a job's name opens below its row: what it does, its schedule, its label, whether it calls the assistant, its last runs, the steps of
     its last run and the end of its log."""

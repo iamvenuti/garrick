@@ -111,11 +111,6 @@ def clean_one(channel: str, given, kept=None) -> dict:
     return out
 
 
-def answers_of(tier, effort) -> str:
-    """The Answers choice a stored pair is: `faster`, `balanced` or `fuller`, else `custom`."""
-    return next((k for k, pair in ANSWERS.items() if pair == (tier, effort)), "custom")
-
-
 def clean(given, kept=None) -> dict:
     """The `channels` block as Settings sends it, validated: {"ask": {...}, "telegram": {...}}. A channel left out
     keeps no value, so it reads as its defaults. With `kept`, the block now in the file, a key a channel's entry

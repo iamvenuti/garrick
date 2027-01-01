@@ -721,6 +721,7 @@ class Snapshot:
         self.folders: List[Path] = []
         self.existed: Dict[Path, bool] = {}
         self.wrote: Dict[Path, Optional[bytes]] = {}       # the note, the list and its ledger, as this run last wrote them
+        self.ours: Dict[Path, List[bytes]] = {}            # what else this run may have put there: each step of the note
         self.note: Optional[Tuple[Path, Path, str]] = None     # the note, its history folder, and the entry this run wrote in it
         self.archive: Optional[Path] = None                # where this run moved done lines of the list to
         self.commit: Optional[str] = None                  # the commit, once it is made: from then on nothing is put back
@@ -754,7 +755,10 @@ class Snapshot:
         return out
 
     def saved_since(self, path: Path) -> bool:
-        return path in self.wrote and self.wrote[path] != (path.read_bytes() if path.is_file() else None)
+        if path not in self.wrote:
+            return False
+        now = path.read_bytes() if path.is_file() else None
+        return now != self.wrote[path] and now not in self.ours.get(path, ())
 
     def staying(self, todo: Path) -> List[str]:
         """The words of the lines this run wrote that stand on a list another session saved since, so that `restore()` leaves them there."""
@@ -1010,17 +1014,22 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
         snap.written(todo_path, zone / ns.LEDGER)
     # 2. the note: written only if it is still what was read
     mine = new_text.encode("utf-8")
+    snap.note = (note, history_dir, job["entry"])      # before each write, what it will put there: a stop at any moment can tell it from an edit
+    snap.wrote[note], snap.ours[note] = mine, [original]
     if not gl.write_if_unchanged(note, new_text, original):
         raise Stop("conflict", "%s changed while the wrap was being written" % name_of(job))
-    snap.note, snap.wrote[note] = (note, history_dir, job["entry"]), mine
-    # 3. the history mover, on the note just written
+    # 3. the history mover, on the note just written. An edit saved while it runs is none of the texts below, so it stays, and the
+    # history with it; only one saved between the mover's last look at the note and its write, a moment later, is lost to the mover.
+    snap.take(note.with_name(note.name + ".tmp-history"))
+    snap.ours[note].append(hist.compute(root, note, today)[0].new_text.encode("utf-8"))
     moved = hist.apply(root, note, today)
     if moved.error:
         raise failed("the older entries could not be moved to history: %s" % moved.error)
     if moved.skipped:
         notes.append("History: %s" % moved.skipped)
-    snap.written(note)
-    after_history = snap.wrote[note]
+    if snap.saved_since(note):
+        raise Stop("conflict", "%s changed while the wrap ran" % name_of(job))
+    after_history = note.read_bytes()
     # 4. the archive of what was ticked before today
     if todo is not None:
         archived = todo.archive(zone, today)

@@ -76,6 +76,12 @@ if what == "wrap":
             meet("wrap", "press", most)
             return got
         wrap.changed_among = changed
+    elif at == "history":                            # the mover has written the note and the history, and has not looked at them
+        real = wrap.hist.verify
+        def verify(*a):
+            meet("wrap", "press", most)
+            return real(*a)
+        wrap.hist.verify = verify
     sys.exit(wrap.main(["--root", root, "--json", "--today", "2026-11-22"]))
 pa = load("page_action", os.path.join(root, "System", "status", "page_action.py"))
 if "LOCK_WAIT" in flags: pa.LOCK_WAIT = float(flags["LOCK_WAIT"])
@@ -468,6 +474,118 @@ class Turns(Case):
             self.assertIn("An old entry %d." % d, kept)
         self.assertIn("- [ ] [[Pricing]]: wrap's own", self.todo.read_text(encoding="utf-8"), "the list goes back")
         self.free()
+
+
+class Mover(Case):
+    """A wrap that ends while the history mover runs. Its files go back, byte for byte; an edit of the note saved meanwhile stays."""
+
+    def setUp(self):
+        super().setUp()
+        old = "".join("**%d March 2025.** An old entry %d.\n\n" % (d, d) for d in range(2, 9))
+        write(self.thread, self.thread.read_text(encoding="utf-8") + "\n" + old)
+        commit_all(self.work, "old entries")
+        self.before = self.thread.read_bytes()
+
+    def back(self):
+        self.assertEqual(self.before, self.thread.read_bytes())
+        self.assertFalse((self.thread.parent / "history").exists())
+        self.assertTrue(self.clean(), git(self.work, "status", "--porcelain", "-uall"))
+        self.assertEqual([], self.generated(".lock"))
+
+    def kept(self, entry):
+        text = self.thread.read_text(encoding="utf-8")
+        self.assertIn("By hand.", text)
+        self.assertEqual(entry, "Sent the draft." in text)
+        everything = text + "".join(p.read_text(encoding="utf-8") for p in (self.thread.parent / "history").glob("*.md"))
+        for d in range(2, 9):
+            self.assertIn("An old entry %d." % d, everything)
+        self.assertEqual([], self.generated(".lock"))
+
+    def by_hand(self):
+        write(self.thread, self.thread.read_text(encoding="utf-8") + "\nBy hand.\n")
+
+    def test_a_signal_in_the_mover_puts_the_note_and_the_history_back(self):
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(sig):
+                (self.box / "wrap").unlink(missing_ok=True)
+                w = self.wrap(at="history", most=30)
+                self.until("wrap")
+                self.assertTrue(list((self.thread.parent / "history").glob("*.md")), "it is in the middle of the move")
+                w.send_signal(sig)
+                w.communicate(timeout=20)
+                self.back()
+                self.free()
+
+    def test_the_limit_in_the_mover_says_nothing_of_an_edit(self):
+        got = self.answer(self.wrap(at="history", most=60, RUN_LIMIT=2), 20)
+        self.assertEqual("failed", got["outcome"])
+        self.assertNotIn("edited", got["say"])
+        self.back()
+
+    def test_a_stop_at_each_write_of_the_mover(self):
+        real = base.wrap.hist.os.replace
+        for after in (False, True):
+            for stop_at in (1, 2):                           # the history file, then the note
+                calls = []
+
+                def replace(src, dst):
+                    if str(src).endswith(".tmp-history"):
+                        calls.append(dst)
+                        if len(calls) == stop_at:
+                            if after:
+                                real(src, dst)
+                            raise SystemExit(143)
+                    return real(src, dst)
+                with self.subTest(after=after, stop_at=stop_at):
+                    with mock.patch.object(base.wrap.hist.os, "replace", replace), self.assertRaises(SystemExit):
+                        self.run_wrap()
+                    self.assertEqual(stop_at, len(calls))
+                    self.back()
+
+    def test_an_edit_while_the_mover_looks_at_its_work_stays(self):
+        real = base.wrap.hist.verify
+        for stop in (True, False):
+            with self.subTest(stop=stop):
+                git(self.work, "checkout", "-q", "--", ".")
+                shutil.rmtree(self.thread.parent / "history", ignore_errors=True)
+
+                def verify(*a):
+                    said = real(*a)
+                    self.by_hand()
+                    if stop:
+                        raise SystemExit(143)
+                    return said
+                with mock.patch.object(base.wrap.hist, "verify", verify):
+                    if stop:
+                        self.assertRaises(SystemExit, self.run_wrap)
+                    else:
+                        got = self.run_wrap()
+                        self.assertEqual("conflict", got["outcome"])
+                        self.assertIn("The note was edited meanwhile, so it was left as it is", got["say"])
+                self.kept(True)
+
+    def test_an_edit_just_before_the_mover_reads_the_note_stays(self):
+        real = base.wrap.hist.plan
+        calls = []
+
+        def plan(*a):
+            calls.append(a)
+            if len(calls) == 2:                              # the wrap's own look at what will move is the first
+                self.by_hand()
+            return real(*a)
+        with mock.patch.object(base.wrap.hist, "plan", plan):
+            self.assertEqual("conflict", self.run_wrap()["outcome"])
+        self.kept(True)
+
+    def test_an_edit_just_before_the_wrap_writes_the_note_stays(self):
+        real = base.wrap.gl.write_if_unchanged
+
+        def late(*a):
+            self.by_hand()
+            return real(*a)
+        with mock.patch.object(base.wrap.gl, "write_if_unchanged", late):
+            self.assertEqual("conflict", self.run_wrap()["outcome"])
+        self.kept(False)
 
 
 class Stopped(Case):

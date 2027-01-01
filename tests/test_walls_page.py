@@ -28,6 +28,7 @@ from fixtures import GIT_ENV, build_workspace, git, write  # noqa: E402
 
 import importlib.util  # noqa: E402
 import app_source
+import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -349,11 +350,11 @@ class TestGone(WallsPageCase):
         tool = pa.walls_tool(self.root)
         run = tool.run_checks
         other = tool.Finding("warning", "people", COPY, "repeats eight or more words from zone Personal;", "x")
-        with mock.patch.object(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) + ([] if k.get("walls_only") else [other])):
+        with page_source.replace(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) + ([] if k.get("walls_only") else [other])):
             got = look()
         self.assertEqual(([], [self.key()], []), (got["findings"], got["standing"], got["gone"]))
         self.assertNotIn("Copy", json.dumps(got))
-        with mock.patch.object(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) if k.get("walls_only") else 1 / 0):
+        with page_source.replace(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) if k.get("walls_only") else 1 / 0):
             got = look()
         self.assertEqual(([], []), (got["standing"], got["gone"]), "a check that stopped says one stands")
 

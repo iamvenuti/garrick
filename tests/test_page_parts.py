@@ -30,7 +30,13 @@ STATUS = REPO / "extras" / "status"
 ACTIONS = {
     "page_updates.py": [{"verb": "release-check"}, {"verb": "release-update"}, {"verb": "release-update", "held": "commit"},
                         {"verb": "band-update"}, {"verb": "hooks-refresh"}],
+    "page_walls.py": [{"verb": "walls-look", "place": "Zones/Work"}, {"verb": "walls-look", "place": "Zones/Work", "path": "Zones/Work/Todo.md"},
+                      {"verb": "walls-allow", "path": "Zones/Work/Todo.md", "id": "0123456789", "blob": "a" * 40},
+                      {"verb": "walls-unallow", "path": "Zones/Work/Todo.md", "id": "0123456789"}],
 }
+# A function of a part that the main file calls too, for an action of its own: a test of that action replaces the name there.
+ALSO_READ_IN_THE_MAIN_FILE = set()
+OLD_RELEASES = "test_update.py"     # it runs page_action.py of 0.104.0, which was one file
 
 
 def load(name, status=STATUS):
@@ -87,6 +93,19 @@ class TestThePartsAsText(unittest.TestCase):
                 todo += table.get_children()
                 missing |= {s.get_name() for s in table.get_symbols() if s.is_referenced() and (s.is_global() or table is top)} - have
             self.assertEqual(set(), missing, name)
+
+    def test_no_test_replaces_a_name_where_its_part_does_not_read_it(self):
+        """A moved function calls another of its part by its plain name. A test that replaces that one in the main file replaces the thin
+        call there, or nothing at all, and then proves nothing: page_source.replace() is for it."""
+        for name in page_source.parts():
+            tree = ast.parse((STATUS / name).read_text(encoding="utf-8"))
+            defined = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+            inside = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} & defined - ALSO_READ_IN_THE_MAIN_FILE
+            self.assertTrue(inside, name)
+            wrong = re.compile(r"patch\.object\((?:self\.|cls\.)?(?:pa|page), [\"'](%s)[\"']" % "|".join(sorted(inside)))
+            for test in sorted((REPO / "tests").glob("*.py")) + sorted((REPO / "extras" / "remote" / "tests").glob("*.py")):
+                if test.name not in ("page_source.py", OLD_RELEASES):
+                    self.assertEqual([], wrong.findall(test.read_text(encoding="utf-8")), test.name)
 
 
 class TestAPartThatIsNotThere(ActionCase):

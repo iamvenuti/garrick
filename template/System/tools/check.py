@@ -2705,13 +2705,15 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     for line in lines:
         # A line that is rewritten to be read, or whose backticks do not pair, keeps every path in it. The escaped
         # bar of a table row, `\|`, rewrites nothing outside the marked text it stands in, and a text that holds it
-        # is never clear; on such a line only a remote path can be. Any other backslash keeps every path.
-        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\(?!\|)|``", line)
+        # is never clear; on such a line only a remote path can be, and none that starts with a folder there is. Any
+        # other backslash keeps every path, and so does a bar straight after a mark that may close a path, as before.
+        asis = line == unicodedata.normalize("NFC", unquote(line)) and not re.search(r"\\(?!\|)|(?:[.,:!?]|:\d+)\\|``", line)
         if asis and line.count("`") % 2 == 0 and not any(unicodedata.category(ch) == "Cf" for ch in line):
             for a, b in _marked_spans(line):
                 text = line[a:b].strip("`[]()<>")
                 try:
-                    clear = (line[a] != "<" and ("\\" not in line or bool(prefix.match(text)))
+                    clear = (line[a] != "<" and ("\\" not in line or prefix.match(text) is not None
+                                                 and not any(os.path.lexists(str(b / text.split("/")[0])) for b in bases))
                              and elsewhere(text))                   # `<2 of these, then -> that` is prose
                 except (OSError, ValueError):                       # the disk cannot say (a name too long): reported
                     clear = False

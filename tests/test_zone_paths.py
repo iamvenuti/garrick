@@ -247,6 +247,26 @@ class TestWhatOnlyLooksLikeOne(Case):
                        "`Master:Projects/Acme/new.md` \\|", "`team-share:../Projects/Birch/new.md` \\|"):
             self.assertTrue(read(marked), marked)
 
+    def test_a_bar_after_a_closing_mark_keeps_every_path(self):
+        """A line like this keeps every path in it, as before."""
+        share, read = "`team-share:Shared Projects/Birch/new.md`", self.reader()
+        for mark in (".", ",", ":", "!", "?", "...", ":12"):
+            for line in ("| %s | the deck%s\\|x |" % (share, mark), "| the deck%s\\|x | %s |" % (mark, share)):
+                self.assertTrue(read(line), line)
+        self.assertEqual([], read("| %s | the deck\\|x. |" % share))
+
+    def test_a_remote_path_that_starts_with_a_folder_of_the_note(self):
+        """Beside an escaped bar it is kept, as before: the prefix may be the start of that folder's name."""
+        share, read = "`team-share:Shared Projects/Birch/new.md`", self.reader()
+        rows = ("| %s | [[Pricing\\|the note]] |" % share, "a\\|b %s" % share)
+        self.assertEqual([[], []], [read(row) for row in rows])
+        folder = self.project / "team-share:Shared Projects"
+        for make in (folder.mkdir, lambda: folder.symlink_to(self.projects), lambda: folder.symlink_to(self.projects / "not-there")):
+            make()
+            for row in rows:
+                self.assertTrue(read(row), row)
+            folder.unlink() if folder.is_symlink() else folder.rmdir()
+
     def test_an_escaped_bar_changes_no_other_answer(self):
         """A generated table: with escaped bars a row names what the same row names with words in their place, and
         beside that only a path that is no remote one."""

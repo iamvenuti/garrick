@@ -637,9 +637,14 @@ def zone_busy(zone: Path) -> str:
 
 
 @contextlib.contextmanager
-def zone_lock(zone: Path):
-    """One request at a time per zone, from reading a note to committing it. A wrap takes the same lock, for all of its run (#1089)."""
-    with held("page-action-%s.lock" % zone.name, busy=lambda: zone_busy(zone)):
+def zone_lock(zone: Path, given_up=None):
+    """One request at a time per zone, from reading a note to committing it. A wrap takes the same lock, for all of its run (#1089).
+    `given_up` puts back what the request wrote before this, when it does not get the lock: the refusal says that nothing was changed."""
+    def busy():
+        if given_up is not None:
+            given_up()
+        return zone_busy(zone)
+    with held("page-action-%s.lock" % zone.name, busy=busy):
         note_event("running")           # queued until the lock is had
         yield
 
@@ -6349,7 +6354,7 @@ def start_work(ws: Path, req: dict, today: dt.date) -> dict:
     def unwritten():
         if rule is not None:
             if rule[1] is None:
-                rule[0].unlink()
+                rule[0].unlink(missing_ok=True)
             else:
                 rule[0].write_bytes(rule[1])
     try:
@@ -6367,7 +6372,7 @@ def start_work(ws: Path, req: dict, today: dt.date) -> dict:
     hub = zone / parts[0] / (parts[0] + ".md")
     box = note.parent / NEEDS
     q = box / ("%s - next-step.md" % today.strftime("%y%m%d"))
-    with zone_lock(zone):
+    with zone_lock(zone, given_up=unwritten):
         n_before, h_before = note.read_bytes(), hub.read_bytes()
         written = first_look_note(n_before.decode("utf-8"), look, today, where, name)
         made_box = not box.exists()

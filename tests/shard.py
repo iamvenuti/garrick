@@ -404,6 +404,7 @@ for _key in ("install.sh", "tools/release_script.py"):
 for _key in ("template/System/tools/wrap.py", "template/System/tools/wrap_lock.py", "template/System/tools/next_step.py", "extras/status/page_action.py",
              "extras/status/outbox.py", "tests/test_wrap_tool.py", "tests/test_wrap_app_lock.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_wrap_app_lock"]
+TOUCH_MAP["extras/status/page_action.py"] += ["test_your_work"]
 # todo-01170 (#1082): whose line a link names, the mark of a thread's next step, and each program that writes or reads one.
 _NEXT = ("test_owners", "test_next_step", "test_next_verbs", "test_next_wrap", "test_next_asked", "test_next_review", "test_next_sweep", "test_next_rename", "test_next_holds")
 for _key in ("template/System/tools/next_step.py", "template/System/tools/work.py", "template/System/skills/todo/todo.py", "tests/test_owners.py"):

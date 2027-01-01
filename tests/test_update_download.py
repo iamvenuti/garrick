@@ -5,6 +5,7 @@
 
 import importlib.util
 import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home
 import shutil
 import subprocess
 import sys

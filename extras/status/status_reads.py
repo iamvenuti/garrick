@@ -776,19 +776,6 @@ def debt_points(n):
     return int(n) if float(n).is_integer() else round(n, 2)
 
 
-def nurture_outcome(ws: Path, day: dt.date) -> Optional[dict]:
-    """What Nurture's record for `day` says it fixed, was answered and left,
-    as nurture.py's day_outcome() reads it; None without one."""
-    lib = nurture_lib(ws)
-    N = lib[0] if lib is not None else None
-    if N is None or not callable(getattr(N, "day_outcome", None)):
-        return None
-    try:
-        return N.day_outcome(ws, day)
-    except Exception:
-        return None
-
-
 def noun(n: int, one: str, many: str = "") -> str:
     """The noun that agrees with a count: "error" for 1, "errors" for any other. Every place the page joins a count to a
     noun goes through here (or counted(), or the script's pl()), so none reads "1 errors"."""
@@ -799,9 +786,8 @@ def counted(n: int, one: str, many: str = "") -> str:
     return "%d %s" % (n, noun(n, one, many))
 
 
-# What the Context card says (#530, #542): which scopes need the user, and for how long, from the one-pass forecast (the
-# latest Nurture record's standing findings by scope), and one word for the trend over the last TREND_DAYS nights.
-# The minutes are a fixed cost per kind, summed and rounded up to five; never a range.
+# How long a place's questions take (#530, #542): a fixed cost per kind, summed and rounded up to five; never a range. The app
+# works it out itself (AppContext.swift), and a test holds the two rules together.
 MINUTES_WALL, MINUTES_CALL, MINUTES_STEP = 2, 1, 5
 
 
@@ -815,25 +801,6 @@ def minutes_for(walls: int, calls: int) -> int:
 def scope_order(scope: str) -> Tuple[int, str]:
     """Zones first, by name, then the wikis, then System."""
     return (0 if scope.startswith("Zones/") else 1 if scope.startswith("Wikis/") else 2, scope.casefold())
-
-
-def needing_you(scopes: Dict[str, Dict[str, int]]) -> List[dict]:
-    """One entry for each scope whose standing findings need the user: `walls`, and `calls`, every kind that is
-    neither a wall nor mechanical. A scope with only mechanical findings has none."""
-    out = []
-    for scope in sorted(scopes, key=scope_order):
-        kinds = scopes[scope]
-        walls = int(kinds.get("wall", 0))
-        calls = sum(int(n) for k, n in kinds.items() if k not in ("wall", "mechanical"))
-        if walls or calls:
-            out.append({"scope": scope, "walls": walls, "calls": calls, "minutes": minutes_for(walls, calls)})
-    return out
-
-
-def need_said(n: dict) -> str:
-    parts = [p for p in (counted(n["walls"], "wall finding") if n["walls"] else "",
-                         counted(n["calls"], "judgment call") if n["calls"] else "") if p]
-    return "%s, about %s" % (" and ".join(parts), counted(n["minutes"], "minute"))
 
 
 _FQ = None

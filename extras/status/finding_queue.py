@@ -2164,29 +2164,9 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
     return dict({"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT), "state": "whole", "missing": [], "look": ""}, **LOWER_EMPTY)
 
 
-# The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
-# same functions the page's card is built from, in the same order; nothing is a second reading.
+# The Context card's lower part (0.97.0, P7c): what stands under the queue, as data, in the order the app draws it.
 LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "small": [], "overrides": [], "wallgo": "",
                "changed": [], "copies": []}          # `copies` is the helper's to fill (live.py, #994)
-_BLOCK = re.compile(r'<(p|div)\b([^>]*)>(.*?)</\1>', re.S)
-
-
-def _plain(fragment: str) -> str:
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
-
-
-def card_lines(fragment: str) -> List[str]:
-    """The card's own lines, as plain sentences, in the page's order, from the HTML its functions return (need_lines, debt_line, the check's
-    words): a place's line and the count over them are left out, since the app's queue draws each place itself, and a hidden line is no line."""
-    out = []
-    for m in _BLOCK.finditer(fragment):
-        attrs = m.group(2)
-        if re.search(r'class="[^"]*\b(need|nhead|nsum|dnew)\b', attrs) and "nonee" not in attrs or " hidden" in attrs:
-            continue
-        text = _plain(m.group(3))
-        if text and text not in out:
-            out.append(text)
-    return out
 
 
 def kept_document(rows: list, keeps: list, title: Callable[[str], str], qp) -> List[dict]:
@@ -2242,26 +2222,22 @@ def changed_document(S, C, qdata, said) -> List[dict]:
     return [r for r in out if r["count"] > 0]
 
 
-def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, keeps, failed: bool) -> dict:
+def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, keeps) -> dict:
     """The lower part of the Context card for the document: its lines, Kept by you, Tidied for you, and the wall overrides' times with the place
     whose queue their line opens (the app says the ones it has not shown). Any part that fails is empty, never made up."""
     out = {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v) for k, v in LOWER_EMPTY.items()}
     try:
-        listed = bool(C) and not C.get("failed") and not C.get("pending")
-        found = " \u00b7 ".join(S.counted(n, w) for n, w in (((C or {}).get("errors", 0), "error"), ((C or {}).get("warnings", 0), "warning")) if n)
-        if C is None:
-            body = '<p class="muted">No <code>System/tools/check.py</code> in this workspace.</p>'
-        elif C.get("pending"):
-            body = '<p class="muted">No check result yet. A build by hand, on schedule or by the app runs the check and keeps it.</p>'
-        elif C.get("failed"):
-            body = '<div class="clean">The check did not run. Run <code>python3 System/tools/check.py</code> to see why.</div>'
-        else:
-            body = ""
         age = S.kept_said(C, now)
-        aged = '<p class="hint ckept">%s; a build by hand or on schedule runs it again.</p>' % S.E(age) if age else ""
-        fragment = (S.need_lines(ws, history, said, queues, qdata, failed=failed, clean=listed and not found) + S.debt_line(history)
-                    + (aged if listed else aged + body))
-        out["lines"] = [t for t in card_lines(fragment) if not t.startswith("Nothing needs you")]      # the pane says that itself (#969)
+        if C is None:
+            check = "No System/tools/check.py in this workspace."
+        elif C.get("pending"):
+            check = "No check result yet. A build by hand, on schedule or by the app runs the check and keeps it."
+        elif C.get("failed"):
+            check = "The check did not run. Run python3 System/tools/check.py to see why."
+        else:
+            check = ""
+        said_ = (S.debt_said(history), age + "; a build by hand or on schedule runs it again." if age else "", check)
+        out["lines"] = [" ".join(t.split()) for t in said_ if t]      # which places need the user is the queue's to say, and the pane's that none does (#969)
     except Exception:
         out["lines"] = []
     try:
@@ -2339,7 +2315,7 @@ def _queues_of(ws, S, now: dt.datetime, C, lower: Optional[dict] = None):
             asked.setdefault(sc, []).extend(held)
     def card() -> None:
         if lower is not None:
-            lower.update(lower_document(ws, S, now, C, shown, said_scope, queues, qdata, keeps, failed and queues is not None))
+            lower.update(lower_document(ws, S, now, C, shown, said_scope, queues, qdata, keeps))
             lower.update(state="fault" if failed else cov["state"], missing=list(cov["missing"]), look=cov["look"])
             if not failed and cov["state"] == "whole" and cov["failed"]:
                 lower["state"] = "partial"           # a source did not run, so an empty list says nothing

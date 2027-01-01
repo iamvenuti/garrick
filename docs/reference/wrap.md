@@ -25,9 +25,11 @@ Your assistant writes what needs judgment: the *Resume here* block, the dated en
 
 A wrap asks nothing. What you say with it goes in as said: "wrap it, I was leaning towards the lower tier". Claude Code runs it in the background, so you can leave. A second wrap of the same thread cannot start while one runs.
 
+A wrap and the app take turns in a zone. A tick or *Mark as next* that you press while a wrap saves waits for it, and a wrap waits for an action of the app. Each waits 45 seconds, then says that the zone is busy and changes nothing. A wrap whose note changed while it waited is a *conflict*.
+
 ## Did it save?
 
-The command ends in one of these. Anything but *saved* puts every file back and leaves nothing of the wrap staged in git. The one exception: when the app or another session saved the list meanwhile, that list stays, so that nobody's tick is lost. The answer then names the lines of this wrap that are still on it. Run the wrap again: a line that is there already is not added twice.
+The command ends in one of these. Anything but *saved* puts every file back and leaves nothing of the wrap staged in git. The one exception: when the app or another session saved the list meanwhile, that list stays, so that nobody's tick is lost. The answer then names the lines of this wrap that are still on it. Run the wrap again: a line that is there already is not added twice. A note you edited by hand while the wrap ran stays too, and the answer says so.
 
 | It says | It means | Do |
 |---|---|---|

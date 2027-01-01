@@ -11,7 +11,8 @@ lock after them, whatever happened in between: `end` when its commit succeeded,
 System/generated/, `wrap-<the note's path, with / as __>.lock`, holding the
 note's path and the time it was taken. A lock older than ten minutes counts as
 gone: a wrap that died leaves one behind, and it must not block the thread for
-good. The Garrick band reads the same file by the same name and the same
+good. A wrap that has its turn in the zone adds its process id, `pid`, which tells
+another action that a wrap is what it waits for. The Garrick band reads the same file by the same name and the same
 ten minutes; it asks no model.
 
 `end` also writes the time the wrap finished, beside the lock:
@@ -52,7 +53,7 @@ import sys
 import time
 import unicodedata
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 try:
     import fcntl
@@ -113,6 +114,57 @@ def running(path: Path, now: Optional[float] = None) -> bool:
     if taken is None:
         return False
     return abs((time.time() if now is None else now) - taken) < MAX_AGE     # one dated far ahead counts as gone, as in the band
+
+
+def has_turn(root: Path, note: str) -> None:
+    """The wrap of `note`, this process, has its turn in the zone: its id goes into the lock, whoever took that, for `wraps_in()`. The rest
+    stays as it was, and a lock that is not there is not made."""
+    path = lock_path(root, note)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["pid"] = os.getpid()
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data) + "\n", encoding="utf-8")
+        os.replace(str(tmp), str(path))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def alive(pid) -> bool:
+    """Whether `pid` is a process of this user that runs."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
+def wraps_in(root: Path, zone: str) -> List[str]:
+    """The notes of `zone` whose wrap has its turn now, by their locks. One with no process id, or the id of a process that is gone, is
+    none: the band holds it while the session writes its words, or the wrap waits, or it was killed."""
+    found = []
+    try:
+        for path in sorted(root.joinpath(*FOLDER).glob("wrap-*.lock")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                note = str(data["note"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if note.split("/")[:2] == ["Zones", zone] and running(path) and alive(data.get("pid")):
+                found.append(note)
+    except OSError:
+        pass
+    return found
+
+
+def busy_words(zone: Path) -> str:
+    """Why an action in `zone`, a zone's folder, could not have its turn: a wrap where a wrap's own lock says so, else another action."""
+    zone = Path(zone).resolve()
+    if zone.parent.name == "Zones" and wraps_in(zone.parent.parent, zone.name):
+        return "a wrap is running in %s, and nothing was changed" % zone.name
+    return "another action in %s is still running" % zone.name
 
 
 def start(root: Path, note: str, now: Optional[float] = None) -> bool:

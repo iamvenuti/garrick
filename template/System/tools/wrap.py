@@ -7,7 +7,7 @@
 The threads skill's *Wrap* gathers what the session did and decided, runs the
 wall check's questions with the user, and writes the words. This tool takes
 those words as one JSON object and does every step that needs no judgment, in
-this order: the lock (`wrap_lock.py`), the Todo ticks, the new lines and the mark
+this order: its turn in the zone, the lock (`wrap_lock.py`), the Todo ticks, the new lines and the mark
 of the next step, the Resume here block, the dated entry, `updated:`, the
 checkpoint folded in, the history mover, the Todo archive, staging by literal path, one commit through the zone's
 own hooks, the finish record, and the lock's end.
@@ -68,6 +68,15 @@ The receipt is one of four, in this tool's words, as one plain sentence or, with
 A session in a walled zone wraps that zone's work alone, whatever form the input
 has: the current folder says which zone it is in (`wrap_lock.py`, crossing).
 
+The wrap is one turn in its zone (#1089). It takes the lock of the app's actions
+(`next_step.py`, zone_lock) before it reads the note and the list, and holds it
+until its commit has ended or its files are back. It waits 45 seconds for it, then
+fails with nothing written. A note that changed during the wait is a *conflict*: the
+words may rest on the older text. Its commit gets five minutes, as the app's do, and
+the command six and a half, so a hook that hangs holds the zone no longer than that.
+A process that died holds nothing. Where the lock's folder cannot be used at all, as
+in some sandboxes, the wrap runs without the lock and its receipt says so.
+
 Exit 0 only for *saved*. Only *saved* writes the finish record
 (`wrap_lock.py end`); every other outcome releases the lock with
 `end --abandon`, and puts back every file this run wrote, so a second run
@@ -87,6 +96,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -112,6 +122,9 @@ REQUIRED = ("zone", "project", "resume", "entry", "message")
 ALLOWED = REQUIRED + ("thread", "next", "todo", "checkpoint", "memory", "lock")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
+ZONE_WAIT = 45                  # seconds a wrap waits for its turn in the zone, as an action of the app does (page_action.py's LOCK_WAIT)
+COMMIT_LIMIT = 300              # seconds its commit and the hooks may take, as the app's (operations.py's COMMIT_TIMEOUT): the zone waits for it
+RUN_LIMIT = 390                 # seconds the whole command may take, the wait and the commit included: under the limits of those who start it
 MAX_LINE = 200                  # the length check.py warns about for a Todo line
 EXAMPLE_LINE = "- [ ] [[<Thread>]]:"
 # Words git itself uses when a commit fails for a reason that is not a hook's refusal.
@@ -234,6 +247,10 @@ def check_input(data) -> dict:
 # Where the resume point is
 
 
+MIXED = "the tools of this workspace are from two versions of Garrick (System/tools/%s is the older one); finish the update, then wrap again"
+NO_READER = "the reader of the pieces of work (System/tools/work.py, next_step.py) is missing; update Garrick, then wrap again"
+
+
 def has_resume(text: str) -> bool:
     return any(l.strip().lower() == gl.RESUME_HEADING.lower() for l in text.splitlines())
 
@@ -243,7 +260,7 @@ def resume_note(root: Path, zone: str, project: str, thread: Optional[str]) -> O
     a project that keeps its resume point there. The one place this tool decides it, and it asks the one reader of the
     piece of work (`work.py`), so a change to the unit of work is made there."""
     if work is None:
-        raise Stop("failed", "the reader of the pieces of work (System/tools/work.py, next_step.py) is missing; update Garrick, then wrap again")
+        raise failed(NO_READER)
     found = [w for w in work.pieces(root, zone=zone) if w.project == project and w.kind == "piece"]
     if thread:
         for w in found:
@@ -567,6 +584,50 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git"] + list(args), cwd=str(repo), env=gl.own_repo_env(), capture_output=True, text=True)
 
 
+def end_group(p: subprocess.Popen) -> None:
+    """End what a stopped command left behind in its own process group: a hook's child that does not hear TERM. The group keeps its number as
+    long as one of it lives, so only when no process has that number now is it still the group of `p`, and not a stranger's."""
+    try:
+        if p.poll() is not None:
+            try:
+                os.getpgid(p.pid)
+                return                                 # the number is another process's by now
+            except ProcessLookupError:
+                pass
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:                                    # nothing is left
+        pass
+
+
+def git_within(repo: Path, limit: float, *args: str) -> Tuple[Optional[int], str]:
+    """One git command with its hooks, in a process group of its own: (its exit code, what it said), None for one stopped at `limit`.
+    Stopped, or this run with it, it is asked first, so that git takes away its own lock file, and ended after five seconds, with all that its hooks started in that group. What it says
+    goes to a file: a process that a hook leaves behind holds no pipe that this would wait for."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(["git"] + list(args), cwd=str(repo), env=gl.own_repo_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                             start_new_session=True)
+        late = False
+        try:
+            p.wait(timeout=limit)
+        except BaseException as exc:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(p.pid, sig)
+                    p.wait(timeout=5)
+                    break
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+            end_group(p)
+            if not isinstance(exc, subprocess.TimeoutExpired):
+                raise
+            late = p.returncode != 0
+        said = []
+        for f in (err, out):
+            f.seek(0)
+            said.append(f.read().decode("utf-8", "replace"))
+    return None if late else p.returncode, "\n".join(said)
+
+
 def commit_trailers() -> List[str]:
     """`-m <trailers>` for a commit made on behalf of a recorded action: the operation's id and payload hash, which the
     status page's page_action.py hands over in GARRICK_COMMIT_TRAILERS (#716), so that git's history says whether the
@@ -633,6 +694,20 @@ def changed_among(repo: Path, places: List[str]) -> List[str]:
     return out
 
 
+def in_a_merge(repo: Path) -> bool:
+    """Whether git is in the middle of a merge or a cherry-pick, where it takes no commit of named files."""
+    return any(git(repo, "rev-parse", "-q", "--verify", name).returncode == 0 for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD"))
+
+
+def landed(repo: Path, head0: str, message: str) -> bool:
+    """Whether the commit was made all the same, by a git that was stopped at its very end: the one after `head0`, with this message."""
+    now = head_of(repo)
+    if not now or now == head0:
+        return False
+    parents, _, said = git(repo, "log", "-1", "--format=%P%x00%B", now).stdout.partition("\0")
+    return parents.split()[:1] == ([head0] if head0 else []) and " ".join(said.split()).startswith(" ".join(message.split()))
+
+
 def hook_sentence(text: str) -> str:
     lines = [" ".join(l.split()) for l in text.splitlines() if l.strip()]
     return " ".join(lines)[:600]
@@ -646,8 +721,11 @@ class Snapshot:
         self.files: Dict[Path, Optional[bytes]] = {}
         self.folders: List[Path] = []
         self.existed: Dict[Path, bool] = {}
-        self.wrote: Dict[Path, Optional[bytes]] = {}       # the list and its ledger, as this run last wrote them
+        self.wrote: Dict[Path, Optional[bytes]] = {}       # the note, the list and its ledger, as this run last wrote them
+        self.ours: Dict[Path, List[bytes]] = {}            # what else this run may have put there: each step of the note
+        self.note: Optional[Tuple[Path, Path, str]] = None     # the note, its history folder, and the entry this run wrote in it
         self.archive: Optional[Path] = None                # where this run moved done lines of the list to
+        self.commit: Optional[str] = None                  # the commit, once it is made: from then on nothing is put back
 
     def written(self, *paths: Path) -> None:
         """These files hold what this run wrote. One that holds something else at the end was saved by another session, and stays."""
@@ -678,7 +756,10 @@ class Snapshot:
         return out
 
     def saved_since(self, path: Path) -> bool:
-        return path in self.wrote and self.wrote[path] != (path.read_bytes() if path.is_file() else None)
+        if path not in self.wrote:
+            return False
+        now = path.read_bytes() if path.is_file() else None
+        return now != self.wrote[path] and now not in self.ours.get(path, ())
 
     def staying(self, todo: Path) -> List[str]:
         """The words of the lines this run wrote that stand on a list another session saved since, so that `restore()` leaves them there."""
@@ -691,8 +772,19 @@ class Snapshot:
                 out.append(ns.words(line)[:80] + (" (done)" if not ns.is_open(line) else " (marked as next)" if ns.tagged(line) else ""))
         return out
 
+    def note_stays(self) -> str:
+        """What to say of a note somebody edited after this run wrote it: `restore()` leaves it as it is. "" for one that goes back."""
+        if self.note is None or not self.saved_since(self.note[0]):
+            return ""
+        path, _, entry = self.note
+        ours = path.is_file() and entry in path.read_text(encoding="utf-8", errors="replace")
+        return "The note was edited meanwhile, so it was left as it is" + (
+            ", with this wrap's entry in it: take that out before you wrap again" if ours else "")
+
     def restore(self) -> None:
-        kept = self.archive if self.archive is not None and self.saved_since(self.archive.parent / "Todo.md") else None
+        kept = [self.archive] if self.archive is not None and self.saved_since(self.archive.parent / "Todo.md") else []
+        if self.note is not None and self.saved_since(self.note[0]):
+            kept.append(self.note[1])                       # the entries that left the note are in its history, and nowhere else
         for folder in self.folders:
             if folder.is_dir():
                 for p in sorted(folder.rglob("*")):
@@ -700,7 +792,7 @@ class Snapshot:
                         self.files[p] = None
         for path, data in self.files.items():
             try:
-                if self.saved_since(path) or (kept is not None and kept in path.parents):    # done lines moved off a list that stays: they stay too
+                if self.saved_since(path) or any(k in path.parents for k in kept):    # what moved off a file that stays: it stays too
                     continue
                 if data is None:
                     if path.is_file():
@@ -729,13 +821,31 @@ def name_of(job: dict) -> str:
     return "%s, %s" % (job["project"], job["thread"]) if job.get("thread") else job["project"]
 
 
-def run(root, data, today: Optional[datetime.date] = None, before_commit: Optional[Callable[[], None]] = None) -> dict:
+def the_note(root: Path, job: dict) -> Path:
+    """The note this wrap is about, or the refusal of a name that leads to none."""
+    note = resume_note(root, job["zone"], job["project"], job.get("thread"))
+    if note is None:
+        raise failed("no Resume here block was found for it: not in the thread's note, and the project's hub keeps none")
+    return note
+
+
+def run(root, data, today: Optional[datetime.date] = None, before_commit: Optional[Callable[[], None]] = None,
+        wait: Optional[float] = None) -> dict:
     """Wrap one thread from `data`; returns the receipt. `before_commit` is a seam for tests: it runs after the
-    files are written and before the commit, where another session could move the repository."""
+    files are written and before the commit, where another session could move the repository.
+
+    The whole wrap is one turn in its zone (#1089): it takes the lock of the app's actions before it reads the note and the
+    list, and gives it back when its commit has ended, or the files are back, and its own lock is gone. The zone's lock comes first;
+    the wrap's own never waits, so the two cannot block each other. `wait` is how long it waits for its turn."""
     root = Path(root).resolve()
     today = today or datetime.date.today()
     try:
         job = check_input(data)
+        if work is None:
+            raise failed(NO_READER)
+        for tool, needs in ((ns, "open_lock"), (wl, "has_turn")):       # an update that stopped half way, or a file it left as it was
+            if not hasattr(tool, needs):
+                raise failed(MIXED % (tool.__name__ + ".py"))
         zone = root / "Zones" / job["zone"]
         base = zone / job["project"]
         if not zone.is_dir() or not base.is_dir() or zone.resolve().parent != (root / "Zones").resolve() \
@@ -743,12 +853,43 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
             raise failed("that zone or project is not in this workspace")
         if job.get("thread") and not (base / "Threads" / job["thread"]).is_dir():
             raise failed("that thread is not in this project")
-        note = resume_note(root, job["zone"], job["project"], job.get("thread"))
-        if note is None:
-            raise failed("no Resume here block was found for it: not in the thread's note, and the project's hub keeps none")
+        note = the_note(root, job)
+        first = note, note.read_bytes()                # what the words of the wrap may rest on
+        if job["lock"] == "take" and wl.running(wl.lock_path(root, note.relative_to(root).as_posix())):
+            return receipt("failed", "Failed: a wrap of %s is already running." % name_of(job))
+    except Stop as stop:
+        release_held(root, data)
+        return receipt(stop.outcome, say_for(stop.outcome, stop.why, data))
+    except (OSError, ValueError) as exc:
+        release_held(root, data)
+        return receipt("failed", say_for("failed", "a file could not be read: %s" % exc, data))
+    began = False
+    try:
+        with ns.zone_lock(zone, ZONE_WAIT if wait is None else wait, strict=False) as held:
+            began = True
+            out = in_turn(root, data, job, zone, first, today, before_commit)
+    except ns.Busy:
+        who = wl.busy_words(zone).replace(", and nothing was changed", "")
+        return receipt("failed", say_for("failed", "%s, and nothing was written. Wait until it has ended, then run the wrap again" % who, data))
+    except Stop as stop:                               # the limit of the whole run, met while it waited
+        return receipt(stop.outcome, say_for(stop.outcome, stop.why, data))
+    finally:
+        if not began:                                  # it never had its turn, or was stopped while it waited
+            release_held(root, data)
+    if not held:
+        out["notes"].append("Garrick's folder for locks could not be used, so a change in the app at the same moment was not held back.")
+    return out
+
+
+def in_turn(root: Path, data, job: dict, zone: Path, first, today: datetime.date, before_commit) -> dict:
+    """The wrap itself, in its turn. `first` is the note as it was before the wait."""
+    try:
+        note = the_note(root, job)
         if zone.resolve() not in note.resolve().parents:
             raise failed("the note is not inside its zone")
         text = note.read_text(encoding="utf-8")
+        if first != (note, text.encode("utf-8")):
+            raise Stop("conflict", "%s changed while the wrap waited for its turn" % name_of(job))
         status = str(gl.parse_frontmatter_text(text).get("status") or "active").lower()
         if status in ("done", "parked"):
             raise failed("%s is %s, so it is not wrapped; open or wake it first" % (name_of(job), status))
@@ -789,18 +930,22 @@ def run(root, data, today: Optional[datetime.date] = None, before_commit: Option
     saved = False
     snap = Snapshot()
     try:
+        wl.has_turn(root, rel)                         # also in a lock the band took: from now on it is a wrap that runs
         out = transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, snap, before_commit, memory)
         saved = out["outcome"] == "saved"
         return out
-    except Stop as stop:
-        stay = snap.staying(zone / "Todo.md")
-        snap.restore()
-        return receipt(stop.outcome, say_for(stop.outcome, stop.why, job, stay))
-    except BaseException as exc:                       # an interrupt, or a fault: put the files back, release the lock
-        stay = snap.staying(zone / "Todo.md")
+    except BaseException as exc:                       # a wrap that ends here, an interrupt, or a fault: put the files back, release the lock
+        if snap.commit is not None:                    # it came after the commit: the wrap is saved, and stays
+            saved = True
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            return receipt("saved", "Saved: %s is wrapped." % name_of(job), snap.commit)
+        stay = snap.staying(zone / "Todo.md"), snap.note_stays()
         snap.restore()
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
+        if isinstance(exc, Stop):
+            return receipt(exc.outcome, say_for(exc.outcome, exc.why, job, stay))
         if isinstance(exc, OSError):
             return receipt("failed", say_for("failed", "a file could not be read or written: %s" % (exc.strerror or exc), job, stay))
         return receipt("failed", "Failed: %s: %s." % (type(exc).__name__, exc))
@@ -831,9 +976,11 @@ def release_held(root: Path, data) -> None:
             pass
 
 
-def say_for(outcome: str, why: str, job, stay=()) -> str:
-    """The receipt's sentence. `stay` is what `Snapshot.staying()` found: lines of this wrap that are on the list all the same."""
-    left = "Still on the list, because it was saved meanwhile: %s." % "; ".join(stay) if stay else ""
+def say_for(outcome: str, why: str, job, stay=((), "")) -> str:
+    """The receipt's sentence. `stay` is what `Snapshot.staying()` found, lines of this wrap that are on the list all the same, and
+    what `Snapshot.note_stays()` says of a note that was edited."""
+    lines, note = stay
+    left = " ".join((["Still on the list, because it was saved meanwhile: %s." % "; ".join(lines)] if lines else []) + ([note + "."] if note else []))
     if outcome == "refused":
         return ("Refused: %s %s" % (why, left)).rstrip()          # the hook's own sentence, as it said it
     why = why.rstrip(".")
@@ -869,14 +1016,23 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
         snap.written(todo_path, zone / ns.LEDGER)
     # 2. the note: written only if it is still what was read
     mine = new_text.encode("utf-8")
+    snap.note = (note, history_dir, job["entry"])      # before each write, what it will put there: a stop at any moment can tell it from an edit
+    snap.wrote[note], snap.ours[note] = mine, [original]
     if not gl.write_if_unchanged(note, new_text, original):
         raise Stop("conflict", "%s changed while the wrap was being written" % name_of(job))
-    # 3. the history mover, on the note just written
+    # 3. the history mover, on the note just written. An edit saved while it runs is none of the texts below, so it stays, and the
+    # history with it; only one saved between the mover's last look at the note and its write, a moment later, is lost to the mover.
+    snap.take(note.with_name(note.name + ".tmp-history"))
+    plan = hist.compute(root, note, today)[0]
+    if plan.moves:                                     # with none its text is empty, and an emptied note is not this run's
+        snap.ours[note].append(plan.new_text.encode("utf-8"))
     moved = hist.apply(root, note, today)
     if moved.error:
         raise failed("the older entries could not be moved to history: %s" % moved.error)
     if moved.skipped:
         notes.append("History: %s" % moved.skipped)
+    if snap.saved_since(note):
+        raise Stop("conflict", "%s changed while the wrap ran" % name_of(job))
     after_history = note.read_bytes()
     # 4. the archive of what was ticked before today
     if todo is not None:
@@ -902,7 +1058,7 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
         notes.append("There was nothing to commit: the note was already current.")
         commit = ""
     else:
-        commit = commit_files(zone, job, files)
+        commit = commit_files(zone, job, files, head0, snap)
     if memory is not None:
         try:
             extra = write_memory(memory, job, rel, today)
@@ -913,8 +1069,9 @@ def transact(root, zone, job, note, in_zone, rel, text, new_text, todo, today, s
     return receipt("saved", say, commit, files, notes)
 
 
-def commit_files(zone: Path, job: dict, files: List[str]) -> str:
-    """One commit of these files; its id. With no commit, the index is again as it was."""
+def commit_files(zone: Path, job: dict, files: List[str], head0: str, snap: Snapshot) -> str:
+    """One commit of these files and no other; its id. With no commit, the index is again as it was. The files are named to the commit
+    too, not only staged: what another program stages meanwhile stays staged, and is none of this commit."""
     held, wait = staged_entries(zone, files), 10
     try:
         added = git(zone, "add", "--", *[literal(f) for f in files])
@@ -923,21 +1080,45 @@ def commit_files(zone: Path, job: dict, files: List[str]) -> str:
             raise failed(lock_or(added.stderr, "git could not stage the files: %s" % " ".join(added.stderr.split())[:200]))
         if set(staged_now(zone)) - set(files):
             raise failed("other files were already staged in the %s zone, so nothing was committed" % job["zone"])
-        done = git(zone, "commit", "-q", "-m", job["message"], *commit_trailers())
-        if done.returncode != 0:
-            said = (done.stderr + "\n" + done.stdout)
+        named = [] if in_a_merge(zone) else ["--"] + [literal(f) for f in files]
+        code, said = git_within(zone, COMMIT_LIMIT, "commit", "-q", "-m", job["message"], *commit_trailers(), *named)
+        if code != 0 and not landed(zone, head0, job["message"]):
+            if code is None:
+                raise failed("the wall check was still running after %d minutes and was stopped. Run the wrap again: a second check is often "
+                             "shorter" % round(COMMIT_LIMIT / 60))
             if any(w in said.lower() for w in GIT_OWN):
                 raise failed(lock_or(said, "git did not commit: %s" % hook_sentence(said)[:300]))
             raise Stop("refused", hook_sentence(said) or "the zone's hook refused the commit")
+        if code != 0:
+            unstage(zone, files, {}, wait)             # git was stopped before it wrote the index: as the commit has them
+        snap.commit = git(zone, "rev-parse", "--short", "HEAD").stdout.strip()
+        return snap.commit
     except BaseException as exc:
+        if landed(zone, head0, job["message"]):        # stopped, but after the commit: the wrap is saved
+            snap.commit = head_of(zone)[:12]
+            unstage(zone, files, {}, wait)
+            raise
         if not unstage(zone, files, held, wait) and wait and isinstance(exc, Stop):
             exc.why = "%s. The wrap's files are still staged, because another git command holds the zone" % exc.why.rstrip(".")
         raise
-    return git(zone, "rev-parse", "--short", "HEAD").stdout.strip()
 
 
 # ---------------------------------------------------------------------------
 # The command line
+
+
+STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
+
+
+def stopped(sig, _frame) -> None:
+    """Asked to stop, or past RUN_LIMIT: the wrap ends here and puts its files back, and a second signal does not stop it in the middle of
+    that. A handler that does nothing, and not SIG_IGN, which the git commands it still runs would inherit."""
+    for s in STOPS:
+        if signal.getsignal(s) != signal.SIG_IGN:
+            signal.signal(s, lambda *_: None)
+    if sig == signal.SIGALRM:
+        raise failed("the wrap took longer than %d minutes and was stopped" % round(RUN_LIMIT / 60))
+    raise KeyboardInterrupt() if sig == signal.SIGINT else SystemExit(128 + sig)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -953,7 +1134,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             wl.drop_request(HERE.parents[1], sys.stdin)
         raise
     root = Path(args.root).resolve() if args.root else HERE.parents[1]
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(143)))
+    for sig in STOPS:
+        if signal.getsignal(sig) != signal.SIG_IGN:
+            signal.signal(sig, stopped)
+    signal.setitimer(signal.ITIMER_REAL, RUN_LIMIT)
     folder, why = None, ""
     try:
         if args.input == "-":

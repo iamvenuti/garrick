@@ -438,6 +438,52 @@ class TestTheWallHoldsThingsBack(WrapCase):
         self.assertEqual(ops.WALL_REFUSAL, run_op.WALL_SAYS)
 
 
+class TestAPressDuringAWrap(WrapCase):
+    """#1089: a wrap from here and a press at the Mac in the same moment: each ends, and each is one commit. A change from here in that
+    moment is refused as before, since the list holds what the wrap has not committed yet, and changes nothing."""
+
+    def test_each_ends_and_what_was_said_is_what_is_there(self):
+        box = Path(self._tmp.name) / "box"
+        box.mkdir()
+        hooks = Path(git(self.work, "rev-parse", "--absolute-git-dir").strip()) / "hooks"
+        hooks.mkdir(exist_ok=True)
+        hook, real = hooks / "pre-commit", box / "real"
+        real.write_text(hook.read_text() if hook.is_file() else "#!/bin/sh\nexit 0\n")
+        hook.write_text("#!/bin/sh\n# Garrick wall check (test: the first commit is held)\nif mkdir '%s/in' 2>/dev/null; then\n"
+                        "  for i in $(seq 1 200); do [ -e '%s/go' ] && break; sleep 0.1; done\nfi\nexec sh '%s' \"$@\"\n" % (box, box, real))
+        hook.chmod(0o755)
+        before, began = self.commits(), time.time()
+        made = self.put(todo={"add": ["[[Pricing]]: fill in the tier-two volume"]})
+        self.w.execute(made["operation_id"])
+        while not (box / "in").exists():
+            self.assertLess(time.time() - began, 30)
+            time.sleep(0.02)
+        here = self.w.prepare("todo-add", "Work", text="Water the plants")
+        self.w.execute(here["operation_id"])
+        mac = subprocess.Popen([sys.executable, str(self.root / "System" / "status" / "page_action.py"), "--workspace", str(self.root), "--via", "session"],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull))
+        mac.stdin.write(json.dumps({"verb": "todo-add", "zone": "Work", "target": "-", "date": "-", "text": "Ring the depot"}))
+        mac.stdin.close()
+        mac.stdin = None
+        time.sleep(1)
+        self.assertIsNone(mac.poll(), "it waits for the wrap")
+        (box / "go").touch()
+        out = self.wait(made["operation_id"])
+        self.assertEqual("saved", out["state"], out)
+        out = self.wait(here["operation_id"])
+        self.assertEqual("refused", out["state"], out)
+        self.assertIn("Nothing was changed", out["say"])
+        said = json.loads(mac.communicate(timeout=60)[0])
+        self.assertTrue(said["ok"], said)
+        self.assertEqual(before + 2, self.commits())
+        for text in (git(self.work, "show", "HEAD:Todo.md"), (self.work / "Todo.md").read_text()):
+            for line in ("Ring the depot", "fill in the tier-two volume"):
+                self.assertIn(line, text)
+            self.assertNotIn("Water the plants", text)
+        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
+        self.assertLess(time.time() - began, run_op.RUN_TIMEOUT / 4)
+
+
 class TestOnlyTheHooksOwnWordsAreAWall(unittest.TestCase):
     """N2: a wrap is told to be a wall by the fixed opening of the hook's refusal, never by a word in its text."""
 

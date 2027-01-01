@@ -494,6 +494,27 @@ class Stopped(Case):
             time.sleep(0.05)
         self.after(False)
 
+    def test_after_its_commit_it_stays_saved(self):
+        """git has made the commit, and a hook that comes after it hangs: what is stopped there is saved, and nothing is put back."""
+        hook = self.work / ".git" / "hooks" / "post-commit"
+        write(hook, '#!/bin/sh\n[ -e "%s/in-hook" ] && exit 0\ntouch "%s/in-hook"\nexec sleep 60\n' % (self.box, self.box))
+        hook.chmod(0o755)
+        for n, flags in enumerate(({}, {"COMMIT_LIMIT": 2})):
+            with self.subTest(flags):
+                (self.box / "in-hook").unlink(missing_ok=True)
+                git(self.work, "reset", "-q", "--hard", self.start)
+                w = self.wrap(**flags)
+                self.until("in-hook")
+                if flags:
+                    self.assertEqual("saved", self.answer(w, 30)["outcome"])
+                else:
+                    w.send_signal(signal.SIGTERM)
+                    w.communicate(timeout=20)
+                self.assertEqual([True] * 3, self.wrapped())
+                self.assertTrue(self.clean(), git(self.work, "status", "--porcelain"))
+                self.free()
+                self.assertTrue(self.answer(self.tick(n + 1), 20)["ok"])
+
     def test_while_it_waits(self):
         with open(self.lock_file(), "a") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
@@ -517,6 +538,7 @@ class Stopped(Case):
 class Waits(Stopped):
     """Another holder of the zone: an action, or a job such as tidy.py or engine.py, which take page_action.py's lock by its name."""
     test_after_its_first_write = test_in_its_commit = test_killed_after_its_first_write = test_killed_in_its_commit = test_while_it_waits = None
+    test_after_its_commit_it_stays_saved = None
 
     def holding(self):
         f = open(self.lock_file(), "a")

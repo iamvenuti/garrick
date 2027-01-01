@@ -446,6 +446,17 @@ class TestAllow(WallsPageCase):
         self.assertEqual(committed, (self.root / LEDGER).read_text(encoding="utf-8"))
         self.assertEqual("", git(self.root, "diff", "--cached", "--name-only").strip())
 
+    def test_an_allowance_is_taken_away_once_and_by_any_caller(self):
+        self.assertTrue(self.allow()[0]["ok"])
+        before, take = self.head(), {"verb": "walls-unallow", "path": COPY, "id": self.ledger()[0]["id"]}
+        self.assertFalse(self.send(dict(take, id="0123456789"))["ok"])
+        self.assertEqual(1, len(self.ledger()))
+        got = self.send(take, via="session")                                # it only makes the wall refuse more
+        self.assertEqual((True, True), (got["ok"], got.get("written")), got)
+        self.assertEqual([], self.ledger())
+        self.assertNotEqual(before, self.head())
+        self.assertFalse(self.send(take)["ok"])
+
     def test_a_malformed_request_is_refused(self):
         f = self.wording()
         for req in ({"path": COPY, "id": f["id"]}, {"path": COPY, "id": f["id"], "blob": "xyz"}, {"path": COPY, "id": "nope", "blob": "a" * 40},

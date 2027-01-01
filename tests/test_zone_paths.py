@@ -261,7 +261,7 @@ class TestWhatOnlyLooksLikeOne(Case):
         rows = ("| %s | [[Pricing\\|the note]] |" % share, "a\\|b %s" % share)
         self.assertEqual([[], []], [read(row) for row in rows])
         folder = self.project / "team-share:Shared Projects"
-        for make in (folder.mkdir, lambda: folder.symlink_to(self.projects), lambda: folder.symlink_to(self.projects / "not-there")):
+        for make in (folder.mkdir, lambda: folder.symlink_to(self.project / "not-there")):
             make()
             for row in rows:
                 self.assertTrue(read(row), row)

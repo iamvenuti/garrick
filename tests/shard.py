@@ -388,6 +388,11 @@ for _key in ("template/System/tools/notifications.py", "template/System/tools/re
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 for _key in ("update.py", "tests/test_update_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
+# updater-01190 (0.119.0): a program that loads parts of itself waits for them in an update.
+for _key in ("update.py", "tests/test_update.py", "tests/shared_install.py", "tests/test_update_parts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_parts"]
+for _key in ("update.py", "install.py", "tests/test_update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_download"]
 
 # finder-01140 (#1055): the Finder menu on files, its rules and words in Python and in Swift, and each row of the cmux table with a file.
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/GarrickFinder.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppOpen.swift",
@@ -763,7 +768,7 @@ for _key in ("install.py", "update.py", "extras/jobs/agent.py"):     # #1042: As
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_ask_default"]
 for _key in ("install.py", "tests/test_install_app.py", "tools/app_check.py", "tools/app_seed_overview.py", "examples/"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_app"]      # #1044: the guard on every caller
-PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
+PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "update_jobs.py", "update_walls.py", "docs/updating.md",
                   "tests/public_surface.json")
 # app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.
 for _key in ("template/System/tools/app_hash.py", "tests/test_app_hash.py", "extras/status/app/make-app.sh", "install.py", "update.py",
@@ -845,6 +850,9 @@ for _key in ("docs/", "extras/status/guide.py", "extras/remote/manifest.json", "
 TOUCH_MAP["tools/reference_lists.py"] = ["test_reference"]
 TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_places"]
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
+# updater-01190 (0.119.0): the parts of update.py itself. What runs for it runs for them, and the tests that read them as text.
+for _key in ("update_jobs.py", "update_walls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status"]
 
 
 def touched(files, names=None):

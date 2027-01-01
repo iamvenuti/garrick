@@ -270,7 +270,8 @@ class NothingButSetupWritesAllTest(unittest.TestCase):
     "all", and the update never calls it, so a 0.79.0 notifications file keeps one summary per zone."""
 
     def test_the_update_never_writes_the_morning_key(self):
-        update = (REPO / "update.py").read_text(encoding="utf-8")
+        update = "\n".join((REPO / name).read_text(encoding="utf-8").replace("core.", "")
+                           for name in ("update.py", "update_jobs.py", "update_walls.py"))
         self.assertNotIn("first_settings", update)
         self.assertNotIn('"morning"', update)
         called = {n.func.attr for n in ast.walk(ast.parse(update)) if isinstance(n, ast.Call)

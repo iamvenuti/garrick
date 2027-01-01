@@ -1101,7 +1101,7 @@ class TestLinksOpenAsChosen(StatusCase):
         "template/System/tools/recall.py": "takes the address out of a note before it reads the note's links",
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
         "template/System/tools/finding_kinds.py": "knows the warning about such a link by its words",
-        "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
+        "update_walls.py": "resolves a link when it sorts a finding",
         "docs/reference/wall-check.md": "says what the wall check reads",
         "docs/principles.md": "says what the wall check reads, as wall-check.md does",
         "CHANGELOG.md": "history: what an earlier release did",

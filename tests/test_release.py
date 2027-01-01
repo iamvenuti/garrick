@@ -356,7 +356,7 @@ class TestTheDownload(ReleaseCase):
         self.assertFalse(self.record.exists())
 
     def test_the_updates_message_names_a_command_that_exists(self):
-        text = (REPO / "update.py").read_text(encoding="utf-8")
+        text = (REPO / "update_walls.py").read_text(encoding="utf-8")
         self.assertIn("python3 System/tools/release.py update --apply --yes", text)
         help_text = io.StringIO()
         with mock.patch("sys.stdout", help_text), self.assertRaises(SystemExit):

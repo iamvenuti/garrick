@@ -664,7 +664,7 @@ class TestBuildCacheKey(unittest.TestCase):
         self.assertEqual("ignore", self.check(GARRICK_SWIFT_CACHE=cache, HOME=own + "/"))
 
     def test_no_install_or_update_sets_the_cache(self):
-        for name in ("install.py", "update.py"):
+        for name in ("install.py", "update.py", "update_jobs.py", "update_walls.py"):
             self.assertNotIn("GARRICK_SWIFT_CACHE", (REPO / name).read_text(encoding="utf-8"), name)
 
 

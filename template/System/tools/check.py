@@ -1905,6 +1905,10 @@ def vaults_of(ws: Workspace, path: Path) -> List[Path]:
     return found or [ws.root]
 
 
+def _nfc(name: str) -> str:
+    return unicodedata.normalize("NFC", name).lower()
+
+
 def vault_files(ws: Workspace, vault: Path) -> Dict[str, List[str]]:
     """The files Obsidian indexes in a vault, by lower-cased file name, each
     as its path in the vault: everything outside hidden folders, nested
@@ -1917,6 +1921,8 @@ def vault_files(ws: Workspace, vault: Path) -> Dict[str, List[str]]:
         def add(path: Path) -> None:
             try:
                 by_name.setdefault(path.name.lower(), []).append(path.relative_to(vault).as_posix())
+                if not path.name.isascii():         # the disk may spell an accent in two characters and a note in one
+                    by_name.setdefault("/" + _nfc(path.name), []).append(path.relative_to(vault).as_posix())
             except ValueError:
                 pass
 
@@ -1955,13 +1961,15 @@ def obsidian_dest(ws: Workspace, vault: Path, source: Path, linkpath: str) -> Li
 
 def _dest(ws: Workspace, vault: Path, source: Path, name: str, want: str) -> List[Path]:
     """obsidian_dest's lookup, for one form of the link's name."""
-    found = vault_files(ws, vault).get(name, [])
+    found, same = vault_files(ws, vault).get(name, []), str.lower
+    if not found and not name.isascii():
+        found, same, want = vault_files(ws, vault).get("/" + _nfc(name), []), _nfc, _nfc(want)
     if len(found) == 1:
         return [vault / found[0]]
-    exact = [f for f in found if f.lower() == want.lstrip("/")]
+    exact = [f for f in found if same(f) == want.lstrip("/")]
     if exact:
         return [vault / exact[0]]
-    found = [f for f in found if f.lower().endswith(want)]
+    found = [f for f in found if same(f).endswith(want)]
     if not found:
         return []
     try:
@@ -3440,14 +3448,12 @@ def check_walls_staged(ws: Workspace, repo: Path) -> List[Finding]:
                                    "unstage it and ingest it with the meetings skill",
                                    "A transcript from the Meetings inbox was about to be committed"))
                 continue
-            if (top_path / name).is_symlink() and ((top_path / name).suffix.lower() not in TEXT_SUFFIXES
-                                                   or zone_home(ws, canonical_path(ws, top_path / name)) is not None):
+            if (top_path / name).is_symlink():
                 found = symlink_finding(ws, top_path / name)
                 if found is not None:
                     out.append(found)
                     linked.add(canonical_path(ws, top_path / name))
-    staged_texts = [(p, t) for p, t in ((canonical_path(ws, p), t) for p, t in (staged_files(repo) or []))
-                    if p not in linked or zone_home(ws, p) is None]
+    staged_texts = [(p, t) for p, t in ((canonical_path(ws, p), t) for p, t in (staged_files(repo) or [])) if p not in linked]
     # The Zones table decides which zone is walled, so a change to it puts every file across a wall or not (#340).
     table = ws.root / "System" / "context.md"
     changed = staged is not None and any(
@@ -3460,8 +3466,7 @@ def check_walls_staged(ws: Workspace, repo: Path) -> List[Finding]:
     # The form of every staged page the walls read.
     out.extend(form_findings(ws, [(path, text) for path, text in staged_texts]))
     # Any staged file that reads as text is read for the walls, whatever its suffix.
-    extra = [(p, t) for p, t in ((canonical_path(ws, p), t) for p, t in staged_other_texts(repo))
-             if p not in linked or zone_home(ws, p) is None]
+    extra = [(p, t) for p, t in ((canonical_path(ws, p), t) for p, t in staged_other_texts(repo)) if p not in linked]
     if not ws.quick:       # the wording check asks only after the runs of words these files hold
         quote_index(ws, set().union(*(wording(ws, path, text, False) for path, text in staged_texts + extra
                                       if zone_of(ws.root, path) is not None

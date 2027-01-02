@@ -148,6 +148,10 @@ class TestSet(Zone):
         self.add(self.work / "Todo.md", "The file is `Zones/Home/%s`." % unicodedata.normalize("NFC", name))
         self.assertIn("Commit refused", self.commit(self.work))
         self.assertIn("Zones/Work/Todo.md", self.refused())
+        for form in ("NFC", "NFD"):
+            with self.subTest(link=form):
+                (self.work / "Todo.md").write_text("# List\n\nSee [[%s]].\n" % unicodedata.normalize(form, name[:-3]), encoding="utf-8")
+                self.assertIn("links [[", self.commit(self.work))
 
     def test_a_link_on_disk_into_another_zone_is_one_finding_in_both_checks(self):
         self.add(self.home / "Fence.md", PLUMBER)
@@ -156,6 +160,14 @@ class TestSet(Zone):
         self.assertEqual(1, len([f for f in self.full() if f.path == "Zones/Work/Fence.md"]))
         git(self.work, "add", "-A")
         self.assertEqual(1, len([f for f in check.run_checks(self.root, staged=self.work) if f.path == "Zones/Work/Fence.md"]))
+
+    def test_a_link_on_disk_in_a_project_is_refused_whatever_its_name_ends_with(self):
+        self.add(self.home / "Roof and fence.md", PLUMBER)
+        for name in ("Fence.md", "Fence"):
+            with self.subTest(name=name):
+                os.symlink("../../Home/Roof and fence.md", self.work / "Northwind" / name)
+                self.assertIn("is a symbolic link into the Home zone", self.commit(self.work))
+                (self.work / "Northwind" / name).unlink()
 
     def test_a_walled_zone_may_use_what_an_open_one_holds(self):
         self.add(self.zones / "Ventures" / "Todo.md", ROOF)

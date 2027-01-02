@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import http.server
 import json
 import os
@@ -330,6 +332,20 @@ class Asking(support.TurnsCase):
         self.assertEqual("waiting", got["state"], got)
         return sid, got
 
+    @contextlib.contextmanager
+    def alone(self, sid):
+        """The turn is over and its holder gone, so that no other hand writes the records; and this test holds the turn's lock, so that the record reads as one of
+        a turn that still works."""
+        (tr.of(self.remote, sid) / "cancel").touch(0o600)
+        self.over(sid)
+        fd = os.open(str(tr.of(self.remote, sid) / "run"), os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertTrue(tr.held(self.remote, sid))
+            yield
+        finally:
+            os.close(fd)
+
     def told(self):
         return [t[1]["behavior"] for t in self.lines("told")]
 
@@ -436,22 +452,23 @@ class TestApprovals(Asking):
         was, say = tr.approval(self.remote, sid, aid), lambda: hold.approval_outcome(self.root, sid, aid, digest)
         path = tr.approval_path(self.remote, sid, aid)
         goes = "The session goes on with that one action."
-        for more, want in (({"state": "late"}, "nobody answered in time. Nothing was done."), ({"ends": time.time() - 1}, "nobody answered in time. Nothing was done."),
-                           ({"state": "no", "by": "telegram"}, "answered No in Telegram. Nothing was done."), ({"state": "no", "by": "chat"}, "answered No in the chat. Nothing was done."),
-                           ({"state": "no", "by": "mac"}, "answered No at the Mac. Nothing was done."),
-                           ({"state": "yes", "by": "telegram"}, "answered Yes in Telegram. " + goes), ({"state": "used", "by": "chat"}, "answered Yes in the chat. " + goes),
-                           ({"state": "yes", "by": "telegram", "taken": True}, tr.UNKNOWN), ({"state": "yes", "by": "?"}, tr.UNKNOWN), ({"state": "new"}, tr.UNKNOWN),
-                           ({"state": "changed", "by": "mac"}, "answered Yes at the Mac, but the file had changed since the question. Nothing was done."),
-                           ({"state": "ended"}, "the work was stopped before the action ran. Nothing was done.")):
-            tr.keep(self.remote, path, dict(was, **more))
-            self.assertEqual(want, say(), more)
-            self.assertNotIn("rm", say())
-        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, sid, aid, "0" * 64), "another action's digest")
-        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.home, sid, aid, digest), "another workspace")
-        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, "f" * 16, aid, digest))
-        path.write_text(path.read_text().replace('"ended"', '"no"'))
-        self.assertEqual(tr.UNKNOWN, say(), "a record changed by another hand")
-        tr.keep(self.remote, path, was)
+        with self.alone(sid):
+            for more, want in (({"state": "late"}, "nobody answered in time. Nothing was done."), ({"ends": time.time() - 1}, "nobody answered in time. Nothing was done."),
+                               ({"state": "no", "by": "telegram"}, "answered No in Telegram. Nothing was done."), ({"state": "no", "by": "chat"}, "answered No in the chat. Nothing was done."),
+                               ({"state": "no", "by": "mac"}, "answered No at the Mac. Nothing was done."),
+                               ({"state": "yes", "by": "telegram"}, "answered Yes in Telegram. " + goes), ({"state": "used", "by": "chat"}, "answered Yes in the chat. " + goes),
+                               ({"state": "yes", "by": "telegram", "taken": True}, tr.UNKNOWN), ({"state": "yes", "by": "?"}, tr.UNKNOWN), ({"state": "new"}, tr.UNKNOWN),
+                               ({"state": "changed", "by": "mac"}, "answered Yes at the Mac, but the file had changed since the question. Nothing was done."),
+                               ({"state": "ended"}, "the work was stopped before the action ran. Nothing was done.")):
+                tr.keep(self.remote, path, dict(was, **more))
+                self.assertEqual(want, say(), more)
+                self.assertNotIn("rm", say())
+            self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, sid, aid, "0" * 64), "another action's digest")
+            self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.home, sid, aid, digest), "another workspace")
+            self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, "f" * 16, aid, digest))
+            path.write_text(path.read_text().replace('"ended"', '"no"'))
+            self.assertEqual(tr.UNKNOWN, say(), "a record changed by another hand")
+            tr.keep(self.remote, path, was)
 
     def test_an_answer_to_what_has_its_yes_never_says_that_nothing_was_done(self):
         """M1 of the release review: a No at the Mac, in the chat or in Telegram that comes after a yes gets what the record says."""
@@ -461,20 +478,21 @@ class TestApprovals(Asking):
         digest = hold.approvals(self.root)[0]["digest"]
         was, path = tr.approval(self.remote, sid, aid), tr.approval_path(self.remote, sid, aid)
         goes = "It was answered Yes in the chat. The session goes on with that one action."
-        for state in ("yes", "used"):
-            tr.keep(self.remote, path, dict(was, state=state, by="chat", message=5, taken=False, ends=time.time() - 1))
-            with mock.patch.object(turns, "wait", side_effect=AssertionError("it counted")):
-                self.assertEqual(goes, turns.approve(self.s, sid, aid, "no")["say"])
-            for yes in (True, False):
-                self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "mac"))
-                self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "telegram", 5))
-            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, False, "mac"), "another action's digest")
-            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, False, "telegram", 6), "another message")
-            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, "f" * 12, digest, False, "mac"), "an unknown id")
-        tr.keep(self.remote, path, dict(was, state="yes", by="chat", taken=True))
-        self.assertEqual(tr.UNKNOWN, hold.answer_approval(self.root, sid, aid, digest, False, "mac"))
-        tr.keep(self.remote, path, dict(was, state="no", by="chat"))
-        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
+        with self.alone(sid):
+            for state in ("yes", "used"):
+                tr.keep(self.remote, path, dict(was, state=state, by="chat", message=5, taken=False, ends=time.time() - 1))
+                with mock.patch.object(turns, "wait", side_effect=AssertionError("it counted")):
+                    self.assertEqual(goes, turns.approve(self.s, sid, aid, "no")["say"])
+                for yes in (True, False):
+                    self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "mac"))
+                    self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "telegram", 5))
+                self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, False, "mac"), "another action's digest")
+                self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, False, "telegram", 6), "another message")
+                self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, "f" * 12, digest, False, "mac"), "an unknown id")
+            tr.keep(self.remote, path, dict(was, state="yes", by="chat", taken=True))
+            self.assertEqual(tr.UNKNOWN, hold.answer_approval(self.root, sid, aid, digest, False, "mac"))
+            tr.keep(self.remote, path, dict(was, state="no", by="chat"))
+            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
 
     def test_an_answer_that_meets_a_fault_does_not_say_that_nothing_was_done(self):
         """N2 of the release review: with the record out of reach, neither the record's own answer nor hold.py's knows what became of it."""
@@ -506,6 +524,40 @@ class TestApprovals(Asking):
             return was
         with mock.patch.object(tr, "approval", slow):
             self.assertEqual(tr.UNKNOWN, tr.outcome(self.remote, self.root, sid, aid, was["digest"]))
+
+    def test_a_yes_that_lands_as_the_time_ends_is_not_written_over(self):
+        """The holder reads that an action waits, the owner's yes lands and is told as one that counts, and then the time ends: the yes is used, and the record keeps it."""
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        with self.alone(sid):
+            was = tr.keep(self.remote, tr.approval_path(self.remote, sid, aid), dict(tr.approval(self.remote, sid, aid), state="waiting"))
+            h = object.__new__(turn_hold.Turn)
+            h.root, h.sid, h.cwd, h.moved, h.ran, h.engine = self.remote, sid, self.zone, False, False, object()
+            h.waiting = {"r1": (aid, {"tool_name": "Bash", "input": self.RM["input"]})}
+            h.look, h.put, h.yes, h.no = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+            real, first = turn_hold.tr.approval, []
+
+            def read(*a):
+                got = real(*a)
+                if not first:
+                    first.append(1)
+                    self.assertEqual((True, "Yes. The session goes on with that one action."), tr.answer(self.remote, sid, aid, True, "mac", was["digest"]))
+                    return dict(got, ends=time.time() - 1)
+                return got
+            with mock.patch.object(turn_hold.tr, "approval", read):
+                h.answers()
+                h.answers()
+            self.assertEqual((1, 0, "used"), (h.yes.call_count, h.no.call_count, tr.approval(self.remote, sid, aid)["state"]))
+
+    def test_a_yes_that_counts_is_written_as_one_in_time(self):
+        """The time ends while the owner's settings are asked: the answer that is told as a yes is one that the holder takes."""
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        with self.alone(sid):
+            was, clock = tr.keep(self.remote, tr.approval_path(self.remote, sid, aid), dict(tr.approval(self.remote, sid, aid), state="waiting")), [time.time()]
+            with mock.patch.object(tr, "time", mock.Mock(time=lambda: clock[0])), mock.patch.object(tr, "still", lambda *a: clock.append(clock.pop() + 1000) or True):
+                self.assertTrue(tr.answer(self.remote, sid, aid, True, "mac", was["digest"])[0])
+                self.assertTrue(tr.use(self.remote, sid, aid, "Bash", self.RM["input"]))
 
     def test_a_yes_met_by_a_stop_is_ended_and_not_left(self):
         """L3: the holder looks for a stop before it takes the yes off what waits, so the stop still finds it."""

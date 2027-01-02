@@ -392,14 +392,15 @@ def answer(root, sid, aid, yes, by, seen="", message=0) -> tuple:
             a = approval(root, sid, aid)
             if a is None or (by != "chat" and not hmac.compare_digest(str(seen), a["digest"])) or (by == "telegram" and (not message or a["message"] != message)):
                 return False, NOT_WAITING
-            if not waits(root, sid, a):
-                late = a["state"] == "late" or (a["state"] == "waiting" and time.time() >= a["ends"])
+            now = time.time()                                       # one clock for the whole answer: what is told as in time is written as in time
+            if not waits(root, sid, a, now):
+                late = a["state"] == "late" or (a["state"] == "waiting" and now >= a["ends"])
                 return False, LATE_SAY if late else _had_yes(root, sid, aid, a["digest"]) or NOT_WAITING
             if yes and by == "chat" and a["way"] != "chat":
                 return False, OUTSIDE_NEEDED
             if yes and (not still(root, rec) or (by == "telegram" and a["mac_only"])):
                 return False, NOT_WAITING
-            keep(root, approval_path(root, sid, aid), dict(a, state="yes" if yes else "no", by=by, answered=time.time()))
+            keep(root, approval_path(root, sid, aid), dict(a, state="yes" if yes else "no", by=by, answered=now))
     except (OSError, ValueError, KeyError):
         return False, UNKNOWN
     return True, "Yes. The session goes on with that one action." if yes else "No. That action does not run."
@@ -473,6 +474,18 @@ def settle(root, sid, aid, **fields):
     with locked(root, sid):
         a = approval(root, sid, aid)
         return keep(root, approval_path(root, sid, aid), dict(a, **fields)) if a else None
+
+
+def too_late(root, sid, aid) -> bool:
+    """Close an action that nobody answered in time. False when an answer landed since the holder read the record: that answer was told to the owner, so it
+    is the one that counts."""
+    with locked(root, sid):
+        a = approval(root, sid, aid)
+        if a and a["state"] in ("yes", "no"):
+            return False
+        if a and a["state"] == "waiting":
+            keep(root, approval_path(root, sid, aid), dict(a, state="late"))
+    return True
 
 
 def use(root, sid, aid, tool, given) -> bool:

@@ -232,8 +232,8 @@ class Turn:
         for rid, (aid, r) in list(self.waiting.items()):
             a = tr.approval(self.root, self.sid, aid)
             state = a["state"] if a else "gone"
-            if state == "waiting" and time.time() < a["ends"]:
-                continue
+            if state == "waiting" and (time.time() < a["ends"] or not tr.too_late(self.root, self.sid, aid)):
+                continue                                            # still in time, or answered in the last instant: the next look takes the answer
             if state == "yes":
                 self.look()                                          # before it leaves what waits: a stop met here still finds it, and ends it
             del self.waiting[rid]
@@ -256,7 +256,6 @@ class Turn:
                 else:
                     self.no(rid, NO)
             elif state == "waiting":
-                tr.settle(self.root, self.sid, aid, state="late")
                 self.no(rid, NO_ANSWER)
             else:
                 self.no(rid, NO)

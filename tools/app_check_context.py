@@ -503,7 +503,8 @@ def states(fq, seeds, vc):
             ("looking", state_doc(vc, "none", look="running"),
              "Garrick is looking through your whole workspace now. The list appears here when it is done.", "Look now", False),
             ("failed", state_doc(vc, "none", look="failed"), "Garrick could not finish looking through your workspace.", "Look again", False),
-            ("not read", state_doc(vc, "partial", lines=[UNREAD]), UNREAD + " So it cannot say whether anything else needs you.", "Look now", False)]
+            ("not read", state_doc(vc, "partial", ["Personal"], lines=[UNREAD]),
+             UNREAD + " Garrick has not looked at Personal yet either, so it cannot say whether anything else needs you.", "Look now", False)]
 
 
 UNREAD = "Not read: 1 finding. Garrick could not read it, so it is not in this list."

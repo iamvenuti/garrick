@@ -257,8 +257,10 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		switch coverage {
 		case "none": return ("Garrick has not looked through your whole workspace yet, so it cannot list what needs you.", "Look now")
 		case "partial":
-			if let unread = lower.lines.first(where: { $0.hasPrefix(ctxUnread) }) { return (unread + " So it cannot say whether anything else needs you.", "Look now") }
 			let names = missing.count < 2 ? missing.joined() : missing.dropLast().joined(separator: ", ") + " and " + missing[missing.count - 1]
+			if let unread = lower.lines.first(where: { $0.hasPrefix(ctxUnread) }) {
+				return (unread + (names.isEmpty ? " So" : " Garrick has not looked at \(names) yet either, so") + " it cannot say whether anything else needs you.", "Look now")
+			}
 			let end = none ? ", so it cannot say whether anything needs you." : "."
 			return (names.isEmpty ? "Garrick could not finish looking through your workspace" + end : "Garrick has not looked at \(names) yet" + end, "Look now")
 		case "whole":

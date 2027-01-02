@@ -775,6 +775,8 @@ def zone_files_step(root, apply_changes, as_json=False, only=False):
         return False, said + "\n\n" + how + " While they stand, --only installs nothing either.", data, found
     if as_json or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False, said + "\n\n" + how, data, found
+    if core.open_in(root):          # the yes could not be recorded there
+        return False, said + "\n\nNothing was installed and nothing was written: %s%s. Then update again." % (core.open_in(root), core.OPEN_END), data, found
     print(said)
     answer = input("\nInstall this Garrick and let these places through as they are? The check goes on naming those in a zone's own "
                    "files as allowed, and refuses anything added to them. [y/N] ").strip().lower()
@@ -786,16 +788,20 @@ def zone_files_step(root, apply_changes, as_json=False, only=False):
 
 def allow_zone_files(root, found):
     """The yes: each place of the list that may be allowed, in the workspace's ledger, in one commit. Before the update writes its first file,
-    so the commits it makes in the zones pass. Raises UpdateError when they could not be committed: an allowance counts only then."""
+    so the commits it makes in the zones pass. Raises UpdateError when they could not be committed: an allowance counts only then, and the ledger is as it was."""
     lib = core.install.lib()
     new = [{"path": f["path"], "id": f["id"], "blob": f["bound"], "rule": f["rule"], "date": datetime.date.today().isoformat(),
             "by": "terminal"} for f in found if f["may"] and f["bound"]]
     if not new:
         return
     renewed = {(e["path"], e["id"]) for e in new}
+    name, ledger = "/".join(lib.ALLOW_LEDGER), root.joinpath(*lib.ALLOW_LEDGER)
+    before = core.read(ledger) if ledger.is_file() else None
     lib.allow_write(root, [e for e in lib.allow_committed(root) if (e["path"], e["id"]) not in renewed] + new)
     why = lib.allow_commit(root, "Walls: %d place%s allowed before the update" % (len(new), "" if len(new) == 1 else "s"))
     if why:
+        core.git(root, "reset", "-q", "--", name, check=False)
+        ledger.unlink() if before is None else ledger.write_bytes(before)
         raise core.UpdateError("The places you let through could not be recorded (%s). Nothing was installed." % why.strip().splitlines()[-1])
 
 

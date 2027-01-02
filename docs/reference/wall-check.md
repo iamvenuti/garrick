@@ -29,7 +29,7 @@ It names the file, the line and the wall, never the words. A whole copy has no l
 
 ## What about a list that changes every day?
 
-`Todo.md` is one file with many lines, so an allowance for it holds for what crosses, not for the file as it is. Edit the rest of the list as you like. One more copied line, a line from another file, or a link where there was a copied line is refused again. The full check goes on naming the line, as *allowed*. In a project's note an allowance ends at the next change of the note. [Allow once](allow-once.md) has the rest.
+`Todo.md` is one file with many lines, so an allowance for it holds for how much crosses and from which files, not for the file as it is. Edit the rest of the list as you like. One more copied line, a line from another file, or a link where there was a copied line is refused again. The full check goes on naming the line, as *allowed*. In a project's note an allowance ends at the next change of the note. [Allow once](allow-once.md) has the rest.
 
 A finished line that moves to `archive/`, and a project that is put away there, bring nothing new over a wall, so they are not refused again. A foreign line added on the way is.
 

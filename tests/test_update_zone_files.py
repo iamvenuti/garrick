@@ -198,6 +198,43 @@ class TestStep(OwnCheck):
                 self.step.allow_zone_files(self.root, found)
 
 
+class TestTheYesIsNotRecorded(OwnCheck):
+    """A yes that cannot be committed leaves the ledger as it was: on disk, and in what git has staged."""
+
+    LEDGER = "System/walls-allowed.json"
+
+    def state(self):
+        ledger = self.root / self.LEDGER
+        return (self.head(), git(self.root, "status", "--porcelain", "--untracked-files=all"),
+                ledger.read_bytes() if ledger.exists() else None)
+
+    def test_with_a_merge_open_the_question_is_not_asked(self):
+        (self.root / ".git" / "MERGE_HEAD").write_text(self.head(), encoding="utf-8")
+        before = self.state()
+        go, said, _, _, asked, _ = self.answer("yes")
+        self.assertEqual((False, []), (go, asked))
+        self.assertIn("a merge is open there and must be finished first", said)
+        self.assertEqual(before, self.state())
+
+    def test_a_refused_commit_puts_the_ledger_back(self):
+        found = self.step.zone_files_step(self.root, False)[3]
+        hook = self.root / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho no >&2\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        for there in (False, True):
+            with self.subTest(ledger_there=there):
+                if there:
+                    lib.allow_write(self.root, [{"path": "Zones/Work/Old.md", "id": "abc123", "blob": "0" * 40, "rule": "link",
+                                                 "date": "2026-12-01", "by": "terminal"}])
+                    git(self.root, "add", self.LEDGER)
+                    git(self.root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "ledger")
+                before = self.state()
+                with self.assertRaises(update.UpdateError):
+                    self.step.allow_zone_files(self.root, found)
+                self.assertEqual(before, self.state())
+
+
 class TestTheTerminal(OwnCheck):
     """The yes is given where the user types the command: release.py hands its terminal on to the update it downloads."""
 

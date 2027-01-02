@@ -8,7 +8,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 The wall check now reads the files at the top of each zone, such as `Todo.md`, and the update shows you what it finds there before it installs anything. The rest is repairs: the Context tab lists what it could not, and sessions you run from a chat ask you less.
 
-**What to do once, after the update.** Nothing. There may be something to do before it. If the check finds lines of one walled zone in another zone's own files, the update lists them, each with its file and line, and waits. Correct them and update again, or keep them: run `python3 System/tools/release.py update --apply` in a terminal and answer yes. The app shows how many there are and gives you the command, because only a terminal can take that yes. See [Lines in your zones](docs/updating.md#the-wall-check-finds-lines-in-your-zones).
+**What to do once, after the update.** Nothing. There may be something to do before it. If the check finds lines of one walled zone in another zone's own files, or a project note that repeats such a file, the update lists them, each with its file and line, and waits. Correct them and update again, or keep them: run `python3 System/tools/release.py update --apply` in a terminal and answer yes. The app shows how many there are and gives you the command, because only a terminal can take that yes. See [Lines in your zones](docs/updating.md#the-wall-check-finds-lines-in-your-zones).
 
 ### Changed
 
@@ -22,7 +22,7 @@ The wall check now reads the files at the top of each zone, such as `Todo.md`, a
 
 - The Context tab could show only that it couldn't read the list, when a fix had failed or a folder's history had moved. It lists these now. A finding it can't read is left out, and the tab says how many.
 - A plain "yes" or "no" in Telegram, sent while an action waited for you, got "Which thread?" (#1095). The bot now tells you which message to reply to. Only a reply to that message releases the action.
-- An update that did not finish ended as if all was well. It now ends with an error.
+- An update that did not finish said so, but ended with the code of one that did, so a script could not tell. It now ends with an error.
 - If an update stopped before it saved its files in git, they stayed unsaved. The next update saves them, and never a file you changed yourself.
 - Opening a version of a file that Garrick's copy doesn't have now says so plainly.
 

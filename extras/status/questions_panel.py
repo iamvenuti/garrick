@@ -319,7 +319,9 @@ def read_allowed(ws: Path, link: Callable) -> List[dict]:
             raw = full.read_bytes() if full.is_file() else None
         except OSError:
             raw = None
-        state = "gone" if raw is None else "same" if hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest() == e["blob"] else "changed"
+        # For a file of a zone that is in no project the allowance holds for what crosses, not for the file as it was (check.py, allow_bound).
+        same = e["blob"].startswith("runs:") or (raw is not None and hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest() == e["blob"])
+        state = "gone" if raw is None else "same" if same else "changed"
         out.append({"path": e["path"], "id": e["id"], "rule": e["rule"], "date": e["date"], "by": e["by"], "state": state,
                     "href": _href(link, full) if state != "gone" else ""})
     return out

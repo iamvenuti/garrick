@@ -93,7 +93,18 @@ A file you changed that Garrick hasn't changed stays as you left it and isn't li
 
 ### The wall check in your repositories
 
-After `--apply` writes the files, the update installs the wall check in every repository that lacks it: each zone, `Wikis/` and each repository inside a project, with the four hooks `check.py --install-hooks` writes. You are not asked. A hook of your own in the place of one of Garrick's is never replaced; the update names it, and the Context card asks what to do about it. A git worktree inside a zone uses the hooks of its main repository, so it needs none of its own. When those hooks do not run this workspace's wall check, nothing checks a commit made in the worktree, and the update says so in one line: "A copy of a repository has no wall check." That is so for most main repositories outside the workspace: move the repository into a project here and update again. It is also so for one in the workspace with a commit hook of your own in the check's place: the check has to go into that hook. A dry run, a report-only run, and an update that waits for your yes on the zone flags install nothing. When `check.py` itself waits, because a file it works with is not in the workspace, the hooks run the `check.py` you have, and a repository that lacks the wall check still gets it from that one.
+After `--apply` writes the files, the update installs the wall check in every repository that lacks it: each zone, `Wikis/` and each repository inside a project, with the four hooks `check.py --install-hooks` writes. You are not asked. A hook of your own in the place of one of Garrick's is never replaced; the update names it, and the Context card asks what to do about it. A git worktree inside a zone uses the hooks of its main repository, so it needs none of its own. When those hooks do not run this workspace's wall check, nothing checks a commit made in the worktree, and the update says so in one line: "A copy of a repository has no wall check." That is so for most main repositories outside the workspace: move the repository into a project here and update again. It is also so for one in the workspace with a commit hook of your own in the check's place: the check has to go into that hook. A dry run, a report-only run, and an update that waits for your yes, on lines in your zones or on the zone flags, install nothing. When `check.py` itself waits, because a file it works with is not in the workspace, the hooks run the `check.py` you have, and a repository that lacks the wall check still gets it from that one.
+
+## The wall check finds lines in your zones
+
+The wall check reads the files of a zone that are in no project, such as `Todo.md` and the notes in `archive/` ([which files](reference/wall-check.md#which-files-does-it-read)). An update that brings this check runs it over the workspace first, before it writes or commits anything, and lists each place that it refuses and the workspace's own check does not, notes of projects included. It says nothing when it finds nothing.
+
+When it finds something, it lists each file with its line and the file the material comes from, never the words, and installs nothing. You have two ways on:
+
+- **Correct the lines**, commit, and update again. Your assistant can do it with you.
+- **Keep them as they are.** Run `python3 System/tools/release.py update --apply` in a terminal, and answer yes. The update then installs, and records each place as one you let through, so your list goes on working. The full check still names those in the zone's own files, as *allowed*, and anything you add to them is refused.
+
+The question is asked only at a terminal. `--yes` answers the zone flags below and not this, and `--only` installs nothing while the list stands. The Mac app shows how many there are, the first of them, and the command that lists them all. A check that did not finish stops the update, with your workspace as it was.
 
 ## Zone flags
 

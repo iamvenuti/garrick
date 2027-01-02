@@ -4191,6 +4191,14 @@ def cleanups(*args, **kwargs):
     return walls_part().cleanups(*args, **kwargs)
 
 
+def zone_files_step(*args, **kwargs):
+    return walls_part().zone_files_step(*args, **kwargs)
+
+
+def allow_zone_files(*args, **kwargs):
+    return walls_part().allow_zone_files(*args, **kwargs)
+
+
 def walls_step(*args, **kwargs):
     return walls_part().walls_step(*args, **kwargs)
 
@@ -4409,6 +4417,7 @@ def main(argv=None):
                 if CHECK in held and CHECK not in p["actions"]["merge"]:
                     p["hooks"], p["wiki_hook"] = [], ""
             p["then"] = [what for what, _ in next_steps(root, p)]
+            _, said_zones, zone_files, _ = zone_files_step(root, False, args.json)
             _, said, walls = walls_step(root, False, False)
             if args.json:
                 shown = {k: v for k, v in p.items() if k not in ("files", "recorded")}
@@ -4417,6 +4426,8 @@ def main(argv=None):
                 shown["uncommitted"] = uncommitted_files(root, p)
                 if walls is not None:
                     shown["walls"] = walls
+                if zone_files is not None:      # nothing is installed while it stands, so nothing is skipped and nothing is to be committed
+                    shown["zone_files"], shown["uncommitted"] = zone_files, []
                 print(json.dumps(shown, indent=2))
             else:
                 print(report(p))
@@ -4424,8 +4435,13 @@ def main(argv=None):
                 if held:
                     print("\nChanges not committed, so --apply skips %d file%s until they are committed: %s." % (
                         len(held), "" if len(held) == 1 else "s", ", ".join(h["path"] for h in held)))
-                if said:
-                    print("\n" + said)
+                for what in (said_zones, said):
+                    if what:
+                        print("\n" + what)
+            return 0
+        go, said, zone_files, places = zone_files_step(root, True, args.json, only is not None)
+        if not go:
+            print(json.dumps({"zone_files": zone_files, "installed": False, "message": said}, indent=2) if args.json else said)
             return 0
         go, said, walls = walls_step(root, args.yes, True, as_json=args.json, only=only is not None)
         if not go:
@@ -4434,6 +4450,7 @@ def main(argv=None):
             else:
                 print(said)
             return 0
+        allow_zone_files(root, places)
         applying = root
         result = apply(root, p, only, args.today)
         migrated = walls is not None

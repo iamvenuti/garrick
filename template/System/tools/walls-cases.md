@@ -111,7 +111,7 @@ A fixture workspace: `Work`, `Home` and `Study` are walled zones, `Ventures` an 
 | e20 | check | a Northwind file shorter than the copy floor, equal to a Garden file | permitted | identical bytes prove nothing below the floor |
 | e21 | check | a Knowledge page that is a whole copy of a Garden file | refused | Knowledge takes only material with no zone |
 | e22 | check | a symbolic link in Northwind that leads to a Garden folder | refused | where a link leads is read |
-| e23 | check | Todo.md of the zone, linking a Garden note | permitted | a zone's own file belongs to no project |
+| e23 | check | Todo.md of the zone, linking a Garden note | refused | a zone's own file is read as a project's is |
 | e24 | check | a Northwind note that links a file of a Harbour hub's thread | permitted | the zone is the path, whatever the hub or thread says |
 | e25 | check | a Northwind note that links a Garden note, with `party:` of Home on the hub | refused | a party key decides nothing |
 | e26 | check | a Northwind `.py` file that links a Garden note | refused | any staged file that reads as text is read, whatever its suffix |

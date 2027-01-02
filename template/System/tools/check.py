@@ -124,6 +124,7 @@ from garrick_lib import (  # noqa: E402
     fingerprint,
     foreign_git_env,
     garrick_ignores,
+    ignore_block,
     ignore_parts,
     load_context,
     run_wall_cases,
@@ -2997,7 +2998,7 @@ def lines_with(text: str, probe: Callable[[str], set], wanted: set) -> List[int]
             if not got:
                 return
             first = b - 1
-            while first > top and not got & probe("\n".join(rows[first:b])):
+            while first > top and got - probe("\n".join(rows[first:b])):
                 first -= 1
             out.append(first + 1)
             left.difference_update(got)
@@ -3294,7 +3295,7 @@ def shipped_lines(ws: Workspace) -> set:
     are nobody's material, and the `[[Thread]]` in them shows a form and points at nothing."""
     if ws.shipped is None:
         names = [z.name for z in ws.zones]
-        texts = [LOCAL_HEADER] + list(garrick_ignores(names).values())
+        texts = [LOCAL_HEADER, ignore_block("")] + list(garrick_ignores(names).values())
         for path in walk_files(ws.root.joinpath(*TEMPLATES, "zone")):
             text = read_text(path) or ""
             texts += [text] + [text.replace(ZONE_PLACEHOLDER.decode(), n) for n in names]
@@ -3309,14 +3310,14 @@ SHIPPED_BEFORE = frozenset("""570e25a7063bf587 61a34b56d4bf6a36 c2a67a498d5fc231
 4623c3ba83693141 a7610eeb73dd607f 48e520d457b3cf67""".split())
 
 
-def without_shipped(ws: Workspace, zone: Path, text: str) -> str:
+def without_shipped(ws: Workspace, zone: Path, text: str, comments: bool = False) -> str:
     """The text of a zone's own file with each line Garrick wrote there left empty, so every other line keeps its number.
-    A heading stays: it is where a run of words stops."""
+    A heading stays: it is where a run of words stops. With `comments`, a line that starts with # is a comment."""
     lines, holder = shipped_lines(ws), ZONE_PLACEHOLDER.decode()
 
     def ours(line: str) -> bool:
         flat = " ".join(line.split())
-        if not flat or HEADING_RE.match(line):
+        if not flat or (HEADING_RE.match(line) and not comments):
             return False
         return flat in lines or (len(flat) > 40 and any(
             hashlib.sha256(one.encode("utf-8")).hexdigest()[:16] in SHIPPED_BEFORE for one in (flat, flat.replace(zone.name, holder))))
@@ -3348,7 +3349,7 @@ def own_words(ws: Workspace, zone: Path, path: Path, text: str) -> str:
     same in every vault. Links and paths in all of it are read."""
     if ".obsidian" in path.relative_to(zone).parts[:-1] and path.suffix.lower() in (".json", ".css", ".js"):
         return ""
-    text = without_shipped(ws, zone, text)
+    text = without_shipped(ws, zone, text, path.name == ".gitignore")
     if path.name == ".gitignore":
         text = "\n".join(line if line.lstrip().startswith("#") else "" for line in text.split("\n"))
     return text

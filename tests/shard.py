@@ -72,6 +72,7 @@ TOUCH_MAP = {
     "template/System/tools/check.py": ["test_walls_cases", "test_staged_paths", "test_pathspec_commit", "test_decide",
                                        "test_zones", "test_allow_ledger", "test_merge_hooks", "test_check_history",
                                        "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals", "test_zone_files",
+                                       "test_update_zone_files",
                                        "test_wall_paths", "test_zone_paths"],
     "install.py": ["test_merge_hooks"],
     # The history mover (#502) and the guard behind "compact the meetings" (#479).
@@ -852,12 +853,14 @@ TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_pla
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
 # updater-01190 (0.119.0): the parts of update.py itself. What runs for it runs for them, and the tests that read them as text.
 for _key in ("update_jobs.py", "update_walls.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status"]
+    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status",
+                                                 "test_update_zone_files"]
 
 # actions-01190 (S2): the parts of page_action.py. A part runs what page_action.py runs, and the modules that read it as text.
 TOUCH_MAP["extras/status/page_action.py"] += ["test_page_parts", "test_question_transaction"]
 for _key in ("extras/status/page_updates.py", "extras/status/page_walls.py", "extras/status/page_files.py"):
-    TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock"]
+    TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock",
+                                                                                     "test_update_zone_files"]
 TOUCH_MAP["tests/page_source.py"] = ["test_page_parts", "test_page_action", "test_release", "test_settings_destinations", "test_walls_page"]
 
 # S3 (0.119.0): the checks that are not the wall check, in a file that check.py loads.

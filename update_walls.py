@@ -5,6 +5,7 @@ update.py, beside it, loads it with update_part() and hands itself over as `core
 It is in the download only, never in a workspace.
 """
 
+import datetime
 import itertools
 import json
 import os
@@ -12,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -270,7 +272,7 @@ def duplicate_people(text):
 
 # ---- the two checks and their diff
 
-def run_wall_check(check, root, final=False):
+def run_wall_check(check, root, final=False, timeout=None):
     """The walls findings of one check.py over `root`, each as its --json gives it. Raises UpdateError when it
     does not run: a diff made of half its parts would say nothing was released."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -280,7 +282,7 @@ def run_wall_check(check, root, final=False):
         env.pop("GARRICK_ZONE_FLAGS_FINAL", None)
     try:
         r = subprocess.run([sys.executable, "-B", str(check), "--root", str(root), "--walls-only", "--json"],
-                           capture_output=True, text=True, timeout=WALL_TIMEOUT, env=env, cwd=str(root))
+                           capture_output=True, text=True, timeout=timeout or WALL_TIMEOUT, env=env, cwd=str(root))
         data = json.loads(r.stdout)
         found = data["findings"]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
@@ -664,6 +666,117 @@ def say_study(flags, kinds, refused, mixed, wording_unplaced=False):
     return "\n".join(out)
 
 
+# --------------------------------------------------------------------------- the files of a zone that are in no project
+
+# The wall check reads the files of a zone that are in no project (check.own_files), and a list kept for years may hold
+# lines that it refuses. An update says so first, before it writes or commits anything. The list
+# is made by this Garrick's check, run from the download, less what the workspace's own check says already.
+
+ZONE_READER = re.compile(r"(?m)^def own_files\(")     # the function that gives the set; a check without it does not read them
+APP_TIMEOUT = 600                   # seconds the two checks may take together where the app waits: its own limit is 900
+ZONE_SHOWN = 12                     # places named where the whole list is a command away
+ZONE_PROGRAM = (
+    "import sys, json; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import check; root = Path(sys.argv[2]); "
+    "found = [f for f in check.run_checks(root, walls_only=True) if f.check == 'walls' and f.severity == check.ERROR]; "
+    "print(json.dumps([dict(path=f.path, message=f.message, lines=f.lines, source=f.source, files=f.files, runs=f.runs, "
+    "zone_file=f.zone_file, rule=check.finding_rule(f), id=check.finding_id(f), may=check.allowable(f), "
+    "bound=check.allow_bound(f, check.disk_blob(root / f.path) or '')) for f in found]))")
+WHOLE_LIST = "python3 System/tools/release.py update"
+
+
+def reads_zone_files(check):
+    """Does this check.py read the files of a zone that are in no project? Asked of the program, not of its version: a
+    workspace's copy may be newer or older than its stamp says."""
+    return bool(ZONE_READER.search(core.read_text(check) or ""))
+
+
+def zone_file_findings(root, as_json):
+    """What this Garrick's check refuses in or about a zone's own file, and the workspace's check does not, each as
+    ZONE_PROGRAM gives it. Empty when the workspace's check reads those files already. Raises UpdateError when either
+    check did not finish: an empty list would say that there is nothing."""
+    old, new = root / "System" / "tools" / "check.py", core.TEMPLATE / "System" / "tools"
+    if not old.is_file() or reads_zone_files(old) or not reads_zone_files(new / "check.py"):
+        return []
+    until = time.monotonic() + (APP_TIMEOUT if as_json else 2 * WALL_TIMEOUT)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env.pop("GARRICK_ZONE_FLAGS_FINAL", None)
+    if walls_pending(root) is not None:
+        env["GARRICK_ZONE_FLAGS_FINAL"] = "1"
+    try:
+        r = subprocess.run([sys.executable, "-B", "-c", ZONE_PROGRAM, str(new), str(root)], capture_output=True, text=True,
+                           timeout=min(WALL_TIMEOUT, until - time.monotonic()), cwd=str(root), env=env)
+        found = [f for f in json.loads(r.stdout) if f["zone_file"]]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        raise core.UpdateError("The wall check of this Garrick did not finish over the workspace (%s), so the update cannot say what it "
+                               "would refuse. Nothing was installed and nothing was written." % exc.__class__.__name__)
+    if not found:
+        return []
+    known = {(f.get("path"), f.get("message")) for f in run_wall_check(old, root, timeout=max(1, until - time.monotonic()))}
+    return [f for f in found if (f["path"], f["message"]) not in known]
+
+
+ZONE_WORDS = {"wording": "repeats words of %s", "link": "links to %s", "path": "writes the path of %s"}
+
+
+def say_zone_file(f):
+    """A place of the list: the file, its lines and whose material it is. Never the words."""
+    lines = [str(n) for n in f["lines"]]
+    where = "" if not lines else ", line %s" % lines[0] if len(lines) == 1 else ", lines %s and %s" % (", ".join(lines[:-1]), lines[-1])
+    source = f["files"][0] if f["files"] else f["source"]
+    what = ZONE_WORDS.get(f["rule"], "") % source if source and f["rule"] in ZONE_WORDS else f["message"]
+    more = len(f["files"]) - 1
+    return "  %s%s: %s%s%s" % (f["path"], where, what, " and %d more of its files" % more if more > 0 else "",
+                               "" if f["may"] else " (only a correction settles this one)")
+
+
+def zone_files_step(root, apply_changes, as_json=False, only=False):
+    """What the wall check of this Garrick refuses in the files of a zone that the workspace's check does not read, before the
+    update installs, writes or commits anything. Returns (go, text, data, found): with nothing to say, (True, "", None, []).
+    The yes is asked at a terminal and nowhere else, as `check.py allow` is: no flag stands for it, `--yes` included."""
+    found = zone_file_findings(root, as_json)
+    if not found:
+        return True, "", None, []
+    n = len(found)
+    shown = [say_zone_file(f) for f in found]
+    data = {"waits": n, "found": [{k: f[k] for k in ("path", "lines", "rule", "source")} for f in found],
+            "lines": [x.strip() for x in shown[:ZONE_SHOWN]], "list": WHOLE_LIST}
+    head = ("The wall check of this Garrick reads the files at the top of a zone, in its archive, and in its folders whose name "
+            "starts with a dot or an underscore. In them, or in what uses them, it refuses %d place%s:" % (n, "" if n == 1 else "s"))
+    if as_json and n > ZONE_SHOWN:
+        shown = shown[:ZONE_SHOWN] + ["  ... and %d more. The whole list: %s" % (n - ZONE_SHOWN, WHOLE_LIST)]
+    said = "\n".join([head] + shown)
+    how = ("Nothing was installed and nothing was written. Correct the lines and update again. Or keep them: run "
+           "%s --apply in a terminal, and answer yes." % WHOLE_LIST)
+    if not apply_changes:
+        return False, said + "\n\n" + how, data, found
+    if only:
+        return False, said + "\n\n" + how + " While they stand, --only installs nothing either.", data, found
+    if as_json or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return False, said + "\n\n" + how, data, found
+    print(said)
+    answer = input("\nInstall this Garrick and let these places through as they are? The check goes on naming those in a zone's own "
+                   "files as allowed, and refuses anything added to them. [y/N] ").strip().lower()
+    if answer not in ("y", "yes"):
+        return False, how, data, found
+    data["allowed"] = sum(1 for f in found if f["may"])
+    return True, "", data, found
+
+
+def allow_zone_files(root, found):
+    """The yes: each place of the list that may be allowed, in the workspace's ledger, in one commit. Before the update writes its first file,
+    so the commits it makes in the zones pass. Raises UpdateError when they could not be committed: an allowance counts only then."""
+    lib = core.install.lib()
+    new = [{"path": f["path"], "id": f["id"], "blob": f["bound"], "rule": f["rule"], "date": datetime.date.today().isoformat(),
+            "by": "terminal"} for f in found if f["may"] and f["bound"]]
+    if not new:
+        return
+    renewed = {(e["path"], e["id"]) for e in new}
+    lib.allow_write(root, [e for e in lib.allow_committed(root) if (e["path"], e["id"]) not in renewed] + new)
+    why = lib.allow_commit(root, "Walls: %d place%s allowed before the update" % (len(new), "" if len(new) == 1 else "s"))
+    if why:
+        raise core.UpdateError("The places you let through could not be recorded (%s). Nothing was installed." % why.strip().splitlines()[-1])
+
+
 # ---- the clean-up lists
 
 def stale_allowances(root):
@@ -679,7 +792,8 @@ def stale_allowances(root):
         return []
     program = ("import sys, json; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import check; "
                "root = Path(sys.argv[2]); found = check.run_checks(root, walls_only=True, use_ledger=False); "
-               "print(json.dumps([[f.path, check.finding_id(f)] for f in found if f.check == 'walls']))")
+               "print(json.dumps([[f.path, check.finding_id(f)] for f in found if f.check == 'walls'] + "
+               "check.followed_entries(root, found)))")
     try:
         r = subprocess.run([sys.executable, "-B", "-c", program, str(core.TEMPLATE / "System" / "tools"), str(root)],
                            capture_output=True, text=True, timeout=WALL_TIMEOUT, cwd=str(root),
@@ -689,7 +803,7 @@ def stale_allowances(root):
         return []
     stale = []
     for e in entries:
-        if not (root / str(e.get("path", ""))).is_file() or (str(e.get("path")), str(e.get("id"))) not in live:
+        if (str(e.get("path")), str(e.get("id"))) not in live:          # a file that is gone has no finding
             stale.append(e)
     return stale
 

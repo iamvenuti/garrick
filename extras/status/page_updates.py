@@ -349,6 +349,19 @@ def short_of(result: dict, latest: str) -> tuple:
                            {"say": ("%s %s" % (n["say"], n.get("word") or "")).strip(), "act": ""} for n in needs]
 
 
+def zone_files_wait(state: dict, told: dict, split) -> dict:
+    """The reply while places in the files of a zone wait for the user (update_walls.zone_files_step): nothing was installed. How many, the
+    first of them as the update names them, and the command that shows them all."""
+    n = told.get("waits") if isinstance(told.get("waits"), int) else 0
+    first = [str(x) for x in told.get("lines") or []]
+    whole = str(told.get("list") or "python3 System/tools/release.py update")
+    line = "The update waits. The wall check of the new release refuses %d place%s in files of your zones. Nothing was installed." % (n, "" if n == 1 else "s")
+    text = "\n".join(first + (["... and %d more." % (n - len(first))] if n > len(first) else []) + ["", "The whole list: " + whole])
+    return update_said(state, "waits", line, ["Say \u201cupdate Garrick\u201d to your assistant, and correct the lines with it.",
+                                              "To keep the lines as they are, run %s --apply in a terminal, and answer yes." % whole],
+                       line, url=release_notes_url(state), text=text[:6000], split=split)
+
+
 def release_update(ws: Path, held: Optional[str] = None) -> dict:
     """The update itself, after a check found a newer release: read what it
     would change, then make the changes, and report in the update's own
@@ -374,6 +387,8 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
         return update_said(state, "failed", "The update did not start. Nothing was changed.",
                            ["Check the internet connection, then try again. If it still does not start, ask your assistant."], line)
     split = [str(x) for x in (planned.get("actions") or {}).get("split") or []]
+    if isinstance(planned.get("zone_files"), dict):          # before the question about files with changes: nothing is committed for it
+        return zone_files_wait(state, planned["zone_files"], split)
     try:
         waiting = held_files(ws, planned)
         if waiting and held is None:      # asked, not applied: three answers on the page
@@ -401,6 +416,8 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
         why = (r.stderr or r.stdout).strip().splitlines()
         line = "The update stopped: %s" % (why[-1].rstrip(".") + "." if why else "release.py gave no report.")
         return update_said(state, "stopped", "The update did not finish.", ["Say \u201cfinish the update\u201d to your assistant."], line, split=split)
+    if result.get("installed") is False and isinstance(result.get("zone_files"), dict):
+        return zone_files_wait(state, result["zone_files"], split)
     if result.get("installed") is False:         # the walls step waits for a yes: nothing installed, nothing written
         walls = result.get("walls") if isinstance(result.get("walls"), dict) else {}
         line = ("The update waits for your yes on the zone walls. Nothing was installed and nothing was written. "

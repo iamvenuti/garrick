@@ -278,7 +278,8 @@ ADDED = ["Next: a line is marked as next from its menu",      # 0.117.0 (#1082)
          "Status, a healthy workspace shows one line",      # 0.116.0 (#1074)
          "Status, what is wrong shows with Show everything off",      # 0.116.0 (#1074)
          "Status, a link shows a card that is left out",      # 0.116.0 (#1074)
-         "Status, Show everything is kept across a start"]
+         "Status, Show everything is kept across a start",
+         "N1: the Context pane with not read says why and offers one button"]      # 0.120.0 (C1)
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

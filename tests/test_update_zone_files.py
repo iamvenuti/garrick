@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -131,6 +133,54 @@ class TestStep(OwnCheck):
         self.check.write_text("raise SystemExit(3)\n", encoding="utf-8")
         with self.assertRaises(update.UpdateError):
             self.step.zone_files_step(self.root, False)
+
+    def test_a_check_that_stopped_part_way_is_a_failed_update(self):
+        """The findings of a check that stopped hold one with no file."""
+        tools = Path(tempfile.mkdtemp()) / "System" / "tools"
+        self.addCleanup(shutil.rmtree, str(tools.parent.parent), True)
+        shutil.copytree(REPO / "template" / "System" / "tools", tools, ignore=shutil.ignore_patterns("__pycache__"))
+        text = (tools / "check.py").read_text(encoding="utf-8")
+        start = "def check_walls(ws: Workspace) -> List[Finding]:\n"
+        self.assertEqual(1, text.count(start))
+        (tools / "check.py").write_text(text.replace(start, start + "    raise RuntimeError('a stand-in')\n"), encoding="utf-8")
+        with mock.patch.object(update, "TEMPLATE", tools.parent.parent):
+            with self.assertRaises(update.UpdateError) as caught:
+                self.step.zone_files_step(self.root, True)
+        self.assertIn("did not finish", str(caught.exception))
+        self.check.write_text("import json\nprint(json.dumps({'findings': [{'check': 'walls', 'severity': 'error', 'path': '', "
+                              "'message': 'the check stopped: x'}]}))\n", encoding="utf-8")
+        with self.assertRaises(update.UpdateError):
+            self.step.zone_files_step(self.root, True)
+
+    def own_says(self, *rows):
+        """The workspace's own check says these and no more: [(path, message)]."""
+        found = [{"check": "walls", "severity": "error", "path": p, "message": m} for p, m in rows]
+        self.check.write_text("import json\nprint(%r)\n" % json.dumps({"findings": found}), encoding="utf-8")
+
+    def test_a_note_of_a_project_is_listed_whatever_it_uses(self):
+        note = self.add(self.work / "Northwind" / "Notes.md", "See [[Zones/Home/Garden/Garden]].")
+        self.own_says()
+        go, said, data, found = self.step.zone_files_step(self.root, False)
+        self.assertFalse(go)
+        self.assertIn("  Zones/Work/Northwind/Notes.md, line 3: links to Zones/Home/Garden/Garden.md", said)
+        self.assertEqual(3, data["waits"])
+        self.step.allow_zone_files(self.root, found)
+        entry, = [e for e in lib.allow_committed(self.root) if e["path"] == self.rel(note)]
+        self.assertEqual(check.disk_blob(note), entry["blob"])
+        self.assertEqual([], self.refused())
+
+    def test_the_same_crossing_in_other_words_is_not_listed(self):
+        note = self.rel(self.add(self.work / "Northwind" / "Notes.md", ROOF + "\n\nSee [[Zones/Home/Garden/Garden]]."))
+        self.add(self.home / "Garden" / "Roof.md", ROOF)
+        for says, waits in (((), 5),
+                            (((note, "links [[Zones/Home/Garden/Garden]], a page of Home"),), 4),
+                            (((note, "links [[Zones/Home/Garden/Other]], a page of Home"),), 5),
+                            ((("Zones/Work/Harbour/Harbour.md", "links [[Zones/Home/Garden/Garden]], a page of Home"),), 5),
+                            (((note, "repeats wording from Zones/Home/Garden/x.md and 4 more of its files, in project Garden of Home"),), 4),
+                            (((note, "repeats wording from Zones/Home/Attic/x.md, in project Attic of Home"),), 5)):
+            with self.subTest(says=says):
+                self.own_says(*says)
+                self.assertEqual(waits, self.step.zone_files_step(self.root, False)[2]["waits"])
 
     def test_a_long_list_is_cut_only_where_the_whole_is_a_command_away(self):
         for n in range(20):

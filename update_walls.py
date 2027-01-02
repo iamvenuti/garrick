@@ -691,7 +691,7 @@ def reads_zone_files(check):
 
 
 def zone_file_findings(root, as_json):
-    """What this Garrick's check refuses in or about a zone's own file, and the workspace's check does not, each as
+    """What this Garrick's check refuses and the workspace's check does not, notes of projects included, each as
     ZONE_PROGRAM gives it. Empty when the workspace's check reads those files already. Raises UpdateError when either
     check did not finish: an empty list would say that there is nothing."""
     old, new = root / "System" / "tools" / "check.py", core.TEMPLATE / "System" / "tools"
@@ -705,14 +705,35 @@ def zone_file_findings(root, as_json):
     try:
         r = subprocess.run([sys.executable, "-B", "-c", ZONE_PROGRAM, str(new), str(root)], capture_output=True, text=True,
                            timeout=min(WALL_TIMEOUT, until - time.monotonic()), cwd=str(root), env=env)
-        found = [f for f in json.loads(r.stdout) if f["zone_file"]]
+        found = json.loads(r.stdout)
+        stopped = any(not f["path"] for f in found)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
-        raise core.UpdateError("The wall check of this Garrick did not finish over the workspace (%s), so the update cannot say what it "
-                               "would refuse. Nothing was installed and nothing was written." % exc.__class__.__name__)
+        raise core.UpdateError(NOT_FINISHED % exc.__class__.__name__)
+    if stopped:             # a finding with no file says that a check stopped, and what it did not read is not in the list
+        raise core.UpdateError(NOT_FINISHED % "a part of it stopped")
     if not found:
         return []
-    known = {(f.get("path"), f.get("message")) for f in run_wall_check(old, root, timeout=max(1, until - time.monotonic()))}
-    return [f for f in found if (f["path"], f["message"]) not in known]
+    known = run_wall_check(old, root, timeout=max(1, until - time.monotonic()))
+    if any(not f.get("path") and "stopped" in (f.get("message") or "") for f in known):
+        raise core.UpdateError(NOT_FINISHED % "the workspace's own stopped")
+    said, crossed = {(f.get("path"), f.get("message")) for f in known}, {crossing(f.get("path"), f.get("message")) for f in known}
+    return [f for f in found if (f["path"], f["message"]) not in said and crossing(f["path"], f["message"]) not in crossed]
+
+
+NOT_FINISHED = ("The wall check of this Garrick did not finish over the workspace (%s), so the update cannot say what it "
+                "would refuse. Nothing was installed and nothing was written.")
+_WORDS_OF = re.compile(r"repeats wording from (.+?)(?: and \d+ more of its files)?, (?:in project (.+?) of |an? )")
+_POINTS_AT = re.compile(r"(?:links|writes the path) (.+), an? .+? (?:of|that) ")
+
+
+def crossing(path, message):
+    """What a finding says crosses, apart from how the check words it: the file, the kind, and the project, page, link or
+    path that is used. The whole message where that cannot be told."""
+    message = message or ""
+    kind = core.install.lib().refusal_kind(message)
+    words = _WORDS_OF.match(message)
+    points = _POINTS_AT.match(message)
+    return (path, kind, (words.group(2) or words.group(1)) if words else points.group(1).strip("`") if points else message)
 
 
 ZONE_WORDS = {"wording": "repeats words of %s", "link": "links to %s", "path": "writes the path of %s"}
@@ -742,7 +763,7 @@ def zone_files_step(root, apply_changes, as_json=False, only=False):
     data = {"waits": n, "found": [{k: f[k] for k in ("path", "lines", "rule", "source")} for f in found],
             "lines": [x.strip() for x in shown[:ZONE_SHOWN]], "list": WHOLE_LIST}
     head = ("The wall check of this Garrick reads the files at the top of a zone, in its archive, and in its folders whose name "
-            "starts with a dot or an underscore. In them, or in what uses them, it refuses %d place%s:" % (n, "" if n == 1 else "s"))
+            "starts with a dot or an underscore. In them, in what uses them, or in the notes of a project, it refuses %d place%s:" % (n, "" if n == 1 else "s"))
     if as_json and n > ZONE_SHOWN:
         shown = shown[:ZONE_SHOWN] + ["  ... and %d more. The whole list: %s" % (n - ZONE_SHOWN, WHOLE_LIST)]
     said = "\n".join([head] + shown)

@@ -313,6 +313,7 @@ class Finding:
     runs: int = 0       # walls: how many runs of words are shared with that source
     files: List[str] = field(default_factory=list)  # walls: the files of that source that hold them
     zone_file: bool = False  # walls: the file, or what it uses, is a zone's own (zone_home), or the path starts with a harness folder
+    held: frozenset = frozenset()  # walls: those runs, by their numbers; never printed (finding_row)
     allowed: bool = False  # walls: the user let this one through, in a file of a zone's own (see drop_allowed)
 
 
@@ -360,7 +361,6 @@ class Workspace:
     homes: Optional[tuple] = None  # (count of projects, path -> zone_home of it)
     open_sizes: Optional[Dict[int, List[Path]]] = None  # the files of the open zones by size (held_by_an_open_zone)
     harness: Optional[Dict[str, List[Path]]] = None  # each project's and zone's harness files by their path from that folder on
-    crossings: Dict[tuple, set] = field(default_factory=dict)  # (file, kind, source) -> the runs it shares, as last read
 
 
 # ---------------------------------------------------------------------------
@@ -2639,14 +2639,15 @@ def shared_link(ws: Workspace, source: Path) -> Callable[[str], bool]:
     return test
 
 
-_PRINTS: Dict[int, str] = {}
+_PRINTS: Dict[int, Tuple[set, str]] = {}      # by the id of a set that is kept here, so the id stays its own
 
 
 def fingerprint_of(lines: set) -> str:
     """The digest of a set of lines, worked out once a run."""
     if id(lines) not in _PRINTS:
-        _PRINTS[id(lines)] = hashlib.sha256("\0".join(sorted(lines)).encode("utf-8")).hexdigest()
-    return _PRINTS[id(lines)]
+        _PRINTS.clear()
+        _PRINTS[id(lines)] = (lines, hashlib.sha256("\0".join(sorted(lines)).encode("utf-8")).hexdigest())
+    return _PRINTS[id(lines)][1]
 
 
 def wording(ws: Workspace, path: Path, text: str, body: bool, structured: bool = True) -> set:
@@ -2995,19 +2996,20 @@ def zone_findings_for_file(ws: Workspace, path: Path, text: str) -> List[Finding
             return {w for w, _ in extract_links(part)} | {"<%s>" % t for t in AUTOLINK_RE.findall(part)} | set(reference_tokens(part))
         for f, ways_ in zip(out, ways):
             f.lines = lines_with(read, written_in, ways_)
-            ws.crossings[(r, finding_rule(f), f.source)] = {1}
+            f.held = frozenset((1,))           # one crossing, however often it is written
     if home is not None:                       # its allowance is for the crossing, not for the text: see drop_allowed
         for f in out:
             f.token = f.source
     return out + (wording_findings(ws, path, text, dest) if not ws.quick else [])
 
 
-LINES_SAID = 20       # places of one crossing that are looked for; the rest are still counted in `runs`
+PART_RE = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")     # a list item
+LINES_SAID = 60       # places of one crossing that are looked for; the rest are still counted in `runs`
 
 
 def lines_with(text: str, probe: Callable[[str], set], wanted: set) -> List[int]:
     """The lines of `text` where what `probe` finds in a part of it holds one of `wanted`: the line each such stretch
-    starts on. Asked only for a file that has a finding. `text` is read in windows that overlap, then each window that
+    starts on, and each paragraph and list item it goes on into. Asked only for a file that has a finding. `text` is read in windows that overlap, then each window that
     holds one is narrowed; what only the whole text shows (a stretch longer than a window, or one whose reading hangs on
     what stands far above it) is looked for from the top."""
     rows, left, out = text.split("\n"), set(wanted), []
@@ -3027,7 +3029,7 @@ def lines_with(text: str, probe: Callable[[str], set], wanted: set) -> List[int]
             first = b - 1
             while first > top and got - probe("\n".join(rows[first:b])):
                 first -= 1
-            out.append(first + 1)
+            out.extend(i + 1 for i in range(first, b) if i == first or PART_RE.match(rows[i]) or (rows[i].strip() and not rows[i - 1].strip()))
             left.difference_update(got)
             if len(out) >= LINES_SAID:
                 left.clear()
@@ -3114,7 +3116,7 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
         f.files = sorted(rel(ws, x) for x in files)
         f.zone_file = home is not None or source in ws.zones
         f.token = f.source if home is not None else ""
-        ws.crossings[(r, "wording", f.source)] = shared
+        f.held = frozenset(shared)
         out.append(f)
 
     for page in sorted(lifted):
@@ -3377,8 +3379,9 @@ def own_text(path: Path) -> Optional[str]:
     try:
         if path.is_symlink():
             return os.readlink(path)
-        if path.stat().st_size > MAX_STAGED_BYTES:
-            return None
+        at = path.stat()
+        if not stat.S_ISREG(at.st_mode) or at.st_size > MAX_STAGED_BYTES:
+            return None                        # a pipe or a device holds no text, and may never end
         if path.suffix.lower() in TEXT_SUFFIXES:
             return text_of(path.read_bytes())
         with open(path, "rb") as fh:
@@ -3548,21 +3551,15 @@ def brings_something(ws: Workspace, top: Path, findings: List[Finding]) -> List[
     names = {name.casefold(): name for _, name in entries}
     left = set((_git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=DM", "-z"], top) or "").split("\0")) - {""}
     before: Dict[str, Dict[tuple, set]] = {}
-    mine = {id(f): ws.crossings.get((f.path, finding_rule(f), f.source)) for f in asked}    # what is being committed
 
     def crossings_of(name: str) -> Dict[tuple, set]:
-        """{(kind, source): runs} of the file `name` as the last commit holds it. Read into a table of its own, so that
-        what the commit brings stays in `ws.crossings`."""
+        """{(kind, source): runs} of the file `name` as the last commit holds it."""
         if name not in before:
             data = _git_bytes(["show", "HEAD:" + name], top)
             text = text_of(data) if data is not None and len(data) <= MAX_STAGED_BYTES else None
             path = canonical_path(ws, top / name)
-            staged, ws.crossings = ws.crossings, {}
-            try:
-                found = zone_findings_for_file(ws, path, text) if text else []
-                before[name] = {(finding_rule(f), f.source): ws.crossings.get((f.path, finding_rule(f), f.source), set()) for f in found}
-            finally:
-                ws.crossings = staged
+            found = zone_findings_for_file(ws, path, text) if text else []
+            before[name] = {(finding_rule(f), f.source): f.held for f in found}
         return before[name]
 
     settled = set()
@@ -3579,7 +3576,7 @@ def brings_something(ws: Workspace, top: Path, findings: List[Finding]) -> List[
         for one in (names.get(name.casefold()), "/".join(parts[1:]), "Todo.md"):
             if one and one in left:
                 was |= crossings_of(one).get((finding_rule(f), f.source), set())
-        if mine[id(f)] and mine[id(f)] <= was:
+        if f.held and f.held <= was:
             settled.add(id(f))
     return [f for f in findings if id(f) not in settled]
 
@@ -4886,36 +4883,54 @@ def disk_blob(path: Path) -> Optional[str]:
     return got.strip() if got and got.strip() else None
 
 
+RUNS_KEPT = 2000      # an allowance for more runs than this keeps their number alone
+
+
 def allow_bound(f: Finding, blob: str) -> str:
     """What an allowance of `f` is bound to, as the ledger's `blob` holds it. For a file of a project, and for any whole
     copy, the file's blob id: it ends at the next change. For a zone's own file the crossing: the file, the kind and the
-    source are in the id (Finding.token), and this is the number of runs of words and the files of the source that hold
-    them, each as 8 characters of its path's SHA-256. Both may fall and neither may grow. A `Todo.md` changes every day,
-    and an allowance that ended each time would stop each commit of the list."""
-    return "runs:%d:%s" % (f.runs, ",".join(sorted(map(path_mark, f.files)))) if f.source and f.token == f.source else blob
+    source are in the id (Finding.token), and this is the number of runs of words, the files of the source that hold
+    them, each as 8 characters of its path's SHA-256, and the runs, each as 8 characters of a digest. In the file itself
+    the first two may fall and neither may grow. A `Todo.md` changes every day, and an allowance that ended each time
+    would stop each commit of the list. The runs say which line it was, once it is in `archive/`."""
+    if not (f.source and f.token == f.source):
+        return blob
+    runs_ = sorted(map(run_mark, f.held)) if len(f.held) <= RUNS_KEPT else []
+    return "runs:%d:%s:%s" % (f.runs, ",".join(sorted(map(path_mark, f.files))), ",".join(runs_))
 
 
 def path_mark(path: str) -> str:
     return hashlib.sha256(path.encode("utf-8")).hexdigest()[:8]
 
 
-def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callable[[str], Optional[str]]) -> bool:
+def run_mark(run: int) -> str:
+    return path_mark("run %d" % run)
+
+
+def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callable[[str], Optional[str]],
+                committing: bool = False) -> bool:
     """Is `f`, a finding in a zone's own file, covered by the committed ledger? By an entry for its crossing
     (allow_bound), or by one for the whole file as it is: a whole copy that was let through covers what the copy holds.
-    Under `archive/` an entry for the place in the same zone that the text came from counts too: a project's note put
-    away as it was, or a line of the zone's list."""
-    zone = "/".join(Path(f.path).parts[:2]) + "/"
-    put_away = Path(f.path).parts[2].lower() == "archive"
-    rule = finding_rule(f)
+
+    Under `archive/` two entries for another place of the zone count. One for the place the file was put away from,
+    `archive/` taken out, once nothing is there: the file as it was. And, in the full check, one for that place or for the
+    zone's list, when each run of words is one that was let through: a finished line. At a commit that is
+    brings_something(), which knows what the last commit held."""
+    parts = Path(f.path).parts
+    zone, rule = "/".join(parts[:2]) + "/", finding_rule(f)
+    came_from = zone + "/".join(parts[3:]) if len(parts) > 3 and parts[2].lower() == "archive" else ""
     for e in entries:
-        if e["path"] != f.path and not (put_away and e["path"].startswith(zone)):
+        here = e["path"] == f.path
+        if not here and not (came_from and e["path"] in (came_from, zone + "Todo.md")):
             continue
-        bound = re.fullmatch(r"runs:(\d{1,9}):([0-9a-f,]+)", e["blob"])
+        bound = re.fullmatch(r"runs:(\d{1,9}):([0-9a-f,]+):([0-9a-f,]*)", e["blob"])
         if bound:
             if f.source and e["id"] == allow_finding_id(e["path"], rule, f.source) and f.runs <= int(bound.group(1)) \
-                    and set(map(path_mark, f.files)) <= set(bound.group(2).split(",")):
+                    and set(map(path_mark, f.files)) <= set(bound.group(2).split(",")) \
+                    and (here or not committing and f.held and set(map(run_mark, f.held)) <= set(bound.group(3).split(","))):
                 return True
-        elif (e["rule"] == "copy" or e["id"] == allow_finding_id(e["path"], rule, f.message)) and e["blob"] == blob_of(f.path):
+        elif (e["rule"] == "copy" or e["id"] == allow_finding_id(e["path"], rule, f.message)) and e["blob"] == blob_of(f.path) \
+                and (here or e["path"] == came_from and blob_of(came_from) is None and not os.path.lexists(ws.root / came_from)):
             return True
     return False
 
@@ -4936,7 +4951,7 @@ def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = N
 
     A file of a project is cleared only when every finding it has is covered. In a zone's own file each finding is
     covered on its own (own_allowed), and without `top` it is not taken out but kept as a warning that says it was
-    allowed, since it stays until the words go. `rerun` is no longer used: no finding leaves a second one out."""
+    allowed, since it stays until the words go. `rerun` is not used: no finding leaves a second one out."""
     ledger = allow_set(ws.root)
     if not ledger:
         return findings
@@ -4960,7 +4975,7 @@ def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = N
     own = [f for f in findings if allowable(f) and zone_home(ws, ws.root / f.path) is not None]
     if own:
         entries = allow_committed(ws.root)
-        let = {id(f) for f in own if own_allowed(ws, f, entries, blob_of)}
+        let = {id(f) for f in own if own_allowed(ws, f, entries, blob_of, committing=top is not None)}
         for f in own:
             if id(f) in let and top is None:
                 f.fid, f.allowed, f.severity = finding_id(f), True, WARNING
@@ -5280,10 +5295,16 @@ def install_hooks(root: Path) -> int:
     return code
 
 
+def finding_row(f: Finding) -> dict:
+    row = asdict(f)
+    del row["held"]
+    return row
+
+
 def report_json(findings: List[Finding], root: Path) -> str:
     errors, warnings = _counts(findings)
-    allowed = [asdict(f) for f in findings if f.allowed]     # let through by the user in a zone's own file, and there still: nothing to act on
-    return json.dumps(dict({"root": str(root), "errors": errors, "warnings": warnings, "findings": [asdict(f) for f in findings if not f.allowed]},
+    allowed = [finding_row(f) for f in findings if f.allowed]     # let through by the user in a zone's own file, and there still: nothing to act on
+    return json.dumps(dict({"root": str(root), "errors": errors, "warnings": warnings, "findings": [finding_row(f) for f in findings if not f.allowed]},
                            **({"allowed": allowed} if allowed else {})), indent=2)
 
 

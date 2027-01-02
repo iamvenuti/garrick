@@ -237,6 +237,27 @@ class TestLines(Zone):
         self.assertEqual([8, 301], check.lines_with("\n".join(rows), probe, {"x1", "x2"}))
         self.assertEqual([], check.lines_with("a\nb", probe, {"x1"}))
 
+    def test_each_paragraph_and_item_of_a_passage_is_named(self):
+        parts = (PLUMBER, ROOF, SAME)
+        self.add(self.home / "Garden" / "Roof.md", "\n\n".join(parts))
+        for sep, lines in (("\n\n", [3, 5, 7]), ("\n- ", [3, 4, 5])):
+            with self.subTest(sep=sep):
+                todo = self.work / "Todo.md"
+                todo.write_text("# List\n\n" + sep.join(parts) + "\n", encoding="utf-8")
+                self.assertEqual([lines], [f.lines for f in self.found(todo)])
+
+    def test_a_pipe_at_the_top_of_a_zone_is_not_opened(self):
+        os.mkfifo(self.work / "pipe")
+        done = subprocess.run([sys.executable, str(self.root / "System/tools/check.py"), "--walls-only"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stdout)
+        self.assertIsNone(check.own_text(self.work / "pipe"))
+
+    def test_the_digest_of_the_shipped_lines_is_of_those_lines(self):
+        seen = set()
+        for n in range(200):
+            seen.add(check.fingerprint_of({"line %d" % n}))
+        self.assertEqual(200, len(seen))
+
     def test_say_lines(self):
         self.assertEqual("", check.say_lines([]))
         self.assertEqual("Line 4", check.say_lines([4]))
@@ -426,6 +447,96 @@ class TestNothingNew(Zone):
         self.assertIn("archive/Side.md", merged.stdout + merged.stderr)
 
 
+class TestAllowanceInTheArchive(Zone):
+    """What an allowance for one place of a zone says of another place, under `archive/`."""
+    LATER = ("Nine copper gutters were delivered by two drivers and the longest crate was returned in June.",
+             "The warehouse lease renewal terms include a break clause after thirty months of steady rent.")
+
+    def setUp(self):
+        super().setUp()
+        self.add(self.home / "Garden" / "Roof.md", "\n\n".join((ROOF, PLUMBER) + self.LATER))
+        self.assertEqual("", self.commit(self.home))
+
+    def whole_copy(self) -> Path:
+        """A whole copy in a project, let through and committed."""
+        copy = self.work / "Northwind" / "Threads" / "Pricing" / "Roof.md"
+        copy.write_bytes((self.home / "Garden" / "Roof.md").read_bytes())
+        git(self.work, "add", "-A")
+        self.allow(copy)
+        self.assertEqual("", self.commit(self.work))
+        return copy
+
+    def test_a_second_copy_under_the_archive_is_refused_while_the_first_stays(self):
+        copy = self.whole_copy()
+        for place in ("archive/Again.md", "archive/Northwind/Threads/Pricing/Roof.md", "archive/deep/Roof.md", "Top.md", "Northwind/Again.md"):
+            with self.subTest(place):
+                there = self.work / place
+                there.parent.mkdir(parents=True, exist_ok=True)
+                there.write_bytes(copy.read_bytes())
+                self.assertIn("Commit refused: Zones/Work/" + place, self.commit(self.work))
+                self.assertTrue(self.refused(), "the full check names one of the two")
+                git(self.work, "reset", "-q")
+                there.unlink()
+
+    def test_a_copy_made_again_after_the_allowed_one_went_is_refused(self):
+        copy = self.whole_copy()
+        data = copy.read_bytes()
+        copy.unlink()
+        self.assertEqual("", self.commit(self.work))
+        back = self.work / "archive" / "deep" / "Back.md"
+        back.parent.mkdir(parents=True)
+        back.write_bytes(data)
+        self.assertIn("Commit refused: " + self.rel(back), self.commit(self.work))
+        self.assertTrue(self.refused(), "the full check names one of the two")
+
+    def test_a_project_put_away_takes_its_allowance_with_it(self):
+        self.whole_copy()
+        (self.work / "archive").mkdir(exist_ok=True)
+        os.rename(self.work / "Northwind", self.work / "archive" / "Northwind")
+        self.assertEqual("", self.commit(self.work))
+        self.assertNotIn("Zones/Work/archive/Northwind/Threads/Pricing/Roof.md", self.refused())
+
+    def allowed_line(self) -> Path:
+        todo = self.add(self.work / "Todo.md", "- [ ] " + ROOF)
+        git(self.work, "add", "-A")
+        self.allow(todo)
+        self.assertEqual("", self.commit(self.work))
+        return todo
+
+    def test_another_sentence_of_the_same_file_is_refused_in_a_new_file(self):
+        todo = self.allowed_line()
+        for replaced in (False, True):
+            if replaced:          # the same file, no more of the same source
+                todo.write_text("# Work: open actions\n\n- [ ] %s\n" % self.LATER[1], encoding="utf-8")
+                self.assertEqual("", self.commit(self.work))
+            for place, text in (("archive/a1.md", PLUMBER), ("archive/a2.md", self.LATER[0]), ("archive/deep/a3.md", ROOF)):
+                with self.subTest(place=place, replaced=replaced):
+                    self.add(self.work / place, text)
+                    self.assertIn("Commit refused", self.commit(self.work))
+                    if text != ROOF:
+                        self.assertIn("Zones/Work/" + place, self.refused())
+                    git(self.work, "reset", "-q")
+                    (self.work / place).unlink()
+
+    def test_the_line_itself_moves_and_shows_as_allowed(self):
+        todo = self.allowed_line()
+        todo.write_text("# Work: open actions\n", encoding="utf-8")
+        old = self.add(self.work / "archive" / "Todo-2026.md", "- [x] %s \u2705 2026-03-01" % ROOF)
+        self.assertEqual("", self.commit(self.work))
+        self.assertEqual([("warning", True)], [(f.severity, f.allowed) for f in self.full() if f.path == self.rel(old)])
+        self.add(old, "- [x] Call the printer.")
+        self.assertEqual("", self.commit(self.work))
+        self.add(old, "- [x] " + PLUMBER)
+        self.assertIn("Commit refused", self.commit(self.work))
+        self.assertIn(self.rel(old), self.refused())
+
+    def test_an_allowance_for_very_many_runs_keeps_their_number(self):
+        f = check.Finding("error", "walls", "Zones/Work/Todo.md", "repeats wording from x", token="s", source="s", runs=3, files=["s"], held=frozenset((1, 2, 3)))
+        self.assertRegex(check.allow_bound(f, ""), r"^runs:3:[0-9a-f]{8}:[0-9a-f]{8}(,[0-9a-f]{8}){2}$")
+        with mock.patch.object(check, "RUNS_KEPT", 2):
+            self.assertRegex(check.allow_bound(f, ""), r"^runs:3:[0-9a-f]{8}:$")
+
+
 class TestMoreOfTheSame(Zone):
     """A file that holds two or three crossings at the last commit, and one more sentence, link or path of the same zone in this one:
     what is committed is compared with what was, each finding by itself, in any order."""
@@ -521,15 +632,15 @@ class TestMoreOfTheSame(Zone):
         real = check.brings_something
 
         def look(ws, top, findings):
-            first = {k: set(v) for k, v in ws.crossings.items()}
-            out = real(ws, top, findings)
-            kept.append((first, {k: set(v) for k, v in ws.crossings.items()}))
-            return out
+            first = [(f.source, f.held) for f in findings]
+            left = real(ws, top, findings)
+            kept.append((first, [(f.source, f.held) for f in findings], [check.finding_rule(f) for f in left if f.path.endswith("old.md")]))
+            return left
         with mock.patch.object(check, "brings_something", look):
             check.run_checks(self.root, staged=self.work)
-        self.assertEqual(1, len(kept))
-        self.assertTrue(kept[0][0])
-        self.assertEqual(*kept[0])
+        (first, then, left), = kept
+        self.assertEqual(first, then)
+        self.assertEqual(["wording"], left)
 
     def test_an_allowed_link_covers_that_file_and_no_other(self):
         todo = self.add(self.work / "Todo.md", self.KINDS["link"])

@@ -97,7 +97,7 @@ After `--apply` writes the files, the update installs the wall check in every re
 
 ## The wall check finds lines in your zones
 
-The wall check reads the files of a zone that are in no project, such as `Todo.md` and the notes in `archive/` ([which files](reference/wall-check.md#which-files-does-it-read)). An update that brings this check runs it over the workspace first, before it writes or commits anything. It says nothing when it finds nothing.
+The wall check reads the files of a zone that are in no project, such as `Todo.md` and the notes in `archive/` ([which files](reference/wall-check.md#which-files-does-it-read)). An update that brings this check runs it over the workspace first, before it writes or commits anything, and lists each place that it refuses and the workspace's own check does not, notes of projects included. It says nothing when it finds nothing.
 
 When it finds something, it lists each file with its line and the file the material comes from, never the words, and installs nothing. You have two ways on:
 

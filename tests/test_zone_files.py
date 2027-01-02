@@ -370,11 +370,11 @@ class TestNothingNew(Zone):
 
 
     def crossing_in_the_list(self):
-        """A line of the list that another zone holds, which the last commit has, as a list kept for years may."""
+        """A line of the list that another zone holds, which the last commit has."""
         self.add(self.home / "Todo.md", PLUMBER + "\n\n" + ROOF)
         todo = self.add(self.work / "Todo.md", "- [ ] " + PLUMBER)
         git(self.work, "add", "-A")
-        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-qm", "kept for years")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-qm", "fixture")
         todo.write_text("# Work: open actions\n", encoding="utf-8")
         return self.work / "archive" / "Todo-2026.md"
 

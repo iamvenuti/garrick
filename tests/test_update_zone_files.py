@@ -24,7 +24,7 @@ import check  # noqa: E402
 import garrick_lib as lib  # noqa: E402
 import update  # noqa: E402
 
-# A check.py that does not read a zone's own files: this tree's, its findings about them left out.
+# A check.py that gives no finding about a zone's own files: this tree's, with those left out.
 WITHOUT = """import json, subprocess, sys
 r = subprocess.run([sys.executable, "-B", %r] + sys.argv[1:], capture_output=True, text=True)
 d = json.loads(r.stdout)
@@ -38,8 +38,8 @@ class Tty(io.StringIO):
         return True
 
 
-class Older(Zone):
-    """A workspace whose own check does not read a zone's files, with one line that two lists hold."""
+class OwnCheck(Zone):
+    """A workspace whose own check gives no finding about a zone's files, with one line that two lists hold."""
 
     def setUp(self):
         super().setUp()
@@ -48,7 +48,7 @@ class Older(Zone):
         self.check = self.root / "System" / "tools" / "check.py"
         self.check.write_text(WITHOUT % str(REPO / "template/System/tools/check.py"), encoding="utf-8")
         git(self.root, "add", "-A")
-        git(self.root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "an older check")
+        git(self.root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture")
         self.step = update.walls_part()
 
     def head(self):
@@ -60,7 +60,7 @@ class Older(Zone):
             return self.step.zone_files_step(self.root, True, **kw) + (asked, out.getvalue())
 
 
-class TestStep(Older):
+class TestStep(OwnCheck):
     def test_it_names_file_line_and_source_and_never_the_words(self):
         before = self.head()
         go, said, data, _ = self.step.zone_files_step(self.root, False)
@@ -148,7 +148,7 @@ class TestStep(Older):
                 self.step.allow_zone_files(self.root, found)
 
 
-class TestTheTerminal(Older):
+class TestTheTerminal(OwnCheck):
     """The yes is given where the user types the command: release.py hands its terminal on to the update it downloads."""
 
     # What the download holds here: an install.py that asks this tree's question of the workspace, and an update.py, which release.py looks for.
@@ -208,7 +208,7 @@ class TestTheTerminal(Older):
         self.assertIn("Nothing was installed and nothing was written.", said)
 
 
-class TestStoppedAfterTheYes(Older):
+class TestStoppedAfterTheYes(OwnCheck):
     """The yes is recorded, and the update stops before its first file."""
 
     def setUp(self):

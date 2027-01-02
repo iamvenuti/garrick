@@ -23,7 +23,7 @@ There, and in the first table:
   temporary path, which are counted;
 - a zone row that goes from refused to passed fails, whatever its kind;
 - a row that goes from passed to refused fails, unless its whole key is a line of `tests/walls/intended.txt`, the rows
-  this release refuses on purpose. A listed row that did not change, or that no table has, fails too.
+  this release adds to what the check refuses, on purpose. A listed row that did not change, or that no table has, fails too.
 
 **After a release** the new tag refuses those rows itself, so the list must be emptied when LAST_TAG moves on
 (`tools/app_check_nopage.py`): take out every line of `tests/walls/intended.txt` that is not a comment. Until that is
@@ -297,11 +297,11 @@ def judge(old: dict, new: dict, listed: set) -> dict:
                 said.append("%s in %s: %s" % (v, side, key_line(key)))
         counts["%s -> %s" % (before, now)] += 1
         if before != now and now == "passed":
-            said.append("%s in the release and passed now: %s" % (before, key_line(key)))
+            said.append("%s -> passed: %s" % (before, key_line(key)))
         elif before == "passed" and now == "refused":
             changed.append(key)
             if key not in listed:
-                said.append("passed in the release and refused now: " + key_line(key))
+                said.append("refused, and not in tests/walls/intended.txt: " + key_line(key))
     said += ["listed as refused on purpose, and %s: %s" % ("it did not change" if k in new else "no table has it", key_line(k))
              for k in sorted(listed - set(changed))]
     return {"said": said, "counts": {"rows": len(new), "intended": len(set(changed) & listed), **counts}, "changed": changed}

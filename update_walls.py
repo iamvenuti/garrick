@@ -668,7 +668,7 @@ def say_study(flags, kinds, refused, mixed, wording_unplaced=False):
 
 # --------------------------------------------------------------------------- the files of a zone that are in no project
 
-# The wall check reads the files of a zone that are in no project (check.own_files), and a list kept for years may hold
+# The wall check reads the files of a zone that are in no project (check.own_files), and a list may hold
 # lines that it refuses. An update says so first, before it writes or commits anything. The list
 # is made by this Garrick's check, run from the download, less what the workspace's own check says already.
 
@@ -730,9 +730,10 @@ def say_zone_file(f):
 
 
 def zone_files_step(root, apply_changes, as_json=False, only=False):
-    """What the wall check of this Garrick refuses in the files of a zone that the workspace's check does not read, before the
-    update installs, writes or commits anything. Returns (go, text, data, found): with nothing to say, (True, "", None, []).
-    The yes is asked at a terminal and nowhere else, as `check.py allow` is: no flag stands for it, `--yes` included."""
+    """What the wall check of this Garrick refuses in or about the files of a zone that are in no project, less what the
+    workspace's check says already, before the update installs, writes or commits anything. Returns (go, text, data, found):
+    with nothing to say, (True, "", None, []). The yes is asked at a terminal and nowhere else, as `check.py allow` is: no
+    flag stands for it, `--yes` included."""
     found = zone_file_findings(root, as_json)
     if not found:
         return True, "", None, []

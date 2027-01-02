@@ -3152,7 +3152,7 @@ def held_by_an_open_zone(ws: Workspace, path: Path) -> bool:
 
 
 def _put_away_in_sources(zone: Path, path: Path) -> bool:
-    """Is `path` in the `Sources/` of a project put away under the zone's `archive/`? It was received, as it was before."""
+    """Is `path` in the `Sources/` of a project put away under the zone's `archive/`? It was received."""
     parts = path.relative_to(zone).parts
     return len(parts) > 3 and parts[0].lower() == "archive" and _in_sources(zone / parts[0] / parts[1], path)
 
@@ -3670,7 +3670,7 @@ def link_references(ws: Workspace, note: Path, text: str, meetings: "PathIndex")
         hits = list(link_dests(ws, note, target))
         if home is not None and home != note.parent and any(crosses(ws, h, dest) for h in hits):
             # A name that the zone's own list resolves inside the zone, such as the thread a finished line opens with, means
-            # the same file in `archive/`, where Obsidian's nearest-folder rule no longer favours the zone.
+            # the same file in `archive/`, whose own folder Obsidian's nearest-folder rule does not favour.
             near = [] if target.startswith(("./", "../")) else link_dests(ws, home / note.name, target)
             hits = near if near and not any(crosses(ws, h, dest) for h in near) else hits
         if project is not None or home is not None:

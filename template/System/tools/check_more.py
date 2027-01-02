@@ -2912,8 +2912,8 @@ def near_wording(root: Path, pairs: List[Tuple[str, str]]) -> List[bool]:
                             continue
                         if o in ws.meetings:
                             there = core.zone_from_frontmatter(ws.root, ws.meetings[o])
-                        elif sent or (index.project.get(o) == project and not core._in_sources(project, o)):
-                            continue
+                        elif o in index.own or sent or (index.project.get(o) == project and not core._in_sources(project, o)):
+                            continue          # a zone's own file vouches for nothing
                         else:
                             there = core.zone_of(ws.root, o)
                         if there == dest:
@@ -2964,6 +2964,8 @@ def template_hints(root: Path, paths: List[str]) -> Dict[str, List[dict]]:
                     if o == path:
                         continue
                     mfm = ws.meetings.get(o)
+                    if o in index.own:
+                        continue              # a zone's own file is in no project, and vouches for nothing
                     if mfm is not None:
                         if not core.may_flow(ws.context, core.zone_from_frontmatter(ws.root, mfm), dest):
                             pages = True
@@ -2982,7 +2984,7 @@ def template_hints(root: Path, paths: List[str]) -> Dict[str, List[dict]]:
                         break
                 if clear or pages or not files:
                     continue
-                own = sum(1 for o in owners if o not in ws.meetings and core.zone_of(ws.root, o) == dest)
+                own = sum(1 for o in owners if o not in ws.meetings and o not in index.own and core.zone_of(ws.root, o) == dest)
                 for o in files:
                     there = core.zone_of(ws.root, o)
                     got = zones.setdefault(there, {"projects": set(), "notes": own})

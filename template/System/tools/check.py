@@ -150,6 +150,7 @@ from garrick_lib import (  # noqa: E402
     ALLOW_RULES,
     allow_add,
     allow_commit,
+    allow_committed,
     allow_finding_id,
     allow_may_write,
     allow_remove,
@@ -303,6 +304,10 @@ class Finding:
     ear: str = ""
     fid: str = ""       # the allow-once id, kept from the finding as found when its words are rewritten for an assistant
     token: str = ""     # what the allow-once id is taken over besides path and kind; the message when empty
+    lines: List[int] = field(default_factory=list)  # walls: where in the file, never the words; outside the message and the id
+    source: str = ""    # walls: the whole path of what is used; for copied words the project, zone or page that holds them
+    runs: int = 0       # walls: how many runs of words are shared with that source
+    allowed: bool = False  # walls: the user let this one through, in a file of a zone's own (see drop_allowed)
 
 
 @dataclass
@@ -343,6 +348,10 @@ class Workspace:
     entity_index: Optional[List[dict]] = None  # Meetings entity pages by name, as staged too, on first use (#330)
     misread: set = field(default_factory=set)  # meeting pages whose frontmatter reads two ways: no parties for the walls
     meeting_raw: Dict[Path, dict] = field(default_factory=dict)  # those pages' frontmatter as written, for their own checks
+    own: Optional[Dict[Path, Path]] = None  # every file of a zone that is in no project -> its zone (own_files), on first use
+    shipped: Optional[set] = None  # the lines Garrick writes into every zone, on first use
+    harness: Optional[Dict[str, List[Path]]] = None  # each project's and zone's harness files by their path from that folder on
+    crossings: Dict[tuple, set] = field(default_factory=dict)  # (file, kind, source) -> the runs it shares, as last read
 
 
 # ---------------------------------------------------------------------------
@@ -2518,9 +2527,10 @@ class QuoteIndex:
     """Where each run of words was said or written, and which runs are common.
 
     `owners` maps a shingle to what holds it: meeting pages, finished or not,
-    whose page or raw record has it, and the text files of every project.
+    whose page or raw record has it, the text files of every project, and
+    every zone's own files (`own`).
     `tags` gives each project file the party tags it is written for, and
-    `project` its project. `common` holds the shingles that also appear in one
+    `project` its project, or for a zone's own file its zone. `common` holds the shingles that also appear in one
     of the shared files (SHARED_FILES, SHARED_FOLDERS), which every side reads,
     so repeating one is never evidence of a leak; `common_beyond_knowledge`
     the ones found in a shared file outside the Knowledge wiki. `widespread`
@@ -2532,6 +2542,7 @@ class QuoteIndex:
     tags: Dict[Path, frozenset] = field(default_factory=dict)
     project: Dict[Path, Path] = field(default_factory=dict)
     widespread: set = field(default_factory=set)   # see widespread_runs; empty when the index could not count
+    own: set = field(default_factory=set)          # the owners that are a zone's own files: evidence, and never a clearance
 
 
 # The files every side reads, whose wording is common rather than a leak: the
@@ -2611,6 +2622,16 @@ def shared_link(ws: Workspace, source: Path) -> Callable[[str], bool]:
     return test
 
 
+_PRINTS: Dict[int, str] = {}
+
+
+def fingerprint_of(lines: set) -> str:
+    """The digest of a set of lines, worked out once a run."""
+    if id(lines) not in _PRINTS:
+        _PRINTS[id(lines)] = hashlib.sha256("\0".join(sorted(lines)).encode("utf-8")).hexdigest()
+    return _PRINTS[id(lines)]
+
+
 def wording(ws: Workspace, path: Path, text: str, body: bool, structured: bool = True) -> set:
     """The runs of words of `text`, the text of the file at `path`: as a
     transcript, a mail or a page reads (transcript_text), and with `body`
@@ -2618,7 +2639,8 @@ def wording(ws: Workspace, path: Path, text: str, body: bool, structured: bool =
     structure and an entry's date carry no weight (see TemplateStructure);
     a shared file or a template is read without that, whole, so what it holds
     is common wording as it was."""
-    text = transcript_text(path, text)
+    zone = zone_home(ws, path)
+    text = transcript_text(path, text if zone is None else own_words(ws, zone, path, text))
     return runs(body_of(text) if body else text, shared_link(ws, path), template_structure(ws) if structured else None)
 
 
@@ -2627,8 +2649,9 @@ def file_runs(ws: Workspace, path: Path, body: bool, structured: bool = True) ->
     comes from the cache while the file is unchanged, and while every link it
     holds still leads to a shared file, or not, as it did: a page added to the
     Knowledge wiki can change which of its words a reader sees."""
+    zone = zone_home(ws, path)
     if ws.cache is None:
-        return wording(ws, path, read_text(path) or "", body, structured)
+        return wording(ws, path, (read_text(path) if zone is None else own_text(path)) or "", body, structured)
     link = shared_link(ws, path)
 
     def make() -> tuple:
@@ -2638,13 +2661,17 @@ def file_runs(ws: Workspace, path: Path, body: bool, structured: bool = True) ->
             asked[target] = link(target)
             return asked[target]
 
-        text = transcript_text(path, read_text(path) or "")
+        text = (read_text(path) if zone is None else own_text(path)) or ""
+        text = transcript_text(path, text if zone is None else own_words(ws, zone, path, text))
         found = runs(body_of(text) if body else text, ask, structure)
-        return array("q", sorted(found)).tobytes(), sorted(asked.items()), structure.fingerprint if structure else ""
+        return array("q", sorted(found)).tobytes(), sorted(asked.items()), made_with
 
     structure = template_structure(ws) if structured else None
-    held, _, _ = ws.cache.get(("body" if body else "text") + ("" if structured else ":whole"), path, make,
-                              lambda v: v[2] == (structure.fingerprint if structure else "")
+    made_with = structure.fingerprint if structure else ""
+    if zone is not None:        # what Garrick wrote there is left out, by the lines of this moment
+        made_with += fingerprint_of(shipped_lines(ws))
+    held, _, _ = ws.cache.get(("own:" if zone is not None else "") + ("body" if body else "text") + ("" if structured else ":whole"), path, make,
+                              lambda v: v[2] == made_with
                               and all(link(target) == answer for target, answer in v[1]))
     found = array("q")
     found.frombytes(held)
@@ -2663,8 +2690,8 @@ def widespread_runs(ws: Workspace, owners: Dict[int, set]) -> set:
     This is the one place that decides it, and it fails closed. `owners` holds, for every run it lists, every file
     that holds the run, in the whole workspace: the index builds it from every project's files and every meeting
     page, and with `wanted` it keeps only the runs asked after but still lists all their holders. Only the files of
-    projects name a zone (a meeting page names none toward the count), so the count can fall short of the true one
-    and never exceed it. Nothing here can turn a run into stock wording on partial knowledge: an index that is
+    projects name a zone (a meeting page names none toward the count, and neither does a zone's own file, in no
+    project: see own_files), so the count can fall short of the true one and never exceed it. Nothing here can turn a run into stock wording on partial knowledge: an index that is
     missing, unreadable or empty gives an empty set, and wording_findings then reports as before. A run is judged
     shingle by shingle, and wording_findings reports it while any one of its shingles is not widespread, so a shared
     run counts as stock only when every shingle of it is."""
@@ -2676,7 +2703,7 @@ def widespread_runs(ws: Workspace, owners: Dict[int, set]) -> set:
                 continue
             seen = set()
             for o in held:
-                if o in ws.meetings:
+                if o in ws.meetings or o in (ws.own or ()):
                     continue
                 if o not in zones:
                     zones[o] = zone_of(ws.root, o)
@@ -2740,6 +2767,11 @@ def quote_index(ws: Workspace, wanted: Optional[set] = None) -> QuoteIndex:
                 continue  # holds no run: nobody asks what it is written for
             tags[path] = frozenset({zone_of(ws.root, path)} - {None})
             projects[path] = project
+    mine_too: set = set()
+    for path, zone in own_files(ws).items():
+        if not path.is_symlink() and add(texts(path, True), path):
+            tags[path], projects[path] = frozenset({zone_of(ws.root, path)} - {None}), zone
+            mine_too.add(path)
     common: set = set()
     beyond: set = set()
     # Wording also found in a shared file is common wording, not a leak. No
@@ -2766,7 +2798,7 @@ def quote_index(ws: Workspace, wanted: Optional[set] = None) -> QuoteIndex:
         for path in walk_files(templates):
             if path.suffix.lower() in TEXT_SUFFIXES:
                 common |= {h for h in file_runs(ws, path, False, False) if h in owners}
-    ws.quote_index = QuoteIndex(owners, common, beyond, tags, projects, widespread_runs(ws, owners))
+    ws.quote_index = QuoteIndex(owners, common, beyond, tags, projects, widespread_runs(ws, owners), mine_too)
     if ws.cache is not None:
         ws.cache.whole = True
     return ws.quote_index
@@ -2884,54 +2916,119 @@ def an(noun: str) -> str:
 def zone_findings_for_file(ws: Workspace, path: Path, text: str) -> List[Finding]:
     """Every walls finding for one file of a zone, whose text is `text`: a link, an embed or a path that lands on a
     file of another walled zone, or on a Meetings page of one, or on a page that names no zone. A path in it that the
-    system cannot read (one too long to be a name) is a finding of its own, never a crash and never a pass."""
+    system cannot read (one too long to be a name) is a finding of its own, never a crash and never a pass. The file is
+    one of a project, or of the zone's own (zone_home); any other has none."""
     dest = zone_of(ws.root, path)
-    if dest is None or project_of(ws, path) is None:        # a zone's own files, outside any project, are not read
+    home = zone_home(ws, path) if dest is not None else None
+    if dest is None or (home is None and project_of(ws, path) is None):
         return []
     r = rel(ws, path)
+    read = text if home is None else without_shipped(ws, home, text)
     try:
         if ws.meeting_links is None:
             ws.meeting_links = meeting_index(ws)
-        refs = [("links", w, hits) for w, hits in link_references(ws, path, text, ws.meeting_links)]
-        refs += [("writes the path", "`%s`" % t, hits) for t in reference_tokens(text) for hits in [exact_files(ws, path, t)] if hits]
+        refs = [("links", w, hits) for w, hits in link_references(ws, path, read, ws.meeting_links)]
+        tokens = reference_tokens(read)
+        refs += [("writes the path", t, hits) for t in tokens for hits in [exact_files(ws, path, t)] if hits]
+        refs += harness_references(ws, path, read, tokens)
     except OSError as e:
         return [Finding(ERROR, "walls", r,
                         "holds a path the system cannot read (%s), so the file cannot be checked; shorten it or take it out"
                         % (e.strerror or type(e).__name__), "A note in %s holds a path too long to be read" % zone_name(dest))]
     out: List[Finding] = []
-    seen: set = set()
+    seen: Dict[Path, set] = {}                 # one finding for a file, however it was written -> each way it was
     for verb, written, hits in refs:
         for hit in hits:
             there = hit_zone(ws, hit)
-            if there is None or hit in seen or may_flow(ws.context, there, dest):
+            if there is None or may_flow(ws.context, there, dest):
                 continue
-            seen.add(hit)                      # one finding for a file, however it was written
+            if hit in seen:
+                seen[hit].add(written)
+                continue
+            seen[hit] = {written}
             noun = meeting_noun(ws, hit) if hit in ws.meetings or hit in page_names(ws).kinds \
                 else "note" if hit.suffix.lower() == ".md" else "file"
+            shown = written if verb == "links" else "`%s`" % written
             if there == UNZONED:
-                out.append(Finding(ERROR, "walls", r,
-                                   "%s %s, %s that names no zone, so nothing says whose it is; give it a `zone:`" % (verb, written, an(noun)),
-                                   "A note in %s uses %s with no zone" % (zone_name(dest), an(noun))))
+                f = Finding(ERROR, "walls", r,
+                            "%s %s, %s that names no zone, so nothing says whose it is; give it a `zone:`" % (verb, shown, an(noun)),
+                            "A note in %s uses %s with no zone" % (zone_name(dest), an(noun)))
             else:
-                out.append(Finding(ERROR, "walls", r,
-                                   "%s %s, %s of %s; that zone is walled and this file is in %s"
-                                   % (verb, written, an(noun), zone_name(there), zone_name(dest)),
-                                   "A note in %s uses %s of %s" % (zone_name(dest), an(noun), zone_name(there))))
+                f = Finding(ERROR, "walls", r,
+                            "%s %s, %s of %s; that zone is walled and this file is in %s"
+                            % (verb, shown, an(noun), zone_name(there), zone_name(dest)),
+                            "A note in %s uses %s of %s" % (zone_name(dest), an(noun), zone_name(there)))
+            f.source = rel(ws, hit)
+            f.runs = 1
+            out.append(f)
+    ways = list(seen.values())                 # in the order of `out`
+    if out:
+        def written_in(part: str) -> set:
+            return {w for w, _ in extract_links(part)} | {"<%s>" % t for t in AUTOLINK_RE.findall(part)} | set(reference_tokens(part))
+        for f, ways_ in zip(out, ways):
+            f.lines = lines_with(read, written_in, ways_)
+            ws.crossings[(r, finding_rule(f), f.source)] = {1}
+    if home is not None:                       # its allowance is for the crossing, not for the text: see drop_allowed
+        for f in out:
+            f.token = f.source
     return out + (wording_findings(ws, path, text, dest) if not ws.quick else [])
+
+
+LINES_SAID = 20       # places of one crossing that are looked for; the rest are still counted in `runs`
+
+
+def lines_with(text: str, probe: Callable[[str], set], wanted: set) -> List[int]:
+    """The lines of `text` where what `probe` finds in a part of it holds one of `wanted`: the line each such stretch
+    starts on. Asked only for a file that has a finding. `text` is read in windows that overlap, then each window that
+    holds one is narrowed; what only the whole text shows (a stretch longer than a window, or one whose reading hangs on
+    what stands far above it) is looked for from the top."""
+    rows, left, out = text.split("\n"), set(wanted), []
+    size, step = 40, 20
+
+    def narrow(lo: int, hi: int) -> None:
+        """The stretch that ends first in rows[lo:hi], as its first line; what it holds is taken from `left`."""
+        top = lo
+        while left and hi > top:
+            a, b = top, hi
+            while b - a > 1:
+                mid = (a + b) // 2
+                a, b = (a, mid) if left & probe("\n".join(rows[top:mid])) else (mid, b)
+            got = left & probe("\n".join(rows[top:b]))
+            if not got:
+                return
+            first = b - 1
+            while first > top and not got & probe("\n".join(rows[first:b])):
+                first -= 1
+            out.append(first + 1)
+            left.difference_update(got)
+            if len(out) >= LINES_SAID:
+                left.clear()
+            top = first
+
+    for lo in range(0, max(1, len(rows) - step), step):
+        if left and left & probe("\n".join(rows[lo:lo + size])):
+            narrow(lo, min(lo + size, len(rows)))
+    if left and left & probe(text):
+        narrow(0, len(rows))
+    return sorted(set(out))
 
 
 def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Finding]:
     """Wording a file of a project shares with a page of the Meetings wiki of another walled zone, or of none, or
     with a file of another walled zone's project: a run of SHINGLE words held across the wall, a copy by wording.
     Wording also held on the near side (a page or file of the file's own zone, or of an open zone), in a question, in
-    this project's own notes, or in one of the shared files every zone reads, is not evidence."""
+    this project's own notes, or in one of the shared files every zone reads, is not evidence. A zone's own file, `path`
+    or an owner, stands for its zone as a project's file does for its project; as an owner it is evidence across a wall
+    and never clears a run, in whichever zone it is. The exception is one file held byte for byte by an open zone."""
     r = rel(ws, path)
     index = quote_index(ws)
-    project = project_of(ws, path)[0]
+    home = zone_home(ws, path)
+    project = home or project_of(ws, path)[0]
     out: List[Finding] = []
-    sent = _in_sources(project, path)
-    lifted: Dict[Path, int] = {}
-    copied: Dict[Path, set] = {}
+    sent = _in_sources(project, path) if home is None else _put_away_in_sources(home, path)
+    lifted: Dict[Path, set] = {}
+    copied: Dict[Path, Dict[Path, set]] = {}
+    held_open: Dict[Path, bool] = {}
     crossed_by_file: Dict[Path, bool] = {}
 
     def crossed(o: Path) -> bool:
@@ -2940,7 +3037,10 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
             got = crossed_by_file[o] = any(not may_flow(ws.context, z, dest) for z in index.tags.get(o, ()))
         return got
 
-    for h in runs(transcript_text(path, text), shared_link(ws, path), template_structure(ws)):
+    def read(part: str) -> set:
+        return wording(ws, path, part, False)
+
+    for h in read(text):
         owners = index.owners.get(h)
         if not owners or h in index.common or h in index.widespread:
             continue
@@ -2958,6 +3058,13 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
                 else:
                     clear = True
                     break
+            elif o in index.own:
+                if sent or not crossed(o):
+                    continue  # a zone's own file vouches for nothing
+                if o not in held_open:
+                    held_open[o] = held_by_an_open_zone(ws, o)
+                if not held_open[o]:
+                    files.append(o)
             elif sent or (index.project.get(o) == project and not _in_sources(project, o) and not crossed(o)):
                 continue  # this project's own note: a leak copied twice must not vouch for itself
             elif crossed(o):
@@ -2968,29 +3075,64 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
         if clear:
             continue
         for o in pages:
-            lifted[o] = lifted.get(o, 0) + 1
+            lifted.setdefault(o, set()).add(h)
         if not pages:
             for o in files:
-                copied.setdefault(index.project[o], set()).add(o)
+                copied.setdefault(index.project[o], {}).setdefault(o, set()).add(h)
+
+    def told(f: Finding, source: Path, shared: set) -> None:
+        f.source, f.runs, f.lines = rel(ws, source), len(shared), lines_with(text, read, shared)
+        f.token = f.source if home is not None else ""
+        ws.crossings[(r, "wording", f.source)] = shared
+        out.append(f)
+
     for page in sorted(lifted):
         there = zone_from_frontmatter(ws.root, ws.meetings[page])
         noun = meeting_noun(ws, page)
         if there == UNZONED:
-            out.append(Finding(ERROR, "walls", r, "repeats wording from %s %s, %s that names no zone, so nothing says whose it is; "
-                               "give it a `zone:`" % (noun, page.stem, an(noun)), "A note in %s quotes %s with no zone" % (zone_name(dest), an(noun))))
+            told(Finding(ERROR, "walls", r, "repeats wording from %s %s, %s that names no zone, so nothing says whose it is; "
+                         "give it a `zone:`" % (noun, page.stem, an(noun)), "A note in %s quotes %s with no zone" % (zone_name(dest), an(noun))),
+                 page, lifted[page])
         else:
-            out.append(Finding(ERROR, "walls", r, "repeats wording from %s %s, %s of %s; that zone is walled and this file is in %s"
-                               % (noun, page.stem, an(noun), zone_name(there), zone_name(dest)),
-                               "A note in %s quotes %s of %s" % (zone_name(dest), an(noun), zone_name(there))))
+            told(Finding(ERROR, "walls", r, "repeats wording from %s %s, %s of %s; that zone is walled and this file is in %s"
+                         % (noun, page.stem, an(noun), zone_name(there), zone_name(dest)),
+                         "A note in %s quotes %s of %s" % (zone_name(dest), an(noun), zone_name(there))), page, lifted[page])
     for other in sorted(copied):
         sources = sorted(copied[other])
         there = zone_of(ws.root, sources[0])
         more = " and %d more of its files" % (len(sources) - 1) if len(sources) > 1 else ""
-        out.append(Finding(ERROR, "walls", r,
-                           "repeats wording from %s%s, in project %s of %s; that zone is walled and this file is in %s"
-                           % (rel(ws, sources[0]), more, other.name, zone_name(there), zone_name(dest)),
-                           "A note in %s quotes a file of %s" % (zone_name(dest), zone_name(there))))
+        whose = "a file" if sources[0] in index.own else "in project %s" % other.name
+        told(Finding(ERROR, "walls", r,
+                     "repeats wording from %s%s, %s of %s; that zone is walled and this file is in %s"
+                     % (rel(ws, sources[0]), more, whose, zone_name(there), zone_name(dest)),
+                     "A note in %s quotes a file of %s" % (zone_name(dest), zone_name(there))),
+             other, set().union(*copied[other].values()))
     return out
+
+
+def held_by_an_open_zone(ws: Workspace, path: Path) -> bool:
+    """Does a file of an open zone hold `path`, a zone's own file, byte for byte? Then it is open material too, as it is
+    for a whole copy (copy_findings)."""
+    try:
+        size, data = path.stat().st_size, None
+        for zone in ws.zones:
+            if walled(ws.context, zone.name) or size < COPY_MIN:
+                continue
+            for other in walk_files(zone, unchecked(ws)):
+                if other.is_symlink() or other.stat().st_size != size:
+                    continue
+                data = path.read_bytes() if data is None else data
+                if other.read_bytes() == data:
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def _put_away_in_sources(zone: Path, path: Path) -> bool:
+    """Is `path` in the `Sources/` of a project put away under the zone's `archive/`? It was received, as it was before."""
+    parts = path.relative_to(zone).parts
+    return len(parts) > 3 and parts[0].lower() == "archive" and _in_sources(zone / parts[0] / parts[1], path)
 
 
 def _in_sources(project: Path, path: Path) -> bool:
@@ -3095,10 +3237,128 @@ def unchecked(ws: Workspace) -> set:
     return ws.apart
 
 
+def zone_home(ws: Workspace, path: Path) -> Optional[Path]:
+    """The zone's folder, when `path` is a file of the zone's own: in the zone, in no project, not waiting in `Inbox/`
+    and not part of a Garrick checkout put away. None for every other file. The one test of it, for the full check, the
+    commit, `--paths` and `allow`; own_files() lists the same files."""
+    try:
+        parts = path.relative_to(ws.root).parts
+    except ValueError:
+        return None
+    if len(parts) < 3 or parts[0] != "Zones" or (len(parts) > 3 and parts[2] == INBOX):
+        return None
+    if ws.own is not None and path in ws.own:
+        return ws.own[path]
+    if project_of(ws, path) is not None:
+        return None
+    zone = ws.root / "Zones" / parts[1]
+    if any(is_checkout(up) for up in path.parents if zone in up.parents):
+        return None
+    return zone
+
+
+def own_files(ws: Workspace) -> Dict[Path, Path]:
+    """Every file of a zone's own (zone_home) that git does not ignore -> its zone: the top of the zone, `archive/`, and
+    the folders whose name starts with a dot or an underscore. Of a link, the link itself and not what it leads to. In
+    staged mode, a file deleted from disk but still in git counts too. Walked once a run."""
+    if ws.own is None:
+        found: Dict[Path, Path] = {}
+        skip = unchecked(ws)
+        projects = {p for p, _ in ws.projects}
+        for zone in ws.zones:
+            for folder, dirs, files in os.walk(zone):
+                here = Path(folder)
+                keep = []
+                for d in sorted(dirs):
+                    at = here / d
+                    if d in SKIP_DIRS or at in skip or (here == zone and (d == INBOX or at in projects)):
+                        continue
+                    if at.is_symlink():
+                        found[at] = zone
+                    elif not nested_repo(at) and not is_checkout(at):
+                        keep.append(d)
+                dirs[:] = keep
+                for name in sorted(files):
+                    if here / name not in skip:
+                        found[here / name] = zone
+            for path in sorted(p for p in ws.git_view if zone in p.parents and not p.exists()):
+                if zone_home(ws, path) is not None:
+                    found[path] = zone
+        ws.own = found
+    return ws.own
+
+
+def shipped_lines(ws: Workspace) -> set:
+    """The lines Garrick itself writes into every zone, each with its spaces made plain: those of the zone template, as
+    installed, with each zone's name filled in, and of each zone's ignore file. They are the same in every zone, so they
+    are nobody's material, and the `[[Thread]]` in them shows a form and points at nothing."""
+    if ws.shipped is None:
+        names = [z.name for z in ws.zones]
+        texts = [LOCAL_HEADER] + list(garrick_ignores(names).values())
+        for path in walk_files(ws.root.joinpath(*TEMPLATES, "zone")):
+            text = read_text(path) or ""
+            texts += [text] + [text.replace(ZONE_PLACEHOLDER.decode(), n) for n in names]
+        ws.shipped = {" ".join(line.split()) for text in texts for line in text.splitlines()} - {""}
+    return ws.shipped
+
+
+# The lines that the zone template and the ignore file held in an earlier release and do not hold now: a list somebody
+# keeps still opens with the ones of its day. Each is the first 16 hex characters of the SHA-256 of the line, its spaces
+# made plain, with the placeholder where the zone's name stands.
+SHIPPED_BEFORE = frozenset("""570e25a7063bf587 61a34b56d4bf6a36 c2a67a498d5fc231 260fd8e3d8cf0882 a8f95d3b0c9cbc11 412fff8017e18d03
+4623c3ba83693141 a7610eeb73dd607f 48e520d457b3cf67""".split())
+
+
+def without_shipped(ws: Workspace, zone: Path, text: str) -> str:
+    """The text of a zone's own file with each line Garrick wrote there left empty, so every other line keeps its number.
+    A heading stays: it is where a run of words stops."""
+    lines, holder = shipped_lines(ws), ZONE_PLACEHOLDER.decode()
+
+    def ours(line: str) -> bool:
+        flat = " ".join(line.split())
+        if not flat or HEADING_RE.match(line):
+            return False
+        return flat in lines or (len(flat) > 40 and any(
+            hashlib.sha256(one.encode("utf-8")).hexdigest()[:16] in SHIPPED_BEFORE for one in (flat, flat.replace(zone.name, holder))))
+    return "\n".join("" if ours(line) else line for line in text.split("\n"))
+
+
+def own_text(path: Path) -> Optional[str]:
+    """The text of a zone's own file on disk, by the commit check's rule for size and for a name with no text suffix
+    (staged_files, staged_other_texts): None when the walls do not read it. Of a link, where it leads, as git holds it."""
+    try:
+        if path.is_symlink():
+            return os.readlink(path)
+        if path.stat().st_size > MAX_STAGED_BYTES:
+            return None
+        if path.suffix.lower() in TEXT_SUFFIXES:
+            return text_of(path.read_bytes())
+        with open(path, "rb") as fh:
+            head = fh.read(8192)
+            if b"\0" in head and head[:2] not in (b"\xff\xfe", b"\xfe\xff", b"\x00\x00"):
+                return None                    # an image, an Office file: not read whole to find that out
+            return text_of(head + fh.read(), strict=True)
+    except OSError:
+        return None
+
+
+def own_words(ws: Workspace, zone: Path, path: Path, text: str) -> str:
+    """What of a zone's own file counts as somebody's words: all but what Garrick wrote there, the patterns of an ignore
+    file, of which its comments are words, and the settings and code that Obsidian keeps in `.obsidian/`, which are the
+    same in every vault. Links and paths in all of it are read."""
+    if ".obsidian" in path.relative_to(zone).parts[:-1] and path.suffix.lower() in (".json", ".css", ".js"):
+        return ""
+    text = without_shipped(ws, zone, text)
+    if path.name == ".gitignore":
+        text = "\n".join(line if line.lstrip().startswith("#") else "" for line in text.split("\n"))
+    return text
+
+
 def check_walls(ws: Workspace) -> List[Finding]:
     """No file of a zone links to, embeds, or writes the path of a file of another walled zone, or a Meetings page of
     one. Files git ignores are left out: they never reach the history the commit hook guards. So is a Garrick
-    checkout kept in a project (unchecked), and a zone's Inbox, which no history holds."""
+    checkout kept in a project (unchecked), and a zone's Inbox, which no history holds. The files of a project, then the
+    zone's own (own_files)."""
     out = []
     skip = unchecked(ws)
     for project, _ in ws.projects:
@@ -3112,6 +3372,10 @@ def check_walls(ws: Workspace) -> List[Finding]:
                 out.append(found)
         for here, dirs, _ in os.walk(project):
             out.extend(f for f in (symlink_finding(ws, Path(here) / d) for d in sorted(dirs) if d not in SKIP_DIRS) if f is not None)
+    for path in own_files(ws):
+        found = symlink_finding(ws, path)
+        text = own_text(path) if found is None else None
+        out.extend([found] if found is not None else zone_findings_for_file(ws, path, text) if text else [])
     out.extend(form_findings(ws, [(p, None) for p in form_candidates(ws)]))
     out.extend(nested_repositories(ws))
     return out
@@ -3122,6 +3386,7 @@ def check_walls_staged(ws: Workspace, repo: Path) -> List[Finding]:
     Anything waiting in a zone's Inbox, or in the Meetings inbox, at any depth,
     is refused too: it has not been filed, so no zone has seen it."""
     out = []
+    linked: set = set()         # the staged links that are a finding by where they lead
     global _WIKI_REPO
     _WIKI_REPO = False
     raw = _staged_raw(repo)
@@ -3165,11 +3430,14 @@ def check_walls_staged(ws: Workspace, repo: Path) -> List[Finding]:
                                    "unstage it and ingest it with the meetings skill",
                                    "A transcript from the Meetings inbox was about to be committed"))
                 continue
-            if (top_path / name).is_symlink() and (top_path / name).suffix.lower() not in TEXT_SUFFIXES:
+            if (top_path / name).is_symlink() and ((top_path / name).suffix.lower() not in TEXT_SUFFIXES
+                                                   or zone_home(ws, canonical_path(ws, top_path / name)) is not None):
                 found = symlink_finding(ws, top_path / name)
                 if found is not None:
                     out.append(found)
-    staged_texts = [(canonical_path(ws, p), t) for p, t in (staged_files(repo) or [])]
+                    linked.add(canonical_path(ws, top_path / name))
+    staged_texts = [(p, t) for p, t in ((canonical_path(ws, p), t) for p, t in (staged_files(repo) or []))
+                    if p not in linked or zone_home(ws, p) is None]
     # The Zones table decides which zone is walled, so a change to it puts every file across a wall or not (#340).
     table = ws.root / "System" / "context.md"
     changed = staged is not None and any(
@@ -3182,13 +3450,17 @@ def check_walls_staged(ws: Workspace, repo: Path) -> List[Finding]:
     # The form of every staged page the walls read.
     out.extend(form_findings(ws, [(path, text) for path, text in staged_texts]))
     # Any staged file that reads as text is read for the walls, whatever its suffix.
-    extra = [(canonical_path(ws, p), t) for p, t in staged_other_texts(repo)]
+    extra = [(p, t) for p, t in ((canonical_path(ws, p), t) for p, t in staged_other_texts(repo))
+             if p not in linked or zone_home(ws, p) is None]
     if not ws.quick:       # the wording check asks only after the runs of words these files hold
         quote_index(ws, set().union(*(wording(ws, path, text, False) for path, text in staged_texts + extra
-                                      if zone_of(ws.root, path) is not None and project_of(ws, path) is not None)))
+                                      if zone_of(ws.root, path) is not None
+                                      and (project_of(ws, path) is not None or zone_home(ws, path) is not None))))
     for path, text in staged_texts + extra:
         out.extend(zone_findings_for_file(ws, path, text))
     raw = _staged_raw(repo)
+    if raw is not None:
+        out = brings_something(ws, raw[0], out)
     blobs: List[Tuple[Path, bytes]] = []
     for name in (raw[1] if raw else []):
         staged_path = canonical_path(ws, raw[0] / wiki_case(name))
@@ -3209,6 +3481,56 @@ def check_walls_staged(ws: Workspace, repo: Path) -> List[Finding]:
     return out
 
 
+def brings_something(ws: Workspace, top: Path, findings: List[Finding]) -> List[Finding]:
+    """`findings` without what the last commit of the zone at `top` already holds, for the zone's own files: a link, a path
+    or copied words in a file that only moved, or in a line that did, bring nothing new over a wall.
+
+    Two cases. A file whose whole content the last commit holds, under any name of the zone: a project put away under
+    `archive/`. And a file under `archive/` whose crossing is one that the last commit held where the text came from: the
+    same file, the file of the project put away by the same commit (its hub gets the day written in), or the zone's
+    `Todo.md`, whose finished lines move there. Each with every run of words, not by their number. A whole copy and a link
+    to another zone on disk are never cleared here."""
+    asked = [f for f in findings if f.source and f.check == "walls" and f.severity == ERROR and zone_home(ws, ws.root / f.path) is not None
+             and zone_home(ws, ws.root / f.path).resolve() == top]
+    if not asked:
+        return findings
+    listing = _git(["ls-tree", "-r", "-z", "HEAD"], top) or ""          # nothing committed yet: nothing held
+    held = {meta.split()[2]: name for meta, _, name in (e.partition("\t") for e in listing.split("\0")) if name}
+    now = index_blobs(top)
+    names = {n.casefold(): n for n in held.values()}
+    left = set((_git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=DM", "-z"], top) or "").split("\0")) - {""}
+    before: Dict[str, Dict[tuple, set]] = {}
+
+    def crossings_of(name: str) -> Dict[tuple, set]:
+        """{(kind, source): runs} of the file `name` as the last commit holds it."""
+        if name not in before:
+            data = _git_bytes(["show", "HEAD:" + name], top)
+            text = text_of(data) if data is not None and len(data) <= MAX_STAGED_BYTES else None
+            path = canonical_path(ws, top / name)
+            found = zone_findings_for_file(ws, path, text) if text else []
+            before[name] = {(finding_rule(f), f.source): ws.crossings.get((f.path, finding_rule(f), f.source), set()) for f in found}
+        return before[name]
+
+    settled = set()
+    for f in asked:
+        name = (ws.root / f.path).resolve().relative_to(top).as_posix() if (ws.root / f.path).exists() else \
+            Path(f.path).relative_to(*Path(f.path).parts[:2]).as_posix()
+        if now.get(name.casefold()) in held:
+            settled.add(id(f))
+            continue
+        parts = name.split("/")
+        if len(parts) < 2 or parts[0].lower() != "archive":
+            continue
+        mine = ws.crossings.get((f.path, finding_rule(f), f.source))
+        was: set = set()
+        for one in (names.get(name.casefold()), "/".join(parts[1:]), "Todo.md"):
+            if one and one in left:
+                was |= crossings_of(one).get((finding_rule(f), f.source), set())
+        if mine and mine <= was:
+            settled.add(id(f))
+    return [f for f in findings if id(f) not in settled]
+
+
 # What an honest writer puts at the edge of a path: quotes, brackets, bold marks, a comma or a full stop.
 EDGE = "\"'`<>()[]{}*,;:!?|\u201c\u201d\u2018\u2019\u00ab\u00bb"
 MAX_TOKEN = 1024      # a path is not longer than this
@@ -3220,8 +3542,8 @@ def _key(path: str) -> str:
 
 
 def reference_index(ws: Workspace) -> Dict[str, List[Path]]:
-    """Every file a note may point at, by its path: the files of the projects, the pages of the wikis, and for a
-    wiki page the places it stands at in the other grades (grade_places). Built once a run."""
+    """Every file a note may point at, by its path: the files of the projects, each zone's own, the pages of the wikis,
+    and for a wiki page the places it stands at in the other grades (grade_places). Built once a run."""
     if ws.ref_files is None:
         found: Dict[str, List[Path]] = {}
 
@@ -3233,6 +3555,8 @@ def reference_index(ws: Workspace) -> Dict[str, List[Path]]:
         for f in project_index(ws).items:
             add(f, f)
         for f in ws.wiki_files:
+            add(f, f)
+        for f in own_files(ws):
             add(f, f)
         for zone in ws.zones:             # what a zone put away: a project's files keep the hub's label (#438)
             for folder in sorted(d for d in visible_dirs(zone) if d.name.lower() == "archive"):
@@ -3317,14 +3641,69 @@ def link_references(ws: Workspace, note: Path, text: str, meetings: "PathIndex")
     links = extract_links(text)
     links += [("<%s>" % t, f) for t in AUTOLINK_RE.findall(text) for f in _link_forms(unquote(t))]
     project = project_of(ws, note)
+    home = zone_home(ws, note)
+    dest = home.name if home is not None else ""
     out = []
     for written, target in dict.fromkeys(links):
         hits = list(link_dests(ws, note, target))
-        if project is not None:
-            hits += [h for h in hidden_dests(ws, note, project[0], target) if h not in hits]
+        if home is not None and home != note.parent and any(crosses(ws, h, dest) for h in hits):
+            # A name that the zone's own list resolves inside the zone, such as the thread a finished line opens with, means
+            # the same file in `archive/`, where Obsidian's nearest-folder rule no longer favours the zone.
+            near = [] if target.startswith(("./", "../")) else link_dests(ws, home / note.name, target)
+            hits = near if near and not any(crosses(ws, h, dest) for h in near) else hits
+        if project is not None or home is not None:
+            hits += [h for h in hidden_dests(ws, note, home or project[0], target) if h not in hits]
         hits += [h for h in resolve(ws, note, target, meetings) if h not in hits]
         if hits:
             out.append((written, hits))
+    return out
+
+
+def crosses(ws: Workspace, hit: Path, dest: str) -> bool:
+    there = hit_zone(ws, hit)
+    return there is not None and not may_flow(ws.context, there, zone_of(ws.root, ws.root / "Zones" / dest / "x"))
+
+
+# The files a harness defines itself, at the top of its folder: every project that uses it has them, so the path names
+# no one's.
+HARNESS_FOLDERS = (".claude", ".agents", ".codex", ".gemini", ".cursor")
+HARNESS_OWN = {"settings.json", "settings.local.json", "config.toml", "launch.json", "mcp.json"}
+
+
+def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) -> List[Tuple[str, str, List[Path]]]:
+    """(verb, as written, files) for each relative path in `text` that starts with a harness folder
+    (`.claude/skills/<name>/SKILL.md`, with `.md` or without), in a link or written out, and that only another zone holds.
+    Such a path means the note's own folder, its project, its zone, the workspace or the home folder, Garrick's own
+    skills included; then, a project or zone whose material may come here. Where one of these holds the file there is
+    nothing to say. The rules above this one have read the text already: this adds to what they found."""
+    asked = [("links", w, t) for w, t in extract_links(text)] + [("writes the path", t, t) for t in tokens]
+    out = []
+    for verb, written, target in dict.fromkeys(asked):
+        target = target.split(":", 2)[2] if target.startswith("obsidian:") and target.count(":") > 1 else target
+        target = target.split("#")[0].split("|")[0].replace("\\", "/")
+        parts = target[2:].split("/") if target.startswith("./") else target.split("/")
+        if parts[0] not in HARNESS_FOLDERS or len(parts) < 2 or ".." in parts or not parts[-1] or "/".join(parts[1:]) in HARNESS_OWN:
+            continue
+        if ws.harness is None:
+            ws.harness = {}
+            for f in reference_index(ws).values():
+                for one in f:
+                    inside = one.relative_to(ws.root).parts if ws.root in one.parents else ()
+                    at = next((i for i, x in enumerate(inside) if x in HARNESS_FOLDERS), None)
+                    if at is not None and inside[0] == "Zones":
+                        ws.harness.setdefault(_key("/".join(inside[at:])), []).append(one)
+        path = "/".join(parts)
+        held = list(dict.fromkeys(f for form in (path, path + ".md") for f in ws.harness.get(_key(form), [])))
+        dest = zone_of(ws.root, note)
+        if not held or not all(crosses(ws, f, dest) for f in held):
+            continue
+        project = project_of(ws, note)
+        bases = [note.parent, project[0] if project else note.parent, ws.root / "Zones" / dest, ws.root, Path.home()]
+        places = [b / (path + end) for b in bases for end in ("", ".md")]
+        if parts[1] == "skills":
+            places += [ws.root.joinpath("System", *parts[1:-1], parts[-1] + end) for end in ("", ".md")]
+        if not any(p.is_file() for p in places):
+            out.append((verb, written, held))
     return out
 
 
@@ -3356,6 +3735,10 @@ def canonical_path(ws: Workspace, path: Path) -> Path:
         hit = index[1].get(norm_path(parent))
         if hit is not None:
             return hit[0].joinpath(*path.parts[len(parent.parts):])
+    for parent in path.parents:             # a zone's own file: the zone's folder as the disk spells it
+        zone = next((z for z in ws.zones if norm_path(z) == norm_path(parent)), None)
+        if zone is not None:
+            return zone.joinpath(*path.parts[len(parent.parts):])
     return path
 
 
@@ -3561,10 +3944,11 @@ def git_view(ws: Workspace, committing: Path) -> Dict[Path, str]:
         else:
             continue  # nothing committed yet: the disk is all there is
         for name in (names or "").split("\0"):
-            if not name or Path(name).suffix.lower() not in TEXT_SUFFIXES | {".eml"}:
+            listed = Path(name).suffix.lower() in TEXT_SUFFIXES | {".eml"}
+            if not name or not (listed or zone_home(ws, top / name) is not None):
                 continue
             data = _git_bytes(["show", spec % name], top)
-            text = text_of(data) if data is not None and len(data) <= MAX_STAGED_BYTES else None
+            text = text_of(data, strict=not listed) if data is not None and len(data) <= MAX_STAGED_BYTES else None
             if text is None:
                 continue  # deleted in git too, or not text
             out[top / name] = text
@@ -4187,7 +4571,7 @@ def run_checks(root: Path, walls_only: bool = False, staged: Optional[Path] = No
     return findings
 
 
-def run_path_checks(root: Path, paths: List[str]) -> List[Finding]:
+def run_path_checks(root: Path, paths: List[str], use_ledger: bool = False) -> List[Finding]:
     """The findings a whole run reports for the named files (root-relative), and
     no others, without reading the rest of the workspace (#412): what an update
     asks of the files it wrote.
@@ -4196,14 +4580,15 @@ def run_path_checks(root: Path, paths: List[str]) -> List[Finding]:
     The instructions, settings, context and skills checks, whole, since each
     reads a few fixed files and walks no notes. The walls check, per file
     (walls_for_file and form_findings, the readings of the full run), for a
-    file in a project or in a wiki; only then are the wiki pages and the
-    meetings indexed. A path under a zone or a wiki that is not a zone's
-    instruction file is read as a project file would be, never passed over.
+    file in a project, for a zone's own file (zone_home) and for one in a wiki;
+    only then are the wiki pages and the meetings indexed.
 
     It does not run what only a whole run can see: a finding that rests on the
     notes round a file (links, meetings, people, knowledge, raw records, inboxes,
     the history), nor check_claude_md and check_updates, which look for files
-    that an update does not write. A caller that needs those runs the whole check."""
+    that an update does not write. A caller that needs those runs the whole check.
+    With `use_ledger`, what the user let through is left out, as in a whole run;
+    `allow`, which asks what there is to let through, does not use it."""
     _BLOBS.clear()
     root = Path(root).resolve()
     ws = discover(root, None, light=True)
@@ -4225,14 +4610,20 @@ def run_path_checks(root: Path, paths: List[str]) -> List[Finding]:
     wikis = root / "Wikis"
     areas = [wikis] + list(ws.zones)
     reads = [f for f in files if f.is_file() and not f.is_symlink() and any(a in f.parents for a in areas)
-             and (f.name != "AGENTS.md" or project_of(ws, f) is not None or wikis in f.parents)]
+             or zone_home(ws, f) is not None and os.path.lexists(f)]
     if reads:
         try:
             ws = discover(root, None)            # the walls read the meetings and the wiki pages
             for f in reads:
-                if f.suffix.lower() not in TEXT_SUFFIXES:
+                own = zone_home(ws, f) is not None
+                if own and any(x in unchecked(ws) for x in (f, *f.parents)):
+                    continue            # git ignores it, so no commit holds it
+                if own and (found := symlink_finding(ws, f)) is not None:
+                    findings.append(found)
                     continue
-                text = read_text(f)
+                if f.suffix.lower() not in TEXT_SUFFIXES and not own:
+                    continue
+                text = own_text(f) if own else read_text(f)
                 if text:
                     findings.extend(zone_findings_for_file(ws, f, text))
             findings.extend(form_findings(ws, [(f, None) for f in reads if f.suffix.lower() == ".md"]))
@@ -4240,6 +4631,8 @@ def run_path_checks(root: Path, paths: List[str]) -> List[Finding]:
             findings.append(Finding(ERROR, "walls", "", "the check stopped: %s: %s" % (type(e).__name__, e),
                                     "A check stopped before it finished"))
     findings = [f for f in findings if f.path in wanted or not f.path]
+    if use_ledger:
+        findings = drop_allowed(ws, findings)
     order = {c: i for i, (c, _) in enumerate(CHECKS)}
     findings.sort(key=lambda f: (order.get(f.check, 99), f.severity != ERROR, f.path, f.message))
     return findings
@@ -4251,7 +4644,7 @@ def run_path_checks(root: Path, paths: List[str]) -> List[Finding]:
 
 def _counts(findings: List[Finding]) -> Tuple[int, int]:
     errors = sum(1 for f in findings if f.severity == ERROR)
-    return errors, len(findings) - errors
+    return errors, sum(1 for f in findings if not f.allowed) - errors
 
 
 def _plural(n: int, word: str) -> str:
@@ -4275,11 +4668,11 @@ def report_text(findings: List[Finding], root: Path) -> str:
                 lines.append("")
             lines.append(titles.get(f.check, f.check))
             current = f.check
-        lines.append("  %-7s %s: %s" % (f.severity, f.path, f.message))
+        lines.append("  %-7s %s: %s%s" % ("allowed" if f.allowed else f.severity, f.path, f.message, " (%s)" % say_lines(f.lines).lower() if f.lines else ""))
     if findings:
         lines.append("")
     errors, warnings = _counts(findings)
-    if not findings:
+    if not errors and not warnings:
         lines.append("No problems found.")
     else:
         lines.append("%s, %s." % (_plural(errors, "error"), _plural(warnings, "warning")))
@@ -4288,6 +4681,7 @@ def report_text(findings: List[Finding], root: Path) -> str:
 
 def report_ear(findings: List[Finding]) -> str:
     """At most three short sentences, answer first."""
+    findings = [f for f in findings if not f.allowed]
     errors, warnings = _counts(findings)
     if not findings:
         return "All clear."
@@ -4408,8 +4802,39 @@ def index_blobs(top: Path) -> Dict[str, str]:
 
 def disk_blob(path: Path) -> Optional[str]:
     """Git's blob id of a file as it is on disk, from the repository it is in."""
+    if path.is_symlink():          # git holds where a link leads, not what is there
+        data = os.fsencode(os.readlink(path))
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
     got = _git(["hash-object", "--", path.name], path.parent)
     return got.strip() if got and got.strip() else None
+
+
+def allow_bound(f: Finding, blob: str) -> str:
+    """What an allowance of `f` is bound to, as the ledger's `blob` holds it. For a file of a project, and for any whole
+    copy, the file's blob id: it ends at the next change. For a zone's own file the crossing: the file, the kind and the
+    source are in the id (Finding.token), and this is the number of runs of words, which may fall and not grow. A
+    `Todo.md` changes every day, and an allowance that ended each time would stop each commit of the list."""
+    return "runs:%d" % f.runs if f.source and f.token == f.source else blob
+
+
+def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callable[[str], Optional[str]]) -> bool:
+    """Is `f`, a finding in a zone's own file, covered by the committed ledger? By an entry for its crossing
+    (allow_bound), or by one for the whole file as it is: a whole copy that was let through covers what the copy holds.
+    Under `archive/` an entry for the place in the same zone that the text came from counts too: a project's note put
+    away as it was, or a line of the zone's list."""
+    zone = "/".join(Path(f.path).parts[:2]) + "/"
+    put_away = Path(f.path).parts[2].lower() == "archive"
+    rule = finding_rule(f)
+    for e in entries:
+        if e["path"] != f.path and not (put_away and e["path"].startswith(zone)):
+            continue
+        bound = re.fullmatch(r"runs:(\d{1,9})", e["blob"])
+        if bound:
+            if f.source and e["id"] == allow_finding_id(e["path"], rule, f.source) and f.runs <= int(bound.group(1)):
+                return True
+        elif (e["rule"] == "copy" or e["id"] == allow_finding_id(e["path"], rule, f.message)) and e["blob"] == blob_of(f.path):
+            return True
+    return False
 
 
 def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = None,
@@ -4418,16 +4843,12 @@ def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = N
     id comes from its index; without, from the file on disk, and only for the files that have a finding the
     ledger could cover. The ledger is the committed one, read once; a missing or unreadable one drops nothing.
 
-    A file is cleared only when every finding it has is covered. `rerun` is no longer used: no finding leaves a
-    second one out."""
+    A file of a project is cleared only when every finding it has is covered. In a zone's own file each finding is
+    covered on its own (own_allowed), and without `top` it is not taken out but kept as a warning that says it was
+    allowed, since it stays until the words go. `rerun` is no longer used: no finding leaves a second one out."""
     ledger = allow_set(ws.root)
     if not ledger:
         return findings
-    covered = {(p, i) for p, i, _ in ledger}
-    touched = {f.path for f in findings if allowable(f) and (f.path, finding_id(f)) in covered}
-    if not touched:
-        return findings
-    full = findings
     index: Optional[Dict[str, str]] = None
     disk: Dict[str, Optional[str]] = {}
 
@@ -4445,6 +4866,21 @@ def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = N
             disk[path] = disk_blob(ws.root / path)
         return disk[path]
 
+    own = [f for f in findings if allowable(f) and zone_home(ws, ws.root / f.path) is not None]
+    if own:
+        entries = allow_committed(ws.root)
+        let = {id(f) for f in own if own_allowed(ws, f, entries, blob_of)}
+        for f in own:
+            if id(f) in let and top is None:
+                f.fid, f.allowed, f.severity = finding_id(f), True, WARNING
+                f.message += "; you allowed it"
+        findings = [f for f in findings if id(f) not in let or f.allowed]
+    covered = {(p, i) for p, i, _ in ledger}
+    apart = {id(f) for f in own}
+    touched = {f.path for f in findings if id(f) not in apart and allowable(f) and (f.path, finding_id(f)) in covered}
+    if not touched:
+        return findings
+    full = findings
     kept = [f for f in findings if f.path not in touched]
     for path in sorted(touched):
         kept += [f for f in findings if f.path == path and f.check != "walls"]    # only wall findings are ever dropped
@@ -4503,6 +4939,19 @@ def prints_for_assistant(json_out: bool = False, staged: bool = False, ear: bool
         return True
 
 
+def say_lines(lines: Iterable[int], most: int = 6) -> str:
+    """\"Line 12\", \"Lines 12 and 40\", \"Lines 3, 9, 12 and 4 more\"; \"\" for none. Where a finding is, never what it says."""
+    all_ = sorted(set(lines))
+    shown = [str(n) for n in (all_ if len(all_) <= most else all_[:most - 1])]
+    if len(all_) > most:
+        shown.append("%d more" % (len(all_) - len(shown)))
+    return "" if not all_ else "Line %s" % shown[0] if len(all_) == 1 else "Lines %s and %s" % (", ".join(shown[:-1]), shown[-1])
+
+
+def in_lines(f: Finding) -> str:
+    return " %s." % say_lines(f.lines) if f.lines else ""
+
+
 def hook_fix(message: str) -> str:
     """staged_fix(), for the hook's own lines. The way past the whole check (`git commit --no-verify`) is the
     user's, so it is named only where a person is reading (git runs the hook with no stdin, so stdin says nothing):
@@ -4519,17 +4968,19 @@ def report_short(findings: List[Finding]) -> str:
     for path, found in refused_by_file(findings).items():
         if len(found) == 1:
             f = found[0]
-            lines.append("Commit refused: %s %s. %s" % (f.path, f.message, hook_fix(f.message)))
+            lines.append("Commit refused: %s %s.%s %s" % (f.path, f.message, in_lines(f), hook_fix(f.message)))
         else:
-            lines.append("Commit refused: %s holds %d refusals (%s). Take them out and commit again; "
-                         "--verbose lists each." % (path, len(found), kind_counts(found)))
+            where = in_lines(Finding(ERROR, "walls", path, "", lines=[n for f in found for n in f.lines]))
+            lines.append("Commit refused: %s holds %d refusals (%s).%s Take them out and commit again; "
+                         "--verbose lists each." % (path, len(found), kind_counts(found), where))
         if first is None:
             first = next((f for f in found if allowable(f)), None)
     if first is not None:        # first, not last: what reads a refusal back (the page, scaffold.py) takes the last line
         prefix = allow_prefix()
-        lines.insert(0, "To let a refusal through, once, while the file stays as it is: %s <path> [<id>]; "
+        holds = "while the file stays as it is" if allow_bound(first, "") == "" else "while it does not grow"
+        lines.insert(0, "To let a refusal through, once, %s: %s <path> [<id>]; "
                      "with no id it lists each id, for example %s %s %s"
-                     % (prefix, prefix, shell_word(first.path), finding_id(first)))
+                     % (holds, prefix, prefix, shell_word(first.path), finding_id(first)))
     return "\n".join(lines)
 
 
@@ -4537,7 +4988,7 @@ def report_verbose(findings: List[Finding]) -> str:
     """Every refusal on a line of its own, as the hook used to print them, with the id that lets it through."""
     lines = []
     for f in (f for f in findings if f.severity == ERROR):
-        line = "Commit refused: %s %s. %s" % (f.path, f.message, hook_fix(f.message))
+        line = "Commit refused: %s %s.%s %s" % (f.path, f.message, in_lines(f), hook_fix(f.message))
         lines.append(line + ("  [id %s, %s]" % (finding_id(f), finding_rule(f)) if allowable(f) else ""))
     return "\n".join(lines)
 
@@ -4597,17 +5048,19 @@ def allow_page(root: Path, path: str, fid: Optional[str], by: str, remove: bool 
     if not found:
         return 1, "no refusal that can be allowed for %s now" % path
     if not fid:
-        return 0, "\n".join("%s  %s  %s" % (finding_id(f), finding_rule(f), f.message) for f in found)
+        return 0, "\n".join("%s  %s  %s%s" % (finding_id(f), finding_rule(f), f.message, " (%s)" % say_lines(f.lines).lower() if f.lines else "")
+                             for f in found)
     hit = next((f for f in found if finding_id(f) == fid), None)
     if hit is None:
         return 1, "%s has no refusal with the id %s now" % (path, fid)
     if blob is None:
         return 1, "git has no blob id for %s, so nothing was allowed; stage the file first" % path
     stray = allow_stray(root)
-    entry = allow_add(root, path, fid, blob, finding_rule(hit), by)
+    bound = allow_bound(hit, blob)
+    entry = allow_add(root, path, fid, bound, finding_rule(hit), by)
     said = allow_commit(root, "Walls: allow one %s refusal once" % entry["rule"])
-    return 0, "Allowed once: %s, a %s refusal. It holds until the file changes.%s%s" % (
-        path, entry["rule"], STRAY_SAID if stray else "", " The ledger was not committed: %s" % said if said else "")
+    return 0, "Allowed once: %s, a %s refusal. It holds %s.%s%s" % (
+        path, entry["rule"], "until the file changes" if bound == blob else "while no more of it is added: the rest of the file may change", STRAY_SAID if stray else "", " The ledger was not committed: %s" % said if said else "")
 
 
 def allow_command(argv: List[str]) -> int:
@@ -4682,12 +5135,12 @@ def changed_command(root: Path, specs: List[str], after: str = "merge") -> int:
             continue
     if not wanted:
         return 0
-    findings = [f for f in run_path_checks(root, wanted) if f.check == "walls" and f.severity == ERROR and f.path in set(wanted)]
+    findings = [f for f in run_path_checks(root, wanted, use_ledger=True) if f.check == "walls" and f.severity == ERROR and f.path in set(wanted)]
     if findings:
         by_file = refused_by_file(findings)
         lines = ["Wall check: %d file%s that the commits just brought in would have been refused. The commits are "
                  "already in, so nothing was refused and nothing was undone:" % (len(by_file), "" if len(by_file) == 1 else "s")]
-        lines += ["  %s %s" % (path, found[0].message if len(found) == 1 else "holds %d refusals (%s)" % (len(found), kind_counts(found)))
+        lines += ["  %s %s" % (path, found[0].message + (" (%s)" % say_lines(found[0].lines).lower() if found[0].lines else "") if len(found) == 1 else "holds %d refusals (%s)" % (len(found), kind_counts(found)))
                   for path, found in by_file.items()]
         if after == "amend":     # an amend sets no ORIG_HEAD: the old commit is where the reflog says
             lines.append("To undo the amend, keeping its changes staged, you can run (it is not run for you): "
@@ -4739,7 +5192,9 @@ def install_hooks(root: Path) -> int:
 def report_json(findings: List[Finding], root: Path) -> str:
     errors, warnings = _counts(findings)
     return json.dumps({"root": str(root), "errors": errors, "warnings": warnings,
-                       "findings": [asdict(f) for f in findings]}, indent=2)
+                       "findings": [asdict(f) for f in findings if not f.allowed],
+                       # what the user let through in a zone's own file and is there still: no finding to act on
+                       "allowed": [asdict(f) for f in findings if f.allowed]}, indent=2)
 
 
 def walls_cases(root: Path) -> int:
@@ -4890,7 +5345,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(ROAMING_COMMIT_SAID, file=sys.stderr)       # the hook runs this: a roaming copy never commits (#612)
         return 1
     if args.paths:
-        findings = run_path_checks(root, args.paths)
+        findings = run_path_checks(root, args.paths, use_ledger=True)
     else:
         findings = run_checks(root, walls_only=args.walls_only, staged=Path.cwd() if args.staged else None, quick=args.quick)
     if args.staged and any(f.severity == ERROR for f in findings):

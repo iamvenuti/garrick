@@ -312,7 +312,7 @@ HARNESS = ".claude/skills/pruning/SKILL.md"
 
 
 class ZoneTable:
-    """The rows of a zone\x27s own files against one check module, in one process. `rows()` is {key: (place, text or bytes)};
+    """The rows of a zone's own files against one check module, in one process. `rows()` is {key: (place, text or bytes)};
     `owed(key)` what the tree owes for it; `run()` {key: refused, passed or crashed}."""
 
     def __init__(self, tools=check, root: Path = None):
@@ -331,14 +331,14 @@ class ZoneTable:
         write(garden / HARNESS, "# Pruning\n\nCut above an outward bud.\n")
         write(garden / ".claude" / "skills" / "shared" / "SKILL.md", "# Shared\n\nTwo projects hold this one.\n")
         write(self.work / "Northwind" / ".claude" / "skills" / "shared" / "SKILL.md", "# Shared\n\nOurs.\n")
-        # one sentence in two zones\x27 projects, which a third zone\x27s list holds too
+        # one sentence in two zones' projects, which a third zone's list holds too
         self.third = "Lanterns along the towpath need fresh paraffin wicks before the midsummer regatta procession."
         write(garden / "Threads" / "Beds" / "Towpath.md", "# Towpath\n\n%s\n" % self.third)
         self.append(self.zones / "Study" / "Todo.md", self.third)
-        # a sentence of a far project that the zone\x27s own list holds already, committed
+        # a sentence of a far project that a list of this zone's own holds already, committed
         self.byway = "Wrap the fig tree trunk in burlap and straw once the thermometer drops below freezing."
         write(garden / "Threads" / "Beds" / "Figs.md", "# Figs\n\n%s\n" % self.byway)
-        self.append(self.work / "Todo.md", self.byway)
+        write(self.work / "Standing list.md", "# Standing list\n\n%s\n" % self.byway)
         # one file held byte for byte at the top of a walled zone and of an open one
         self.twice = ("Shared wording of a note kept at the top of two zones, held word for word in each of them, and nowhere else.\n").encode()
         for zone in ("Home", "Ventures"):
@@ -371,7 +371,7 @@ class ZoneTable:
                 if place not in ZONE_WIDE and source not in ZONE_FEW:
                     continue
                 for sign in ZONE_SIGNS:
-                    # a name that several zones hold, or none, is the link table\x27s subject; a list is never one whole copy
+                    # a name that several zones hold, or none, is the link table's subject; a list is never one whole copy
                     if sign == "name" and source not in ("far-project", "far-top-note", "far-archive"):
                         continue
                     if sign == "name" and source == "far-project":
@@ -387,7 +387,7 @@ class ZoneTable:
         out[("project-note", "harness-of-its-own", "link")] = (note, "See [[.claude/skills/shared/SKILL.md]].\n")
         out[("project-note", "harness-of-its-own", "path")] = (note, "The file is `.claude/skills/shared/SKILL.md`.\n")
         out[("project-note", "third-zone", "words")] = (note, self.third + "\n")
-        out[("project-note", "by-way-of-todo", "words")] = (note, self.byway + "\n")
+        out[("project-note", "by-way-of-a-list", "words")] = (note, self.byway + "\n")
         out[("project-note", "held-by-an-open-zone", "copy")] = (note, self.twice)
         out[("todo", "nothing", "words")] = (todo, "- [ ] Call the printer about the proofs of the spring catalogue on Monday.\n")
         return {(p, s, "%s/%s" % (mode, sign)): v for (p, s, sign), v in out.items() for mode in ("commit", "full")}
@@ -397,7 +397,7 @@ class ZoneTable:
         mode, sign = label.split("/")
         if place == "ignored":
             return "passed"                       # git never holds it, so no commit does; the full check leaves it out
-        if source in ("harness", "third-zone", "by-way-of-todo"):
+        if source in ("harness", "third-zone", "by-way-of-a-list"):
             return "refused"
         if source == "far-ignored":
             # its words are never read, nor its path; a link opens it, and a whole copy is compared with every file

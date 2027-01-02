@@ -16,8 +16,8 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
-from test_zone_files import PLUMBER, REPO, Zone  # noqa: E402
-from fixtures import git, write  # noqa: E402
+from test_zone_files import PLUMBER, REPO, ROOF, Zone  # noqa: E402
+from fixtures import git  # noqa: E402
 
 sys.path[:0] = [str(REPO), str(REPO / "extras" / "status")]
 import check  # noqa: E402
@@ -38,7 +38,9 @@ class Tty(io.StringIO):
         return True
 
 
-class TestStep(Zone):
+class Older(Zone):
+    """A workspace whose own check does not read a zone's files, with one line that two lists hold."""
+
     def setUp(self):
         super().setUp()
         self.add(self.home / "Todo.md", PLUMBER)
@@ -57,6 +59,8 @@ class TestStep(Zone):
         with mock.patch.object(sys, "stdin", Tty()), redirect_stdout(out), mock.patch("builtins.input", lambda q: (asked.append(q), word)[1]):
             return self.step.zone_files_step(self.root, True, **kw) + (asked, out.getvalue())
 
+
+class TestStep(Older):
     def test_it_names_file_line_and_source_and_never_the_words(self):
         before = self.head()
         go, said, data, _ = self.step.zone_files_step(self.root, False)
@@ -144,13 +148,98 @@ class TestStep(Zone):
                 self.step.allow_zone_files(self.root, found)
 
 
+class TestTheTerminal(Older):
+    """The yes is given where the user types the command: release.py hands its terminal on to the update it downloads."""
+
+    # What the download holds here: an install.py that asks this tree's question of the workspace, and an update.py, which release.py looks for.
+    INSTALL = ("import sys; sys.path.insert(0, %r); import update; from pathlib import Path\n"
+               "root = Path(sys.argv[2]); step = update.walls_part()\n"
+               "go, said, data, found = step.zone_files_step(root, '--apply' in sys.argv)\n"
+               "step.allow_zone_files(root, found) if go else None\n"
+               "print('WENT ON' if go else said)\n")
+    RELEASE = ("import sys; sys.path.insert(0, sys.argv[1]); import release; from pathlib import Path\n"
+               "data = Path(sys.argv[3]).read_bytes(); release.fetch = lambda *a, **k: data\n"
+               "sys.exit(release.update(Path(sys.argv[2]), tag='v9.9.9', apply=True))\n")
+
+    def through_release(self, typed):
+        import os
+        import pty
+        import zipfile
+        made = self.root.parent / "garrick.zip"
+        with zipfile.ZipFile(made, "w") as z:
+            z.writestr("garrick/install.py", self.INSTALL % str(REPO))
+            z.writestr("garrick/update.py", "")
+        cmd = [sys.executable, "-B", "-c", self.RELEASE, str(REPO / "template/System/tools"), str(self.root), str(made)]
+        if typed is None:
+            return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120).stdout
+        ours, theirs = pty.openpty()
+        proc = subprocess.Popen(cmd, stdin=theirs, stdout=theirs, stderr=theirs, close_fds=True)
+        os.close(theirs)
+        said, answered = b"", False
+        while True:
+            try:
+                part = os.read(ours, 4096)
+            except OSError:            # Linux: the other end is closed
+                break
+            if not part:
+                break
+            said += part
+            if not answered and b"[y/N]" in said:
+                os.write(ours, typed.encode() + b"\n")
+                answered = True
+        os.close(ours)
+        self.assertEqual(0, proc.wait(timeout=60), said)
+        return said.decode("utf-8", "replace")
+
+    def test_a_yes_typed_to_release_reaches_the_question(self):
+        said = self.through_release("yes")
+        self.assertIn("refuses 2 places", said)
+        self.assertIn("WENT ON", said)
+        self.assertEqual(2, len(lib.allow_committed(self.root)))
+
+    def test_a_no_typed_to_release_leaves_the_workspace(self):
+        said = self.through_release("")
+        self.assertIn("Nothing was installed and nothing was written.", said)
+        self.assertEqual([], lib.allow_committed(self.root))
+
+    def test_with_no_terminal_it_asks_nothing(self):
+        said = self.through_release(None)
+        self.assertNotIn("[y/N]", said)
+        self.assertIn("Nothing was installed and nothing was written.", said)
+
+
+class TestStoppedAfterTheYes(Older):
+    """The yes is recorded, and the update stops before its first file."""
+
+    def setUp(self):
+        super().setUp()
+        go, _, _, found, _, _ = self.answer("yes")
+        self.assertTrue(go)
+        self.step.allow_zone_files(self.root, found)
+
+    def test_what_is_left_is_the_record_alone_and_the_check_in_force_says_what_it_said(self):
+        self.assertEqual(["System/walls-allowed.json"], git(self.root, "show", "--name-only", "--format=", "HEAD").split())
+        self.assertEqual("", git(self.root, "status", "--porcelain").strip())
+        self.assertEqual([], self.step.run_wall_check(self.check, self.root))
+
+    def test_the_next_run_goes_on_for_the_same_places_and_asks_nothing(self):
+        self.assertEqual((True, "", None, []), self.step.zone_files_step(self.root, True))
+
+    def test_the_next_run_asks_about_what_was_added_since_and_only_that(self):
+        self.add(self.home / "Garden" / "Roof.md", ROOF)
+        self.add(self.work / "Todo.md", ROOF)
+        go, _, _, found = self.step.zone_files_step(self.root, True)
+        self.assertFalse(go)
+        self.assertEqual([("Zones/Home/Garden/Roof.md", ["Zones/Work/Todo.md"]), ("Zones/Work/Todo.md", ["Zones/Home/Garden/Roof.md"])],
+                         sorted((f["path"], f["files"]) for f in found), "the new line, from each side")
+
+
 class TestTheApp(unittest.TestCase):
     """page_updates, given the plan of an update that waits."""
 
     def setUp(self):
         import page_action
-        self.action = page_action
-        self.part = page_action.load_part("page_updates") if hasattr(page_action, "load_part") else sys.modules.get("page_updates")
+        self.assertTrue(page_action)            # which loads its parts
 
     def test_it_says_how_many_the_first_and_the_command(self):
         import page_updates

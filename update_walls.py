@@ -720,7 +720,7 @@ def zone_file_findings(root, as_json):
     return [f for f in found if (f["path"], f["message"]) not in said and crossing(f["path"], f["message"]) not in crossed]
 
 
-NOT_FINISHED = ("The wall check of this Garrick did not finish over the workspace (%s), so the update cannot say what it "
+NOT_FINISHED = ("The wall check of the new Garrick did not finish over the workspace (%s), so the update cannot say what it "
                 "would refuse. Nothing was installed and nothing was written.")
 _WORDS_OF = re.compile(r"repeats wording from (.+?)(?: and \d+ more of its files)?, (?:in project (.+?) of |an? )")
 _POINTS_AT = re.compile(r"(?:links|writes the path) (.+), an? .+? (?:of|that) ")
@@ -762,13 +762,13 @@ def zone_files_step(root, apply_changes, as_json=False, only=False):
     shown = [say_zone_file(f) for f in found]
     data = {"waits": n, "found": [{k: f[k] for k in ("path", "lines", "rule", "source")} for f in found],
             "lines": [x.strip() for x in shown[:ZONE_SHOWN]], "list": WHOLE_LIST}
-    head = ("The wall check of this Garrick reads the files at the top of a zone, in its archive, and in its folders whose name "
+    head = ("The wall check of the new Garrick reads the files at the top of a zone, in its archive, and in its folders whose name "
             "starts with a dot or an underscore. In them, in what uses them, or in the notes of a project, it refuses %d place%s:" % (n, "" if n == 1 else "s"))
     if as_json and n > ZONE_SHOWN:
         shown = shown[:ZONE_SHOWN] + ["  ... and %d more. The whole list: %s" % (n - ZONE_SHOWN, WHOLE_LIST)]
     said = "\n".join([head] + shown)
-    how = ("Nothing was installed and nothing was written. Correct the lines and update again. Or keep them: run "
-           "%s --apply in a terminal, and answer yes." % WHOLE_LIST)
+    how = ("Nothing was installed and nothing was written. Your assistant can correct the lines with you; then update again. "
+           "To keep them as they are, only you can say yes: run %s --apply in a terminal, and answer yes." % WHOLE_LIST)
     if not apply_changes:
         return False, said + "\n\n" + how, data, found
     if only:

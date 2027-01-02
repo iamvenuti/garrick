@@ -320,7 +320,7 @@ file to settle a passage: the local file wins where the two differ.
 
 ## Lines in the zones' own files
 
-When the update prints "The wall check of this Garrick reads the files at the
+When the update prints "The wall check of the new Garrick reads the files at the
 top of a zone", it has listed places in files such as `Todo.md` and the notes in
 `archive/`, and it has installed and written nothing. Say how many there are,
 then go through them with the user, file by file: open each at its line, say

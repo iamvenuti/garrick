@@ -3721,7 +3721,7 @@ HARNESS_OWN = {"settings.json", "settings.local.json", "config.toml", "launch.js
 
 
 # A text with none of these holds no such path: a folder's name, or a sign that may spell one another way.
-HARNESS_SIGN = re.compile("|".join(name[1:] for name in HARNESS_FOLDERS) + r"|[%&\\]")
+HARNESS_SIGN = re.compile("|".join(name[1:] for name in HARNESS_FOLDERS) + r"|[%&\\]", re.IGNORECASE)
 
 
 def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) -> List[Tuple[str, str, List[Path]]]:
@@ -3729,7 +3729,8 @@ def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) 
     (`.claude/skills/<name>/SKILL.md`, with `.md` or without), in a link or written out, and that only another zone holds.
     Such a path means the note's own folder, its project, its zone, the workspace or the home folder, Garrick's own
     skills included; then, a project or zone whose material may come here. Where one of these holds the path, as a file,
-    a folder or a link, there is nothing to say, and a link to an installed skill is nobody's file. The rules above this one have read the text already: this adds to what they found."""
+    a folder or a link, there is nothing to say, and a link to an installed skill is nobody's file. In any letter case, since a
+    Mac's disk reads them as one. The rules above this one have read the text already: this adds to what they found."""
     if not HARNESS_SIGN.search(text):
         return []
     asked = [("links", w, t) for w, t in extract_links(text)] + [("writes the path", t, t) for t in tokens]
@@ -3738,7 +3739,7 @@ def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) 
         target = target.split(":", 2)[2] if target.startswith("obsidian:") and target.count(":") > 1 else target
         target = target.split("#")[0].split("|")[0].replace("\\", "/")
         parts = target[2:].split("/") if target.startswith("./") else target.split("/")
-        if parts[0] not in HARNESS_FOLDERS or len(parts) < 2 or ".." in parts or not parts[-1] or "/".join(parts[1:]) in HARNESS_OWN:
+        if _key(parts[0]) not in HARNESS_FOLDERS or len(parts) < 2 or ".." in parts or not parts[-1] or _key("/".join(parts[1:])) in HARNESS_OWN:
             continue
         if ws.harness is None:
             ws.harness = {}
@@ -3746,7 +3747,7 @@ def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) 
             for f in reference_index(ws).values():
                 for one in f:
                     inside = one.relative_to(ws.root).parts if ws.root in one.parents else ()
-                    at = next((i for i, x in enumerate(inside) if x in HARNESS_FOLDERS), None)
+                    at = next((i for i, x in enumerate(inside) if _key(x) in HARNESS_FOLDERS), None)
                     if at is not None and inside[0] == "Zones" and not (one.is_symlink() and (
                             one.resolve() == shipped or shipped in one.resolve().parents)):
                         ws.harness.setdefault(_key("/".join(inside[at:])), []).append(one)
@@ -3758,8 +3759,8 @@ def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) 
         project = project_of(ws, note)
         bases = [note.parent, project[0] if project else note.parent, ws.root / "Zones" / dest, ws.root, Path.home()]
         places = [b / (path + end) for b in bases for end in ("", ".md")]
-        if parts[1] == "skills":
-            places += [ws.root.joinpath("System", *parts[1:-1], parts[-1] + end) for end in ("", ".md")]
+        if _key(parts[1]) == "skills":
+            places += [ws.root.joinpath("System", "skills", *parts[2:-1], parts[-1] + end) for end in ("", ".md")]
         if not any(os.path.lexists(p) for p in places):
             out.append((verb, written, held))
     return out
@@ -4908,12 +4909,15 @@ def run_mark(run: int) -> str:
 
 
 def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callable[[str], Optional[str]],
-                committing: bool = False) -> bool:
+                last: Optional[Callable[[str], set]] = None) -> bool:
     """Is `f`, a finding in a zone's own file, covered by the committed ledger? By an entry for its crossing
     (allow_bound), or by one for the whole file as it is: a whole copy that was let through covers what the copy holds.
 
+    `last`, at a commit, gives the blobs that the last commit holds at a path; None in the full check.
+
     Under `archive/` two entries for another place of the zone count. One for the place the file was put away from,
-    `archive/` taken out, once nothing is there: the file as it was. And, in the full check, one for that place or for the
+    `archive/` taken out, once nothing is there: the file as it was, and at a commit only when the last commit holds it
+    there, or here already. And, in the full check, one for that place or for the
     zone's list, when each run of words is one that was let through: a finished line. At a commit that is
     brings_something(), which knows what the last commit held."""
     parts = Path(f.path).parts
@@ -4927,10 +4931,11 @@ def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callabl
         if bound:
             if f.source and e["id"] == allow_finding_id(e["path"], rule, f.source) and f.runs <= int(bound.group(1)) \
                     and set(map(path_mark, f.files)) <= set(bound.group(2).split(",")) \
-                    and (here or not committing and f.held and set(map(run_mark, f.held)) <= set(bound.group(3).split(","))):
+                    and (here or last is None and f.held and set(map(run_mark, f.held)) <= set(bound.group(3).split(","))):
                 return True
         elif (e["rule"] == "copy" or e["id"] == allow_finding_id(e["path"], rule, f.message)) and e["blob"] == blob_of(f.path) \
-                and (here or e["path"] == came_from and blob_of(came_from) is None and not os.path.lexists(ws.root / came_from)):
+                and (here or e["path"] == came_from and blob_of(came_from) is None and not os.path.lexists(ws.root / came_from)
+                     and (last is None or e["blob"] in last(came_from) | last(f.path))):
             return True
     return False
 
@@ -4958,16 +4963,34 @@ def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = N
     index: Optional[Dict[str, str]] = None
     disk: Dict[str, Optional[str]] = {}
 
+    committed: Optional[Dict[str, set]] = None
+
+    def name_of(path: str) -> Optional[str]:
+        try:
+            return (ws.root / path).relative_to(top).as_posix()
+        except ValueError:
+            return None
+
+    def last(path: str) -> set:
+        """The blobs the last commit holds at `path`, in any letter case or form of an accent. None of them when git gives no
+        answer: a first commit, say."""
+        nonlocal committed
+        if committed is None:
+            committed = {}
+            for entry in (_git(["ls-tree", "-r", "-z", "HEAD"], top) or "").split("\0"):
+                meta, _, name = entry.partition("\t")
+                if name:
+                    committed.setdefault(_key(name), set()).add(meta.split()[2])
+        return committed.get(_key(name_of(path) or ""), set())
+
     def blob_of(path: str) -> Optional[str]:
         nonlocal index
         if top is not None:
             if index is None:
                 index = index_blobs(top)
-            try:
-                name = (ws.root / path).relative_to(top).as_posix()
-            except ValueError:
-                return None
-            return index.get(name.casefold())
+                index.update({_key(name): blob for name, blob in index.items() if _key(name) not in index})
+            name = name_of(path)
+            return None if name is None else index.get(name.casefold(), index.get(_key(name)))
         if path not in disk:
             disk[path] = disk_blob(ws.root / path)
         return disk[path]
@@ -4975,7 +4998,7 @@ def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = N
     own = [f for f in findings if allowable(f) and zone_home(ws, ws.root / f.path) is not None]
     if own:
         entries = allow_committed(ws.root)
-        let = {id(f) for f in own if own_allowed(ws, f, entries, blob_of, committing=top is not None)}
+        let = {id(f) for f in own if own_allowed(ws, f, entries, blob_of, last if top is not None else None)}
         for f in own:
             if id(f) in let and top is None:
                 f.fid, f.allowed, f.severity = finding_id(f), True, WARNING

@@ -489,6 +489,73 @@ class TestAllowanceInTheArchive(Zone):
         self.assertIn("Commit refused: " + self.rel(back), self.commit(self.work))
         self.assertTrue(self.refused(), "the full check names one of the two")
 
+    AWAY = "archive/Northwind/Threads/Pricing/Roof.md"
+
+    def git_says(self, *args) -> str:
+        """"" when git did it, hook and all, else what was said."""
+        got = subprocess.run(["git", *args], cwd=str(self.work), capture_output=True, text=True)
+        return "" if got.returncode == 0 else (got.stdout + got.stderr or "refused")
+
+    def put_northwind_away(self) -> None:
+        (self.work / "archive").mkdir(exist_ok=True)
+        git(self.work, "mv", "Northwind", "archive/Northwind")
+
+    def test_the_put_away_place_counts_only_for_what_the_last_commit_holds(self):
+        copy = self.whole_copy()
+        data = copy.read_bytes()
+        copy.unlink()
+        self.assertEqual("", self.commit(self.work))
+        for place in (self.AWAY, self.AWAY.replace("Northwind", "northwind"), self.AWAY.replace("Roof", "ROOF")):
+            with self.subTest(place):
+                back = self.work / place
+                back.parent.mkdir(parents=True, exist_ok=True)
+                back.write_bytes(data)
+                self.assertIn("Commit refused", self.commit(self.work))
+                git(self.work, "reset", "-q")
+                shutil.rmtree(self.work / "archive")
+
+    def test_a_project_moved_by_git_and_then_amended(self):
+        self.whole_copy()
+        self.put_northwind_away()
+        self.assertEqual("", self.git_says("commit", "-qm", "put away"))
+        self.assertEqual("", self.git_says("commit", "-q", "--amend", "-m", "put away, in other words"))
+        self.add(self.work / "archive" / "Northwind" / "Northwind.md", "A last word of our own.")
+        git(self.work, "add", "-A")
+        self.assertEqual("", self.git_says("commit", "-q", "--amend", "--no-edit"))
+        (self.work / self.AWAY).chmod(0o755)          # the same bytes, staged again
+        git(self.work, "add", "-A")
+        self.assertEqual("", self.git_says("commit", "-q", "--amend", "--no-edit"))
+
+    def test_a_project_put_away_on_a_branch_that_is_merged(self):
+        self.whole_copy()
+        git(self.work, "checkout", "-q", "-b", "side")
+        self.put_northwind_away()
+        self.assertEqual("", self.git_says("commit", "-qm", "put away"))
+        git(self.work, "checkout", "-q", "-")
+        self.add(self.work / "Rota.md", "Ours.")
+        self.assertEqual("", self.commit(self.work))
+        self.assertEqual("", self.git_says("merge", "-q", "--no-ff", "-m", "merge", "side"))
+
+    def test_with_no_commit_to_ask_the_put_away_place_does_not_count(self):
+        self.whole_copy()
+        git(self.work, "checkout", "-q", "--orphan", "fresh")
+        self.put_northwind_away()
+        self.assertIn(self.AWAY, self.git_says("commit", "-qm", "first"))
+
+    def test_a_name_with_an_accent_is_put_away_in_either_form(self):
+        for n, form in enumerate(("NFC", "NFD") if sys.platform == "darwin" else ("NFC",)):     # one file on a Mac's disk alone
+            with self.subTest(form):
+                folder = self.work / "Northwind" / "Threads" / "Pricing"
+                copy = folder / unicodedata.normalize(form, "Caff\u00e8 %d.md" % n)
+                copy.write_bytes((self.home / "Garden" / "Roof.md").read_bytes())
+                git(self.work, "add", "-A")
+                self.allow(folder / unicodedata.normalize("NFC", copy.name))       # as the hook names it
+                self.assertEqual("", self.commit(self.work))
+                self.put_northwind_away()
+                self.assertEqual("", self.git_says("commit", "-qm", "put away"))
+                git(self.work, "mv", "archive/Northwind", "Northwind")
+                self.git_says("commit", "-q", "--no-verify", "-m", "back, for the next form")
+
     def test_a_project_put_away_takes_its_allowance_with_it(self):
         self.whole_copy()
         (self.work / "archive").mkdir(exist_ok=True)
@@ -788,6 +855,30 @@ class TestHarnessPath(Zone):
         for path in (".claude/skills/beds/SKILL.md", self.PATH):
             with self.subTest(path):
                 self.assertTrue(self.says("See `%s`." % path))
+
+    OTHER_CASE = ("See [[.Claude/skills/pruning/SKILL.md]].", "See [[.CLAUDE/SKILLS/PRUNING/SKILL]].", "See [it](.CLAUDE/skills/pruning/SKILL.md).",
+                  "See `.Claude/skills/pruning/SKILL.md`.", "See .CLAUDE/skills/pruning/SKILL.md today.")
+
+    def test_the_folder_in_another_letter_case(self):
+        for note in (self.note, self.work / "Rota.md"):
+            self.note = note
+            for text in self.OTHER_CASE:
+                with self.subTest(note=note.name, text=text):
+                    self.assertTrue(self.says(text))
+        self.assertFalse(self.says("Skills are in `.Claude/Skills`; set it in `.CLAUDE/Settings.json`."))
+
+    def test_ones_own_folder_in_another_letter_case(self):
+        write(self.work / ".Claude" / "skills" / "pruning" / "SKILL.md", "# Ours\n")
+        for text in self.OTHER_CASE + ("See `%s`." % self.PATH,):
+            with self.subTest(text=text):
+                self.assertFalse(self.says(text))
+
+    def test_the_other_zones_folder_in_another_letter_case(self):
+        shutil.rmtree(self.home / "Garden" / ".claude")
+        write(self.home / "Garden" / ".Claude" / "skills" / "pruning" / "SKILL.md", "# Pruning\n")
+        for text in self.OTHER_CASE + ("See `%s`." % self.PATH,):
+            with self.subTest(text=text):
+                self.assertTrue(self.says(text))
 
 
 if __name__ == "__main__":

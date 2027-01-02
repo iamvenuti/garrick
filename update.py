@@ -4348,7 +4348,7 @@ def main(argv=None):
                     print("\n".join(offer))           # the question asked at the terminal, or the yes given with the flag, and what came of it
                 elif offer and offered.get("rewritable"):
                     print(offer[1])                   # nobody was there to answer: the assistant passes the offer on
-        return 1 if result["problems"] or result["unstamped"] else 0
+        return 0 if short["finished"] else 1        # "The update did not finish." is never an exit of 0
     except (UpdateError, install.InstallError) as exc:
         return ended(str(exc))
     except OSError as exc:

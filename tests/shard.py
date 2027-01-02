@@ -807,6 +807,10 @@ TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
 for _key in ("extras/status/finding_queue.py", "extras/status/app/AppContext.swift", "tests/test_context_rows.py", "tests/context_seeds.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_rows"]
 
+# 0.120.0 (app-01200, U1): what an update that did not finish exits with, and its readers.
+for _key in ("update.py", "extras/status/page_updates.py", "template/System/tools/release.py", "tests/test_update_finished.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_finished"]
+
 # 0.107.0 (jobs-01070-notes, #976): notes by mail, against the real intake skill.
 for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_notes_mail"]

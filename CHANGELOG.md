@@ -1,8 +1,30 @@
 # Changelog
 
-What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.100.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.101.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
 
 ## [Unreleased]
+
+## [0.120.0] - 2027-01-02
+
+The wall check now reads the files at the top of each zone, such as `Todo.md`, and the update shows you what it finds there before it installs anything. The rest is repairs: the Context tab lists what it could not, and sessions you run from a chat ask you less.
+
+**What to do once, after the update.** Nothing. There may be something to do before it. If the check finds lines of one walled zone in another zone's own files, or a project note that uses such a file, the update lists them, each with its file and line, and waits. Correct them and update again, or keep them: run `python3 System/tools/release.py update --apply` in a terminal and answer yes. The app shows how many there are and gives you the command, because only a terminal can take that yes. See [Lines in your zones](docs/updating.md#the-wall-check-finds-lines-in-your-zones).
+
+### Changed
+
+- The wall check reads the files of a zone that are in no project: `Todo.md`, `AGENTS.local.md`, the notes in `archive/`, and folders whose name starts with a dot or an underscore. A refusal names the line. See [Which files does it read?](docs/reference/wall-check.md#which-files-does-it-read)
+- When you let a line through in such a file, the yes holds while you edit the rest of the file, so your to-do list goes on working. If more of another zone's material comes in, the check refuses it. In a project's note a yes still ends when the note changes.
+- A session you run from a chat or your phone searches its zone without asking, however the search is quoted (#1095). Garrick makes the list of files itself and leaves out links, files that look like they hold keys, and what the walls keep from that session. A folder with more than 20,000 files and folders is too large, and the session is told to name a smaller one. See [Which searches run?](docs/reference/remote-work.md#which-searches-run)
+- An update leaves a repository alone while you have a merge or a rebase open in it, and says that you need to finish that first.
+- If *Check for updates* is off and your Garrick is more than 30 days old, *About* in Settings and the Status tab say so (#1081). You can check once from there, or ask to be told when a new one is out.
+
+### Fixed
+
+- The Context tab could show only that it couldn't read the list, when a fix had failed or a folder's history had moved. It lists these now. A finding it can't read is left out, and the tab says how many.
+- A plain "yes" or "no" in Telegram, sent while an action waited for you, got "Which thread?" (#1095). The bot now tells you which message to reply to. Only a reply to that message releases the action.
+- An update that did not finish said so, but ended with the code of one that did, so a script could not tell. It now ends with an error.
+- If an update stopped before it saved its files in git, they stayed unsaved. The next update saves them, and never a file you changed yourself.
+- Opening a version of a file that Garrick's copy doesn't have now says so plainly.
 
 ## [0.119.0] - 2027-01-02
 
@@ -402,26 +424,5 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 ### Changed
 
 - About explains when the older app is still running, why an update left a modified band alone, and what each extra sends. The Context queue makes the other answers and the keys easier to find.
-
-## [0.100.0] - 2026-12-20
-
-### Added
-
-- One remote connection can now read and write in every walled zone you turn on for it. You turn on each zone by name at the Mac, after its own notice, with Read and Write as separate choices. Each chat works in one walled zone at a time. A call that names another one is refused until the chat changes zone, which the assistant can do when you ask. You no longer need a second connection, which Claude does not allow at the same address (#908).
-- When Garrick.app was updated but the old one still runs, Settings › About says so and offers *Restart* (#906).
-- Settings › About has *Update the band* when the Garrick band is older than this Garrick (#898).
-- `recall.py related <path or id>` lists the notes that a note links to and the ones that link to it, each with its zone. It follows wikilinks and the `project:`, `party:` and `parties:` lines. A link is kept only when both notes are in your scope (#870).
-
-### Changed
-
-- The notice for a second walled zone says that a chat remembers what it read before a change of zone. It advises a new chat for each zone. The handle helps against honest mistakes; it is not a barrier (#908).
-- After an update builds Garrick.app again, it asks the open app to quit and opens the new one. If a question is open in Ask, or a dialog is open, the app stays and the report says what to do. The update never forces it to quit (#906).
-- `recall.py stats` also counts the links in your scope, and the ones it dropped, without naming them. The first search after the update builds the index again (#870).
-- Some sentences are plainer: what a remote connection signed in for, what each extra sends and to whom, why the number keys are off in the Context queue, and why a choice there is off after it failed. Settings calls the cmux way *Resume in cmux*, as the rows do.
-
-### Fixed
-
-- An update that changes remote access starts its running service again on the new files. A service that is paused or off stays so. Before, the phone kept the old release until you chose *Pause* and then *Resume* (#909).
-- An update no longer deletes an older copy of Garrick that holds your changes. It removes a copy it set aside only when every file equals the release it came from. It keeps any other copy and names it in the report (#907).
 
 [Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD

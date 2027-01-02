@@ -71,7 +71,8 @@ TOUCH_MAP = {
     # The wall check: a change to it runs every module that tests a wall, not only test_check*.
     "template/System/tools/check.py": ["test_walls_cases", "test_staged_paths", "test_pathspec_commit", "test_decide",
                                        "test_zones", "test_allow_ledger", "test_merge_hooks", "test_check_history",
-                                       "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals",
+                                       "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals", "test_zone_files",
+                                       "test_update_zone_files", "test_zone_file_commits", "test_zone_file_app",
                                        "test_wall_paths", "test_zone_paths"],
     "install.py": ["test_merge_hooks"],
     # The history mover (#502) and the guard behind "compact the meetings" (#479).
@@ -469,7 +470,7 @@ RUNS_ON_LINUX = {
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
     "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",
     "test_status_readers", "test_status_work", "test_todo_threaded", "test_update_app", "test_update_remote",
-    "test_wall_paths", "test_work_rows",
+    "test_wall_paths", "test_work_rows", "test_zone_files",
 }
 # What names the Mac in a module's source. A skip or a call that needs the Mac itself (NEEDS_MAC) admits no exception.
 MAC_SIGNS = re.compile(
@@ -803,6 +804,22 @@ for _key in ("template/System/tools/view.py", "template/System/tools/operations.
 # 0.105.0 (ci-01050, #954): the Mac's own runner, its scripts and its page.
 TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
 
+# 0.120.0 (app-01200, C1): the Context tab's rows, and the line of a finding it could not read.
+for _key in ("extras/status/finding_queue.py", "extras/status/app/AppContext.swift", "tests/test_context_rows.py", "tests/context_seeds.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_rows"]
+
+# 0.120.0 (app-01200, U1): what an update that did not finish exits with, and its readers.
+for _key in ("update.py", "extras/status/page_updates.py", "template/System/tools/release.py", "tests/test_update_finished.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_finished"]
+for _key in ("update.py", "tests/test_update_stopped.py", "tests/test_update_parts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_stopped"]
+
+# 0.120.0 (app-01200, A1): the line of an old release, and the documents that carry its day.
+for _key in ("template/System/tools/view_settings.py", "template/System/tools/view_status.py", "extras/status/app/AppSettingsViews.swift",
+             "extras/status/app/AppStatus.swift",
+             "tools/app_check_settings.py", "tools/app_check_status.py", "tests/test_old_release.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_old_release"]
+
 # 0.107.0 (jobs-01070-notes, #976): notes by mail, against the real intake skill.
 for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_notes_mail"]
@@ -852,12 +869,16 @@ TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_pla
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
 # updater-01190 (0.119.0): the parts of update.py itself. What runs for it runs for them, and the tests that read them as text.
 for _key in ("update_jobs.py", "update_walls.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status"]
+    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status",
+                                                 "test_update_zone_files"]
 
 # actions-01190 (S2): the parts of page_action.py. A part runs what page_action.py runs, and the modules that read it as text.
 TOUCH_MAP["extras/status/page_action.py"] += ["test_page_parts", "test_question_transaction"]
 for _key in ("extras/status/page_updates.py", "extras/status/page_walls.py", "extras/status/page_files.py"):
-    TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock"]
+    TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock",
+                                                                                     "test_update_zone_files"]
+for _key in ("extras/status/page_action.py", "extras/status/page_walls.py", "extras/status/questions_panel.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP[_key] + ["test_zone_file_app"]
 TOUCH_MAP["tests/page_source.py"] = ["test_page_parts", "test_page_action", "test_release", "test_settings_destinations", "test_walls_page"]
 
 # S3 (0.119.0): the checks that are not the wall check, in a file that check.py loads.

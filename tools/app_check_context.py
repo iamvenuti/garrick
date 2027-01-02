@@ -502,9 +502,12 @@ def states(fq, seeds, vc):
             ("with questions", state_doc(vc, "whole", queue=queue), "", "", True),
             ("looking", state_doc(vc, "none", look="running"),
              "Garrick is looking through your whole workspace now. The list appears here when it is done.", "Look now", False),
-            ("failed", state_doc(vc, "none", look="failed"), "Garrick could not finish looking through your workspace.", "Look again", False)]
+            ("failed", state_doc(vc, "none", look="failed"), "Garrick could not finish looking through your workspace.", "Look again", False),
+            ("not read", state_doc(vc, "partial", ["Personal"], lines=[UNREAD]),
+             UNREAD + " Garrick has not looked at Personal yet either, so it cannot say whether anything else needs you.", "Look now", False)]
 
 
+UNREAD = "Not read: 1 finding. Garrick could not read it, so it is not in this list."
 NOT_READ = "Garrick has not read the list yet. Try again in a moment."
 
 
@@ -2256,6 +2259,7 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("N1: the Context pane with with questions says why and offers one button", one_state("with questions")),
          ("N1: the Context pane with looking says why and offers one button", one_state("looking")),
          ("N1: the Context pane with failed says why and offers one button", one_state("failed")),
+         ("N1: the Context pane with not read says why and offers one button", one_state("not read")),
          ("N1: a Context pane that has not read the list offers to try again", case_a_pane_that_has_not_read_the_list_says_so_and_offers_to_try_again),
          ("N1: Look now sends one request with no field and Try again reads again", case_look_now_sends_one_request_with_no_field_and_try_again_reads_again),
          ("N1: after Look now the list appears without a restart", case_after_look_now_the_list_appears_without_a_restart),

@@ -795,6 +795,11 @@ class TestTheButtonsVerbs(ReleaseCase):
         self.assertEqual([{"say": "The guard hooks are from an older Garrick.", "act": "hooks-refresh"}, {"say": "Do this. Say that.", "act": ""},
                           {"say": "Quit Garrick and open it again.", "act": "restart"}], r["needs"])
 
+    def test_an_update_that_did_not_finish_is_not_said_to_be_one_that_did(self):
+        line = "The update did not finish."
+        r = self.updated(dict(self.DONE, short={"line": line, "needs": [{"say": "Finish the merge.", "act": ""}], "good": False, "finished": False}), code=1)
+        self.assertEqual((line, "%s It was going from 0.15.2 to 0.16.0." % line), (r["line"], r["was"]))
+
     def test_what_an_update_merged_and_what_waits_are_in_the_details(self):
         """#956: each merge with what Garrick changed and the commit that takes it back; each `.new` left, with its reason."""
         done = dict(self.DONE, done=dict(self.DONE["done"], merge=["b.md"], merged=["a.md"]), merged={"a.md": "1 line added"},

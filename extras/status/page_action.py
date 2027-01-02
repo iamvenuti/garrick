@@ -3763,9 +3763,10 @@ def walls_other_files(*args, **kwargs):
 
 
 # The other file of a wording finding, from check.py's two forms: a file of a project, named by its path, which may
-# hold spaces and commas (`repeats wording from <path>[ and N more of its files], in project ...`), and a page of the
+# hold spaces and commas (`repeats wording from <path>[ and N more of its files], in project ...`, or `..., a file of the
+# <zone> zone` for a file of a zone that is in no project), and a page of the
 # Meetings wiki, named by its stem after its noun (`repeats wording from <noun> <stem>, a <noun> ...`).
-WALL_OTHER_PATH_RE = re.compile(r"repeats wording from ((?:Zones|Wikis)/.+?)(?: and \d+ more of its files)?, in project ")
+WALL_OTHER_PATH_RE = re.compile(r"repeats wording from ((?:Zones|Wikis)/.+?)(?: and \d+ more of its files)?, (?:in project |a file of the )")
 WALL_OTHER_FROM_RE = re.compile(r"repeats wording from (?:person page |entity page |wiki page |raw record |reply |question |decision |meeting )(.+?), an? ")
 # ---- end of a wall finding ---------------------------------------------------------------------------------
 

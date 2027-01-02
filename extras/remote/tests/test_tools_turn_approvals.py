@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import http.server
 import json
 import os
@@ -55,11 +57,12 @@ class TestCommands(Sorting):
         self.assertEqual("outside", self.way("Bash", command=["ls", "notes"]))
         self.assertEqual(("run", "outside"), tuple(sort.judge("Bash", {"command": "ls notes"}, self.place, m)[0] for m in (False, True)))        # after a command that ran, a short name may be another place
 
-    def test_a_link_out_and_a_folder_with_a_key_ask(self):
+    def test_a_link_out_and_a_file_with_a_key_ask(self):
+        """A search of a folder that holds a key runs, and the key is not in its list of files (test_tools_turn_look)."""
         (self.zone / "out").symlink_to(self.home)
         self.assertEqual("outside", self.way("Bash", command="ls out"))
         (self.zone / "notes" / ".env").write_text("K=v\n")
-        self.assertEqual("outside", self.way("Bash", command="grep -r K notes"))
+        self.assertEqual("run", self.way("Bash", command="grep -r K notes"))
         self.assertEqual("outside", self.way("Bash", command="grep K notes/.env"))
         self.assertEqual("run", self.way("Bash", command="grep K notes/a.md"))
 
@@ -222,7 +225,7 @@ class TestWhatHoldsAnotherZone(Sorting):
         (self.zone / ".git" / "config").write_text('[remote "origin"]\n\turl = https://x:ghp_abc@example.com/a.git\n')
         for p in (self.zone / ".git" / "config", self.zone / "secrets.yaml", self.zone / "Secrets.json", self.zone / "token.txt", self.zone / "api-token", self.zone / "\u017fecrets.json"):
             self.assertEqual("refuse", self.way("Read", file_path=str(p)), p)
-        self.assertEqual("outside", self.way("Bash", command="grep -rn url ."))
+        self.assertEqual("outside", self.way("Bash", command="grep -n url .git/config"))
         (self.zone / ".git" / "config").write_text('[remote "origin"]\n\turl = git@example.com:a.git\n')
         self.assertEqual("run", self.way("Bash", command="grep -rn url ."))
         self.assertEqual("run", self.way("Read", file_path=str(self.zone / "On tokens and prices.md")))
@@ -330,6 +333,20 @@ class Asking(support.TurnsCase):
         self.assertEqual("waiting", got["state"], got)
         return sid, got
 
+    @contextlib.contextmanager
+    def alone(self, sid):
+        """The turn is over and its holder gone, so that no other hand writes the records; and this test holds the turn's lock, so that the record reads as one of
+        a turn that still works."""
+        (tr.of(self.remote, sid) / "cancel").touch(0o600)
+        self.over(sid)
+        fd = os.open(str(tr.of(self.remote, sid) / "run"), os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertTrue(tr.held(self.remote, sid))
+            yield
+        finally:
+            os.close(fd)
+
     def told(self):
         return [t[1]["behavior"] for t in self.lines("told")]
 
@@ -425,7 +442,7 @@ class TestApprovals(Asking):
         sid = self.open()
         self.assertEqual("done", self.send(sid)["state"])
         self.assertEqual(["deny", "deny", "deny", "allow"], self.told())
-        self.assertEqual("/bin/ls notes", self.lines("told")[-1][1]["updatedInput"]["command"])
+        self.assertEqual("'/bin/ls' 'notes'", self.lines("told")[-1][1]["updatedInput"]["command"])
 
     def test_what_became_of_an_action_is_told_by_the_record_alone(self):
         """The design judge's must: one sentence for each end, never "Nothing was done" beside a yes that was used or could be."""
@@ -436,22 +453,23 @@ class TestApprovals(Asking):
         was, say = tr.approval(self.remote, sid, aid), lambda: hold.approval_outcome(self.root, sid, aid, digest)
         path = tr.approval_path(self.remote, sid, aid)
         goes = "The session goes on with that one action."
-        for more, want in (({"state": "late"}, "nobody answered in time. Nothing was done."), ({"ends": time.time() - 1}, "nobody answered in time. Nothing was done."),
-                           ({"state": "no", "by": "telegram"}, "answered No in Telegram. Nothing was done."), ({"state": "no", "by": "chat"}, "answered No in the chat. Nothing was done."),
-                           ({"state": "no", "by": "mac"}, "answered No at the Mac. Nothing was done."),
-                           ({"state": "yes", "by": "telegram"}, "answered Yes in Telegram. " + goes), ({"state": "used", "by": "chat"}, "answered Yes in the chat. " + goes),
-                           ({"state": "yes", "by": "telegram", "taken": True}, tr.UNKNOWN), ({"state": "yes", "by": "?"}, tr.UNKNOWN), ({"state": "new"}, tr.UNKNOWN),
-                           ({"state": "changed", "by": "mac"}, "answered Yes at the Mac, but the file had changed since the question. Nothing was done."),
-                           ({"state": "ended"}, "the work was stopped before the action ran. Nothing was done.")):
-            tr.keep(self.remote, path, dict(was, **more))
-            self.assertEqual(want, say(), more)
-            self.assertNotIn("rm", say())
-        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, sid, aid, "0" * 64), "another action's digest")
-        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.home, sid, aid, digest), "another workspace")
-        self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, "f" * 16, aid, digest))
-        path.write_text(path.read_text().replace('"ended"', '"no"'))
-        self.assertEqual(tr.UNKNOWN, say(), "a record changed by another hand")
-        tr.keep(self.remote, path, was)
+        with self.alone(sid):
+            for more, want in (({"state": "late"}, "nobody answered in time. Nothing was done."), ({"ends": time.time() - 1}, "nobody answered in time. Nothing was done."),
+                               ({"state": "no", "by": "telegram"}, "answered No in Telegram. Nothing was done."), ({"state": "no", "by": "chat"}, "answered No in the chat. Nothing was done."),
+                               ({"state": "no", "by": "mac"}, "answered No at the Mac. Nothing was done."),
+                               ({"state": "yes", "by": "telegram"}, "answered Yes in Telegram. " + goes), ({"state": "used", "by": "chat"}, "answered Yes in the chat. " + goes),
+                               ({"state": "yes", "by": "telegram", "taken": True}, tr.UNKNOWN), ({"state": "yes", "by": "?"}, tr.UNKNOWN), ({"state": "new"}, tr.UNKNOWN),
+                               ({"state": "changed", "by": "mac"}, "answered Yes at the Mac, but the file had changed since the question. Nothing was done."),
+                               ({"state": "ended"}, "the work was stopped before the action ran. Nothing was done.")):
+                tr.keep(self.remote, path, dict(was, **more))
+                self.assertEqual(want, say(), more)
+                self.assertNotIn("rm", say())
+            self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, sid, aid, "0" * 64), "another action's digest")
+            self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.home, sid, aid, digest), "another workspace")
+            self.assertEqual(tr.UNKNOWN, hold.approval_outcome(self.root, "f" * 16, aid, digest))
+            path.write_text(path.read_text().replace('"ended"', '"no"'))
+            self.assertEqual(tr.UNKNOWN, say(), "a record changed by another hand")
+            tr.keep(self.remote, path, was)
 
     def test_an_answer_to_what_has_its_yes_never_says_that_nothing_was_done(self):
         """M1 of the release review: a No at the Mac, in the chat or in Telegram that comes after a yes gets what the record says."""
@@ -461,20 +479,21 @@ class TestApprovals(Asking):
         digest = hold.approvals(self.root)[0]["digest"]
         was, path = tr.approval(self.remote, sid, aid), tr.approval_path(self.remote, sid, aid)
         goes = "It was answered Yes in the chat. The session goes on with that one action."
-        for state in ("yes", "used"):
-            tr.keep(self.remote, path, dict(was, state=state, by="chat", message=5, taken=False, ends=time.time() - 1))
-            with mock.patch.object(turns, "wait", side_effect=AssertionError("it counted")):
-                self.assertEqual(goes, turns.approve(self.s, sid, aid, "no")["say"])
-            for yes in (True, False):
-                self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "mac"))
-                self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "telegram", 5))
-            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, False, "mac"), "another action's digest")
-            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, False, "telegram", 6), "another message")
-            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, "f" * 12, digest, False, "mac"), "an unknown id")
-        tr.keep(self.remote, path, dict(was, state="yes", by="chat", taken=True))
-        self.assertEqual(tr.UNKNOWN, hold.answer_approval(self.root, sid, aid, digest, False, "mac"))
-        tr.keep(self.remote, path, dict(was, state="no", by="chat"))
-        self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
+        with self.alone(sid):
+            for state in ("yes", "used"):
+                tr.keep(self.remote, path, dict(was, state=state, by="chat", message=5, taken=False, ends=time.time() - 1))
+                with mock.patch.object(turns, "wait", side_effect=AssertionError("it counted")):
+                    self.assertEqual(goes, turns.approve(self.s, sid, aid, "no")["say"])
+                for yes in (True, False):
+                    self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "mac"))
+                    self.assertEqual(goes, hold.answer_approval(self.root, sid, aid, digest, yes, "telegram", 5))
+                self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, "0" * 64, False, "mac"), "another action's digest")
+                self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, False, "telegram", 6), "another message")
+                self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, "f" * 12, digest, False, "mac"), "an unknown id")
+            tr.keep(self.remote, path, dict(was, state="yes", by="chat", taken=True))
+            self.assertEqual(tr.UNKNOWN, hold.answer_approval(self.root, sid, aid, digest, False, "mac"))
+            tr.keep(self.remote, path, dict(was, state="no", by="chat"))
+            self.assertEqual(hold.NOTHING_WAITS, hold.answer_approval(self.root, sid, aid, digest, True, "mac"))
 
     def test_an_answer_that_meets_a_fault_does_not_say_that_nothing_was_done(self):
         """N2 of the release review: with the record out of reach, neither the record's own answer nor hold.py's knows what became of it."""
@@ -506,6 +525,40 @@ class TestApprovals(Asking):
             return was
         with mock.patch.object(tr, "approval", slow):
             self.assertEqual(tr.UNKNOWN, tr.outcome(self.remote, self.root, sid, aid, was["digest"]))
+
+    def test_a_yes_that_lands_as_the_time_ends_is_not_written_over(self):
+        """The holder reads that an action waits, the owner's yes lands and is told as one that counts, and then the time ends: the yes is used, and the record keeps it."""
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        with self.alone(sid):
+            was = tr.keep(self.remote, tr.approval_path(self.remote, sid, aid), dict(tr.approval(self.remote, sid, aid), state="waiting"))
+            h = object.__new__(turn_hold.Turn)
+            h.root, h.sid, h.cwd, h.moved, h.ran, h.engine = self.remote, sid, self.zone, False, False, object()
+            h.waiting = {"r1": (aid, {"tool_name": "Bash", "input": self.RM["input"]})}
+            h.look, h.put, h.yes, h.no = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+            real, first = turn_hold.tr.approval, []
+
+            def read(*a):
+                got = real(*a)
+                if not first:
+                    first.append(1)
+                    self.assertEqual((True, "Yes. The session goes on with that one action."), tr.answer(self.remote, sid, aid, True, "mac", was["digest"]))
+                    return dict(got, ends=time.time() - 1)
+                return got
+            with mock.patch.object(turn_hold.tr, "approval", read):
+                h.answers()
+                h.answers()
+            self.assertEqual((1, 0, "used"), (h.yes.call_count, h.no.call_count, tr.approval(self.remote, sid, aid)["state"]))
+
+    def test_a_yes_that_counts_is_written_as_one_in_time(self):
+        """The time ends while the owner's settings are asked: the answer that is told as a yes is one that the holder takes."""
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        with self.alone(sid):
+            was, clock = tr.keep(self.remote, tr.approval_path(self.remote, sid, aid), dict(tr.approval(self.remote, sid, aid), state="waiting")), [time.time()]
+            with mock.patch.object(tr, "time", mock.Mock(time=lambda: clock[0])), mock.patch.object(tr, "still", lambda *a: clock.append(clock.pop() + 1000) or True):
+                self.assertTrue(tr.answer(self.remote, sid, aid, True, "mac", was["digest"])[0])
+                self.assertTrue(tr.use(self.remote, sid, aid, "Bash", self.RM["input"]))
 
     def test_a_yes_met_by_a_stop_is_ended_and_not_left(self):
         """L3: the holder looks for a stop before it takes the yes off what waits, so the stop still finds it."""
@@ -709,6 +762,10 @@ class FakeBot(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.got.append((self.path.rsplit("/", 1)[1], body))
+        if (body.get("reply_parameters") or {}).get("message_id") in self.server.refuses:
+            self.send_response(400)
+            self.end_headers()
+            return
         out = json.dumps({"ok": True, "result": {"message_id": 100 + len(self.server.got)}}).encode()
         self.send_response(200)
         self.end_headers()
@@ -724,7 +781,7 @@ class TestTelegram(Asking):
     def setUp(self):
         super().setUp()
         self.bot = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeBot)
-        self.bot.got = []
+        self.bot.got, self.bot.refuses = [], ()
         threading.Thread(target=self.bot.serve_forever, daemon=True).start()
         self.addCleanup(self.bot.server_close)
         self.addCleanup(self.bot.shutdown)
@@ -779,6 +836,80 @@ class TestTelegram(Asking):
         self.assertFalse(self.note.exists())
         self.assertEqual("It was answered Yes in Telegram. The action was let through.", says("no", mid))
         self.assertEqual(1, len([r for r in self.lines("ran")]))
+
+    def test_a_yes_by_itself_is_told_where_to_answer_and_releases_nothing(self):
+        """#1095: with one that waits, its command and a reply to its message; with two, how many; with none, as any message."""
+        says = self.receiver()
+        self.assertEqual("Which thread?", says("Yes", None))
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        mid = tr.approval(self.remote, sid, aid)["message"]
+        import exchanges
+        for ex in exchanges.load()["exchanges"].values():
+            self.assertLess(ex["created"], tr.approval(self.remote, sid, aid)["made"], "the older question does not take the word")
+        for word in ("Yes", "yes.", "ok", "Sure!", "no", "stop", "Cancel"):
+            said = says(word, None)
+            self.assertIn("Reply yes or no to the message", said, word)
+            self.assertTrue(said.endswith("\n\nrm notes/a.md"), word)
+            self.assertEqual(mid, self.sent()[-1]["reply_parameters"]["message_id"], word)
+        self.assertIn("Reply yes or no to the message", says("yes", mid + 50), "a reply to a message that nobody knows")
+        for other in ("yes please", "yes, in Acme Review", "no idea", "note yes"):
+            self.assertNotIn("waits for your answer", says(other, None), other)
+        time.sleep(0.6)
+        self.assertEqual("waiting", tr.approval(self.remote, sid, aid)["state"])
+        self.assertTrue(self.note.exists())
+        self.assertIn("goes on", says("yes", mid))
+        self.over(sid)
+        for ex in list(exchanges.load()["exchanges"]):
+            exchanges.close(ex, "done")
+        self.assertEqual("Which thread?", says("yes", None), "nothing waits any more, though the record of it is kept")
+
+    def test_a_yes_by_itself_is_answered_when_nothing_can_be_sent_under_the_message_that_asked(self):
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        says = self.receiver()
+        self.bot.refuses = (tr.approval(self.remote, sid, aid)["message"],)
+        said = says("yes", None)
+        self.assertIn("An action waits for your answer. Nothing was done yet.", said)
+        self.assertIn("at the Mac", said)
+        self.assertEqual(1000 + self.n, self.sent()[-1]["reply_parameters"]["message_id"], "under the owner's own message")
+        self.assertEqual("waiting", tr.approval(self.remote, sid, aid)["state"])
+        self.assertTrue(self.note.exists())
+
+    def test_a_yes_by_itself_with_two_that_wait_and_with_one_at_the_mac(self):
+        import hold
+        says = self.receiver()
+        sid, got = self.asks({"tools": [["Bash", {"command": "rm notes/a.md"}], ["Bash", {"command": "touch notes/b"}]]})
+        self.until(lambda: len([e for e in hold.load()["held"] if e["state"] == hold.ASKS]) == 2)
+        said = says("yes", None)
+        self.assertEqual("2 actions wait for your answer. Nothing was done yet. Reply yes or no to the message of the one you mean.", said)
+        turns.cancel(self.s, sid)
+        for step, where in (({"tool": "Bash", "input": {"command": "rm \u202enotes/a.md"}}, "at the Mac"),
+                            ({"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}}, "in the chat")):
+            sid, got = self.asks(step)
+            said = says("yes", None)
+            self.assertIn("waits for your answer, but not here. Nothing was done yet. Answer " + where, said)
+            self.assertNotIn("a.md", said)
+            turns.cancel(self.s, sid)
+        self.assertEqual((True, "old text\n"), (self.note.exists(), self.note.read_text()))
+
+    def test_a_later_question_of_the_bot_keeps_its_answer(self):
+        import exchanges
+        import hold
+        says = self.receiver()
+        sid, got = self.asks(self.RM)
+        place = {"zone": "Work", "project": "Acme Review", "thread": "Pricing", "said": "Pricing"}
+        ex = exchanges.new(None, None, None, "", pending_subject={"text": "how are we doing", "offer": [place]})
+        before = len(self.sent())
+        with self.assertRaises(IndexError):
+            self.bot.got.clear(), says("yes", None)                 # the yes goes to the question: the work is queued, and nothing is said
+        self.assertEqual("answered", exchanges.get(ex["id"])["closed"])
+        self.assertGreater(before, 0)
+        for e in exchanges.load()["exchanges"]:
+            exchanges.close(e, "done")
+        hold.add("telegram", "Work", "", "Send it", "x", {"tool": "mcp__mail__send_message", "args": {}})
+        self.assertEqual("Which thread?", says("yes", None))
+        turns.cancel(self.s, sid)
 
     def test_a_reply_of_no_and_a_yes_after_the_end(self):
         sid, got = self.asks(self.RM)

@@ -1068,3 +1068,23 @@ CASES = [
     ("Status, the list of jobs shows titles and keeps the technical name under them", case_status_the_list_of_jobs_shows_titles),
     ("Status, a missing backup or nightly job is said, with Not now", case_status_the_text_on_no_backup_has_not_now_and_older_helpers_draw_as_before),
 ]
+
+
+def case_status_an_old_garrick_is_said_with_its_two_buttons(d, fx, base):
+    """0.120.0 (A1, #1081): the Status tab says an old release by the day the document gives, with *Check now* and *Tell me when one is out*; no day, no line."""
+    need_screen()
+    try:
+        feed(d, doc(**{"from": "7 November"}))
+        c = controls(d)
+        assert c["status-old-check"]["role"] == "AXLink" or c["status-old-check"]["role"] == "AXButton", c["status-old-check"]
+        assert "status-old-tell" in c and "status-old-line" in c, sorted(c)[:30]
+        feed(d, doc(**{"from": ""}))
+        end = time.time() + 10
+        while time.time() < end and "status-old-line" in controls(d):
+            time.sleep(0.3)
+        assert "status-old-line" not in controls(d), "a document with no day drew the line"
+    finally:
+        clean(d)
+
+
+CASES.append(("A1: Status says an old Garrick with its two buttons", case_status_an_old_garrick_is_said_with_its_two_buttons))

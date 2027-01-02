@@ -103,6 +103,9 @@ struct CtxChain { var on: CtxJob?, list: [CtxJob] = [] }
 struct CtxLast { var scope = "", text = "", at = Date(); var undo: CtxJSON?; var show: String?; var fail = false }
 struct CtxText { var where_ = "", before = "", run = "", after = "" }
 
+// How the line of the findings Garrick could not read begins (`unread_line`, finding_queue.py): with no list, the pane says that line itself (C1).
+let ctxUnread = "Not read: "
+
 // The tally's lines, in the order the summary says them.
 let ctxLines: [(String, String)] = [("done", "done"), ("handed", "handed to your assistant"), ("opened", "opened"), ("later", "put off to next week"),
                                    ("kept", "left as it is"), ("cleared", "no longer found by the wall check"), ("skipped", "skipped")]
@@ -255,6 +258,9 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		case "none": return ("Garrick has not looked through your whole workspace yet, so it cannot list what needs you.", "Look now")
 		case "partial":
 			let names = missing.count < 2 ? missing.joined() : missing.dropLast().joined(separator: ", ") + " and " + missing[missing.count - 1]
+			if let unread = lower.lines.first(where: { $0.hasPrefix(ctxUnread) }) {
+				return (unread + (names.isEmpty ? " So" : " Garrick has not looked at \(names) yet either, so") + " it cannot say whether anything else needs you.", "Look now")
+			}
 			let end = none ? ", so it cannot say whether anything needs you." : "."
 			return (names.isEmpty ? "Garrick could not finish looking through your workspace" + end : "Garrick has not looked at \(names) yet" + end, "Look now")
 		case "whole":

@@ -362,7 +362,7 @@ class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
         h.send({"type": "inputs", "draws": ["menu", "todo", "status"]})
         got = h.doc("status")
         self.assertEqual((1, 1, True), (got["generation"], got["body"]["api"], got["body"]["readable"]))
-        self.assertEqual({"api", "readable", "now", "warning", "jobs", "calls", "check", "repos", "wikis", "drift", "left"}, set(got["body"]))
+        self.assertEqual({"api", "readable", "now", "warning", "jobs", "calls", "check", "repos", "wikis", "drift", "left", "from"}, set(got["body"]))
         h.send({"type": "inputs", "draws": ["menu", "todo", "status"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")
         h.send({"type": "reread", "documents": ["status"]})

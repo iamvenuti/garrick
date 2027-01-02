@@ -1219,47 +1219,53 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
     shown = set()                                    # the pages that have a question in the queue
     walled = {str(i["path"]) for i in items if plain_kind(i) in ("wall", "wall-template")}       # a page with a wall finding has no question of its own
     for item in items:
-        plain = plain_kind(item)
-        if plain in ("attribution", "correction") and str(item["path"]) in walled:
-            continue
-        if plain == MECHANICAL and (not held_reason(item) or history_wait(item)):
-            continue                # the nightly run makes it, and the card shows nothing (#550); a held history move is tried again (#661)
-        if plain == MECHANICAL:
-            plain = "fix-failed"
-        if plain == HOOKS:
-            if not hooks_blocked(ws, str(item["path"])):
-                continue            # automatic: the update and the nightly run install it; it is never asked
-            plain = "hooks-blocked"
-        if plain not in NEVER_LATER and (plain in PLAIN_KINDS or not plain) and later_key(plain or OTHER, str(item["path"])) in hidden:
-            continue
-        if plain not in PLAIN_KINDS and later_key(plain or OTHER, str(item["path"]), which_other(item)) in hidden:
-            continue                # this finding was put off; an older key, made with no `which`, hid them all and still does
-        if kept and plain in PLAIN_KINDS + ("",) :
-            ident = plain or OTHER
-            if ident in KEEPABLE:
-                key = later_key(ident, str(item["path"]), which_other(item) if ident == OTHER else "")
+        try:                      # one finding that cannot be read is left out and counted, never the whole list (C1)
+            plain = plain_kind(item)
+            if plain in ("attribution", "correction") and str(item["path"]) in walled:
+                continue
+            if plain == MECHANICAL and (not held_reason(item) or history_wait(item)):
+                continue                # the nightly run makes it, and the card shows nothing (#550); a held history move is tried again (#661)
+            if plain == MECHANICAL:
+                plain = "fix-failed"
+            if plain == HOOKS:
+                if not hooks_blocked(ws, str(item["path"])):
+                    continue            # automatic: the update and the nightly run install it; it is never asked
+                plain = "hooks-blocked"
+            if plain not in NEVER_LATER and (plain in PLAIN_KINDS or not plain) and later_key(plain or OTHER, str(item["path"])) in hidden:
+                continue
+            if plain not in PLAIN_KINDS and later_key(plain or OTHER, str(item["path"]), which_other(item)) in hidden:
+                continue                # this finding was put off; an older key, made with no `which`, hid them all and still does
+            if kept and plain in PLAIN_KINDS + ("",) :
+                ident = plain or OTHER
+                if ident in KEEPABLE:
+                    key = later_key(ident, str(item["path"]), which_other(item) if ident == OTHER else "")
+                    now = file_hash(ws, str(item["path"]))
+                    if now and kept.get(key) == now:
+                        if kept_out is not None and not any(r.get("key") == key for r in kept_out):
+                            kept_out.append(keep_record(ident, item, key, ws))
+                        continue            # left as it is by the user, and the file is as it was
+            plan = planner.plan(str(item["path"])) if planner is not None and plain == "note-long" else None
+            if auto and plain in TIDY_KINDS and keepable_path(str(item["path"])):
                 now = file_hash(ws, str(item["path"]))
-                if now and kept.get(key) == now:
-                    if kept_out is not None and not any(r.get("key") == key for r in kept_out):
-                        kept_out.append(keep_record(ident, item, key, ws))
-                    continue            # left as it is by the user, and the file is as it was
-        plan = planner.plan(str(item["path"])) if planner is not None and plain == "note-long" else None
-        if auto and plain in TIDY_KINDS and keepable_path(str(item["path"])):
-            now = file_hash(ws, str(item["path"]))
-            if here and now and now not in tried.get(later_key(plain, str(item["path"])), ()):
-                if plain != "note-long" or planner is None or plan["moves"] > 0:
-                    continue            # Garrick tidies it itself, with the user present (#763); a try that did not do it is asked below
-            if now and any(r.get("path") == str(item["path"]) and r.get("after") == now and r.get("count") == finding_count(plain, item) for r in done):
-                continue                # the page is as the tidy-up left it and this is the finding it was made from: the check has not run since
-        if table is not None and not table.asked(item) and (auto or not plain and not table.known(item)):
-            if small is not None:           # form, not judgment (#970), or a check nobody has written words for: the closed line has it
-                small_add(small, plain, item, plan, ws)
-            continue
-        q = question(item, str(item["scope"]), plan, ws)
-        if auto and table is not None and table.always_asked(item):
-            q["asks"] = True
-        out.setdefault(str(item["scope"]), []).append(q)
-        shown.add(re.sub(r":\d+$", "", str(item["path"])))
+                if here and now and now not in tried.get(later_key(plain, str(item["path"])), ()):
+                    if plain != "note-long" or planner is None or plan["moves"] > 0:
+                        continue            # Garrick tidies it itself, with the user present (#763); a try that did not do it is asked below
+                if now and any(r.get("path") == str(item["path"]) and r.get("after") == now and r.get("count") == finding_count(plain, item) for r in done):
+                    continue                # the page is as the tidy-up left it and this is the finding it was made from: the check has not run since
+            if table is not None and not table.asked(item) and (auto or not plain and not table.known(item)):
+                if small is not None:           # form, not judgment (#970), or a check nobody has written words for: the closed line has it
+                    small_add(small, plain, item, plan, ws)
+                continue
+            q = question(item, str(item["scope"]), plan, ws)
+            if auto and table is not None and table.always_asked(item):
+                q["asks"] = True
+            out.setdefault(str(item["scope"]), []).append(q)
+            shown.add(re.sub(r":\d+$", "", str(item["path"])))
+        except Exception:
+            unread = getattr(kept_out, "unread", None)
+            if unread is None:
+                raise                 # nowhere to count it, so the list is unreadable and never short
+            unread.add((str(item.get("path")), str(item.get("line"))))
     if small:
         own = {re.sub(r":\d+$", "", str(i["path"])) for i in items if table.always_asked(i) or table.asked(i)}         # the pages the nightly step never takes
         for row in small:
@@ -1278,6 +1284,12 @@ class Keeps(list):
     def __init__(self) -> None:
         super().__init__()
         self.small: List[dict] = []
+        self.unread: set = set()            # the findings that could not be read (C1)
+
+
+def unread_line(n: int) -> str:
+    """What the Context tab says of the findings it left out. The app reads the start of it (`ctxUnread`, AppContext.swift)."""
+    return "Not read: %d finding%s. Garrick could not read %s, so %s not in this list." % (n, "" if n == 1 else "s", "it" if n == 1 else "them", "it is" if n == 1 else "they are")
 
 
 SMALL_ANSWERS = ("handoff", "run", "open", "keep")          # what a row of the closed line offers, of the answers its question has
@@ -1294,9 +1306,9 @@ def small_why(plain: str, item: dict, plan: Optional[dict], ws) -> str:
     row = table.row(item)
     night = night_kind(plain, item, table)
     if night and (plain != "note-long" or plan is not None and plan["moves"] <= 0):
-        said = night_why(night, path, ws)
-        if said:
-            return said
+        made = night_why(night, path, ws)
+        if made:
+            return made
     if plain in TIDY_KINDS and keepable_path(path):
         if plain == "note-long" and plan is not None and plan["moves"] <= 0:
             return "%s %s" % (NO_MOVE[plan["case"]][0], "Splitting its long sections is more than a move.")
@@ -2307,6 +2319,10 @@ def _queues_of(ws, S, now: dt.datetime, C, lower: Optional[dict] = None):
             lower.update(state="fault" if failed else cov["state"], missing=list(cov["missing"]), look=cov["look"])
             if not failed and cov["state"] == "whole" and cov["failed"]:
                 lower["state"] = "partial"           # a source did not run, so an empty list says nothing
+            if keeps.unread:
+                lower["lines"] = [unread_line(len(keeps.unread))] + lower["lines"]
+                if lower["state"] == "whole" and not any((queues or {}).values()):
+                    lower["state"] = "partial"       # nor does one whose only findings could not be read
     if cov["state"] == "none" and not any(asked.values()):
         card()
         return None, {}, {}              # no Nurture record and no question of a wiki: the page says nothing, as it would be guessing; so does the document

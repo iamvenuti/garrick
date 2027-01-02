@@ -216,6 +216,17 @@ class TestKeepACopy(Stored):
             pa.act(self.root, {"verb": "work-file", "zone": "Work", "file": NOTE, "do": "version-open",
                                "path": "../Catalogue 2027.md", "version": older})
 
+    def test_a_version_the_copy_does_not_have_is_a_plain_refusal(self):
+        self.files_act("copy")
+        rel = "Catalogue 2027 page plan.xlsx"
+        for version, said in (("0" * 40, "Garrick's copy has no such version of %s" % rel), ("latest", "not a version Garrick kept")):
+            with self.subTest(version):
+                with self.assertRaises(pa.Refused) as got:
+                    pa.act(self.root, {"verb": "work-file", "zone": "Work", "file": NOTE, "do": "version-open", "path": rel,
+                                       "version": version})
+                self.assertEqual(said, str(got.exception))
+        self.assertEqual([], self.opens())
+
     def test_the_checks_find_nothing_wrong_with_a_copy(self):
         self.files_act("copy")
         r = subprocess.run([sys.executable, str(self.root / "System" / "tools" / "check.py"), "--root", str(self.root),

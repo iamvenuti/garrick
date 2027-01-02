@@ -2060,6 +2060,28 @@ struct LookSettingsView: View {
 
 // MARK: About
 
+// An installed Garrick more than 30 days old while nobody looks for newer ones (#1081): said in About and on the Status tab, as information, with the two things that
+// can be done and what the second sends, in setup's words. The day comes from the document (`from`, view_settings.old_since); no call is made to draw it.
+struct OldGarrickLine: View {
+	let day: String
+	let ident: String
+	let check: () -> Void
+	let tell: () -> Void
+	var body: some View {
+		VStack(alignment: .leading, spacing: 3) {
+			Text("This Garrick is from \(day). It does not look for newer ones by itself.").fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(ident + "-line")
+			HStack(spacing: 14) {
+				Button { endTyping(); check() } label: { Text("Check now").underline().foregroundColor(.accentColor).contentShape(Rectangle()) }
+					.buttonStyle(.plain).accessibilityLabel("Check now").accessibilityAddTraits(.isButton).accessibilityIdentifier(ident + "-check")
+				Button { endTyping(); tell() } label: { Text("Tell me when one is out").underline().foregroundColor(.accentColor).contentShape(Rectangle()) }
+					.buttonStyle(.plain).accessibilityLabel("Tell me when one is out").accessibilityAddTraits(.isButton).accessibilityIdentifier(ident + "-tell")
+			}
+			Text("Telling you asks GitHub once a day, and sends nothing about your workspace.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary)
+				.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(ident + "-sends")
+		}.font(PageMeasure.font(PageMeasure.meta))
+	}
+}
+
 // The line that brings the Overview's Start here card back after its cross (#959): there only while the card is closed with a step left.
 struct StartBackRow: View {
 	@ObservedObject var o: OverviewModel
@@ -2090,6 +2112,10 @@ struct AboutSettingsView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "About")
 			Text(number.isEmpty ? "Garrick, version unknown." : "Garrick \(number)").accessibilityIdentifier("set-version")
+			let day = rel["from"] as? String ?? ""
+			if !day.isEmpty && !m.bool(["release", "notice_on"]) {
+				OldGarrickLine(day: day, ident: "set-old", check: { m.checkRelease() }, tell: { m.setRelease(on: true) }).padding(.top, 4)
+			}
 			// The build on disk is newer than the app that runs (#906): AppRestart.swift. An update's report that says to restart is the one line for it (#955).
 			if !SettingsModel.needs(m.report).contains(where: { $0.act == "restart" }) { RestartRow().padding(.top, 4) }
 			// The band's warning in one line (#898).

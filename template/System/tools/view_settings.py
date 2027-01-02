@@ -25,6 +25,7 @@ import contextlib
 import datetime as dt
 import importlib.util
 import json
+import re
 import os
 import sys
 from pathlib import Path
@@ -187,6 +188,33 @@ def update_report(root: Path) -> str:
     return text.strip() if len(text) <= UPDATE_REPORT_MOST else text[:UPDATE_REPORT_MOST] + "\n(The rest is in %s.)" % "/".join(UPDATE_REPORT)
 
 
+STALE_AFTER = 30                    # days: an installed release older than this is said, while nobody looks for newer ones (#1081)
+
+
+def old_since(root: Path, lib, number: str, notice_on: bool, today: dt.date) -> str:
+    """The day the installed release is from, as "7 November", when the notice of a new release is off and that release is more than
+    30 days old by the workspace's own changelog; else "", also where the changelog or its date does not read. Asks nobody."""
+    if notice_on or not number:
+        return ""
+    try:
+        text = Path(root).joinpath(*lib.CHANGELOG_COPY).read_text(encoding="utf-8")
+        day = dt.date.fromisoformat(re.search(r"(?m)^## \[v?%s\] - (\d{4}-\d{2}-\d{2})\s*$" % re.escape(number), text).group(1))
+    except Exception:
+        return ""
+    if (today - day).days <= STALE_AFTER:
+        return ""
+    return "%d %s%s" % (day.day, day.strftime("%B"), "" if day.year == today.year else " %d" % day.year)
+
+
+def release_from(root: Path, today: dt.date) -> str:
+    """`old_since` for a reader that has not read About's other facts: the Status tab."""
+    try:
+        lib = own_lib(root)
+        return old_since(root, lib, str(lib.workspace_release(root) or ""), bool(lib.release_notice_on(root)), today)
+    except Exception:
+        return ""
+
+
 def release(root: Path) -> dict:
     """About Garrick: the release the workspace runs (`number`, "" where unknown), the line `check.py --version` gives
     (`installed`, None where unknown), whether the check for a newer Garrick is on and its cadence in days (off and daily
@@ -209,7 +237,8 @@ def release(root: Path) -> dict:
     except Exception:
         stale = []
     return {"number": number, "installed": installed_line(root), "notice_on": choice[0], "notice_every": choice[1], "stale": stale,
-            "last": last_answer(root, lib, number), "report": update_report(root)}
+            "last": last_answer(root, lib, number), "report": update_report(root),
+            "from": old_since(root, lib, number, choice[0], dt.date.today())}
 
 
 def usage_on(root: Path) -> bool:

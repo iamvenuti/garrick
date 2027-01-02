@@ -933,6 +933,14 @@ def document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: O
         return {"api": API, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}
 
 
+def release_from(root: Path, now: dt.datetime) -> str:
+    """The day an old installed release is from while nobody looks for newer ones, else "" (view_settings.old_since, #1081)."""
+    try:
+        return _sibling("view_settings.py", "garrick_view_settings_for_status").release_from(root, now.date())
+    except Exception:
+        return ""
+
+
 def _document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable], agent, model: Optional[dict], explain: Optional[Callable],
               plain: Optional[Callable], ledger: Optional[bool], drifted: Optional[List[dict]]) -> dict:
     root, folder = Path(root), Path(folder)
@@ -944,4 +952,5 @@ def _document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: 
     return {"api": API, "readable": True, "now": now.isoformat(timespec="seconds"),
             "warning": warn, "look": look(root, folder, now, agents, check, "check-errors" in warn["why"], model), "jobs": dict(jobs_card(rows), **jobs_note(root, sched)),
             "calls": calls_card(agent, folder, now, sched) if agent is not None else None, "check": check,
-            "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "drift": drift_rows(drifted), "left": list(LEFT)}
+            "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "drift": drift_rows(drifted), "left": list(LEFT),
+            "from": release_from(root, now)}

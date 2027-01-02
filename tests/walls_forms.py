@@ -266,3 +266,169 @@ class Table:
                 out[("Northwind", party, "form/%s/%d %s" % (rnd, n, name))] = self.verdict(
                     "Northwind", fill(template, party, str(self.root)))
         return out
+
+
+# --- The files of a zone that are in no project ----------------------------------------------------------------------
+#
+# A second table, on a workspace of its own (zone_fixture.py: Work, Home and Study walled, Ventures open). Each row is a
+# real file, staged in a real repository, read twice: by the commit check and by the full one. A row names where the
+# words stand, whose they are, and the sign: a link, a link by name alone, a path, twelve copied words, a whole copy.
+
+# Where the words stand: a file of Work.
+ZONE_PLACES = {
+    "project-note": "Northwind/Threads/Pricing/CaseNote.md",
+    "todo": "Todo.md",
+    "top-note": "Rota.md",
+    "agents": "AGENTS.md",
+    "agents-local": "AGENTS.local.md",
+    "archive": "archive/Quayside/Old note.md",
+    "dot-folder": ".claude/skills/rota/SKILL.md",
+    "underscore-folder": "_kept/Seeds.md",
+    "no-suffix": "ROTA",
+    "script": "rota.py",
+    "ignored": "draft.tmp.md",
+}
+# Whose they are: (zone, path in it, a sentence no other file holds, refused across the wall).
+ZONE_SOURCES = {
+    "far-project": ("Home", "Garden/Threads/Beds/Ledger.md", "The slate roof repair was quoted by three builders and the middle price was accepted in April.", True),
+    "far-todo": ("Home", "Todo.md", "Ask the plumber whether the copper boiler valve leaks again before the autumn inspection visit.", True),
+    "far-top-note": ("Home", "Fence notes.md", "Oak posts weather slowly, so the western boundary fence keeps its original iron brackets.", True),
+    "far-archive": ("Home", "archive/Shed/Shed plan.md", "The shed foundation trench was filled with crushed limestone after the February flood damage.", True),
+    "far-agents-local": ("Home", "AGENTS.local.md", "Receipts from the greengrocer belong beside the kitchen ledger, never inside the holiday folder.", True),
+    "far-dot-folder": ("Home", ".claude/skills/beds/SKILL.md", "Prune the climbing roses down to five strong canes whenever the magnolia buds start swelling.", True),
+    "far-underscore-folder": ("Home", "_kept/Seeds.md", "Heritage tomato seeds germinate faster when soaked overnight inside lukewarm chamomile tea.", True),
+    "far-no-suffix": ("Home", "KEEPSAKES", "Grandmother embroidered seventeen linen napkins with cornflower borders for the silver anniversary.", True),
+    "far-ignored": ("Home", "letter.tmp.md", "The unfinished letter to the orchard neighbour mentions a broken drainage culvert near the lane.", False),
+    "open-project": ("Ventures", "Orchard/Threads/Drafts/Ledger.md", "Cider pressing demonstrations attract weekend visitors whenever the harvest banners hang outside.", False),
+    "open-todo": ("Ventures", "Todo.md", "Order forty wicker baskets and repaint the market stall counter before the opening ceremony.", False),
+    "near-project": ("Work", "Harbour/Threads/Sizing/Ledger.md", "Crane inspection certificates expire every eighteen months under the revised terminal regulations.", False),
+    "near-top-note": ("Work", "Harbour notes.md", "Container stacking heights were reduced after the surveyor measured the eastern retaining wall.", False),
+}
+ZONE_SIGNS = ("link", "name", "path", "words", "copy")
+# The places read with every source; the others are read with these few.
+ZONE_WIDE = ("project-note", "todo", "archive")
+ZONE_FEW = ("far-project", "far-todo", "open-todo", "near-project")
+HARNESS = ".claude/skills/pruning/SKILL.md"
+
+
+class ZoneTable:
+    """The rows of a zone's own files against one check module, in one process. `rows()` is {key: (place, text or bytes)};
+    `owed(key)` what the tree owes for it; `run()` {key: refused, passed or crashed}."""
+
+    def __init__(self, tools=check, root: Path = None):
+        import zone_fixture
+        from fixtures import commit_all, git, git_init
+        self.check, self.root, self.git = tools, root, git
+        zone_fixture.build(root)
+        self.zones = root / "Zones"
+        self.work = self.zones / "Work"
+        for zone, rel, says, _ in ZONE_SOURCES.values():
+            path = self.zones / zone / rel
+            had = path.read_text(encoding="utf-8") if path.exists() else ""
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(had + ("\n" if had else "# Kept\n\n") + says + "\n", encoding="utf-8")
+        garden = self.zones / "Home" / "Garden"
+        write(garden / HARNESS, "# Pruning\n\nCut above an outward bud.\n")
+        write(garden / ".claude" / "skills" / "shared" / "SKILL.md", "# Shared\n\nTwo projects hold this one.\n")
+        write(self.work / "Northwind" / ".claude" / "skills" / "shared" / "SKILL.md", "# Shared\n\nOurs.\n")
+        # one sentence in two zones' projects, which a third zone's list holds too
+        self.third = "Lanterns along the towpath need fresh paraffin wicks before the midsummer regatta procession."
+        write(garden / "Threads" / "Beds" / "Towpath.md", "# Towpath\n\n%s\n" % self.third)
+        self.append(self.zones / "Study" / "Todo.md", self.third)
+        # a sentence of a far project that a list of this zone's own holds already, committed
+        self.byway = "Wrap the fig tree trunk in burlap and straw once the thermometer drops below freezing."
+        write(garden / "Threads" / "Beds" / "Figs.md", "# Figs\n\n%s\n" % self.byway)
+        write(self.work / "Standing list.md", "# Standing list\n\n%s\n" % self.byway)
+        # one file held byte for byte at the top of a walled zone and of an open one
+        self.twice = ("Shared wording of a note kept at the top of two zones, held word for word in each of them, and nowhere else.\n").encode()
+        for zone in ("Home", "Ventures"):
+            (self.zones / zone / "Kept twice.md").write_bytes(self.twice)
+        for zone in ("Work", "Home", "Ventures", "Study"):
+            (self.zones / zone / ".gitignore").write_text("*.tmp.md\nInbox/*\n!Inbox/.gitkeep\n", encoding="utf-8")
+            git_init(self.zones / zone)
+            commit_all(self.zones / zone, "start")
+
+    @staticmethod
+    def append(path: Path, line: str) -> None:
+        path.write_text(path.read_text(encoding="utf-8") + "\n" + line + "\n", encoding="utf-8")
+
+    def sign(self, sign: str, zone: str, rel: str, says: str):
+        stem = rel[:-3] if rel.endswith(".md") else rel
+        if sign == "link":
+            return "See [[Zones/%s/%s]].\n" % (zone, stem) if rel.endswith(".md") else "See [it](<Zones/%s/%s>).\n" % (zone, rel)
+        if sign == "name":
+            return "See [[%s]].\n" % Path(stem).name
+        if sign == "path":
+            return "The file is `Zones/%s/%s`.\n" % (zone, rel)
+        if sign == "words":
+            return says + "\n"
+        return (self.zones / zone / rel).read_bytes()
+
+    def rows(self) -> dict:
+        out = {}
+        for place, at in ZONE_PLACES.items():
+            for source, (zone, rel, says, _) in ZONE_SOURCES.items():
+                if place not in ZONE_WIDE and source not in ZONE_FEW:
+                    continue
+                for sign in ZONE_SIGNS:
+                    # a name that several zones hold, or none, is the link table's subject; a list is never one whole copy
+                    if sign == "name" and source not in ("far-project", "far-top-note", "far-archive"):
+                        continue
+                    if sign == "name" and source == "far-project":
+                        continue                   # three projects hold a Ledger
+                    if sign == "link" and (source.endswith("no-suffix") or ("dot-folder" in source)):
+                        continue                   # no vault opens a file with no suffix, or a hidden one, by this form
+                    out[(place, source, sign)] = (at, self.sign(sign, zone, rel, says))
+        note, todo = ZONE_PLACES["project-note"], ZONE_PLACES["todo"]
+        out[("project-note", "harness", "link")] = (note, "See [[%s]].\n" % HARNESS)
+        out[("project-note", "harness", "link-bare")] = (note, "See [[%s]].\n" % HARNESS[:-3])
+        out[("project-note", "harness", "path")] = (note, "The file is `%s`.\n" % HARNESS)
+        out[("todo", "harness", "link")] = (todo, "See [[%s]].\n" % HARNESS)
+        out[("project-note", "harness-of-its-own", "link")] = (note, "See [[.claude/skills/shared/SKILL.md]].\n")
+        out[("project-note", "harness-of-its-own", "path")] = (note, "The file is `.claude/skills/shared/SKILL.md`.\n")
+        out[("project-note", "third-zone", "words")] = (note, self.third + "\n")
+        out[("project-note", "by-way-of-a-list", "words")] = (note, self.byway + "\n")
+        out[("project-note", "held-by-an-open-zone", "copy")] = (note, self.twice)
+        out[("todo", "nothing", "words")] = (todo, "- [ ] Call the printer about the proofs of the spring catalogue on Monday.\n")
+        return {(p, s, "%s/%s" % (mode, sign)): v for (p, s, sign), v in out.items() for mode in ("commit", "full")}
+
+    def owed(self, key) -> str:
+        place, source, label = key
+        mode, sign = label.split("/")
+        if place == "ignored":
+            return "passed"                       # git never holds it, so no commit does; the full check leaves it out
+        if source in ("harness", "third-zone", "by-way-of-a-list"):
+            return "refused"
+        if source == "far-ignored":
+            # its words are never read, nor its path; a link opens it, and a whole copy is compared with every file
+            return "refused" if sign == "link" or label == "commit/copy" else "passed"
+        return "refused" if source in ZONE_SOURCES and ZONE_SOURCES[source][3] else "passed"
+
+    def verdict(self, at: str, text, mode: str) -> str:
+        path = self.work / at
+        where = path.relative_to(self.root).as_posix()
+        had = path.read_bytes() if path.exists() else None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else (had + b"\n" if had else b"# Note\n\n") + text.encode("utf-8"))
+        try:
+            if mode == "commit":
+                self.git(self.work, "add", "-A")
+                found = self.check.run_checks(self.root, staged=self.work)
+            else:
+                found = self.check.run_checks(self.root, walls_only=True)
+            if any("the check stopped" in f.message for f in found):
+                return "crashed"
+            return "refused" if any(f.severity == "error" and f.path == where for f in found) else "passed"
+        except Exception:
+            return "crashed"
+        finally:
+            if had is None:
+                path.unlink()
+            else:
+                path.write_bytes(had)
+            if mode == "commit":
+                self.git(self.work, "reset", "-q")
+
+    def run(self, part: int = 0, parts: int = 1) -> dict:
+        rows = sorted(self.rows().items())[part::parts]
+        return {key: self.verdict(at, text, key[2].split("/")[0]) for key, (at, text) in rows}

@@ -16,9 +16,9 @@ NOT_SHIPPED = ("tests/", "tools/", "examples/", "presentation/", "docs/", ".gith
 LONG = 2000
 LIMITS = {
     "extras/status/page_action.py": 7800,
-    "template/System/tools/check.py": 5000,
+    "template/System/tools/check.py": 5600,     # 0.120.0: the files of a zone that are in no project; the commit hook needs this code without check_more.py
     "template/System/tools/garrick_lib.py": 4900,
-    "update.py": 4400,
+    "update.py": 4500,            # 0.120.0: what an open merge or a file changed by hand asks of a commit stands beside the commits it guards
     "template/System/tools/check_more.py": 4200,
     "template/System/tools/nurture.py": 3200,
     "extras/status/ask.py": 3100,

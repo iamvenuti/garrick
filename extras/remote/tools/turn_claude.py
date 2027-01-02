@@ -143,6 +143,11 @@ class Engine:
         t = self.turn
         return begin.guard(self.guard_run, begin.event(tool, given, t.cwd, t.rec["conversation"]), t.cwd, ss.home())
 
+    def files(self, names):
+        """Of a list of files, the ones that the read guard lets this session read, or None."""
+        t = self.turn
+        return begin.guard_files(self.guard_run, names, t.cwd, t.rec["conversation"], ss.home())
+
     def yes(self, rid, r, changed=None):
         self.asked.add(str(r.get("tool_use_id")))
         self.turn.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "allow", "updatedInput": changed or r["input"]}}})

@@ -487,6 +487,10 @@ def clear_retired_app(root, p, picked=None):
             by_repo.setdefault(repo, []).append(path)
     for repo, paths in sorted(by_repo.items()):
         rels = [path_in_repo(root, path) for path in paths]
+        under_way = open_in(repo)
+        if under_way:
+            skipped += [(path, under_way + OPEN_END) for path in paths]
+            continue
         try:
             git(repo, "rm", "-q", "--", *rels)
             git(repo, "commit", "-q", "-m", "Garrick: remove %d retired app file%s" % (len(rels), "" if len(rels) == 1 else "s"),
@@ -529,7 +533,7 @@ def plan(root, zones=None):
     current, kept = [], []
     history = {}        # repository: every path it ever committed, read once, for a stamp with no list
     ignores = lib.garrick_ignores(zones)
-    unfinished = all_half_written(root, new)
+    unfinished = all_half_written(root, new, ignores)
     for path in sorted(set(new) | set(recorded) | retired_app_files(root, new, known)):
         if path in lib.UNLISTED:
             continue
@@ -542,7 +546,10 @@ def plan(root, zones=None):
             # Garrick's block replaced, and every line outside it kept: never a .new.
             data = lib.with_ignore_block(on_disk.decode("utf-8", "replace"), ignores[path]).encode("utf-8")
             new[path] = (data, new[path][1])
-            (current if data == on_disk else actions["replace"]).append(path)
+            if data != on_disk or path in unfinished:
+                actions["replace"].append(path)
+            else:
+                current.append(path)
             continue
         target = digest(new[path][0])
         if on_disk is None:
@@ -574,7 +581,7 @@ def plan(root, zones=None):
     return {"wiki_hook": wiki_hook_state(root), "workspace": str(root), "from": {k: stamp.get(k, "") for k in ("commit", "date")},
             "to": {k: v for k, v in install.source_version().items() if k in ("commit", "date", "from")},
             "actions": actions, "current": current, "kept": kept, "hooks": hooks, "files": new,
-            "recorded": recorded, "listed": listed, "extras": extras,
+            "recorded": recorded, "listed": listed, "extras": extras, "unfinished": sorted(unfinished),
             "allowlist": allowlist(root, zones), "names": names_study(root, actions),
             "renames": old_jobs(root) if "jobs" in extras and on_mac() else [],
             "compaction_new": compaction_new(root),
@@ -760,8 +767,9 @@ def report(p, applied=None):
     lines = ["Garrick update for %s: from %s to %s." % (p["workspace"], say_commit(p["from"]), say_commit(p["to"]))]
     if applied is None:
         lines.append("Nothing has been changed. To make these changes, run the same command with --apply.")
+    stopped = p.get("unfinished") or []
     for kind in KINDS:
-        paths = p["actions"][kind]
+        paths = [path for path in p["actions"][kind] if applied is not None or path not in stopped]
         if paths:
             label, one, many = LABELS[kind]
             lines += ["", "%s, %d %s:" % (label, len(paths), one if len(paths) == 1 else many)]
@@ -774,6 +782,10 @@ def report(p, applied=None):
             lines += ["  " + path + ("  (nothing overlaps, so the update merges it and leaves no .new)" if path in p.get("merges", ()) else
                                      "  (waits: %s)" % p["held"][path] if path in p.get("held", ()) else "")
                       for path in paths]
+    if applied is None and stopped:
+        lines += ["", "Written by an update that stopped, %d file%s; this one saves %s:" % (
+            len(stopped), "" if len(stopped) == 1 else "s", "it" if len(stopped) == 1 else "them")]
+        lines += ["  " + path for path in stopped]
     if p["hooks"]:
         lines += ["", "Wall check: %d zone%s get%s the newer pre-commit check and the merge hooks: %s." % (
             len(p["hooks"]), "" if len(p["hooks"]) == 1 else "s", "s" if len(p["hooks"]) == 1 else "",
@@ -838,6 +850,34 @@ def repo_of(root, path):
         if folder == root or root not in folder.parents:
             return root
         folder = folder.parent
+
+
+# What git can have open in a repository: nothing is committed or unstaged there until the person has finished it. git is asked where
+# each is kept, since a worktree keeps them elsewhere.
+UNDER_WAY = (("MERGE_HEAD", "a merge"), ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert"),
+             ("rebase-merge", "a rebase"), ("rebase-apply", "a rebase"))
+OPEN_END = " is open there and must be finished first"
+
+
+def open_in(repo):
+    """"a merge" and the like when `repo` has one in progress, else ""."""
+    asked = [arg for name, _ in UNDER_WAY for arg in ("--git-path", name)]
+    paths = git(repo, "rev-parse", *asked, check=False).stdout.splitlines()
+    return next((said for (_, said), path in zip(UNDER_WAY, paths) if os.path.exists(os.path.join(str(repo), path))), "")
+
+
+def saved_as(repo, rels):
+    """{path: (mode, blob)} as the last commit of `repo` holds these paths."""
+    out = {}
+    for line in git(repo, "ls-tree", "-z", "HEAD", "--", *rels, check=False).stdout.split("\0"):
+        if "\t" in line:
+            meta, rel = line.split("\t", 1)
+            out[rel] = (meta.split()[0], meta.split()[2])
+    return out
+
+
+def nothing_staged(repo, rels):
+    return git(repo, "diff", "--cached", "--quiet", "--", *rels, check=False).returncode == 0
 
 
 def status(repo, rel):
@@ -908,9 +948,9 @@ def uncommitted_files(root, p):
             repo = repo_of(root, dest)
             state = status(repo, path_in_repo(root, dest))
             if kind == "merge":
-                held = state not in ("", "??") and (root / dest).exists()
+                held = state not in ("", "??") and (root / dest).exists() and not new_left_staged(root, dest, p["files"][path][0])
             else:
-                held = bool(state) and not half_written(root, path, p["files"])
+                held = bool(state) and path not in p["unfinished"]
             if held:
                 out.append({"path": dest, "repo": os.path.relpath(repo, root)})
     return out
@@ -1031,27 +1071,61 @@ def with_parts(files):
     return {main for part, main in PARTS if part in files}
 
 
-def all_half_written(root, files):
-    """Every path of `files` that half_written() names, with one question to git for each repository."""
+def all_half_written(root, files, ignores=None):
+    """Every path of `files`, what this Garrick ships, that an update wrote and did not commit, which the next one commits: on disk
+    byte for byte as shipped, executable as shipped, and not what the last commit holds. A file changed by you is not one, nor is one
+    you changed the mode of, took out of git or staged something else for, and none is in a repository with a merge or the like open.
+    `ignores` are the ignore files, which hold your lines around Garrick's block: one of them is Garrick's unfinished write only where
+    the last commit with this Garrick's block is what is on disk.
+
+    git is asked for the status once for each repository, and more only for one where something is not committed."""
     repos = {}
-    for path in sorted(with_parts(files) | {part for part, _ in PARTS if part in files}):
-        if path in files and install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]:
+    for path in sorted(files):
+        if install.lib().link_on_the_way(root, root / path) is not None:
+            continue
+        on_disk = read(root / path)
+        if on_disk is not None and (on_disk == files[path][0] or path in (ignores or {})):
             repos.setdefault(repo_of(root, path), {})[path_in_repo(root, path)] = path
     out = set()
     for repo, rels in repos.items():
-        if git(repo, "status", "--porcelain", "--", *rels, check=False).stdout.strip():
-            out |= {path for rel, path in rels.items() if uncommitted(repo, rel)}
+        listed = git(repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", *rels, check=False).stdout
+        dirty = {}          # path: every state git gives it; one taken out of git has two, "D " and "??"
+        for entry in listed.split("\0"):
+            if entry[3:] in rels:
+                dirty.setdefault(entry[3:], []).append(entry[:2])
+        if not dirty or open_in(repo):
+            continue
+        saved, staged = saved_as(repo, dirty), {}
+        if any(state[0] not in " ?" for states in dirty.values() for state in states):
+            index = git(repo, "ls-files", "-s", "-z", "--", *dirty, check=False).stdout
+            staged = {line.split("\t", 1)[1]: line.split()[1] for line in index.split("\0") if "\t" in line}
+        for rel, states in dirty.items():
+            path = rels[rel]
+            data = read(root / path)
+            runs = bool(files[path][1] & 0o100)
+            if any(state[0] == "D" for state in states) or runs != bool((root / path).stat().st_mode & 0o100):
+                continue            # taken out of git, or its mode changed: yours
+            if saved.get(rel) == ("100755" if runs else "100644", blob(data)):
+                continue            # the last commit already holds what would be committed
+            if states[0][0] not in " ?" and staged.get(rel) != blob(data):
+                continue            # something else is staged for it: yours, and an `add` would write over it
+            if data == files[path][0] or only_the_block(repo, rel, data, ignores[path]):
+                out.add(path)
     return out
 
 
-def half_written(root, path, files):
-    """Whether `path`, a program with parts or one of its parts, is as this Garrick ships it and not committed so: an update was stopped
-    between its writes and its commit. The next one commits it, so that no commit holds a program without its parts."""
-    mains = with_parts(files)
-    if path not in mains and not any(path == part and main in mains for part, main in PARTS):
+def only_the_block(repo, rel, on_disk, block):
+    """Whether an ignore file differs from its last commit by Garrick's block alone."""
+    committed = git_bytes(repo, "show", "HEAD:./" + rel)
+    if committed is None:
         return False
-    return (install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]
-            and uncommitted(repo_of(root, path), path_in_repo(root, path)))
+    return install.lib().with_ignore_block(committed.decode("utf-8", "replace"), block).encode("utf-8") == on_disk
+
+
+def new_left_staged(root, dest, data):
+    """Whether a `.new` file is staged, on disk and in the index, as this Garrick ships it: a run stopped before its commit."""
+    repo = repo_of(root, dest)
+    return read(root / dest) == data and git_bytes(repo, "show", ":./" + path_in_repo(root, dest)) == data
 
 
 def defined(data):
@@ -1102,7 +1176,7 @@ def would_wait(root, p, only=None):
             dest = path + NEW_SUFFIX if kind == "merge" else path
             if install.lib().link_on_the_way(root, root / dest) is not None:
                 continue
-            if kind != "merge" and uncommitted(repo_of(root, path), path_in_repo(root, path)) and not half_written(root, path, p["files"]):
+            if kind != "merge" and path not in p["unfinished"] and uncommitted(repo_of(root, path), path_in_repo(root, path)):
                 continue
             todo[path] = kind
     return parts_held(root, p, todo)
@@ -1407,6 +1481,7 @@ def apply(root, p, only=None, today=None):
     skipped = []       # (path, reason)
     before_now = {}    # path: the commit of an earlier run that merged this very version, and its repository
     done = {kind: [] for kind in ("replace", "add", "restore", "merge")}
+    under_way = {}     # repository: what it has open, asked once
     for kind in ("replace", "add", "restore", "merge"):
         for path in p["actions"][kind]:
             if picked is not None and path not in picked:
@@ -1417,6 +1492,12 @@ def apply(root, p, only=None, today=None):
             dest = path + NEW_SUFFIX if kind == "merge" else path
             if lib.link_on_the_way(root, root / dest) is not None:
                 skipped.append((path, "a symbolic link stands on the way to it"))
+                continue
+            repo = repo_of(root, dest)
+            if repo not in under_way:
+                under_way[repo] = open_in(repo)
+            if under_way[repo]:
+                skipped.append((path, under_way[repo] + OPEN_END))
                 continue
             state = status(repo_of(root, dest), path_in_repo(root, dest))
             if kind == "merge":
@@ -1433,14 +1514,14 @@ def apply(root, p, only=None, today=None):
                     git(repo_of(root, dest), "reset", "-q", "--", path_in_repo(root, dest), check=False)
                     done["merge"].append(path)
                     continue
-                if state not in ("", "??") and (root / dest).exists():
+                if state not in ("", "??") and (root / dest).exists() and not new_left_staged(root, dest, data):
                     skipped.append((path, "its .new has changes not committed; commit or discard them, "
                                           "then run again"))
                     continue
-            elif state and not half_written(root, path, p["files"]):
+            elif state and path not in p["unfinished"]:
                 skipped.append((path, "it has changes not committed; commit or discard them, then run again"))
                 continue
-            if kind in ("add", "restore") and (root / path).exists() and not half_written(root, path, p["files"]):
+            if kind in ("add", "restore") and (root / path).exists() and path not in p["unfinished"]:
                 skipped.append((path, "a file is there now"))
                 continue
             todo.append((kind, path, dest, data, mode))
@@ -1495,18 +1576,22 @@ def apply(root, p, only=None, today=None):
             for _, _, dest, data, mode in sorted(items, key=lambda item: item[1] in mains):
                 write_bytes(root / dest, data, mode)
             git(repo, "add", "--", *rels)
-            git(repo, "commit", "-q", "-m", "Garrick: update to %s, %d file%s" % (
-                to, len(rels), "" if len(rels) == 1 else "s"), "--", *rels)
+            committed = not nothing_staged(repo, rels)          # nothing to commit: the last commit holds these already
+            if committed:
+                git(repo, "commit", "-q", "-m", "Garrick: update to %s, %d file%s" % (
+                    to, len(rels), "" if len(rels) == 1 else "s"), "--", *rels)
         except (UpdateError, OSError) as exc:
             git(repo, "reset", "-q", "--", *rels, check=False)
             stuck = put_back(root, before)
             why = "the commit was refused" if isinstance(exc, UpdateError) else "a file could not be read or written"
-            skipped += [(path, "%s, so it was put back: %s" % (why, exc) if dest not in stuck else
+            skipped += [(path, "it is the new release and is %s: %s: %s" % (UNSAVED, why, exc) if before.get(dest, (None,))[0] == data else
+                         "%s, so it was put back: %s" % (why, exc) if dest not in stuck else
                          "%s, and it could not be put back (%s): restore it with git checkout" % (why, stuck[dest]))
-                        for _, path, dest, _, _ in items]
+                        for _, path, dest, data, _ in items]
             continue
-        commits.append(git(repo, "rev-parse", "--short", "HEAD").stdout.strip() + " in " + (
-            os.path.relpath(repo, root) if repo != root else "the workspace"))
+        if committed:
+            commits.append(git(repo, "rev-parse", "--short", "HEAD").stdout.strip() + " in " + (
+                os.path.relpath(repo, root) if repo != root else "the workspace"))
         for kind, path, _, _, _ in items:
             done[kind].append(path)
 
@@ -1709,6 +1794,8 @@ def commit_files(root, files, message):
     workspace's own repository. "" when it went, or why it did not, with
     whatever was written put back."""
     rels = sorted(files)
+    if open_in(root):
+        return open_in(root) + OPEN_END
     for rel in rels:
         if install.lib().link_on_the_way(root, root / rel) is not None:
             return "a symbolic link stands on the way to it"
@@ -1831,9 +1918,24 @@ def stamp(root, p, done, today=None):
     if old.get("from") == "adopted":
         new["from"] = "adopted"     # laid out by hand, not installed: an update does not change how it began
     app = install.app_hash(root)        # what this Garrick put in System/status/app (#933), by app_hash.py
+    rel = "/".join(lib.VERSION_STAMP)
     if (new.get("commit") == old.get("commit") and files == p["recorded"]
             and left == sorted(old.get("left") or []) and app == (old.get("app_hash") or "")):
-        return False
+        if status(root, rel) not in ("M", "A", "??") or open_in(root):         # nor one with something else staged for it
+            return False
+        saved = saved_as(root, [rel]).get(rel)
+        if saved and saved[1] == blob(read(root / rel)):
+            return False                    # only its mode differs: yours
+        try:                        # a run stopped between writing the stamp and its commit
+            git(root, "add", "--", rel)
+            if not nothing_staged(root, [rel]):
+                git(root, "commit", "-q", "-m", "Garrick: version stamp %s" % old.get("commit", "unknown"), "--", rel)
+        except UpdateError as exc:
+            git(root, "reset", "-q", "--", rel, check=False)
+            raise UpdateError("the version stamp could not be committed: %s" % exc)
+        return True
+    if open_in(root):
+        raise UpdateError(open_in(root) + OPEN_END)
     history = list(old.get("updates") or [])
     entry = {"from": old.get("commit", ""), "to": new.get("commit", ""),
              "on": today or datetime.date.today().isoformat(), "via": via}
@@ -1850,7 +1952,6 @@ def stamp(root, p, done, today=None):
         new["offers"] = old["offers"]       # what an update offered once, and the answer: never asked again
     if left:
         new["left"] = left
-    rel = "/".join(lib.VERSION_STAMP)
     target = root / rel
     before = {rel: (target.read_bytes(), target.stat().st_mode & 0o777, None) if target.is_file()
               else (None, None, first_missing(root, target))}
@@ -1943,6 +2044,10 @@ LAST_REPORT = "System/generated/garrick-update.txt"
 SKIPS = {
     "refused": ("1 file was not updated: the change was refused. Ask your assistant to look at it.",
                 "%d files were not updated: the change was refused. Ask your assistant to look at them."),
+    "unsaved": ("1 file is the new release but is not saved in git: saving it failed. Ask your assistant to mend the cause, then update again.",
+                "%d files are the new release but are not saved in git: saving them failed. Ask your assistant to mend the cause, then update again."),
+    "open": ("1 file was not updated: %s is open there and must be finished first. Then update again.",
+             "%d files were not updated: %s is open there and must be finished first. Then update again."),
     "uncommitted": ("1 file was not updated: it has changes that are not committed. Commit them, then update again.",
                     "%d files were not updated: they have changes that are not committed. Commit them, then update again."),
     "link": ("1 file was not updated: a link stands in its way. Ask your assistant to look at it.",
@@ -1958,6 +2063,9 @@ SKIPS = {
 }
 
 
+UNSAVED = "not saved in git"
+
+
 def skip_group(path, why):
     """The group of one Skipped line, None for one that asks nothing. A reason nobody placed is "other": it is said, never left out."""
     if path.endswith("/.git/hooks") or "/.git/hooks/" in path or path in ("a repository's hooks", "System/tools/check.py"):
@@ -1967,6 +2075,10 @@ def skip_group(path, why):
             return "copy"
         if path != "System/tools/check.py" or why.startswith("the wall check was not installed"):
             return "no-hook"
+    if why.endswith(OPEN_END):
+        return "open"
+    if UNSAVED in why:
+        return "unsaved"
     if "was refused" in why or "put back" in why or "could not be read or written" in why:
         return "refused"
     if "not committed" in why:
@@ -2004,11 +2116,19 @@ def short_report(p, result, only=None):
             groups[group] = groups.get(group, 0) + 1
     if result["problems"]:
         need("The check found errors in the new files. Ask your assistant to mend them, or to take the update back.")
-    if result.get("unstamped"):
-        need("Garrick could not record the update. Update again.")
+    under_way = sorted({why[:-len(OPEN_END)] for _, why in result["skipped"] if why.endswith(OPEN_END)})
+    unstamped = result.get("unstamped") or ""
+    if unstamped.endswith(OPEN_END):
+        if not under_way:
+            need("%s is open in your workspace and must be finished first. Then update again." % unstamped[:-len(OPEN_END)].capitalize())
+    elif unstamped:
+        need("Garrick could not record the update. Ask your assistant to mend the cause, then update again.")
     for group, (one, many) in SKIPS.items():
         n = groups.get(group, 0)
-        if n:
+        if n and group == "open":
+            said = " and ".join(under_way)
+            need(one % said if n == 1 else many % (n, said))
+        elif n:
             need(one if n == 1 else many % n if "%d" in many else many)
     n = len(result["done"]["merge"])
     if n:
@@ -2033,7 +2153,7 @@ def short_report(p, result, only=None):
     if n and any(path.startswith("System/jobs/launchers/") for path in result["done"].get("add", ())):
         need("%s as python3 in Login Items. Ask your assistant to give %s Garrick's name." % (
             ("1 scheduled job still shows", "it") if n == 1 else ("%d scheduled jobs still show" % n, "them")))
-    finished = not (result["problems"] or result.get("unstamped") or groups.get("refused"))
+    finished = not (result["problems"] or result.get("unstamped") or any(groups.get(g) for g in ("refused", "unsaved", "open")))
     number = release_of(REPO)
     line = ("The update did not finish." if not finished else "The files you named are updated." if only is not None else
             "Garrick is now %s." % number if number else "Garrick is updated.")
@@ -4071,6 +4191,14 @@ def cleanups(*args, **kwargs):
     return walls_part().cleanups(*args, **kwargs)
 
 
+def zone_files_step(*args, **kwargs):
+    return walls_part().zone_files_step(*args, **kwargs)
+
+
+def allow_zone_files(*args, **kwargs):
+    return walls_part().allow_zone_files(*args, **kwargs)
+
+
 def walls_step(*args, **kwargs):
     return walls_part().walls_step(*args, **kwargs)
 
@@ -4289,6 +4417,7 @@ def main(argv=None):
                 if CHECK in held and CHECK not in p["actions"]["merge"]:
                     p["hooks"], p["wiki_hook"] = [], ""
             p["then"] = [what for what, _ in next_steps(root, p)]
+            _, said_zones, zone_files, _ = zone_files_step(root, False, args.json)
             _, said, walls = walls_step(root, False, False)
             if args.json:
                 shown = {k: v for k, v in p.items() if k not in ("files", "recorded")}
@@ -4297,6 +4426,8 @@ def main(argv=None):
                 shown["uncommitted"] = uncommitted_files(root, p)
                 if walls is not None:
                     shown["walls"] = walls
+                if zone_files is not None:      # nothing is installed while it stands, so nothing is skipped and nothing is to be committed
+                    shown["zone_files"], shown["uncommitted"] = zone_files, []
                 print(json.dumps(shown, indent=2))
             else:
                 print(report(p))
@@ -4304,8 +4435,13 @@ def main(argv=None):
                 if held:
                     print("\nChanges not committed, so --apply skips %d file%s until they are committed: %s." % (
                         len(held), "" if len(held) == 1 else "s", ", ".join(h["path"] for h in held)))
-                if said:
-                    print("\n" + said)
+                for what in (said_zones, said):
+                    if what:
+                        print("\n" + what)
+            return 0
+        go, said, zone_files, places = zone_files_step(root, True, args.json, only is not None)
+        if not go:
+            print(json.dumps({"zone_files": zone_files, "installed": False, "message": said}, indent=2) if args.json else said)
             return 0
         go, said, walls = walls_step(root, args.yes, True, as_json=args.json, only=only is not None)
         if not go:
@@ -4314,6 +4450,7 @@ def main(argv=None):
             else:
                 print(said)
             return 0
+        allow_zone_files(root, places)
         applying = root
         result = apply(root, p, only, args.today)
         migrated = walls is not None
@@ -4348,7 +4485,7 @@ def main(argv=None):
                     print("\n".join(offer))           # the question asked at the terminal, or the yes given with the flag, and what came of it
                 elif offer and offered.get("rewritable"):
                     print(offer[1])                   # nobody was there to answer: the assistant passes the offer on
-        return 1 if result["problems"] or result["unstamped"] else 0
+        return 0 if short["finished"] else 1        # "The update did not finish." is never an exit of 0
     except (UpdateError, install.InstallError) as exc:
         return ended(str(exc))
     except OSError as exc:

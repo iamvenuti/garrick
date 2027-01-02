@@ -318,6 +318,22 @@ after the update itself, so the split compares with the newest Garrick.
 Never put the user's text back into Garrick's file, and never edit Garrick's
 file to settle a passage: the local file wins where the two differ.
 
+## Lines in the zones' own files
+
+When the update prints "The wall check of the new Garrick reads the files at the
+top of a zone", it has listed places in files such as `Todo.md` and the notes in
+`archive/`, and it has installed and written nothing. Say how many there are,
+then go through them with the user, file by file: open each at its line, say
+which zone's material it is, and propose the correction: the line taken out, or
+said in the zone's own words. Never repeat the words of one zone in the answer
+about another. Commit the corrections in each zone, then run the update again.
+
+To keep the lines instead, the user answers the update's own question, in a
+terminal: `python3 System/tools/release.py update --apply`. Say what a yes does:
+the lines stay, the check goes on naming them as allowed, and anything added to
+them is refused. Never answer it for the user, never write an allowance, and do
+not offer `--yes`: it answers the zone flags and not this.
+
 ## Zone flags
 
 When the update prints "Garrick 0.63 walls each zone, not each party", the

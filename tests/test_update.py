@@ -479,16 +479,20 @@ class TestSorting(Case):
         for path in gone:
             (self.root / path).unlink()
         self.commit(self.root, "gone")
-        real, calls = update.git, []
+        real, calls, asked = update.git, [], []
 
         def counting(repo, *args, **kw):
             calls.append(args[0])
+            if args[0] == "status":
+                asked.append(Path(repo))
             return real(repo, *args, **kw)
 
         with mock.patch.object(update, "git", counting):
             p = self.plan()
         self.assertEqual(sorted(gone), p["actions"]["restore"])
-        self.assertEqual(["status", "log", "ls-files"], calls)      # "status": once for all the programs that have parts, and their parts
+        self.assertEqual(["log", "ls-files"], [c for c in calls if c != "status"])
+        # "status": once for each repository that holds a shipped file, for what an update that stopped left uncommitted; never once a file
+        self.assertEqual(len(set(asked)), len(asked), asked)
 
 
 class TestRetiredState(Case):

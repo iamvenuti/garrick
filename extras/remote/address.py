@@ -48,7 +48,6 @@ NOT_OPERATOR = ("Tailscale runs as a system service on this Mac, and your user i
 NOT_OPERATOR_OFF = NOT_OPERATOR.replace("then choose Check again.", "then turn remote access on and off once more.")      # Turn off has no Check again to offer
 NO_ADDRESS = "The relay has not given this Mac an address yet. Wait a minute, then choose Check again."
 NOT_AN_ORIGIN = "Type your address as a secure web address: the name of your server with https in front of it, and no page after the name."
-LOST = "The relay no longer publishes this Mac. Open the relay's app, then choose Check again."
 CHANGED = "The address changed. Add the connector in your assistant again, because the old one points at the old address."
 
 
@@ -145,20 +144,6 @@ def relay_stop_result(port: int, runner: Callable = subprocess.run, env: Optiona
 def relay_stop(port: int, runner: Callable = subprocess.run, env: Optional[Dict[str, str]] = None) -> bool:
     """Stop publishing. False when the relay's command line is not there or refused."""
     return bool(relay_stop_result(port, runner, env)["ok"])
-
-
-def check_relay(kept: str, runner: Callable = subprocess.run, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-    """Is the relay still publishing at the address kept? {"ok": True} when it is; {"ok": False, "say": ...} when it is lost;
-    {"ok": True, "changed": True, "url": new, "say": CHANGED} when it now answers at another address."""
-    cli = find_cli(env)
-    if not cli:
-        return {"ok": False, "say": NO_APP}
-    now = read_back(cli, runner)
-    if not now["ok"]:
-        return {"ok": False, "say": now["say"] if now["say"] != NO_ADDRESS else LOST}
-    if kept and now["url"] != kept:
-        return {"ok": True, "changed": True, "url": now["url"], "say": CHANGED}
-    return {"ok": True, "url": now["url"]}
 
 
 def own_address(text: str) -> Dict[str, Any]:

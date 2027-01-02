@@ -9,7 +9,7 @@ A git hook runs `check.py --staged --walls-only` before each commit in a zone, i
 
 It leaves out what waits in `Inbox/`, what git ignores, a copy of Garrick's own source, and what Garrick itself writes into every zone.
 
-Each file counts both ways: as the one that uses something, and as the one something is taken from. A file of a zone that is in no project never clears a copied line, whichever zone it is in.
+Each file counts twice: as the one that uses something, and as the one something is taken from. A file of a zone that is in no project never clears a copied line, whichever zone it is in.
 
 ## What does it refuse?
 

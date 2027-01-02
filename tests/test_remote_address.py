@@ -149,20 +149,18 @@ class Relay(RemoteCase):
         (self.bin / "status.json").write_text(status_json(name=""))
         self.assertEqual(self.ad.relay_setup(8781)["say"], self.ad.NO_ADDRESS)
         for sentence in (self.ad.NO_APP, self.ad.NO_SIGN_IN, self.ad.NO_PUBLISH, self.ad.NO_ADDRESS, self.ad.NOT_AN_ORIGIN,
-                         self.ad.LOST, self.ad.CHANGED):
+                         self.ad.CHANGED):
             self.assertNotRegex(sentence, r"[/\\]|--|\.py|\bexit\b|Traceback")
 
-    def test_a_lost_relay_and_a_changed_address_are_found_by_the_check(self):
-        kept = "https://mac.tail1234.ts.net"
-        self.assertEqual(self.ad.check_relay(kept), {"ok": True, "url": kept})
-        (self.bin / "status.json").write_text(status_json("Stopped"))
-        lost = self.ad.check_relay(kept)
-        self.assertFalse(lost["ok"])
-        (self.bin / "status.json").write_text(status_json(name="mac-2.tail1234.ts.net."))
-        changed = self.ad.check_relay(kept)
-        self.assertTrue(changed["ok"] and changed["changed"])
-        self.assertEqual(changed["url"], "https://mac-2.tail1234.ts.net")
-        self.assertIn("again", changed["say"])
+    def test_check_now_finds_a_lost_relay_and_keeps_the_address(self):
+        """Settings' *Check now* is `enable` once more: it says what is missing at the relay, publishes again when it can, and says when the address changed (below)."""
+        self.assertTrue(self.act.run(self.ws, {"action": "enable", "adapter": "relay"})["ok"])
+        for status, say in ((status_json("Stopped"), self.ad.NO_SIGN_IN), (status_json(name=""), self.ad.NO_ADDRESS)):
+            (self.bin / "status.json").write_text(status)
+            self.assertEqual({"ok": False, "say": say}, self.act.run(self.ws, {"action": "enable", "adapter": "relay"}))
+            self.assertEqual("https://mac.tail1234.ts.net", self.state.address()["url"])
+        (self.bin / "status.json").write_text(status_json())
+        self.assertTrue(self.act.run(self.ws, {"action": "enable", "adapter": "relay"})["ok"])
 
     def test_enable_through_the_relay_keeps_the_address_and_says_when_it_changes(self):
         out = self.act.run(self.ws, {"action": "enable", "adapter": "relay"})

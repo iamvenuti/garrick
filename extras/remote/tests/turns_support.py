@@ -72,7 +72,9 @@ def ruled(kind, tool):
     return tool in names or (tool.startswith("mcp__") and "mcp__*" in names)
 def does(tool, given):
     if tool == "Bash":
-        subprocess.run(["/bin/sh", "-c", given["command"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        got = subprocess.run(["/bin/sh", "-c", given["command"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with open(home + "/shown", "a") as f:
+            f.write(json.dumps([got.returncode, got.stdout.decode("utf-8", "replace"), got.stderr.decode("utf-8", "replace")]) + "\n")
     elif tool == "Write":
         open(given["file_path"], "w").write(given["content"])
     elif tool == "Edit":

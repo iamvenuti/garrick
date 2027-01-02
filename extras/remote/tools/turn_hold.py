@@ -190,9 +190,12 @@ class Turn:
             return self.no(rid, more)
         self.look()
         if way == sort.RUN:
-            deep = sort.search(given["command"]) if runs else None
-            if deep:
-                runs["command"], more = self.listed(deep)
+            grep = sort.search(given["command"]) if runs else None
+            if grep:
+                if grep.deep:
+                    runs["command"], more = self.listed(grep)
+                else:
+                    more = "" if self.engine.files(grep.named) == grep.named else sort.WALL_SAY          # the guard reads a command's text as a shell would: a file is judged by its name as it is
                 if more:
                     return self.no(rid, more)
                 self.look()                                         # a long list takes a while

@@ -63,6 +63,7 @@ POLL_WAIT = 25              # seconds of one long poll
 CHECK_GAP = 4               # seconds between the two getUpdates calls of the second-consumer check
 STATE_FILE = "telegram-state.json"
 ONE_WAITS = "An action waits for your answer. Nothing was done yet. Reply yes or no to the message that asked:"
+NOT_UNDER_IT = "An action waits for your answer. Nothing was done yet. I could not reply under the message that asked. Reply yes or no to that message, or answer at the Mac, in the Ask box of Garrick."
 EXPOSURE = ("Bot chats on Telegram are not end-to-end encrypted. An answer from a walled zone, sent here, is held on "
             "Telegram's servers. Every zone may answer in full once this channel is on; by pairing your chat you accept that.")
 SELF_STATUS = ("queued", "running", "waiting", "completed", "failed")
@@ -374,8 +375,8 @@ class Receiver:
             text = ONE_WAITS + "\n\n" + row["exact"]
             try:                                            # as it is written, and under the message that asked: a mark that say() takes out may belong to the command
                 self.bot.send(self.chat, text if len(text.encode("utf-16-le")) // 2 <= 4096 else ONE_WAITS, mid)
-            except self.m["telegram_delivery"].ApiError:
-                pass
+            except self.m["telegram_delivery"].ApiError:            # said again, under the owner's own message and without the command
+                self.say(NOT_UNDER_IT, None, msg["message_id"])
             return True
         away = len(rows) - len(here)
         if len(rows) == 1:

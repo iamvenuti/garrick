@@ -762,6 +762,10 @@ class FakeBot(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.got.append((self.path.rsplit("/", 1)[1], body))
+        if (body.get("reply_parameters") or {}).get("message_id") in self.server.refuses:
+            self.send_response(400)
+            self.end_headers()
+            return
         out = json.dumps({"ok": True, "result": {"message_id": 100 + len(self.server.got)}}).encode()
         self.send_response(200)
         self.end_headers()
@@ -777,7 +781,7 @@ class TestTelegram(Asking):
     def setUp(self):
         super().setUp()
         self.bot = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeBot)
-        self.bot.got = []
+        self.bot.got, self.bot.refuses = [], ()
         threading.Thread(target=self.bot.serve_forever, daemon=True).start()
         self.addCleanup(self.bot.server_close)
         self.addCleanup(self.bot.shutdown)
@@ -859,6 +863,18 @@ class TestTelegram(Asking):
         for ex in list(exchanges.load()["exchanges"]):
             exchanges.close(ex, "done")
         self.assertEqual("Which thread?", says("yes", None), "nothing waits any more, though the record of it is kept")
+
+    def test_a_yes_by_itself_is_answered_when_nothing_can_be_sent_under_the_message_that_asked(self):
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        says = self.receiver()
+        self.bot.refuses = (tr.approval(self.remote, sid, aid)["message"],)
+        said = says("yes", None)
+        self.assertIn("An action waits for your answer. Nothing was done yet.", said)
+        self.assertIn("at the Mac", said)
+        self.assertEqual(1000 + self.n, self.sent()[-1]["reply_parameters"]["message_id"], "under the owner's own message")
+        self.assertEqual("waiting", tr.approval(self.remote, sid, aid)["state"])
+        self.assertTrue(self.note.exists())
 
     def test_a_yes_by_itself_with_two_that_wait_and_with_one_at_the_mac(self):
         import hold

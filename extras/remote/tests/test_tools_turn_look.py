@@ -338,6 +338,44 @@ class TestATurn(Searching):
         self.assertEqual([1, "", ""], shown[3])
         self.assertFalse(Path(told[0]["updatedInput"]["command"].split("'")[9]).exists(), "the list is gone with the turn")
 
+    def test_a_page_that_a_search_names_is_judged_as_a_file_whatever_its_name_holds(self):
+        """A mark that a shell reads is a letter of the name here: the page itself is judged, by its own zone, and so are all the pages of one command."""
+        wiki, at = self.root / "Wikis" / "Knowledge" / "wiki", "../../Wikis/Knowledge/wiki/"
+        wiki.mkdir(parents=True, exist_ok=True)
+        marks = ["a?", "a*", "a[b]", "a{b}", "a$b", "a`b", "plain"]
+        for mark in marks:
+            (wiki / ("open %s.md" % mark)).write_text("---\ntitle: x\n---\nharbour OPEN\n")
+            (wiki / ("shut %s.md" % mark)).write_text("---\ntitle: x\nzone: Personal\n---\nharbour HIDDEN\n")
+        (self.zone / "notes" / "b?.md").write_text("harbour\n")
+        (self.zone / "notes" / "to.md").symlink_to(wiki / "shut a?.md")
+        runs = ["grep -n harbour '%sopen %s.md'" % (at, m) for m in marks] + ["grep -n harbour 'notes/b?.md'", "grep -n harbour notes/a.md notes/none.md"]
+        stops = ["grep %s harbour '%sshut %s.md'" % (o, at, m) for m in marks for o in ("-n", "-c")] \
+            + ["grep -n harbour notes/a.md '%sopen a?.md' '%sshut a?.md'" % (at, at), "grep -n harbour notes/to.md"]
+        told, shown = self.shown(*(runs + stops))
+        behaved = [t["behavior"] for t in told]
+        self.assertEqual([], [c for c, b in zip(runs, behaved) if b != "allow"])
+        self.assertEqual([], [c for c, b in zip(stops, behaved[len(runs):]) if b != "deny"])
+        self.assertEqual([[0, "4:harbour OPEN\n", ""]] * len(marks), shown[:len(marks)])
+        self.assertNotIn("HIDDEN", json.dumps(shown))
+        self.assertEqual(len(runs), len(shown), "nothing ran for the others")
+
+    def test_a_read_is_judged_by_the_page_itself_and_a_list_shows_names_only(self):
+        wiki, at = self.root / "Wikis" / "Knowledge" / "wiki", "../../Wikis/Knowledge/wiki/"
+        wiki.mkdir(parents=True, exist_ok=True)
+        marks = ["a?", "a*", "a[b]", "a{b}", "a$b", "a`b"]
+        for mark in marks:
+            (wiki / ("shut %s.md" % mark)).write_text("---\ntitle: x\nzone: Personal\n---\nharbour HIDDEN\n")
+        (self.zone / "notes" / "to.md").symlink_to(wiki / "shut a?.md")
+        (wiki / "open a?.md").write_text("---\ntitle: x\n---\nharbour OPEN\n")
+        reads = [str(wiki / "open a?.md")] + [str(wiki / ("shut %s.md" % m)) for m in marks] + [str(self.zone / "notes" / "to.md")]
+        lists = ["%s '%sshut %s.md'" % (c, at, m) for m in marks for c in ("ls -l", "find")]
+        self.play(*([{"tool": "Read", "input": {"file_path": p}} for p in reads] + [{"tool": "Bash", "input": {"command": c}} for c in lists] + [{"say": "The end."}]))
+        got = self.send(self.open())
+        self.assertEqual("done", got["state"], got)
+        asked = [t[1] for t in self.lines("told") if t[1]["behavior"] == "allow" and "file_path" in t[1]["updatedInput"]]
+        self.assertEqual(reads[:1], [t["updatedInput"]["file_path"] for t in asked], "the guard stops each of the others")
+        self.assertNotIn("HIDDEN", json.dumps(self.lines("shown")))
+
     def test_a_guard_that_gives_no_answer_and_a_folder_that_is_too_large(self):
         """Neither runs: the first as anything that the guard could not judge, the second with what to do."""
         from tools import turn_hold

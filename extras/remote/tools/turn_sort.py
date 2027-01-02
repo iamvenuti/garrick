@@ -344,10 +344,11 @@ class Search:
 
 
 def search(command):
-    """The `grep -r` that a plain command is, or None: its files come from Garrick and never from grep (turn_look)."""
+    """The grep that a plain command is, or None. The files of one that searches whole folders come from Garrick and never from grep (turn_look); of any other, each
+    file it names is judged as a file (turn_hold)."""
     got = words(command)
     one = Search(got[1:]) if got and got[0] == "grep" else None
-    return one if one and one.good and one.deep else None
+    return one if one and one.good else None
 
 
 def plain(command, place, moved=False) -> bool:

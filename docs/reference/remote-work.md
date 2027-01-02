@@ -33,7 +33,7 @@ A no in the chat is always enough. An action waits 15 minutes and then does not 
 
 One plain command that names its folder, quoted as you like: `grep -rnE "\bharbour\b" . --include=*.md` runs. A pipe, a redirect, a variable, a second command, and a `find` that runs, writes or deletes wait for your yes. [Codex](remote-codex.md) has rules of its own.
 
-**Garrick makes the list of files for a `grep -r` itself.** It leaves out `.git`, links, a file with a second name, names that hold keys or passwords (such as `token.json`, or a folder `secrets`), and each file that the read guard refuses. The answer does not say what was left out. A folder with more than 20,000 files and folders is not searched: the session is told to name a smaller one.
+**Garrick makes the list of files for a `grep -r` itself.** It leaves out `.git`, links, a file with a second name, names that hold keys or passwords (such as `token.json`, or a folder `secrets`), and each file that the read guard refuses. The answer does not say what was left out. A folder with more than 20,000 files and folders is not searched: the session is told to name a smaller one. A `grep` that names files runs only when the read guard lets each of them be read.
 
 **Garrick cannot check who said yes in a chat.** So a yes there releases only what Garrick can put back.
 

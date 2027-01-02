@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
+import gc
 import hashlib
 import html
 import json
@@ -41,6 +43,7 @@ import marshal
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -354,6 +357,8 @@ class Workspace:
     own: Optional[Dict[Path, Path]] = None  # every file of a zone that is in no project -> its zone (own_files), on first use
     read_runs: Dict[Path, tuple] = field(default_factory=dict)  # a file of a zone -> (its text, its runs), while the full check runs
     shipped: Optional[set] = None  # the lines Garrick writes into every zone, on first use
+    homes: Optional[tuple] = None  # (count of projects, path -> zone_home of it)
+    open_sizes: Optional[Dict[int, List[Path]]] = None  # the files of the open zones by size (held_by_an_open_zone)
     harness: Optional[Dict[str, List[Path]]] = None  # each project's and zone's harness files by their path from that folder on
     crossings: Dict[tuple, set] = field(default_factory=dict)  # (file, kind, source) -> the runs it shares, as last read
 
@@ -2749,7 +2754,11 @@ def quote_index(ws: Workspace, wanted: Optional[set] = None) -> QuoteIndex:
         held = False
         for hs in found:
             for h in (hs if wanted is None else wanted.intersection(hs)):
-                owners.setdefault(h, set()).add(owner)
+                holders = owners.get(h)
+                if holders is None:
+                    owners[h] = {owner}
+                else:
+                    holders.add(owner)
                 held = True
         return held
 
@@ -3135,19 +3144,27 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
 def held_by_an_open_zone(ws: Workspace, path: Path) -> bool:
     """Does a file of an open zone hold `path`, a zone's own file, byte for byte? Then it is open material too, as it is
     for a whole copy (copy_findings)."""
-    try:
-        size, data = path.stat().st_size, None
+    if ws.open_sizes is None:           # the files of the open zones by their size, listed once a run
+        ws.open_sizes = {}
         for zone in ws.zones:
-            if walled(ws.context, zone.name) or size < COPY_MIN:
-                continue
-            for other in walk_files(zone, unchecked(ws)):
-                if other.is_symlink() or other.stat().st_size != size:
+            for other in walk_files(zone, unchecked(ws)) if not walled(ws.context, zone.name) else ():
+                try:
+                    at = os.lstat(other)
+                except OSError:
                     continue
-                data = path.read_bytes() if data is None else data
-                if other.read_bytes() == data:
-                    return True
+                if stat.S_ISREG(at.st_mode) and at.st_size >= COPY_MIN:
+                    ws.open_sizes.setdefault(at.st_size, []).append(other)
+    try:
+        same = ws.open_sizes.get(path.stat().st_size, [])
+        data = path.read_bytes() if same else b""
     except OSError:
-        pass
+        return False
+    for other in same:
+        try:
+            if other.read_bytes() == data:
+                return True
+        except OSError:
+            continue
     return False
 
 
@@ -3262,7 +3279,16 @@ def unchecked(ws: Workspace) -> set:
 def zone_home(ws: Workspace, path: Path) -> Optional[Path]:
     """The zone's folder, when `path` is a file of the zone's own: in the zone, in no project, not waiting in `Inbox/`
     and not part of a Garrick checkout put away. None for every other file. The one test of it, for the full check, the
-    commit, `--paths` and `allow`; own_files() lists the same files."""
+    commit, `--paths` and `allow`; own_files() lists the same files. Worked out once a run for each path."""
+    if ws.homes is None or ws.homes[0] != len(ws.projects):
+        ws.homes = (len(ws.projects), {})
+    known = ws.homes[1]
+    if path not in known:
+        known[path] = _zone_home(ws, path)
+    return known[path]
+
+
+def _zone_home(ws: Workspace, path: Path) -> Optional[Path]:
     try:
         parts = path.relative_to(ws.root).parts
     except ValueError:
@@ -3522,15 +3548,21 @@ def brings_something(ws: Workspace, top: Path, findings: List[Finding]) -> List[
     names = {name.casefold(): name for _, name in entries}
     left = set((_git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=DM", "-z"], top) or "").split("\0")) - {""}
     before: Dict[str, Dict[tuple, set]] = {}
+    mine = {id(f): ws.crossings.get((f.path, finding_rule(f), f.source)) for f in asked}    # what is being committed
 
     def crossings_of(name: str) -> Dict[tuple, set]:
-        """{(kind, source): runs} of the file `name` as the last commit holds it."""
+        """{(kind, source): runs} of the file `name` as the last commit holds it. Read into a table of its own, so that
+        what the commit brings stays in `ws.crossings`."""
         if name not in before:
             data = _git_bytes(["show", "HEAD:" + name], top)
             text = text_of(data) if data is not None and len(data) <= MAX_STAGED_BYTES else None
             path = canonical_path(ws, top / name)
-            found = zone_findings_for_file(ws, path, text) if text else []
-            before[name] = {(finding_rule(f), f.source): ws.crossings.get((f.path, finding_rule(f), f.source), set()) for f in found}
+            staged, ws.crossings = ws.crossings, {}
+            try:
+                found = zone_findings_for_file(ws, path, text) if text else []
+                before[name] = {(finding_rule(f), f.source): ws.crossings.get((f.path, finding_rule(f), f.source), set()) for f in found}
+            finally:
+                ws.crossings = staged
         return before[name]
 
     settled = set()
@@ -3543,12 +3575,11 @@ def brings_something(ws: Workspace, top: Path, findings: List[Finding]) -> List[
         parts = name.split("/")
         if len(parts) < 2 or parts[0].lower() != "archive":
             continue
-        mine = ws.crossings.get((f.path, finding_rule(f), f.source))
         was: set = set()
         for one in (names.get(name.casefold()), "/".join(parts[1:]), "Todo.md"):
             if one and one in left:
                 was |= crossings_of(one).get((finding_rule(f), f.source), set())
-        if mine and mine <= was:
+        if mine[id(f)] and mine[id(f)] <= was:
             settled.add(id(f))
     return [f for f in findings if id(f) not in settled]
 
@@ -3686,18 +3717,24 @@ def crosses(ws: Workspace, hit: Path, dest: str) -> bool:
     return there is not None and not may_flow(ws.context, there, zone_of(ws.root, ws.root / "Zones" / dest / "x"))
 
 
-# The files a harness defines itself, at the top of its folder: every project that uses it has them, so the path names
-# no one's.
+# What a harness defines itself, at the top of its folder, its folder of skills included: every project that uses it has
+# them, so the path names no one's.
 HARNESS_FOLDERS = (".claude", ".agents", ".codex", ".gemini", ".cursor")
-HARNESS_OWN = {"settings.json", "settings.local.json", "config.toml", "launch.json", "mcp.json"}
+HARNESS_OWN = {"settings.json", "settings.local.json", "config.toml", "launch.json", "mcp.json", "skills"}
+
+
+# A text with none of these holds no such path: a folder's name, or a sign that may spell one another way.
+HARNESS_SIGN = re.compile("|".join(name[1:] for name in HARNESS_FOLDERS) + r"|[%&\\]")
 
 
 def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) -> List[Tuple[str, str, List[Path]]]:
     """(verb, as written, files) for each relative path in `text` that starts with a harness folder
     (`.claude/skills/<name>/SKILL.md`, with `.md` or without), in a link or written out, and that only another zone holds.
     Such a path means the note's own folder, its project, its zone, the workspace or the home folder, Garrick's own
-    skills included; then, a project or zone whose material may come here. Where one of these holds the file there is
-    nothing to say. The rules above this one have read the text already: this adds to what they found."""
+    skills included; then, a project or zone whose material may come here. Where one of these holds the path, as a file,
+    a folder or a link, there is nothing to say, and a link to an installed skill is nobody's file. The rules above this one have read the text already: this adds to what they found."""
+    if not HARNESS_SIGN.search(text):
+        return []
     asked = [("links", w, t) for w, t in extract_links(text)] + [("writes the path", t, t) for t in tokens]
     out = []
     for verb, written, target in dict.fromkeys(asked):
@@ -3708,11 +3745,13 @@ def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) 
             continue
         if ws.harness is None:
             ws.harness = {}
+            shipped = (ws.root / "System" / "skills").resolve()
             for f in reference_index(ws).values():
                 for one in f:
                     inside = one.relative_to(ws.root).parts if ws.root in one.parents else ()
                     at = next((i for i, x in enumerate(inside) if x in HARNESS_FOLDERS), None)
-                    if at is not None and inside[0] == "Zones":
+                    if at is not None and inside[0] == "Zones" and not (one.is_symlink() and (
+                            one.resolve() == shipped or shipped in one.resolve().parents)):
                         ws.harness.setdefault(_key("/".join(inside[at:])), []).append(one)
         path = "/".join(parts)
         held = list(dict.fromkeys(f for form in (path, path + ".md") for f in ws.harness.get(_key(form), [])))
@@ -3724,7 +3763,7 @@ def harness_references(ws: Workspace, note: Path, text: str, tokens: List[str]) 
         places = [b / (path + end) for b in bases for end in ("", ".md")]
         if parts[1] == "skills":
             places += [ws.root.joinpath("System", *parts[1:-1], parts[-1] + end) for end in ("", ".md")]
-        if not any(p.is_file() for p in places):
+        if not any(os.path.lexists(p) for p in places):
             out.append((verb, written, held))
     return out
 
@@ -4557,6 +4596,22 @@ ALL_CHECKS.insert(ALL_CHECKS.index(check_home_setting), check_app_behind)
 EAR_GROUP["extras"] = "{n} extras are not working as their manifests say"
 
 
+def without_collection(work: Callable) -> Callable:
+    """`work` with Python's search for reference cycles put off until it ends. The index of wording is millions of sets
+    that hold no cycle, and the search would read them all again and again."""
+    @functools.wraps(work)
+    def run(*args, **named):
+        on = gc.isenabled()
+        gc.disable()
+        try:
+            return work(*args, **named)
+        finally:
+            if on:
+                gc.enable()
+    return run
+
+
+@without_collection
 def run_checks(root: Path, walls_only: bool = False, staged: Optional[Path] = None, quick: bool = False,
                use_ledger: bool = True) -> List[Finding]:
     """Every check, or with `walls_only` the walls check alone. With `staged`, a

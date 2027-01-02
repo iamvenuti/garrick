@@ -9,6 +9,7 @@ owes. Real commits through the real hook, in the zone fixture, with invented nam
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -425,6 +426,124 @@ class TestNothingNew(Zone):
         self.assertIn("archive/Side.md", merged.stdout + merged.stderr)
 
 
+class TestMoreOfTheSame(Zone):
+    """A file that holds two or three crossings at the last commit, and one more sentence, link or path of the same zone in this one:
+    what is committed is compared with what was, each finding by itself, in any order."""
+    KINDS = {"link": "See [[Zones/Home/Garden/Boiler]].", "path": "Kept at `Zones/Home/Garden/Rota.md` now.", "words": PLUMBER}
+    MORE = {"words": ROOF, "link": "See [[Zones/Home/Garden/Roof]].", "path": "Kept at `Zones/Home/Garden/Roof.md` now."}
+    ORDERS = [o for n in (2, 3) for o in itertools.permutations(("link", "path", "words"), n)]
+
+    def setUp(self):
+        super().setUp()
+        for name, text in (("Boiler", PLUMBER), ("Rota", "Every second week."), ("Roof", ROOF)):
+            self.add(self.home / "Garden" / (name + ".md"), text)
+        self.assertEqual("", self.commit(self.home))
+        self.start = {repo: git(repo, "rev-parse", "HEAD").strip() for repo in (self.work, self.root)}
+
+    def again(self):
+        for repo, head in self.start.items():
+            git(repo, "reset", "-q", "--hard", head)
+        git(self.work, "clean", "-qfd")
+
+    def held(self, path: Path, order) -> Path:
+        """`path` with those crossings, as the last commit has it."""
+        self.add(path, "\n\n".join("- [x] " + self.KINDS[k] for k in order))
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-qm", "fixture")
+        return path
+
+    def same_file(self, order):
+        return self.held(self.work / "archive" / "old.md", order)
+
+    def same_file_further_down(self, order):
+        return self.held(self.work / "archive" / "Plan" / "Note.md", order)
+
+    def moved_lines(self, order):
+        todo = self.held(self.work / "Todo.md", order)
+        now = self.work / "archive" / "Todo-2026.md"
+        self.add(now, "\n\n".join("- [x] " + self.KINDS[k] for k in order))
+        todo.write_text("# Work: open actions\n", encoding="utf-8")
+        return now
+
+    def put_away(self, order):
+        self.held(self.work / "Northwind" / "Notes.md", order)
+        (self.work / "archive").mkdir(exist_ok=True)
+        os.rename(self.work / "Northwind", self.work / "archive" / "Northwind")
+        return self.work / "archive" / "Northwind" / "Notes.md"
+
+    def places(self):
+        return (self.same_file, self.same_file_further_down, self.moved_lines, self.put_away)
+
+    def test_words_of_another_file_are_refused_in_each_order(self):
+        for place in self.places():
+            for order in self.ORDERS:
+                with self.subTest(place=place.__name__, order=order):
+                    self.again()
+                    self.add(place(order), self.MORE["words"])
+                    said = self.commit(self.work)
+                    self.assertIn("Commit refused", said)
+                    self.assertIn("repeats wording", said)
+
+    def test_a_link_or_a_path_to_another_file_is_refused(self):
+        for place in self.places():
+            for more in ("link", "path"):
+                with self.subTest(place=place.__name__, more=more):
+                    self.again()
+                    self.add(place(("words", "path", "link")), self.MORE[more])
+                    self.assertIn("Zones/Home/Garden/Roof", self.commit(self.work))
+
+    def test_a_line_of_ones_own_is_committed(self):
+        for place in self.places():
+            with self.subTest(place=place.__name__):
+                self.again()
+                self.add(place(("link", "words", "path")), "Call the printer.")
+                self.assertEqual("", self.commit(self.work))
+
+    def test_with_an_allowance_in_place(self):
+        origin = {"same_file": "archive/old.md", "same_file_further_down": "archive/Plan/Note.md", "moved_lines": "Todo.md", "put_away": "Northwind/Notes.md"}
+        for place in self.places():
+            for order in (("link", "words"), ("words", "link", "path")):
+                for more in self.MORE:
+                    with self.subTest(place=place.__name__, order=order, more=more):
+                        self.again()
+                        held = self.held
+                        with mock.patch.object(self, "held", lambda path, o: (held(path, o), self.allow(self.work / origin[place.__name__]), path)[2]):
+                            now = place(order)
+                        self.add(now, self.MORE[more])
+                        said = self.commit(self.work)
+                        self.assertIn("Commit refused", said)
+                        self.assertIn("repeats wording" if more == "words" else "Zones/Home/Garden/Roof", said)
+
+    def test_reading_the_last_commit_leaves_what_is_committed(self):
+        self.add(self.same_file(("words", "link")), ROOF)
+        git(self.work, "add", "-A")
+        kept = []
+        real = check.brings_something
+
+        def look(ws, top, findings):
+            first = {k: set(v) for k, v in ws.crossings.items()}
+            out = real(ws, top, findings)
+            kept.append((first, {k: set(v) for k, v in ws.crossings.items()}))
+            return out
+        with mock.patch.object(check, "brings_something", look):
+            check.run_checks(self.root, staged=self.work)
+        self.assertEqual(1, len(kept))
+        self.assertTrue(kept[0][0])
+        self.assertEqual(*kept[0])
+
+    def test_an_allowed_link_covers_that_file_and_no_other(self):
+        todo = self.add(self.work / "Todo.md", self.KINDS["link"])
+        git(self.work, "add", "-A")
+        self.allow(todo)
+        self.assertEqual("", self.commit(self.work))
+        self.add(todo, "Again: [[Zones/Home/Garden/Boiler]].")
+        self.assertEqual("", self.commit(self.work), "the same file, which brings nothing new")
+        self.add(todo, self.MORE["link"])
+        said = self.commit(self.work)
+        self.assertIn("links [[Zones/Home/Garden/Roof]]", said)
+        self.assertNotIn("Boiler", said)
+
+
 class TestGarricksOwnText(Zone):
     def test_what_garrick_writes_into_every_zone_is_no_finding(self):
         template = self.root / "System" / "templates" / "zone"
@@ -510,6 +629,54 @@ class TestHarnessPath(Zone):
     def test_a_file_every_harness_folder_holds_names_nobodys(self):
         write(self.home / "Garden" / ".claude" / "settings.json", "{}\n")
         self.assertFalse(self.says("Set it in `.claude/settings.json`."))
+
+    def test_the_folder_of_skills_names_nobodys(self):
+        shipped = self.root / "System" / "skills"
+        write(shipped / "rota" / "SKILL.md", "# Installed\n")
+        text = "Skills are in `.claude/skills`, `.agents/skills`, `.claude`, .claude/skills/ and [[.claude/skills]]."
+        ours = self.work / ".claude" / "skills"
+        for place in (self.home, self.home / "Garden"):
+            for folder in (".claude", ".agents"):
+                link = place / folder / "skills"
+                if link.is_dir():
+                    shutil.rmtree(link)
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(shipped, target_is_directory=True)
+        for name in ("the link there alone", "a folder here too"):
+            with self.subTest(name):
+                self.assertFalse(self.says(text))
+                self.assertFalse(self.says("Read `.claude/skills/rota/SKILL.md` and `.claude/skills/rota`."))
+            ours.mkdir(parents=True, exist_ok=True)
+        for link in list(self.home.rglob("skills")):
+            link.unlink()
+        for name in ("a folder here alone", "in neither"):
+            with self.subTest(name):
+                self.assertFalse(self.says(text))
+            if ours.is_dir():
+                ours.rmdir()
+
+    def test_a_link_to_one_installed_skill_is_nobodys_file(self):
+        write(self.root / "System" / "skills" / "rota" / "SKILL.md", "# Installed\n")
+        (self.home / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
+        (self.home / ".claude" / "skills" / "rota").symlink_to(self.root / "System" / "skills" / "rota", target_is_directory=True)
+        (self.home / ".claude" / "skills" / "planting").symlink_to(self.home / "Garden", target_is_directory=True)
+        self.assertFalse(self.says("Run `.claude/skills/rota` today."))
+        self.assertTrue(self.says("Run `.claude/skills/planting` today."))      # a link to the zone's own material is the zone's
+        for make in (lambda p: p.mkdir(parents=True), lambda p: p.symlink_to(self.work / "Northwind", target_is_directory=True)):
+            here = self.work / ".claude" / "skills" / "planting"
+            here.parent.mkdir(parents=True, exist_ok=True)
+            make(here)
+            self.assertFalse(self.says("Run `.claude/skills/planting` today."))
+            here.rmdir() if not here.is_symlink() else here.unlink()
+
+    def test_a_skill_only_another_zone_holds_is_refused_beside_an_installed_link(self):
+        write(self.home / ".claude" / "skills" / "beds" / "SKILL.md", "# Beds\n")
+        (self.home / ".agents").mkdir(exist_ok=True)
+        (self.home / ".agents" / "skills").symlink_to(self.root / "System" / "skills", target_is_directory=True)
+        (self.work / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
+        for path in (".claude/skills/beds/SKILL.md", self.PATH):
+            with self.subTest(path):
+                self.assertTrue(self.says("See `%s`." % path))
 
 
 if __name__ == "__main__":

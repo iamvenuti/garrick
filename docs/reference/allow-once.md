@@ -13,7 +13,7 @@ When the wall check refuses something that you know is yours to use, you can let
 
 ## How long does it hold?
 
-For that one refusal, in that one file, while the file stays as it is. Edit the file and the refusal comes back. Two refusals in one file need two yeses. In a file of the zone that is in no project, such as `Todo.md`, it holds while no more crosses than you let through: the rest of the file may change, and the full check goes on naming the place as *allowed*. What could not be read, or waits in an inbox, cannot be allowed.
+For that one refusal, in that one file, while the file stays as it is. Edit the file and the refusal comes back. Two refusals in one file need two yeses. In a file of the zone that is in no project, such as `Todo.md`, it holds while no more crosses than you let through. More links to the same file cross nothing new; a link to another file is a refusal of its own. The rest of the file may change, and the full check goes on naming the place as *allowed*. What could not be read, or waits in an inbox, cannot be allowed.
 
 ## How do I take it back?
 

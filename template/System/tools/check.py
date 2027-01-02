@@ -352,6 +352,7 @@ class Workspace:
     misread: set = field(default_factory=set)  # meeting pages whose frontmatter reads two ways: no parties for the walls
     meeting_raw: Dict[Path, dict] = field(default_factory=dict)  # those pages' frontmatter as written, for their own checks
     own: Optional[Dict[Path, Path]] = None  # every file of a zone that is in no project -> its zone (own_files), on first use
+    read_runs: Dict[Path, tuple] = field(default_factory=dict)  # a file of a zone -> (its text, its runs), while the full check runs
     shipped: Optional[set] = None  # the lines Garrick writes into every zone, on first use
     harness: Optional[Dict[str, List[Path]]] = None  # each project's and zone's harness files by their path from that folder on
     crossings: Dict[tuple, set] = field(default_factory=dict)  # (file, kind, source) -> the runs it shares, as last read
@@ -2662,7 +2663,11 @@ def file_runs(ws: Workspace, path: Path, body: bool, structured: bool = True) ->
     Knowledge wiki can change which of its words a reader sees."""
     zone = zone_home(ws, path)
     if ws.cache is None:
-        return wording(ws, path, (read_text(path) if zone is None else own_text(path)) or "", body, structured)
+        text = (read_text(path) if zone is None else own_text(path)) or ""
+        found = wording(ws, path, text, body, structured)
+        if structured and body and body_of(text) == text and ws.root / "Zones" in path.parents:
+            ws.read_runs[path] = (text, array("q", found))       # wording_findings asks the same of it, as the file that uses
+        return found
     link = shared_link(ws, path)
 
     def make() -> tuple:
@@ -3054,7 +3059,8 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
     def read(part: str) -> set:
         return wording(ws, path, part, False)
 
-    for h in read(text):
+    known = ws.read_runs.get(path)
+    for h in known[1] if known and known[0] == text else read(text):
         owners = index.owners.get(h)
         if not owners or (len(owners) == 1 and path in owners) or h in index.common or h in index.widespread:
             continue        # nobody else's words, or everybody's

@@ -258,6 +258,21 @@ class TestAllowance(Zone):
         self.todo.write_text(before + "\nSee [[Zones/Home/Todo]].\n", encoding="utf-8")
         self.assertIn("links [[Zones/Home/Todo]]", self.commit(self.work))
 
+    def test_another_file_of_the_same_project_is_another_source(self):
+        first, second = self.home / "Garden" / "Roof.md", self.home / "Garden" / "Boiler.md"
+        a = "- [ ] The slate roof repair was quoted by three builders and the middle price was accepted in April."
+        b = "- [ ] Nine copper gutters were delivered by two drivers and the longest crate was returned in June."
+        self.add(first, a)
+        self.add(second, b)
+        todo = self.work / "Todo.md"
+        todo.write_text("# List\n\n%s\n" % a, encoding="utf-8")
+        git(self.work, "add", "-A")
+        self.allow(todo)
+        self.assertEqual("", self.commit(self.work))
+        self.assertLessEqual(len(check.runs(b)), len(check.runs(a)))
+        todo.write_text("# List\n\n%s\n" % b, encoding="utf-8")
+        self.assertIn("Commit refused", self.commit(self.work))
+
     def test_the_full_check_goes_on_showing_it_as_allowed(self):
         mine = [f for f in self.full() if f.path == "Zones/Work/Todo.md"]
         self.assertEqual([("warning", True)], [(f.severity, f.allowed) for f in mine])
@@ -340,6 +355,62 @@ class TestNothingNew(Zone):
         self.assertEqual("", self.commit(self.work))
         self.add(self.work / "archive" / "Todo-2026.md", "- [x] [[Beds]]: sent \u2705 2026-03-01")
         self.assertIn("Commit refused", self.commit(self.work), "a name that only the other zone holds")
+
+
+    def crossing_in_the_list(self):
+        """A line of the list that another zone holds, which the last commit has, as a list kept for years may."""
+        self.add(self.home / "Todo.md", PLUMBER + "\n\n" + ROOF)
+        todo = self.add(self.work / "Todo.md", "- [ ] " + PLUMBER)
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-qm", "kept for years")
+        todo.write_text("# Work: open actions\n", encoding="utf-8")
+        return self.work / "archive" / "Todo-2026.md"
+
+    def test_a_finished_line_moves_to_the_archive_and_no_other_with_it(self):
+        old = self.crossing_in_the_list()
+        self.add(old, "- [x] " + PLUMBER)
+        self.add(old, "- [x] " + ROOF)
+        self.assertIn("Commit refused", self.commit(self.work))
+        old.write_text("# Done\n\n- [x] %s\n" % PLUMBER, encoding="utf-8")
+        self.assertEqual("", self.commit(self.work))
+        self.add(old, "- [x] Call the printer.")
+        git(self.work, "add", "-A")
+        amended = subprocess.run(["git", "commit", "-q", "--amend", "--no-edit"], cwd=str(self.work), capture_output=True, text=True)
+        self.assertEqual(0, amended.returncode, amended.stderr)
+        self.add(old, "- [x] " + ROOF)
+        git(self.work, "add", "-A")
+        amended = subprocess.run(["git", "commit", "-q", "--amend", "--no-edit"], cwd=str(self.work), capture_output=True, text=True)
+        self.assertIn("Commit refused", amended.stdout + amended.stderr)
+
+    def test_a_finished_line_does_not_move_into_another_file(self):
+        self.crossing_in_the_list()
+        self.add(self.work / "Rota.md", "- [x] " + PLUMBER)
+        self.assertIn("Commit refused: Zones/Work/Rota.md", self.commit(self.work))
+
+    def test_a_project_put_away_and_changed_in_one_commit(self):
+        note = self.add(self.work / "Northwind" / "Notes.md", HOME_SAYS)
+        self.allow(note)
+        self.assertEqual("", self.commit(self.work))
+        self.put_away()
+        away = self.work / "archive" / "Northwind" / "Notes.md"
+        self.add(away, "A last word of our own.")
+        self.assertEqual("", self.commit(self.work))
+        self.add(self.home / "Todo.md", ROOF)
+        self.add(away, ROOF)
+        self.assertIn("Commit refused", self.commit(self.work))
+
+    def test_a_merge_is_read_as_the_commit_it_makes(self):
+        self.add(self.home / "Todo.md", PLUMBER)
+        git(self.work, "checkout", "-q", "-b", "side")
+        self.add(self.work / "archive" / "Side.md", PLUMBER)
+        git(self.work, "add", "-A")
+        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-qm", "side")
+        git(self.work, "checkout", "-q", "-")
+        self.add(self.work / "Rota.md", "Ours.")
+        self.assertEqual("", self.commit(self.work))
+        merged = subprocess.run(["git", "merge", "-q", "--no-ff", "-m", "merge", "side"], cwd=str(self.work), capture_output=True, text=True)
+        self.assertIn("Commit refused", merged.stdout + merged.stderr)
+        self.assertIn("archive/Side.md", merged.stdout + merged.stderr)
 
 
 class TestGarricksOwnText(Zone):

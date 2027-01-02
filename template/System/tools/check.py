@@ -308,6 +308,8 @@ class Finding:
     lines: List[int] = field(default_factory=list)  # walls: where in the file, never the words; outside the message and the id
     source: str = ""    # walls: the whole path of what is used; for copied words the project, zone or page that holds them
     runs: int = 0       # walls: how many runs of words are shared with that source
+    files: List[str] = field(default_factory=list)  # walls: the files of that source that hold them
+    zone_file: bool = False  # walls: the file, or what it uses, is a zone's own (zone_home), or the path starts with a harness folder
     allowed: bool = False  # walls: the user let this one through, in a file of a zone's own (see drop_allowed)
 
 
@@ -2931,7 +2933,9 @@ def zone_findings_for_file(ws: Workspace, path: Path, text: str) -> List[Finding
         refs = [("links", w, hits) for w, hits in link_references(ws, path, read, ws.meeting_links)]
         tokens = reference_tokens(read)
         refs += [("writes the path", t, hits) for t in tokens for hits in [exact_files(ws, path, t)] if hits]
-        refs += harness_references(ws, path, read, tokens)
+        harness = harness_references(ws, path, read, tokens)
+        by_harness = {h for _, _, hits in harness for h in hits} - {h for _, _, hits in refs for h in hits}
+        refs += harness
     except OSError as e:
         return [Finding(ERROR, "walls", r,
                         "holds a path the system cannot read (%s), so the file cannot be checked; shorten it or take it out"
@@ -2960,7 +2964,8 @@ def zone_findings_for_file(ws: Workspace, path: Path, text: str) -> List[Finding
                             % (verb, shown, an(noun), zone_name(there), zone_name(dest)),
                             "A note in %s uses %s of %s" % (zone_name(dest), an(noun), zone_name(there)))
             f.source = rel(ws, hit)
-            f.runs = 1
+            f.files, f.runs = [f.source], 1
+            f.zone_file = home is not None or hit in by_harness or zone_home(ws, hit) is not None
             out.append(f)
     ways = list(seen.values())                 # in the order of `out`
     if out:
@@ -3043,8 +3048,8 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
 
     for h in read(text):
         owners = index.owners.get(h)
-        if not owners or h in index.common or h in index.widespread:
-            continue
+        if not owners or (len(owners) == 1 and path in owners) or h in index.common or h in index.widespread:
+            continue        # nobody else's words, or everybody's
         pages, files = [], []
         clear = False
         for o in owners:
@@ -3081,8 +3086,10 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
             for o in files:
                 copied.setdefault(index.project[o], {}).setdefault(o, set()).add(h)
 
-    def told(f: Finding, source: Path, shared: set) -> None:
+    def told(f: Finding, source: Path, shared: set, files: Iterable[Path]) -> None:
         f.source, f.runs, f.lines = rel(ws, source), len(shared), lines_with(text, read, shared)
+        f.files = sorted(rel(ws, x) for x in files)
+        f.zone_file = home is not None or source in ws.zones
         f.token = f.source if home is not None else ""
         ws.crossings[(r, "wording", f.source)] = shared
         out.append(f)
@@ -3093,11 +3100,11 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
         if there == UNZONED:
             told(Finding(ERROR, "walls", r, "repeats wording from %s %s, %s that names no zone, so nothing says whose it is; "
                          "give it a `zone:`" % (noun, page.stem, an(noun)), "A note in %s quotes %s with no zone" % (zone_name(dest), an(noun))),
-                 page, lifted[page])
+                 page, lifted[page], [page])
         else:
             told(Finding(ERROR, "walls", r, "repeats wording from %s %s, %s of %s; that zone is walled and this file is in %s"
                          % (noun, page.stem, an(noun), zone_name(there), zone_name(dest)),
-                         "A note in %s quotes %s of %s" % (zone_name(dest), an(noun), zone_name(there))), page, lifted[page])
+                         "A note in %s quotes %s of %s" % (zone_name(dest), an(noun), zone_name(there))), page, lifted[page], [page])
     for other in sorted(copied):
         sources = sorted(copied[other])
         there = zone_of(ws.root, sources[0])
@@ -3107,7 +3114,7 @@ def wording_findings(ws: Workspace, path: Path, text: str, dest: str) -> List[Fi
                      "repeats wording from %s%s, %s of %s; that zone is walled and this file is in %s"
                      % (rel(ws, sources[0]), more, whose, zone_name(there), zone_name(dest)),
                      "A note in %s quotes a file of %s" % (zone_name(dest), zone_name(there))),
-             other, set().union(*copied[other].values()))
+             other, set().union(*copied[other].values()), copied[other])
     return out
 
 
@@ -3375,6 +3382,8 @@ def check_walls(ws: Workspace) -> List[Finding]:
             out.extend(f for f in (symlink_finding(ws, Path(here) / d) for d in sorted(dirs) if d not in SKIP_DIRS) if f is not None)
     for path in own_files(ws):
         found = symlink_finding(ws, path)
+        if found is not None:
+            found.zone_file = True
         text = own_text(path) if found is None else None
         out.extend([found] if found is not None else zone_findings_for_file(ws, path, text) if text else [])
     out.extend(form_findings(ws, [(p, None) for p in form_candidates(ws)]))
@@ -3496,9 +3505,10 @@ def brings_something(ws: Workspace, top: Path, findings: List[Finding]) -> List[
     if not asked:
         return findings
     listing = _git(["ls-tree", "-r", "-z", "HEAD"], top) or ""          # nothing committed yet: nothing held
-    held = {meta.split()[2]: name for meta, _, name in (e.partition("\t") for e in listing.split("\0")) if name}
+    entries = [(meta.split()[2], name) for meta, _, name in (e.partition("\t") for e in listing.split("\0")) if name]
+    held = {blob for blob, _ in entries}
     now = index_blobs(top)
-    names = {n.casefold(): n for n in held.values()}
+    names = {name.casefold(): name for _, name in entries}
     left = set((_git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=DM", "-z"], top) or "").split("\0")) - {""}
     before: Dict[str, Dict[tuple, set]] = {}
 
@@ -4813,9 +4823,14 @@ def disk_blob(path: Path) -> Optional[str]:
 def allow_bound(f: Finding, blob: str) -> str:
     """What an allowance of `f` is bound to, as the ledger's `blob` holds it. For a file of a project, and for any whole
     copy, the file's blob id: it ends at the next change. For a zone's own file the crossing: the file, the kind and the
-    source are in the id (Finding.token), and this is the number of runs of words, which may fall and not grow. A
-    `Todo.md` changes every day, and an allowance that ended each time would stop each commit of the list."""
-    return "runs:%d" % f.runs if f.source and f.token == f.source else blob
+    source are in the id (Finding.token), and this is the number of runs of words and the files of the source that hold
+    them, each as 8 characters of its path's SHA-256. Both may fall and neither may grow. A `Todo.md` changes every day,
+    and an allowance that ended each time would stop each commit of the list."""
+    return "runs:%d:%s" % (f.runs, ",".join(sorted(map(path_mark, f.files)))) if f.source and f.token == f.source else blob
+
+
+def path_mark(path: str) -> str:
+    return hashlib.sha256(path.encode("utf-8")).hexdigest()[:8]
 
 
 def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callable[[str], Optional[str]]) -> bool:
@@ -4829,13 +4844,22 @@ def own_allowed(ws: Workspace, f: Finding, entries: List[dict], blob_of: Callabl
     for e in entries:
         if e["path"] != f.path and not (put_away and e["path"].startswith(zone)):
             continue
-        bound = re.fullmatch(r"runs:(\d{1,9})", e["blob"])
+        bound = re.fullmatch(r"runs:(\d{1,9}):([0-9a-f,]+)", e["blob"])
         if bound:
-            if f.source and e["id"] == allow_finding_id(e["path"], rule, f.source) and f.runs <= int(bound.group(1)):
+            if f.source and e["id"] == allow_finding_id(e["path"], rule, f.source) and f.runs <= int(bound.group(1)) \
+                    and set(map(path_mark, f.files)) <= set(bound.group(2).split(",")):
                 return True
         elif (e["rule"] == "copy" or e["id"] == allow_finding_id(e["path"], rule, f.message)) and e["blob"] == blob_of(f.path):
             return True
     return False
+
+
+def followed_entries(root: Path, findings: List[Finding]) -> List[List[str]]:
+    """[[path, id]] of each committed allowance whose file went to a zone's `archive/` and that covers a finding there (own_allowed)."""
+    ws, entries = discover(root, None), allow_committed(root)
+    return [[e["path"], e["id"]] for e in entries for f in findings
+            if f.check == "walls" and f.path != e["path"] and zone_home(ws, ws.root / f.path) is not None
+            and own_allowed(ws, f, [e], lambda p: disk_blob(ws.root / p))]
 
 
 def drop_allowed(ws: Workspace, findings: List[Finding], top: Optional[Path] = None,
@@ -5192,10 +5216,9 @@ def install_hooks(root: Path) -> int:
 
 def report_json(findings: List[Finding], root: Path) -> str:
     errors, warnings = _counts(findings)
-    return json.dumps({"root": str(root), "errors": errors, "warnings": warnings,
-                       "findings": [asdict(f) for f in findings if not f.allowed],
-                       # what the user let through in a zone's own file and is there still: no finding to act on
-                       "allowed": [asdict(f) for f in findings if f.allowed]}, indent=2)
+    allowed = [asdict(f) for f in findings if f.allowed]     # let through by the user in a zone's own file, and there still: nothing to act on
+    return json.dumps(dict({"root": str(root), "errors": errors, "warnings": warnings, "findings": [asdict(f) for f in findings if not f.allowed]},
+                           **({"allowed": allowed} if allowed else {})), indent=2)
 
 
 def walls_cases(root: Path) -> int:

@@ -1,6 +1,6 @@
-# The rows of tests/wall_diff.py that the last release passed and this tree refuses on purpose, one key a line:
-# <where the words stand> | <whose they are> | <check>/<sign>. A row that is not here and changed fails the gate; a row
-# that is here and did not change fails it too. Empty this list when LAST_TAG moves on: tests/wall_diff.py says how.
+# The rows of tests/wall_diff.py that this release adds to what the check refuses, on purpose, one key a line:
+# <where the words stand> | <whose they are> | <check>/<sign>. A change that is not in the list fails the gate, and so
+# does a line of the list with no change. Empty it when LAST_TAG moves on: tests/wall_diff.py says how.
 agents | far-project | commit/link
 agents | far-project | commit/path
 agents | far-project | commit/words

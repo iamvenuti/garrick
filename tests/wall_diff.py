@@ -60,7 +60,7 @@ INTENDED = HERE / "walls" / "intended.txt"
 
 
 def intended(path: Path = INTENDED) -> set:
-    """The keys of the rows that are refused on purpose since the last release: a line each, `<where> | <what> | <row>`."""
+    """The keys of the rows that this release adds to what the check refuses, on purpose: a line each, `<where> | <what> | <row>`."""
     if not path.is_file():
         return set()
     lines = [l.strip() for l in path.read_text(encoding="utf-8").splitlines()]
@@ -359,7 +359,7 @@ def main(argv=None) -> int:
     ap.add_argument("tag", nargs="?", help="the release tag to compare with, such as v0.60.1")
     ap.add_argument("--full", action="store_true", help="run every row, not the rows the test runs")
     ap.add_argument("--changed", action="store_true",
-                    help="print only the keys of the zone rows that went from passed to refused, as the list of intended rows holds them")
+                    help="print only the keys of the zone rows that this release adds to what the check refuses, as tests/walls/intended.txt holds them")
     ap.add_argument("--worker", help=argparse.SUPPRESS)
     ap.add_argument("--part", type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)

@@ -810,6 +810,8 @@ for _key in ("extras/status/finding_queue.py", "extras/status/app/AppContext.swi
 # 0.120.0 (app-01200, U1): what an update that did not finish exits with, and its readers.
 for _key in ("update.py", "extras/status/page_updates.py", "template/System/tools/release.py", "tests/test_update_finished.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_finished"]
+for _key in ("update.py", "tests/test_update_stopped.py", "tests/test_update_parts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_stopped"]
 
 # 0.107.0 (jobs-01070-notes, #976): notes by mail, against the real intake skill.
 for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):

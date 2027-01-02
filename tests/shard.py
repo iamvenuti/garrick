@@ -470,7 +470,7 @@ RUNS_ON_LINUX = {
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
     "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",
     "test_status_readers", "test_status_work", "test_todo_threaded", "test_update_app", "test_update_remote",
-    "test_wall_paths", "test_work_rows",
+    "test_wall_paths", "test_work_rows", "test_zone_files",
 }
 # What names the Mac in a module's source. A skip or a call that needs the Mac itself (NEEDS_MAC) admits no exception.
 MAC_SIGNS = re.compile(

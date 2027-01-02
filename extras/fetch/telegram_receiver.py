@@ -62,6 +62,7 @@ BATCH_MAX = 30              # seconds from the first message of a batch, at most
 POLL_WAIT = 25              # seconds of one long poll
 CHECK_GAP = 4               # seconds between the two getUpdates calls of the second-consumer check
 STATE_FILE = "telegram-state.json"
+ONE_WAITS = "An action waits for your answer. Nothing was done yet. Reply yes or no to the message that asked:"
 EXPOSURE = ("Bot chats on Telegram are not end-to-end encrypted. An answer from a walled zone, sent here, is held on "
             "Telegram's servers. Every zone may answer in full once this channel is on; by pairing your chat you accept that.")
 SELF_STATUS = ("queued", "running", "waiting", "completed", "failed")
@@ -252,6 +253,8 @@ class Receiver:
         asked = hold.approval_by_message(msg.get("reply_to"))
         if asked is not None:                       # a reply to what a session asked is an answer to that and to nothing else: it never becomes a request
             return self.approval(msg, asked)
+        if self.bare_answer(msg):
+            return
         decision = disp.route(intake, self.ws, msg, hold.by_message, self.now(), hold.cancelled_by_message)
         do = decision["do"]
         if do == "note":
@@ -346,6 +349,43 @@ class Receiver:
         said = hold.answer_approval(self.ws, asked["session"], asked["approval"], asked["digest"], yes, "telegram", msg["reply_to"]) if yes or no else hold.YES_OR_NO
         self.set_message(msg["id"], state="completed")
         self.say(said, None, msg["message_id"])
+
+    def bare_answer(self, msg: dict) -> bool:
+        """A yes or a no by itself, in no reply to anything the bot knows, while an action of a session waits (#1095): it is told which message to reply to. It releases
+        nothing and refuses nothing, because it names no action. False leaves the message as it is: nothing waits, or the bot asked something else later than that."""
+        disp, ex_mod, hold = self.m["dispatcher"], self.m["exchanges"], self.m["hold"]
+        text, to = msg.get("text") or "", msg.get("reply_to")
+        if not any(w.match(text) for w in (disp.YES, disp.OK, disp.NO)):
+            return False
+        if to is not None and (hold.by_message(to) or hold.cancelled_by_message(to, self.now()) or ex_mod.for_message(to)):
+            return False
+        rows = hold.approvals(self.ws)
+        if not rows:
+            return False
+        later = [e.get("created", 0) for e in disp.pending_subjects(self.now())] + [e.get("at", 0) for e in hold.pending(channel="telegram")] \
+            + [t.get("at", 0) for e in ex_mod.pending_for() if not e.get("closed") for t in (e.get("recent") or [])[-1:]]
+        if max(later, default=0) > max(r["made"] for r in rows):
+            return False                                    # the bot's last question is another one: this is its answer
+        asked = {(e.get("session"), e.get("approval")): e["message_id"] for e in hold.load()["held"] if e.get("state") == hold.ASKS}
+        here = [(r, asked[(r["session"], r["approval"])]) for r in rows if (r["session"], r["approval"]) in asked]
+        self.set_message(msg["id"], state="completed")
+        if len(rows) == 1 and here:
+            row, mid = here[0]
+            text = ONE_WAITS + "\n\n" + row["exact"]
+            try:                                            # as it is written, and under the message that asked: a mark that say() takes out may belong to the command
+                self.bot.send(self.chat, text if len(text.encode("utf-16-le")) // 2 <= 4096 else ONE_WAITS, mid)
+            except self.m["telegram_delivery"].ApiError:
+                pass
+            return True
+        away = len(rows) - len(here)
+        if len(rows) == 1:
+            said = "An action waits for your answer, but not here. Nothing was done yet. Answer %sat the Mac, in the Ask box of Garrick." % (
+                "in the chat that gave the work, or " if rows[0]["way"] == "chat" else "")
+        else:
+            said = "%d actions wait for your answer. Nothing was done yet." % len(rows) + (" Reply yes or no to the message of the one you mean." if here else "") \
+                + (" %s no message here: answer at the Mac, in the Ask box of Garrick." % ("%d of them %s" % (away, "has" if away == 1 else "have") if here else "They have") if away else "")
+        self.say(said, None, msg["message_id"])
+        return True
 
     def cancel_held(self, msg: dict, held: dict) -> None:
         """The owner's no, or a yes to an action already cancelled, as a reply to the message that asked: that action is

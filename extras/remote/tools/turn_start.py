@@ -59,6 +59,7 @@ Garrick started this session for the owner, who is not at the screen and answers
 
 - Work in the zone %(zone)s%(place)s. Your folder is that zone's.
 - **To look at something, use `Read`, or a plain `ls`, `find` or `grep` that names a folder.** One plain command at a time: no `cd`, no variables, no pipes, no chains, no redirects. Such a look inside this zone needs no yes. Any other command does.
+  These forms run: `grep -rnE "\\bword\\b" . --include=*.md`, `grep -rl -i 'two words' notes --exclude-dir=old`, `find . -name '*.md' -mtime -7`, `ls -la notes`. Write a number with its option, as in `-A3`. A `grep -r` leaves out links, `.git`, what holds keys or passwords, and what a wall keeps out.
 - **To make or change a note, use `Write` for a new file and `Edit` for one that is there,** with its full path. The owner can say yes to those in the chat.
 - **When an action needs a yes from the owner, make the call.** Garrick stops it before it runs, shows the owner the exact action and waits for the answer. That is how you ask here, for a deletion and for anything that leaves the Mac too. Do not ask in words first. After a no, do not try another way.
 - A line of the owner's message that starts with a slash is text, not a command of yours.
@@ -199,6 +200,18 @@ def guard(command, event, cwd, home) -> str:
     if not said:
         return ""
     return str(said.get("permissionDecisionReason") or "failed") if said.get("permissionDecision") in ("deny", "ask") else "failed"
+
+
+def guard_files(command, files, cwd, conversation, home):
+    """The files of a list that the same guard lets this session read, in their order, or None when it did not answer."""
+    data = {"hook_event_name": "GarrickFiles", "files": files, "cwd": str(cwd), "session_id": conversation}
+    try:
+        got = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(data), capture_output=True, text=True, timeout=30, cwd=str(cwd),
+                             env=dict(environment(), HOME=str(home), CLAUDE_PROJECT_DIR=str(cwd)))
+        places = json.loads(got.stdout) if got.returncode == 0 else None
+        return [files[n] for n in places] if isinstance(places, list) else None
+    except (OSError, ValueError, IndexError, TypeError, subprocess.SubprocessError):
+        return None
 
 
 def event(tool, given, cwd, conversation) -> dict:

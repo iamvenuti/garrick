@@ -27,9 +27,11 @@ import fcntl
 import json
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -42,6 +44,7 @@ if str(HERE) not in sys.path:
 import session_start as ss  # noqa: E402
 import turn_copy  # noqa: E402
 import turn_engine as engines  # noqa: E402
+import turn_look as look  # noqa: E402
 import turn_record as tr  # noqa: E402
 import turn_sort as sort  # noqa: E402
 import turn_start as begin  # noqa: E402
@@ -90,7 +93,7 @@ class Turn:
         self.hooks = begin.guard_folder(self.ws, ss.home())
         self.closed = begin.closed(self.root, self.jobs, self.guard_dir, self.hooks, ss.home())
         self.place = sort.Place(self.ws, self.zone, ss.home(), self.rec["conversation"], walled, self.closed)
-        self.child, self.copy, self.held = None, None, {}
+        self.child, self.copy, self.held, self.lists = None, None, {}, None
         self.waiting, self.moved = {}, False
         self.many, self.last, self.result, self.ran = 0, "", None, False
         self.engine = engines.of(self.rec).Engine(self)
@@ -176,8 +179,9 @@ class Turn:
         tool, given = r.get("tool_name"), r.get("input")
         way, more = sort.judge(tool, given, self.place, self.moved)
         exact = getattr(self.engine, "EXACT", False)
+        runs = dict(given, command=sort.bare(given["command"])) if way == sort.RUN and tool == "Bash" and not exact else None      # what goes to the shell, and so what the guard is asked about
         if way == sort.RUN and tool in ("Read", "Bash") or exact and tool == "Bash" and way != sort.REFUSE:
-            why = self.engine.guard(tool, given)
+            why = self.engine.guard(tool, runs or given)
             if why:
                 way, more = sort.REFUSE, sort.WALL_SAY if why == "failed" else why
         if way == sort.RUN and exact:
@@ -186,7 +190,13 @@ class Turn:
             return self.no(rid, more)
         self.look()
         if way == sort.RUN:
-            return self.yes(rid, r, dict(given, command=sort.bare(given["command"])) if tool == "Bash" else None)
+            deep = sort.search(given["command"]) if runs else None
+            if deep:
+                runs["command"], more = self.listed(deep)
+                if more:
+                    return self.no(rid, more)
+                self.look()                                         # a long list takes a while
+            return self.yes(rid, r, runs)
         if len(self.waiting) >= MOST_WAITING or self.many >= MOST_ASKED:
             return self.no(rid, MANY)
         self.many += 1
@@ -203,6 +213,20 @@ class Turn:
         self.waiting[rid] = (a["id"], r)
         tell.asked(self.root, self.rec, a)
         self.put(state="waiting")                                   # after the message went: who asks what waits is told where it can be answered
+
+    def listed(self, deep) -> tuple:
+        """(the command that searches the files Garrick chose, "") for a `grep -r`, or ("", why it does not run)."""
+        try:
+            files, faults = look.walk(deep.named, deep.skip, self.place, sort.secret_name)
+        except look.Many:
+            return "", look.MANY_SAY
+        let = self.engine.files([f[0] for f in files]) if files else []
+        if let is None:
+            return "", look.MANY_SAY if len(files) > look.MOST_JUDGED else sort.WALL_SAY        # the guard has a limit of time too
+        let = set(let)
+        if self.lists is None:
+            self.lists = tempfile.mkdtemp(prefix="garrick-look-")   # not in Garrick's own folder, which the session's shell may be kept out of
+        return sort.quoted(look.lay(self.lists, self.cwd, deep.options, deep.pattern, [f for f in files if f[0] in let], faults)), ""
 
     def real(self, path):
         return os.path.realpath(os.path.join(str(self.cwd), os.path.expanduser(path)))
@@ -311,6 +335,8 @@ class Turn:
         finally:
             for name in self.engine.FILES + ("cancel",):
                 self.leave(name)
+            if self.lists:
+                shutil.rmtree(self.lists, ignore_errors=True)
         changes = ""
         if self.copy is not None:
             try:

@@ -20,7 +20,7 @@ Garrick decides each action by what the action is, not by what the session says 
 
 | The action | What happens |
 |---|---|
-| Reading its own zone, a wiki page that the read guard lets it, your skills, `System/rules.md`, `context.md` and Garrick's tools and docs; a plain `ls`, `find` or `grep` there | It runs |
+| Reading its own zone, a wiki page that the read guard lets it, your skills, `System/rules.md`, `context.md` and Garrick's tools and docs; a plain `ls`, `find` or `grep` there, [as below](#which-searches-run) | It runs |
 | A web search of at most 400 plain characters | It runs with no question. **Its words leave this Mac**, so a session that a text misled could put words of its zone, or a name from the context file, into one |
 | Writing or editing a note in its zone (`.md`, `.txt`, `.csv`, `.tsv`) | It waits. **A yes in the chat is enough**, because Garrick has a copy |
 | Any other command; another kind of file; reading `System/names.md`, the workspace's `Inbox/` or an open zone; each use of a connector; a long web search | It waits for a yes **in Telegram or at the Mac**. A yes in the chat does not count |
@@ -29,13 +29,19 @@ Garrick decides each action by what the action is, not by what the session says 
 
 A no in the chat is always enough. An action waits 15 minutes and then does not run. A yes counts once, for that exact action.
 
+### Which searches run?
+
+One plain command that names its folder, quoted as you like: `grep -rnE "\bharbour\b" . --include=*.md` runs. A pipe, a redirect, a variable, a second command, and a `find` that runs, writes or deletes wait for your yes. [Codex](remote-codex.md) has rules of its own.
+
+**Garrick makes the list of files for a `grep -r` itself.** It leaves out `.git`, links, a file with a second name, names that hold keys or passwords (such as `token.json`, or a folder `secrets`), and each file that the read guard refuses. The answer does not say what was left out. A folder with more than 20,000 files and folders is not searched: the session is told to name a smaller one.
+
 **Garrick cannot check who said yes in a chat.** So a yes there releases only what Garrick can put back.
 
 ## Where do I say yes?
 
 | Where | How | It needs |
 |---|---|---|
-| Telegram | You get the whole action. Reply *yes* to that message; any other *yes* does nothing. **The message leaves this Mac**, and Telegram's servers see it | [Telegram](../extras/telegram.md) paired, and *Tell my phone* on |
+| Telegram | You get the whole action. Reply *yes* to that message. A *yes* by itself releases nothing: the bot answers which message to reply to. **The message leaves this Mac**, and Telegram's servers see it | [Telegram](../extras/telegram.md) paired, and *Tell my phone* on |
 | The Mac | The [Ask box](../app/ask.md) shows the exact text, *Yes, this once* and *No* | Ask switched on, and an assistant on the Mac |
 
 With neither, the start of a session says so. Some actions wait for the Mac only: a text over 3,000 characters, or one with a tab, two empty lines in a row, or a word in another alphabet.

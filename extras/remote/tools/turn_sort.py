@@ -145,8 +145,9 @@ class Place:
 
     def looks(self, real, meetings=False) -> bool:
         """Whether a resolved path is in a place that a session looks at with no question: its own zone, the Knowledge wiki, and a list of names in System.
-        With `meetings`, the pages and the settled records of that wiki too: the read guard decides each of them by its own zone."""
-        if self.every_zone(real) or self.secret(real) or ".git" in [fold(p) for p in Path(real).parts]:
+        With `meetings`, the pages and the settled records of that wiki too: the read guard decides each of them by its own zone. The read guard knows a file by
+        its letters, so one that is named by another way through the disk (`/System/Volumes/Data/…`) is not looked at with no question."""
+        if not within(real, self.ws) or self.every_zone(real) or self.secret(real) or ".git" in [fold(p) for p in Path(real).parts]:
             return False
         try:
             st = os.lstat(str(real))
@@ -160,6 +161,10 @@ class Place:
         base = self.ws / "Wikis"
         hidden = within(real, base) and any(n.startswith(".") for n in Path(os.path.relpath(str(real), str(base))).parts)
         return under(real, wikis) and not hidden and not inside(real, base / "Meetings" / "raw" / "inbox")
+
+    def in_wiki(self, real) -> bool:
+        """Whether it is under Wikis, where a name that starts with a dot is not for a session."""
+        return within(real, self.ws / "Wikis")
 
     def other_zone(self, real) -> str:
         """The other zone a resolved path of the workspace is in, or ""."""
@@ -212,12 +217,17 @@ FIND_WITH = ("-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-minde
 GREP_FLAGS = re.compile(r"-[rnilLchHowvsEFGxqI]+")
 GREP_NUMBER = re.compile(r"-[ABCm][0-9]{1,4}")
 GREP_LONG = re.compile(r"--(?:include|exclude|exclude-dir)=.+|--color=never|--(?:ignore-case|line-number|files-with-matches|count|word-regexp|fixed-strings|extended-regexp)")
-MOST_COMMAND, MOST_LOOKED = 2000, 20000
+OPTION = re.compile(r"--[a-z-]+")                                   # where a bare `=` belongs to the word
+TAKES_STAR = re.compile(r"--(?:include|exclude|exclude-dir)=.*")    # where a bare `*` is meant for grep and not for the shell
+KEPT_IN_DOUBLE = re.compile(r"(?:[^$`\\!]|\\(?=[^$`\\!]))*")         # a backslash stays as it is in double quotes before any character but these, a line break and the quote
+MOST_COMMAND = 2000
+PROGRAMS_THAT_LOOK = {"ls": "/bin/ls", "find": "/usr/bin/find", "grep": "/usr/bin/grep"}
 
 
 def words(command):
     """The words of a command, or None for anything but plain words and quoted text: a character that a shell reads outside quotes, one that it reads
-    inside double quotes, a line break, an open quote. This is a list of what is let in, so a form nobody thought of is not plain."""
+    inside double quotes, a line break, an open quote. This is a list of what is let in, so a form nobody thought of is not plain. What runs is made again from
+    these words (`bare`), so a `*` after `--include=` reaches grep as it was written, whatever the shell would have made of it."""
     if not isinstance(command, str) or not command.strip() or len(command) > MOST_COMMAND or odd(command):
         return None
     out, word, i, n = [], None, 0, len(command)
@@ -230,11 +240,11 @@ def words(command):
             i += 1
         elif c in "'\"":
             end = command.find(c, i + 1)
-            if end < 0 or (c == '"' and re.search(r"[$`\\!]", command[i + 1:end])):
+            if end < 0 or (c == '"' and not KEPT_IN_DOUBLE.fullmatch(command[i + 1:end])):
                 return None
             word = (word or "") + command[i + 1:end]
             i = end + 1
-        elif PLAIN_WORD.fullmatch(c):
+        elif PLAIN_WORD.fullmatch(c) or (c == "=" and OPTION.fullmatch(word or "")) or (c == "*" and TAKES_STAR.fullmatch(word or "")):
             word = (word or "") + c
             i += 1
         else:
@@ -254,26 +264,9 @@ def looks_in(word, place, moved) -> str:
     return real if place.looks(real) else ""
 
 
-def holds_a_key(folder, place) -> bool:
-    """Whether a folder that would be searched whole holds a file no session opens, or is too large to say."""
-    if not os.path.isdir(folder):
-        return False
-    seen = 0
-    for base, dirs, files in os.walk(folder, onerror=None):
-        seen += len(dirs) + len(files)
-        if seen > MOST_LOOKED or any(SECRET_NAME.fullmatch(f) or SECRET_NAME.fullmatch(fold(f)) for f in files + dirs):
-            return True
-        own = ".git" in Path(base).parts
-        for f in files:
-            path = os.path.join(base, f)
-            if own and git_config(path) and tells_a_password(path):
-                return True
-            try:
-                if not own and os.lstat(path).st_nlink != 1:
-                    return True
-            except OSError:
-                return True
-    return False
+def secret_name(name) -> bool:
+    """Whether a name, of a file or of a folder, is one that holds a secret or a repository's own files."""
+    return any(SECRET_NAME.fullmatch(n) for n in (name, fold(name))) or fold(name) == ".git"
 
 
 def tells_a_password(path) -> bool:
@@ -286,10 +279,16 @@ def tells_a_password(path) -> bool:
     return bool(re.search(r"://[^/\s]*@|extraheader|password|token|secret|helper", text, re.I))
 
 
+def quoted(given) -> str:
+    """Words as a shell hands them over unchanged: every one in quotes, so that no option, alias or pattern of the owner's shell reads one."""
+    return " ".join("'" + w.replace("'", "'\"'\"'") + "'" for w in given)
+
+
 def bare(command) -> str:
-    """A plain command with the program's own path in place of its name, so that no alias or function of the owner's shell stands in for it."""
-    name, _, rest = command.strip().partition(" ")
-    return "%s %s" % ({"ls": "/bin/ls", "find": "/usr/bin/find", "grep": "/usr/bin/grep"}[name], rest)
+    """A plain command made again from the words that were read, with the program's own path in place of its name: no alias or function of the owner's shell stands
+    in for it, no options of the owner's own reach grep, and the shell puts nothing in the place of a word."""
+    got = words(command)
+    return ("GREP_OPTIONS= " if got[0] == "grep" else "") + quoted([PROGRAMS_THAT_LOOK[got[0]]] + got[1:])
 
 
 def names_closed(command, place) -> bool:
@@ -316,6 +315,41 @@ def names_closed(command, place) -> bool:
     return False
 
 
+class Search:
+    """A plain grep, read: whether it searches whole folders, its options without that and without the folders to leave out, its pattern, and what it names."""
+
+    def __init__(self, rest):
+        self.deep, self.options, self.skip, self.pattern, self.named, self.good = False, [], [], None, [], True
+        i = 0
+        while i < len(rest):
+            w = rest[i]
+            i += 1
+            if w == "-e" and i < len(rest) and self.pattern is None:
+                self.pattern, i = rest[i], i + 1
+            elif GREP_FLAGS.fullmatch(w):
+                self.deep, left = self.deep or "r" in w, w.replace("r", "")
+                self.options += [left] if left != "-" else []
+            elif w.startswith("--exclude-dir="):
+                self.skip.append(w.partition("=")[2])
+                self.good = self.good and bool(self.skip[-1]) and not re.search(r"[\[\\]", self.skip[-1])        # Garrick leaves these out itself, and reads `*` and `?` only
+            elif GREP_NUMBER.fullmatch(w) or GREP_LONG.fullmatch(w):
+                self.options.append(w)
+            elif w.startswith("-"):
+                self.good = False
+            elif self.pattern is None:
+                self.pattern = w
+            else:
+                self.named.append(w)
+        self.good = self.good and self.pattern is not None and bool(self.named)
+
+
+def search(command):
+    """The `grep -r` that a plain command is, or None: its files come from Garrick and never from grep (turn_look)."""
+    got = words(command)
+    one = Search(got[1:]) if got and got[0] == "grep" else None
+    return one if one and one.good and one.deep else None
+
+
 def plain(command, place, moved=False) -> bool:
     """Whether a shell command is one of the few that only look, on the list of `Place.looks`: `ls`, `find` and `grep`, with options from a list and every
     folder named. `find` that deletes, runs or writes, a pipe, a redirect, a second command and `$(…)` are none of them."""
@@ -324,7 +358,7 @@ def plain(command, place, moved=False) -> bool:
         return False
     name, rest = got[0], got[1:]
     if not command.strip().startswith(name + " "):
-        return False                                                # a name in quotes: `bare` could not put the program's path there
+        return False                                                # a name in quotes, or in pieces
     if name == "ls":
         named = [w for w in rest if not w.startswith("-")]
         return bool(named) and all(LS_FLAGS.fullmatch(w) for w in rest if w.startswith("-")) and all(looks_in(w, place, moved) for w in named)
@@ -344,23 +378,8 @@ def plain(command, place, moved=False) -> bool:
                 return False
         return True
     if name == "grep":
-        deep, pattern, named, i = False, None, [], 0
-        while i < len(rest):
-            w = rest[i]
-            if w == "-e" and i + 1 < len(rest) and pattern is None:
-                pattern, i = rest[i + 1], i + 2
-                continue
-            if w == "--" or (w.startswith("-") and not (GREP_FLAGS.fullmatch(w) or GREP_NUMBER.fullmatch(w) or GREP_LONG.fullmatch(w))):
-                return False
-            if w.startswith("-"):
-                deep = deep or (bool(GREP_FLAGS.fullmatch(w)) and "r" in w)
-            elif pattern is None:
-                pattern = w
-            else:
-                named.append(w)
-            i += 1
-        real = [looks_in(w, place, moved) for w in named]
-        return pattern is not None and bool(real) and all(real) and not (deep and any(holds_a_key(r, place) for r in real))
+        one = Search(rest)
+        return one.good and all(looks_in(w, place, moved) for w in one.named)
     return False
 
 

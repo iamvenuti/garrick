@@ -57,11 +57,12 @@ class TestCommands(Sorting):
         self.assertEqual("outside", self.way("Bash", command=["ls", "notes"]))
         self.assertEqual(("run", "outside"), tuple(sort.judge("Bash", {"command": "ls notes"}, self.place, m)[0] for m in (False, True)))        # after a command that ran, a short name may be another place
 
-    def test_a_link_out_and_a_folder_with_a_key_ask(self):
+    def test_a_link_out_and_a_file_with_a_key_ask(self):
+        """A search of a folder that holds a key runs, and the key is not in its list of files (test_tools_turn_look)."""
         (self.zone / "out").symlink_to(self.home)
         self.assertEqual("outside", self.way("Bash", command="ls out"))
         (self.zone / "notes" / ".env").write_text("K=v\n")
-        self.assertEqual("outside", self.way("Bash", command="grep -r K notes"))
+        self.assertEqual("run", self.way("Bash", command="grep -r K notes"))
         self.assertEqual("outside", self.way("Bash", command="grep K notes/.env"))
         self.assertEqual("run", self.way("Bash", command="grep K notes/a.md"))
 
@@ -224,7 +225,7 @@ class TestWhatHoldsAnotherZone(Sorting):
         (self.zone / ".git" / "config").write_text('[remote "origin"]\n\turl = https://x:ghp_abc@example.com/a.git\n')
         for p in (self.zone / ".git" / "config", self.zone / "secrets.yaml", self.zone / "Secrets.json", self.zone / "token.txt", self.zone / "api-token", self.zone / "\u017fecrets.json"):
             self.assertEqual("refuse", self.way("Read", file_path=str(p)), p)
-        self.assertEqual("outside", self.way("Bash", command="grep -rn url ."))
+        self.assertEqual("outside", self.way("Bash", command="grep -n url .git/config"))
         (self.zone / ".git" / "config").write_text('[remote "origin"]\n\turl = git@example.com:a.git\n')
         self.assertEqual("run", self.way("Bash", command="grep -rn url ."))
         self.assertEqual("run", self.way("Read", file_path=str(self.zone / "On tokens and prices.md")))
@@ -441,7 +442,7 @@ class TestApprovals(Asking):
         sid = self.open()
         self.assertEqual("done", self.send(sid)["state"])
         self.assertEqual(["deny", "deny", "deny", "allow"], self.told())
-        self.assertEqual("/bin/ls notes", self.lines("told")[-1][1]["updatedInput"]["command"])
+        self.assertEqual("'/bin/ls' 'notes'", self.lines("told")[-1][1]["updatedInput"]["command"])
 
     def test_what_became_of_an_action_is_told_by_the_record_alone(self):
         """The design judge's must: one sentence for each end, never "Nothing was done" beside a yes that was used or could be."""
@@ -831,6 +832,68 @@ class TestTelegram(Asking):
         self.assertFalse(self.note.exists())
         self.assertEqual("It was answered Yes in Telegram. The action was let through.", says("no", mid))
         self.assertEqual(1, len([r for r in self.lines("ran")]))
+
+    def test_a_yes_by_itself_is_told_where_to_answer_and_releases_nothing(self):
+        """#1095: with one that waits, its command and a reply to its message; with two, how many; with none, as any message."""
+        says = self.receiver()
+        self.assertEqual("Which thread?", says("Yes", None))
+        sid, got = self.asks(self.RM)
+        aid = got["waiting"][0]["approval"]
+        mid = tr.approval(self.remote, sid, aid)["message"]
+        import exchanges
+        for ex in exchanges.load()["exchanges"].values():
+            self.assertLess(ex["created"], tr.approval(self.remote, sid, aid)["made"], "the older question does not take the word")
+        for word in ("Yes", "yes.", "ok", "Sure!", "no", "stop", "Cancel"):
+            said = says(word, None)
+            self.assertIn("Reply yes or no to the message", said, word)
+            self.assertTrue(said.endswith("\n\nrm notes/a.md"), word)
+            self.assertEqual(mid, self.sent()[-1]["reply_parameters"]["message_id"], word)
+        self.assertIn("Reply yes or no to the message", says("yes", mid + 50), "a reply to a message that nobody knows")
+        for other in ("yes please", "yes, in Acme Review", "no idea", "note yes"):
+            self.assertNotIn("waits for your answer", says(other, None), other)
+        time.sleep(0.6)
+        self.assertEqual("waiting", tr.approval(self.remote, sid, aid)["state"])
+        self.assertTrue(self.note.exists())
+        self.assertIn("goes on", says("yes", mid))
+        self.over(sid)
+        for ex in list(exchanges.load()["exchanges"]):
+            exchanges.close(ex, "done")
+        self.assertEqual("Which thread?", says("yes", None), "nothing waits any more, though the record of it is kept")
+
+    def test_a_yes_by_itself_with_two_that_wait_and_with_one_at_the_mac(self):
+        import hold
+        says = self.receiver()
+        sid, got = self.asks({"tools": [["Bash", {"command": "rm notes/a.md"}], ["Bash", {"command": "touch notes/b"}]]})
+        self.until(lambda: len([e for e in hold.load()["held"] if e["state"] == hold.ASKS]) == 2)
+        said = says("yes", None)
+        self.assertEqual("2 actions wait for your answer. Nothing was done yet. Reply yes or no to the message of the one you mean.", said)
+        turns.cancel(self.s, sid)
+        for step, where in (({"tool": "Bash", "input": {"command": "rm \u202enotes/a.md"}}, "at the Mac"),
+                            ({"tool": "Edit", "input": {"file_path": str(self.note), "old_string": "old", "new_string": "new"}}, "in the chat")):
+            sid, got = self.asks(step)
+            said = says("yes", None)
+            self.assertIn("waits for your answer, but not here. Nothing was done yet. Answer " + where, said)
+            self.assertNotIn("a.md", said)
+            turns.cancel(self.s, sid)
+        self.assertEqual((True, "old text\n"), (self.note.exists(), self.note.read_text()))
+
+    def test_a_later_question_of_the_bot_keeps_its_answer(self):
+        import exchanges
+        import hold
+        says = self.receiver()
+        sid, got = self.asks(self.RM)
+        place = {"zone": "Work", "project": "Acme Review", "thread": "Pricing", "said": "Pricing"}
+        ex = exchanges.new(None, None, None, "", pending_subject={"text": "how are we doing", "offer": [place]})
+        before = len(self.sent())
+        with self.assertRaises(IndexError):
+            self.bot.got.clear(), says("yes", None)                 # the yes goes to the question: the work is queued, and nothing is said
+        self.assertEqual("answered", exchanges.get(ex["id"])["closed"])
+        self.assertGreater(before, 0)
+        for e in exchanges.load()["exchanges"]:
+            exchanges.close(e, "done")
+        hold.add("telegram", "Work", "", "Send it", "x", {"tool": "mcp__mail__send_message", "args": {}})
+        self.assertEqual("Which thread?", says("yes", None))
+        turns.cancel(self.s, sid)
 
     def test_a_reply_of_no_and_a_yes_after_the_end(self):
         sid, got = self.asks(self.RM)

@@ -118,8 +118,8 @@ class Changelog(unittest.TestCase):
     def test_every_release_is_in_one_file_once_newest_first(self):
         new, old = self.releases(self.new), self.releases(self.old)
         self.assertGreaterEqual(len(new), 20)
-        self.assertEqual("0.98.0", old[0])
-        self.assertEqual("0.99.0", new[-1])
+        self.assertEqual("0.99.0", old[0])
+        self.assertEqual("0.100.0", new[-1])
         both = [tuple(int(x) for x in v.split(".")) for v in new + old]
         self.assertEqual(sorted(set(both), reverse=True), both)
 
@@ -129,7 +129,7 @@ class Changelog(unittest.TestCase):
         self.assertNotIn("[Unreleased]", self.old)
 
     def test_a_workspace_gets_the_newer_file_alone_and_the_update_skill_leads_to_the_older_one(self):
-        for name in ("install.py", "update.py"):
+        for name in ("install.py", "update.py", "update_jobs.py", "update_walls.py"):
             self.assertNotIn("CHANGELOG-older", (REPO / name).read_text(encoding="utf-8"))
         skill = " ".join((REPO / "template" / "System" / "skills" / "update" / "SKILL.md").read_text(encoding="utf-8").split())
         self.assertIn("When the previous version is older than its oldest entry, say that the rest is at https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md", skill)

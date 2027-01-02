@@ -518,6 +518,19 @@ class TestJobs(StatusCase):
             L = status.ledger(status.load_agent(self.root), self.jobs, self.now + dt.timedelta(minutes=5))
         self.assertEqual({"todo-sweep": 1}, {k: v["calls"] for k, v in L["by"].items()})
 
+    def test_the_attention_rows_say_each_cap_budget_and_refusal_once(self):
+        """What the rows read of the ledger (0.119.0): a day's refusals and budget stops, each job's denied tools, and Ask's own caps by name."""
+        self.ledger({"job": "gr-brief", "refused": "48 calls in the last 24 hours"}, {"job": "gr-brief", "refused": "48 calls in the last 24 hours"},
+                    {"job": "ask", "refused": "60 calls in the last hour"}, {"job": "gr-old", "refused": "x", "ts": self.now.timestamp() - 90000},
+                    {"job": "gr-todo-sweep", "exit": 1, "subtype": "error_max_budget_usd", "denied": ["WebFetch", "Nothing"]},
+                    {"job": "gr-nightly", "exit": 0, "subtype": "error_max_budget_usd", "ts": self.now.timestamp() - 90000})
+        with self.plists():
+            L = status.ledger(status.load_agent(self.root), self.jobs, self.now)
+            attn, _ = status.attention(self.root, self.now, None, [], L, [], [], status.Links(self.root))
+        self.assertEqual(["The spending cap stopped gr-brief 2 times in 24 hours", "Ask's limit on requests an hour stopped it",
+                          "A call by gr-todo-sweep stopped at its per-call budget",
+                          "gr-todo-sweep tried a tool the deny list forbids: WebFetch"], [t for _, t, h in attn if h == "#calls"])
+
     def test_a_stopped_request_is_not_a_failed_call(self):
         """#294: a request ended with Ask's Stop is billed with exit 1, and
         the calls table counted it as failed."""
@@ -1083,12 +1096,13 @@ class TestLinksOpenAsChosen(StatusCase):
     # Where `obsidian://` may stand in what Garrick ships (#318, #747): the code
     # that reads links, and the text that says what is read. Nothing writes one.
     OBSIDIAN_READERS = {
-        "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
+        "template/System/tools/check.py": "reads links: the wall check",
+        "template/System/tools/check_more.py": "holds the warning about a live note that writes one",
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
         "template/System/tools/recall.py": "takes the address out of a note before it reads the note's links",
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
         "template/System/tools/finding_kinds.py": "knows the warning about such a link by its words",
-        "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
+        "update_walls.py": "resolves a link when it sorts a finding",
         "docs/reference/wall-check.md": "says what the wall check reads",
         "docs/principles.md": "says what the wall check reads, as wall-check.md does",
         "CHANGELOG.md": "history: what an earlier release did",

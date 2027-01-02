@@ -125,7 +125,6 @@ TOUCH_MAP = {
     "template/System/tools/usage.py": ["test_usage_report"],
     "extras/status/usage_counts.py": ["test_usage_counts"],
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
-    "extras/status/settings_help.py": ["test_settings_ui"],
     "extras/status/agents_working.py": ["test_agents_working", "test_phone_notice"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
@@ -201,7 +200,7 @@ TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_l
 for _key in ("template/System/tools/view.py", "extras/status/status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_settings"]
 # settings-0790 (#673, #674, #675): Settings as one grid, the read guard's list, plain words.
-for _key in ("extras/status/status.py", "extras/status/settings_help.py", "extras/status/settings_guard.py", "extras/status/settings_readguard.py"):
+for _key in ("extras/status/status.py", "extras/status/settings_guard.py", "extras/status/settings_readguard.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
@@ -389,6 +388,11 @@ for _key in ("template/System/tools/notifications.py", "template/System/tools/re
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_compaction"]
 for _key in ("update.py", "tests/test_update_compaction.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_compaction"]
+# updater-01190 (0.119.0): a program that loads parts of itself waits for them in an update.
+for _key in ("update.py", "tests/test_update.py", "tests/shared_install.py", "tests/test_update_parts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_parts"]
+for _key in ("update.py", "install.py", "tests/test_update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_download"]
 
 # finder-01140 (#1055): the Finder menu on files, its rules and words in Python and in Swift, and each row of the cmux table with a file.
 for _key in ("extras/status/app/GarrickShared.swift", "extras/status/app/GarrickFinder.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppOpen.swift",
@@ -764,7 +768,7 @@ for _key in ("install.py", "update.py", "extras/jobs/agent.py"):     # #1042: As
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_ask_default"]
 for _key in ("install.py", "tests/test_install_app.py", "tools/app_check.py", "tools/app_seed_overview.py", "examples/"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_install_app"]      # #1044: the guard on every caller
-PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
+PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "update_jobs.py", "update_walls.py", "docs/updating.md",
                   "tests/public_surface.json")
 # app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.
 for _key in ("template/System/tools/app_hash.py", "tests/test_app_hash.py", "extras/status/app/make-app.sh", "install.py", "update.py",
@@ -846,6 +850,29 @@ for _key in ("docs/", "extras/status/guide.py", "extras/remote/manifest.json", "
 TOUCH_MAP["tools/reference_lists.py"] = ["test_reference"]
 TOUCH_MAP["CHANGELOG-older.md"] = ["test_reference", "test_docs", "test_docs_places"]
 TOUCH_MAP["CHANGELOG.md"] = TOUCH_MAP.get("CHANGELOG.md", []) + ["test_reference"]
+# updater-01190 (0.119.0): the parts of update.py itself. What runs for it runs for them, and the tests that read them as text.
+for _key in ("update_jobs.py", "update_walls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP["update.py"] + ["test_names", "test_split", "test_morning_brief", "test_release", "test_needs_you_rows", "test_status"]
+
+# actions-01190 (S2): the parts of page_action.py. A part runs what page_action.py runs, and the modules that read it as text.
+TOUCH_MAP["extras/status/page_action.py"] += ["test_page_parts", "test_question_transaction"]
+for _key in ("extras/status/page_updates.py", "extras/status/page_walls.py", "extras/status/page_files.py"):
+    TOUCH_MAP[_key] = list(TOUCH_MAP["extras/status/page_action.py"]) + ["test_release", "test_settings_destinations", "test_git_lock"]
+TOUCH_MAP["tests/page_source.py"] = ["test_page_parts", "test_page_action", "test_release", "test_settings_destinations", "test_walls_page"]
+
+# S3 (0.119.0): the checks that are not the wall check, in a file that check.py loads.
+TOUCH_MAP["template/System/tools/check.py"] = TOUCH_MAP["template/System/tools/check.py"] + [
+    "test_check_more", "test_skills", "test_decisions", "test_machine_checks", "test_nurture"]
+TOUCH_MAP["template/System/tools/check_more.py"] = TOUCH_MAP["template/System/tools/check.py"]
+TOUCH_MAP["tests/test_check_more.py"] = ["test_check_more"]
+
+# The size limits of the longest files (0.119.0): a branch that makes one longer hears it from its own run.
+for _key in ("tests/test_file_sizes.py", "extras/status/page_action.py", "template/System/tools/check.py", "template/System/tools/garrick_lib.py",
+             "update.py", "template/System/tools/check_more.py", "template/System/tools/nurture.py", "extras/status/ask.py",
+             "template/System/tools/scaffold.py", "template/System/tools/recall.py", "extras/status/finding_queue.py",
+             "extras/status/app/AppSettingsViews.swift", "extras/status/status_reads.py",
+             "template/System/tools/recover.py", "template/System/tools/fade.py"):
+    TOUCH_MAP[_key] = list(TOUCH_MAP.get(_key, [])) + ["test_file_sizes"]
 
 
 def touched(files, names=None):
@@ -1055,7 +1082,7 @@ def branch_matrix(picked):
 
 
 # What the remote access extra's job tests: a change here is one the branch leaves for the release pull request.
-REMOTE_PATHS = re.compile(r"(extras/remote/|extras/status/page_action\.py|extras/status/ask_tools\.py|"
+REMOTE_PATHS = re.compile(r"(extras/remote/|extras/status/page_(?:action|updates|walls|files)\.py|extras/status/ask_tools\.py|"
                           r"template/System/tools/operations\.py|template/System/tools/scaffold\.py)")
 
 

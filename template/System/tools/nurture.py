@@ -380,6 +380,8 @@ def from_check(ctx: Ctx) -> List[Item]:
     found = run_tool(ctx, "check.py", "--json")
     out = []
     for f in (found or {}).get("findings", []) if isinstance(found, dict) else []:
+        if f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error":
+            ctx.failed.append("check.py --json: check_more.py did not load")      # most of the check did not run
         out += check_items(f)
     return out
 
@@ -2555,30 +2557,6 @@ def debt_history(root: Path, today: datetime.date, days: int = 30) -> List[Tuple
         if isinstance(debt, dict) and debt.get("whole") and isinstance(debt.get("total"), (int, float)):
             out.append((day, debt))
     return out
-
-
-def day_outcome(root: Path, day: datetime.date) -> Optional[dict]:
-    """What the day's record says the runs did and left: `fixed` and
-    `answered`, how many; `left`, how many standing findings weigh
-    anything; and `scopes`, {scope: {kind: how many}} of those. None with no
-    record that day. Read from the record alone: nothing runs."""
-    try:
-        rec = json.loads(Path(root).joinpath(*REPORTS).joinpath("%s.json" % day.isoformat()).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(rec, dict):
-        return None
-    weights, _ = debt_settings(Path(root))
-    scopes: Dict[str, Dict[str, int]] = {}
-    left = 0
-    for f in rec.get("standing") or []:
-        kind = str(f.get("kind", "")) if isinstance(f, dict) else ""
-        if kind and weights.get(kind, UNKNOWN_WEIGHT):
-            here = scopes.setdefault(debt_scope(str(f.get("path", ""))), {})
-            here[kind] = here.get(kind, 0) + 1
-            left += 1
-    return {"fixed": len(rec.get("fixed") or []), "answered": len(rec.get("answered") or []), "left": left,
-            "scopes": scopes}
 
 
 def rising(history: List[Tuple[datetime.date, dict]], today: datetime.date) -> bool:

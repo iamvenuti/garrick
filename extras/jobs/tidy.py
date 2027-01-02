@@ -896,6 +896,8 @@ class Night:
             found = json.loads(r.stdout)["findings"]
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             raise Left("", "the check did not run")
+        if any(f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error" for f in found):
+            raise Left("", "the check did not run")          # most of it did not: its own file says so
         for f in found:
             path = re.sub(r":\d+$", "", str(f.get("path") or ""))
             if path in pages and path != p.path or path == p.path and str(f.get("message")) not in self.known(p.path):

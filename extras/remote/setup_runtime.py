@@ -112,10 +112,6 @@ def safe_unpack(archive: Path, into: Path) -> None:
             tar.extractall(str(into), members=members)
 
 
-def lock_text() -> str:
-    return (HERE / "requirements.lock").read_text(encoding="utf-8")
-
-
 def lock_ok(text: str) -> bool:
     """Every requirement in the lock is pinned with `==` and carries at least one hash."""
     blocks = []

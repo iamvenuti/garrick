@@ -539,7 +539,7 @@ class SkillsTest(unittest.TestCase):
         for needle in ("the `spoken:` form in its note", "as `spoken:`", "--spoken"):
             self.assertIn(needle, threads, needle)
         self.assertIn("spoken: %s", (tools / "scaffold.py").read_text(encoding="utf-8"))
-        self.assertIn("`spoken:` form", (tools / "check.py").read_text(encoding="utf-8"))
+        self.assertIn("`spoken:` form", (tools / "check_more.py").read_text(encoding="utf-8"))
 
     def test_setup_offers_the_allowance_and_changes_no_settings(self):
         """Like its other per-assistant offers: only where it applies, and it says

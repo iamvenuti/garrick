@@ -1107,12 +1107,12 @@ class TestTheCheckSaysWhatIsMissing(Cmux):
         ran = []
         fake = lambda argv, **kw: ran.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "", "")
         with mock.patch.object(self.check.subprocess, "run", side_effect=fake):
-            with mock.patch.object(self.check, "_outside_own_home", return_value=True):
-                self.check._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
-                self.check._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
-            with mock.patch.object(self.check, "_outside_own_home", return_value=False):
-                self.check._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
-                self.check._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+            with mock.patch.object(self.check._more(), "_outside_own_home", return_value=True):
+                self.check._more()._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
+                self.check._more()._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+            with mock.patch.object(self.check._more(), "_outside_own_home", return_value=False):
+                self.check._more()._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
+                self.check._more()._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
         self.assertEqual(["/usr/bin/pluginkit", "/usr/bin/defaults", str(self.bin / "pluginkit"), str(self.bin / "defaults")], ran)
 
     def test_without_the_programs_nothing_is_said(self):

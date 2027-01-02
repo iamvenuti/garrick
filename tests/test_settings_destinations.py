@@ -44,6 +44,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "extras" / "remote" / "tests"))
 
 import fixtures  # noqa: E402
+import page_source  # noqa: E402
 from remote_fixture import EXTRA, mod  # noqa: E402
 from test_settings_actions import REPO, SettingsCase, pa  # noqa: E402
 
@@ -370,7 +371,7 @@ class TestAbout(Destination):
         def run(ws, *args, timeout):
             calls.append(args)
             return subprocess.CompletedProcess(list(args), 0, stdout=json.dumps(answers.pop(0) if answers else {}), stderr="")
-        patch = mock.patch.object(pa, "release_run", side_effect=run)
+        patch = page_source.replace(pa, "release_run", side_effect=run)
         patch.start()
         self.addCleanup(patch.stop)
         return calls

@@ -27,6 +27,7 @@ sys.dont_write_bytecode = True
 import fixtures  # noqa: E402
 from fixtures import build_workspace, thread_note, write  # noqa: E402
 import app_source
+import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "extras" / "status" / "page_action.py"
@@ -1910,7 +1911,7 @@ class TestTheUpdateAsksBeforeSkippingAShippedFile(ActionCase):
             else:
                 out = {"actions": {"split": []}, "uncommitted": plans.pop(0) if len(plans) > 1 else plans[0]}
             return mock.Mock(returncode=0, stdout=json.dumps(out), stderr="")
-        with mock.patch.object(pa, "release_state", return_value=self.state), mock.patch.object(pa, "release_run", run):
+        with page_source.replace(pa, "release_state", return_value=self.state), page_source.replace(pa, "release_run", run):
             return pa.release_update(self.root, held)
 
     def applied(self):
@@ -1925,7 +1926,7 @@ class TestTheUpdateAsksBeforeSkippingAShippedFile(ActionCase):
         def run(ws, *args, **kw):
             self.calls.append(args)
             return mock.Mock(returncode=0, stdout=json.dumps({"actions": {"split": []}, "done": {}, "skipped": []}), stderr="")
-        with mock.patch.object(pa, "release_state", return_value=self.state), mock.patch.object(pa, "release_run", run):
+        with page_source.replace(pa, "release_state", return_value=self.state), page_source.replace(pa, "release_run", run):
             pa.release_update(self.root)
         self.assertTrue(self.applied())
 
@@ -2022,7 +2023,7 @@ class TestTheUpdateThatWaitsForTheWallsYes(ActionCase):
             calls.append(args)
             out = {"actions": {"split": []}} if "--apply" not in args else apply_result
             return mock.Mock(returncode=0, stdout=json.dumps(out), stderr="")
-        with mock.patch.object(pa, "release_state", return_value=state), mock.patch.object(pa, "release_run", run):
+        with page_source.replace(pa, "release_state", return_value=state), page_source.replace(pa, "release_run", run):
             return pa.release_update(self.root), calls
 
     def test_a_waiting_step_is_shown_and_nothing_is_answered(self):

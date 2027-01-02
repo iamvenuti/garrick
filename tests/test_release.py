@@ -49,6 +49,7 @@ CHANGELOG = "# Changelog\n\n## [Unreleased]\n\n## [0.15.2] - 2026-10-10\n\nNotes
 
 
 import fake_cmux  # noqa: E402
+import page_source  # noqa: E402
 
 os.environ.setdefault("GARRICK_INSTALL_APP", "off")   # no run from here builds the app (test_install_app.py)
 
@@ -356,7 +357,7 @@ class TestTheDownload(ReleaseCase):
         self.assertFalse(self.record.exists())
 
     def test_the_updates_message_names_a_command_that_exists(self):
-        text = (REPO / "update.py").read_text(encoding="utf-8")
+        text = (REPO / "update_walls.py").read_text(encoding="utf-8")
         self.assertIn("python3 System/tools/release.py update --apply --yes", text)
         help_text = io.StringIO()
         with mock.patch("sys.stdout", help_text), self.assertRaises(SystemExit):
@@ -639,20 +640,21 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
         self.assertNotIn("update", body.replace("updat", "", 0).split('"""', 2)[2])
 
     def test_only_the_buttons_verb_runs_release_py_update(self):
-        text = PAGE_ACTION.read_text(encoding="utf-8")
+        main, text = PAGE_ACTION.read_text(encoding="utf-8"), page_source.read(only="page_updates.py")
+        self.assertNotIn("release_run", main)
         users = [m.start() for m in re.finditer(r'release_run\(ws, "update"', text)]
         self.assertEqual(4, len(users))                                     # the plan and the apply, Update the band (#898) and Update the hooks (#955), all here
         band = text[text.index("def band_update("):text.index("def hooks_refresh(")]
         self.assertEqual(1, band.count('release_run(ws, "update"'))         # the band's own run: only ever with --band, and from one caller
         self.assertIn('"--tag", "v" + running, "--band", "--apply"', band)
-        self.assertEqual(1, len(re.findall(r"return band_update\(ws, req\.get\(\"auto\"\) is True\)", text)))
+        self.assertEqual(1, len(re.findall(r"return band_update\(ws, req\.get\(\"auto\"\) is True\)", main + text)))
         hooks = text[text.index("def hooks_refresh("):text.index("def band_detail(")]
         self.assertIn('release_run(ws, "update", "--tag", "v" + running, "--hooks", "--apply"', hooks)      # and the hooks' own: only ever with --hooks
-        self.assertEqual(1, len(re.findall(r"return hooks_refresh\(ws\)", text)))
+        self.assertEqual(1, len(re.findall(r"return hooks_refresh\(ws\)", main + text)))
         self.assertIn("band-update", load("garrick_page_action_for_release_source", PAGE_ACTION).PAGE_ONLY)
-        start, end = text.index("def plan_of("), text.index("def save_settings(")      # the plan's own helper, then release_update
+        start, end = text.index("def plan_of("), len(text)      # the plan's own helper, then release_update, the last of its file
         self.assertTrue(all(start < at < end for at in users))
-        self.assertEqual(1, len(re.findall(r"release_update\(ws, req\.get\(\"held\"\)\)", text[:start] + text[end:])))   # one caller: act()
+        self.assertEqual(1, len(re.findall(r"release_update\(ws, req\.get\(\"held\"\)\)", main + text)))   # one caller: act()
         self.assertIn('if not state.get("update")', text[start:end])        # the guard, before any download
 
 
@@ -713,7 +715,7 @@ class TestTheButtonsVerbs(ReleaseCase):
                 if all(k in args for k in key):
                     return subprocess.CompletedProcess(args, code, out, err)
             raise AssertionError("unexpected release.py call: %r" % (args,))
-        return mock.patch.object(self.pa, "release_run", run)
+        return page_source.replace(self.pa, "release_run", run)
 
     def state(self, **more):
         base = {"running": "0.15.2", "latest": "0.16.0", "tag": "v0.16.0", "url": "https://github.com/x/y/releases/tag/v0.16.0",
@@ -877,7 +879,7 @@ class TestTheButtonsVerbs(ReleaseCase):
         """#898: the request carries nothing, so no path and no release; the reply is one plain sentence, and the step's own words beside it."""
         said = ["The kept Garrick was refreshed.", "To do: The Garrick band runs from a clone."]
         with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"applied": True, "then": said}), "")}), \
-                mock.patch.object(self.pa, "band_state", lambda ws: "current"):
+                page_source.replace(self.pa, "band_state", lambda ws: "current"):
             reply = self.pa.act(self.root, {"verb": "band-update"})
             self.assertEqual(" ".join(said), reply["detail"])
             self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"])
@@ -938,7 +940,7 @@ class TestTheButtonsVerbs(ReleaseCase):
     def test_a_band_that_was_not_updated_gets_its_plain_row(self):
         """The line gives a reason a person can act on, and the tool's own words stay in `say`, for the "?"."""
         for err, code, words in (("The download failed: offline.\n", "band-download", "could not download"), ("Traceback\nKeyError: 'x'\n", "band-update", "Press ?")):
-            with self.subTest(code), mock.patch.object(self.pa, "band_state", lambda ws: "older"), \
+            with self.subTest(code), page_source.replace(self.pa, "band_state", lambda ws: "older"), \
                     self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", err)}):
                 out = self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
                 out = self.pa.with_plain(out, {"verb": "band-update"}, None)
@@ -949,7 +951,7 @@ class TestTheButtonsVerbs(ReleaseCase):
                 self.assertIn(err.strip().splitlines()[-1].rstrip("."), out["say"])
 
     def test_update_the_band_says_why_it_did_not(self):
-        with mock.patch.object(self.pa, "band_state", lambda ws: "older"), \
+        with page_source.replace(self.pa, "band_state", lambda ws: "older"), \
                 self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", "The download failed: offline.\n")}):
             with self.assertRaisesRegex(self.pa.Refused, "the band was not updated: The download failed: offline"):
                 self.pa.act(self.root, {"verb": "band-update"})

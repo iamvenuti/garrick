@@ -230,7 +230,8 @@ class TestResumeSiblingGuards(Case):
                          self.unfound(self.pricing, "`Plans/260305 - Stand plan.md`"))
 
     def test_the_sibling_bases_are_worked_out_once_per_note(self):
-        with mock.patch.object(check, "sibling_bases", wraps=check.sibling_bases) as spy:
+        part = check._more()
+        with mock.patch.object(part, "sibling_bases", wraps=part.sibling_bases) as spy:
             self.unfound(self.pricing, "`Deliverables/gone one.md` and `Deliverables/gone two.md`")
         notes = [c.args[2] for c in spy.call_args_list]
         self.assertEqual(len(notes), len(set(notes)))

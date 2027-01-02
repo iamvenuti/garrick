@@ -123,7 +123,7 @@ class SimpleHomeIsGone(unittest.TestCase):
         self.assertIn("later", pa.VERBS)
 
     def test_no_shipped_file_names_the_simple_home(self):
-        ours = ("install.py", "update.py", "split.py")
+        ours = ("install.py", "update.py", "update_jobs.py", "update_walls.py", "split.py")
         hits = []
         for folder in ("template", "extras", "docs"):
             for path in sorted((REPO / folder).rglob("*")):

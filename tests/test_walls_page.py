@@ -28,6 +28,7 @@ from fixtures import GIT_ENV, build_workspace, git, write  # noqa: E402
 
 import importlib.util  # noqa: E402
 import app_source
+import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -270,6 +271,8 @@ class TestGone(WallsPageCase):
             self.assertEqual([], self.gone(tool=tool))
         with mock.patch.object(tool, "run_checks", side_effect=TimeoutError("slow")):
             self.assertEqual([], self.gone(tool=tool))
+        with mock.patch.object(tool, "_more", side_effect=FileNotFoundError("check_more.py is missing")):      # S3: most checks did not run
+            self.assertEqual([], self.gone(tool=tool))
 
     def test_a_file_the_check_cannot_read_stays(self):
         self.mend()
@@ -349,11 +352,11 @@ class TestGone(WallsPageCase):
         tool = pa.walls_tool(self.root)
         run = tool.run_checks
         other = tool.Finding("warning", "people", COPY, "repeats eight or more words from zone Personal;", "x")
-        with mock.patch.object(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) + ([] if k.get("walls_only") else [other])):
+        with page_source.replace(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) + ([] if k.get("walls_only") else [other])):
             got = look()
         self.assertEqual(([], [self.key()], []), (got["findings"], got["standing"], got["gone"]))
         self.assertNotIn("Copy", json.dumps(got))
-        with mock.patch.object(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) if k.get("walls_only") else 1 / 0):
+        with page_source.replace(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) if k.get("walls_only") else 1 / 0):
             got = look()
         self.assertEqual(([], []), (got["standing"], got["gone"]), "a check that stopped says one stands")
 
@@ -444,6 +447,17 @@ class TestAllow(WallsPageCase):
         self.assertEqual(before, self.head())
         self.assertEqual(committed, (self.root / LEDGER).read_text(encoding="utf-8"))
         self.assertEqual("", git(self.root, "diff", "--cached", "--name-only").strip())
+
+    def test_an_allowance_is_taken_away_once_and_by_any_caller(self):
+        self.assertTrue(self.allow()[0]["ok"])
+        before, take = self.head(), {"verb": "walls-unallow", "path": COPY, "id": self.ledger()[0]["id"]}
+        self.assertFalse(self.send(dict(take, id="0123456789"))["ok"])
+        self.assertEqual(1, len(self.ledger()))
+        got = self.send(take, via="session")                                # it only makes the wall refuse more
+        self.assertEqual((True, True), (got["ok"], got.get("written")), got)
+        self.assertEqual([], self.ledger())
+        self.assertNotEqual(before, self.head())
+        self.assertFalse(self.send(take)["ok"])
 
     def test_a_malformed_request_is_refused(self):
         f = self.wording()

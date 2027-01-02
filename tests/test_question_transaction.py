@@ -54,6 +54,23 @@ class TestTransaction(WikiAnswerCase):
                     self.do("question-answer", words="500")
             self.assertEqual(before, snapshot(self.root))
 
+    def test_a_check_with_most_of_it_missing_writes_nothing(self):
+        """check.py with no check_more.py gives one error for it, before a write and after: equal counts, and most checks not run."""
+        self.ask()
+        missing = {"check": "system", "severity": "error", "path": "System/tools/check_more.py", "message": "is missing, so most checks did not run"}
+        stand_in = self.root / "System" / "tools" / "check.py"
+        for findings, writes in (([missing], False), ([dict(missing, path="System/tools/other.py")], True)):
+            write(stand_in, "import json\nprint(json.dumps({'findings': %r}))\n" % (findings,))
+            before = snapshot(self.root)
+            with self.subTest(writes=writes):
+                if writes:
+                    self.do("question-close")
+                    self.assertIn("status: closed", (self.meetings / self.q).read_text())
+                else:
+                    with self.assertRaisesRegex(pa.Refused, "cannot run, so nothing was written"):
+                        self.do("question-close")
+                    self.assertEqual(before, snapshot(self.root))
+
     def test_a_fault_in_the_write_puts_the_files_back(self):
         self.ask()
         before = snapshot(self.root)

@@ -1,8 +1,19 @@
 # Changelog
 
-What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.99.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
+What changed in each release. Dates are when the release was tagged. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/). Releases before 0.100.0 are in [CHANGELOG-older.md](https://github.com/iamvenuti/garrick/blob/main/CHANGELOG-older.md).
 
 ## [Unreleased]
+
+## [0.119.0] - 2027-01-01
+
+You use Garrick as before. Three of its longest program files are now split into smaller ones, and about 600 lines that nothing used are gone. That makes the next changes easier to write and to check.
+
+**What to do once, after the update.** Nothing, unless you changed one of these programs yourself. The update may list `System/status/settings_help.py` as a file Garrick no longer ships. You can delete it. If you changed `page_action.py` or `check.py` yourself, the update puts the new one beside yours as `.new`, as before. The function you changed may now be in one of the parts named below.
+
+### Changed
+
+- `page_action.py`, which carries out what you press in the app, loads three parts of itself from files beside it: `page_updates.py`, `page_walls.py` and `page_files.py`. `check.py` does the same with `check_more.py`. An update installs a program together with its parts. When it can't install one of them, the program waits and the update says so. If an update stops before it has saved these files in git, the next one does it.
+- The wall check before a commit still needs only `check.py` and `garrick_lib.py`. If `check_more.py` is missing, the full check reports an error and still checks the walls.
 
 ## [0.118.0] - 2027-01-01
 
@@ -412,33 +423,5 @@ The nightly to-do sweep no longer brings back actions you finished. When you ope
 
 - An update that changes remote access starts its running service again on the new files. A service that is paused or off stays so. Before, the phone kept the old release until you chose *Pause* and then *Resume* (#909).
 - An update no longer deletes an older copy of Garrick that holds your changes. It removes a copy it set aside only when every file equals the release it came from. It keeps any other copy and names it in the report (#907).
-
-## [0.99.0] - 2026-12-19
-
-### Added
-
-- Every project and thread row on the Threads card and in Your work has two buttons. *Resume* starts or joins a session in the app you chose; *Open* shows the folder in Finder or the note. Each tooltip names its app (#899).
-- Settings › Opening work has two choices, *Resume in* and *Open with*, in place of one default. The choice you had is read in the right one of the two, and nothing is written until you change it (#899).
-- The Context queue puts five or more findings of one kind in one zone on one card, with the count, a list to open them one by one, and one choice that hands them all to an assistant session. *Not now* puts off the findings that are there, not later ones. A finding about a wall is never grouped and comes first (#900).
-- You can name a remote connection, on the sign-in page or later in Settings. Its card shows the assistant's own name, where the sign-in returns to, when it connected and was last used, and a short id. Your name for it appears in no saved note and no log (#897).
-
-### Changed
-
-- The Threads card shows three levels, each one step further in. Everything but *Resume* and *Open* is under a wrench, with *Delete* last and apart, and the details card lists the same items in the same order (#899).
-- The find field on the Threads card has an ✕ while it holds text. The ✕ and Escape both empty it (#899).
-- *Revoke* asks first, with the connection's name, and says that every device using that sign-in stops (#897).
-- Settings › About is shorter: one line for each extra with the full text under "?", one *Check for updates* row with its schedule, *Check now* and the last answer, and one line when the Garrick band is older than this Garrick. A failed check says what to do next (#898).
-- The first button of the New thread, New project, Rename and Move dialogs says *Next*, not *Review* (#893).
-
-### Fixed
-
-- When cmux refuses *Resume*, the app says why and offers *Show me how*, which opens the setup steps. A wrong password and a password file that others can read each have their own message, and Settings › Opening work says when cmux does not let Garrick in (#901).
-- A wall finding that the quick check does not list is checked again before the Context queue asks about it. It leaves only when a whole check no longer finds it. If the check cannot settle it, the card says so and offers *Check again* and *Skip* (#900).
-- The choices in the Context queue are numbered 1, 2, 3 with no gaps, and the keys pick the number shown (#900).
-- The Context queue has the keyboard when the next question comes up, so a number picks an answer and does not land in the text field. If another question comes up while you are typing words, the number keys and Return wait until you click that question or press *Use the keys*, and the card says so (#900).
-- The Ask window stays whole on its screen, clear of the Dock. It moves up first; if it is still too tall it is cut to fit and the exchange scrolls (#894).
-- *The graph follows the zone you read* works again: opening a folded zone on the Threads card moves Explore's graph to it (#895).
-- Settings › Remote access shows the full address to give your assistant, with `/mcp`. You can select it or use *Copy* (#896).
-- An update now refreshes a Garrick band that was copied from `main` just after a release. Before, it took that copy for one you had changed and left it (#898).
 
 [Unreleased]: https://github.com/iamvenuti/garrick/compare/v0.57.0...HEAD

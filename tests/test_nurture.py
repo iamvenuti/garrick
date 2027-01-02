@@ -322,6 +322,16 @@ class ApplyTest(Base):
         self.assertEqual([], json.loads(report.with_suffix(".json").read_text())["failed"])
 
 
+    def test_a_check_that_lacks_its_other_file_is_a_source_that_did_not_run(self):
+        """S3 (0.119.0): check.py without check_more.py answers with one error for that file, and few findings are then no good news."""
+        said = {"findings": [{"severity": "error", "check": "updates", "path": "System/tools/check_more.py", "message": "is missing", "ear": ""}]}
+        for there in (True, False):
+            with self.subTest(there=there), mock.patch.object(nurture, "run_tool", return_value={"findings": []} if there else said):
+                ctx = nurture.Ctx(self.root, today=None)
+                self.assertEqual(0 if there else 1, len(nurture.from_check(ctx)))
+                self.assertEqual([] if there else ["check.py --json: check_more.py did not load"], ctx.failed)
+
+
 class RegistryTest(Base):
     def test_a_kind_plugs_in_and_waits_for_a_person_unless_it_says_otherwise(self):
         applied = []

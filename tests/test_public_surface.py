@@ -153,15 +153,19 @@ def shared_constants(trees):
     return {name: next(iter(values)) for name, values in found.items() if len(values) == 1}
 
 
+UPDATE = ("update.py", "update_jobs.py", "update_walls.py")         # one program, in three files
+
+
 def inventory():
     items = {}
-    files = [ROOT / "install.py", ROOT / "update.py", *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
+    files = [ROOT / "install.py", *(ROOT / name for name in UPDATE), *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
     files += list((ROOT / "extras").glob("*/*.py"))
     trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in files}
     shared = shared_constants(trees.values())
     for path in files:
         tree = trees[path]
-        tool = path.name if path.name != "update.py" else "install.py --update"
+        # A part is read as the file that loads it: what it holds is that file's, as before it had parts.
+        tool = {**{name: "install.py --update" for name in UPDATE}, "check_more.py": "check.py"}.get(path.name, path.name)
         commands(tree, tool, items, shared)
         for key in keys(tree):
             items["frontmatter " + tool + " " + key] = "key"

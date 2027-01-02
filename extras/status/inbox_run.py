@@ -240,9 +240,6 @@ class Snapshot:
                             if (p in before and signature(r / p) != self.sig[(r, p)]) or (p not in before and p in now))
         return out
 
-    def untouched_head(self) -> bool:
-        return all(git(r, "rev-parse", "HEAD").stdout.strip() == self.head[r] for r in self.repos)
-
 
 _COPIED: List[Path] = []        # the repositories where `put_back` kept a copy of a file it replaced, in this run
 
@@ -561,12 +558,6 @@ def place_bits(v: dict) -> str:
     if v.get("needs"):
         bits.append("%d item%s need%s you" % (v["needs"], "" if v["needs"] == 1 else "s", "s" if v["needs"] == 1 else ""))
     return " \u00b7 ".join(bits)
-
-
-def result_line(places: dict) -> str:
-    """The result as one sentence for each place that had something, never a figure over two: `Work: filed 4, 1 question`."""
-    parts = ["%s: %s" % (place, place_bits(places[place])) for place in sorted(places) if place_bits(places[place])]
-    return "; ".join(parts) if parts else "Nothing was filed."
 
 
 def sentence(state: dict, only=None) -> str:

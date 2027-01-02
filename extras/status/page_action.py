@@ -352,7 +352,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
-import hashlib
 import html
 import importlib.util
 import inspect
@@ -503,6 +502,48 @@ def ops_lib(ws: Optional[Path] = None):
                 break
         _OPS_LIBS[key] = found
     return _OPS_LIBS[key]
+
+
+# The parts of this file: sections that stand in files of their own, beside it. Each is loaded here, as this file is, and not when it is
+# first asked for: a process that lives long (the read helper, the remote service) then keeps the parts that came with its copy of
+# this file, also after an update has put newer ones on the disk. A part takes no name from here while it loads, only when it runs.
+PARTS = ("page_updates.py", "page_walls.py", "page_files.py")
+
+
+class _Core:
+    """What a part sees as `core`: this file, whatever name it was loaded under. A name is read from this file, and written to it, when
+    the part uses it, so that one replaced here is replaced for the part too."""
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError("page_action.py has no %s" % name) from None
+
+    def __setattr__(self, name, value):
+        globals()[name] = value
+
+
+def _load_part(name: str):
+    """One part as a module of this copy's own, never in sys.modules, where a second copy of this file would find it; None for one that is
+    missing or does not load, which then refuses its own actions (_part()) and stops no other."""
+    try:
+        spec = importlib.util.spec_from_file_location("garrick_" + name[:-3], str(HERE / name))
+        module = importlib.util.module_from_spec(spec)
+        module.core = _Core()
+        spec.loader.exec_module(module)
+    except Exception:
+        return None
+    return module
+
+
+_PARTS = {name: _load_part(name) for name in PARTS}
+
+
+def _part(name: str):
+    """A part, for the thin calls that stand here in its functions' names."""
+    if _PARTS.get(name) is None:
+        raise Refused("System/status/%s is missing or does not load, so nothing was done; ask your assistant to update Garrick again" % name)
+    return _PARTS[name]
 
 
 # operations.py's clock (#137): how long a commit and a git command may take,
@@ -2175,188 +2216,25 @@ def memory_preview(ws: Path, req: dict) -> dict:
     return {"say": "Counted", "counts": counts, "preview": preview}
 
 
-# ---- Settings › About Garrick: Check for updates (#410) -----------------------------
-# The only network this file reaches is release.py's own: `latest --now` for the
-# question and `update --apply` for the update, both started by a click. The
-# update is applied only when the running release is older than the newest by
-# semantic comparison (release.py's state()), and a failed or partial answer
-# never starts it. Nothing scheduled calls `update`.
-RELEASE_ASK_TIMEOUT = 60
-RELEASE_UPDATE_TIMEOUT = 900          # a download, then the update's own check and a commit in each repository
+# ---- Settings › About Garrick: Check for updates (#410), in page_updates.py -----------------------------
+def release_check(*args, **kwargs):
+    return _part("page_updates.py").release_check(*args, **kwargs)
 
 
-def release_run(ws: Path, *args, timeout: float):
-    tool = ws / "System" / "tools" / "release.py"
-    if not tool.is_file():
-        raise Refused("System/tools/release.py is missing; update Garrick")
-    try:
-        return subprocess.run([sys.executable, str(tool), "--root", str(ws), *args], capture_output=True, text=True,
-                              timeout=timeout, stdin=subprocess.DEVNULL, cwd=str(ws))
-    except subprocess.TimeoutExpired:
-        raise Refused("release.py was still running after %s and was stopped" % how_long(timeout))
+def release_update(*args, **kwargs):
+    return _part("page_updates.py").release_update(*args, **kwargs)
 
 
-def release_state(ws: Path, *args) -> dict:
-    r = release_run(ws, "latest", *args, "--json", timeout=RELEASE_ASK_TIMEOUT)
-    try:
-        found = json.loads(r.stdout)
-    except ValueError:
-        raise Refused("release.py did not answer; update Garrick" if r.stderr else "release.py did not answer")
-    if not isinstance(found, dict):
-        raise Refused("release.py did not answer")
-    return found
+def commit_held(*args, **kwargs):
+    return _part("page_updates.py").commit_held(*args, **kwargs)
 
 
-def release_words(state: dict) -> dict:
-    """The reply for a question: the line under the button, and the facts."""
-    out = {"state": "failed", "running": state.get("running", ""), "latest": state.get("latest", ""),
-           "asked": state.get("asked", "")}
-    if state.get("failed"):
-        out["line"] = "Could not ask GitHub (%s). Nothing was changed." % str(state["failed"]).rstrip(".")
-    elif state.get("newer"):
-        out.update(state="newer", line="Garrick %s is out; this workspace runs %s." % (state["latest"], state["running"]),
-                   url=release_notes_url(state))
-    elif state.get("why"):
-        out.update(state="current" if state.get("running") else "unknown", line="%s." % state["why"])
-    else:
-        out["line"] = "Could not tell which release is newest. Nothing was changed."
-    return out
+def band_update(*args, **kwargs):
+    return _part("page_updates.py").band_update(*args, **kwargs)
 
 
-def release_check(ws: Path) -> dict:
-    """Check for updates: ask GitHub now, on this click, and say what it found."""
-    state = release_state(ws, "--now")
-    out = release_words(state)
-    return {"say": out["line"], "release": out}
-
-
-def release_notes_url(state: dict) -> str:
-    url = str(state.get("url") or "")
-    return url if url.startswith("https://github.com/") else ""
-
-
-HELD_CHOICES = ("commit", "rest")
-
-
-def plan_of(ws: Path, tag: str):
-    """The update's dry run, as release.py gives it: (the plan, or None, the process)."""
-    plan = release_run(ws, "update", "--tag", tag, "--json", timeout=RELEASE_UPDATE_TIMEOUT)
-    try:
-        planned = json.loads(plan.stdout) if plan.returncode == 0 else None
-    except ValueError:
-        planned = None
-    return (planned if isinstance(planned, dict) else None), plan
-
-
-def held_files(ws: Path, planned: dict) -> list:
-    """The files the plan says an update would skip for changes not committed, as [(repository, path in it, path from the top)], each
-    checked to be a relative path inside the workspace and under its repository. A plan from a release that does
-    not list them gives none, and the update applies as it did. Anything that does not read as a path is refused:
-    nothing is committed or applied on a plan this cannot trust."""
-    listed = planned.get("uncommitted")
-    if listed is None:
-        return []
-    if not isinstance(listed, list):
-        raise Refused("the plan's list of files with changes not committed was not readable, so nothing was applied")
-    found = []
-    for x in listed:
-        path, repo = (x.get("path"), x.get("repo")) if isinstance(x, dict) else (None, None)
-        if not (isinstance(path, str) and isinstance(repo, str) and path and repo):
-            raise Refused("the plan's list of files with changes not committed was not readable, so nothing was applied")
-        for part in (path, repo):
-            pure = Path(part)
-            if pure.is_absolute() or ".." in pure.parts or "\n" in part or "\0" in part:
-                raise Refused("%s is not a path inside the workspace, so nothing was applied" % part)
-        inside = path if repo == "." else (path[len(repo) + 1:] if path.startswith(repo + "/") else "")
-        if not inside or (ws / path).is_symlink():
-            raise Refused("%s is not a file of %s, so nothing was applied" % (path, repo))
-        found.append((repo, inside, path))
-    return found
-
-
-def commit_held(ws: Path, held: list, version: str, *, wall: Optional[str]) -> list:
-    """Commit exactly `held`, one commit per repository, through each repository's own commit and its hooks, never
-    with --no-verify. A repository whose index holds something else, or that would not run the wall check, refuses
-    before any commit is made; a hook that refuses stops the rest, unstages what this staged, and leaves the file
-    as it was. Returns the commits made, as "<repository>: <N> files"."""
-    by = {}
-    for repo, rel, _ in held:
-        by.setdefault(repo, []).append(rel)
-    for repo, rels in by.items():
-        folder = ws if repo == "." else ws / repo
-        problem = commit_refusal(folder)
-        if problem:
-            raise Refused("%s, so nothing was committed" % problem)
-        code, out = git(folder, "diff", "--cached", "--name-only", "-z")
-        if code != 0:
-            raise Refused("git did not answer in %s, so nothing was committed" % repo)
-        other = [n for n in out.split("\0") if n and n not in rels]
-        if other:
-            raise Refused("%s has other changes staged (%s), so nothing was committed" % (repo, other[0]))
-    made = []
-    for repo, rels in by.items():
-        folder = ws if repo == "." else ws / repo
-        specs = [":(literal)" + r for r in rels]
-        n = len(rels)
-        message = "Before the update to %s: %d file%s committed" % (version, n, "" if n == 1 else "s")
-        code, why = git(folder, "add", "--", *specs)
-        if code == 0:
-            note_event("phase", "checking")
-            code, why = git(folder, "commit", "-q", "-m", message, "--", *specs, timeout=COMMIT_TIMEOUT)
-            if code is None:
-                why = "the wall check was still running after %s and was stopped" % how_long(COMMIT_TIMEOUT)
-        if code != 0:
-            unstage_after_lock(folder, *specs)
-            if code is not None and lock_said(why):
-                why = lock_why(folder).rstrip(".")
-            lines = [x for x in (why or "").strip().splitlines() if x.strip()]
-            if wall and why and code is not None and WALL_LINE.match(lines[-1] if lines else ""):
-                raise Refused(wall)                # the rules' sentence, as it stands
-            raise Refused("%s was not committed: %s. It is still not committed, and nothing was applied%s" % (
-                rels[0], lines[-1] if lines else "git refused",
-                "" if not made else "; already committed: " + ", ".join(made)))
-        made.append("%s: %d file%s" % (repo, n, "" if n == 1 else "s"))
-    return made
-
-
-BAND_CURRENT = "The Garrick band is up to date. New Claude Code sessions show it."
-
-
-def band_auto_wait(ws: Path) -> str:
-    """Why the app, at launch or Refresh, does not run Update the band by itself (#1056); "" when it may. It may only where the band
-    is older than the workspace, the workspace's files are what the last update recorded (a sync that has not finished waits), and
-    another computer ran that update. Anything it cannot tell is a wait. Reads only."""
-    try:
-        stamp = json.loads(ws.joinpath("System", "garrick-version.json").read_text(encoding="utf-8"))
-        ran = stamp.get("updated_by") if isinstance(stamp, dict) else None
-    except (OSError, ValueError):
-        return "the version stamp does not read"
-    machine = machine_tool(ws)
-    if machine is None or not isinstance(ran, str) or not ran:
-        return "no record says which computer ran the last update"
-    mine = machine.computer_id()
-    if mine is None:
-        return "this computer's own id does not read"
-    if mine == ran:
-        return "this computer ran the last update"
-    try:
-        settings = json.loads(ws.joinpath("System", "garrick-settings.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        settings = {}
-    except (OSError, ValueError):
-        return "System/garrick-settings.json does not read"
-    if not isinstance(settings, dict) or settings.get("band", True) is not True:
-        return "the band is switched off"
-    try:
-        if not prefs().lib(ws).stale_bands(ws):
-            return "the band is not older than the workspace"
-        hashing = import_file("garrick_app_hash", ws / "System" / "tools" / "app_hash.py")
-        disk = hashing.source_hash(ws.joinpath(*hashing.APP_FOLDER))
-        if not disk or disk != hashing.recorded_hash(ws):
-            return "the workspace's files are not all what the last update recorded"
-    except Exception:
-        return "the workspace does not say whether it is up to date"
-    return ""
+def hooks_refresh(*args, **kwargs):
+    return _part("page_updates.py").hooks_refresh(*args, **kwargs)
 
 
 def import_file(name: str, path: Path):
@@ -2366,240 +2244,13 @@ def import_file(name: str, path: Path):
     return module
 
 
-def machine_tool(ws: Path):
-    """System/tools/machine.py of this workspace, or None; one without computer_id() knows no computer."""
-    try:
-        module = import_file("garrick_machine_id", ws / "System" / "tools" / "machine.py")
-    except Exception:
-        return None
-    return module if callable(getattr(module, "computer_id", None)) else None
-
-
-def band_claim(ws: Path, release: str) -> bool:
-    """Once for each release of this workspace (#1056): a file of this computer's own, outside the workspace so that no sync carries
-    it, made before the step runs. Two launches at once make it once. One that cannot be made means the step does not run."""
-    folder = machine_tool(ws).folder() / "band-tried"
-    name = "%s-%s" % (hashlib.sha256(str(ws.resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:16], release)
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        os.close(os.open(str(folder / name), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-    except OSError:
-        return False
-    return True
-
-
-def band_update(ws: Path, auto: bool = False, own: str = "") -> dict:
-    """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
-    runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
-    once the steps are done (band_state()), never from their words; `detail` keeps the folders and the reason a step left a copy alone,
-    for the "?" of the row. `auto` is the app asking by itself (#1056): band_auto_wait() decides, it runs once a release, a band
-    changed by hand stays (--if-unchanged, which update.py holds to just before it would replace), and `say` is empty unless the band is new.
-    `own` is the release that step has read from the workspace's notes: with it, nothing is asked of GitHub but the download itself."""
-    if auto:
-        why = band_auto_wait(ws)
-        if not why:
-            release = str(prefs().lib(ws).workspace_release(ws) or "")
-            if not re.fullmatch(r"\d+\.\d+\.\d+", release):
-                why = "this workspace does not record which Garrick it runs"
-            elif not band_claim(ws, release):
-                why = "it was tried for Garrick %s on this computer already" % release
-        if why:
-            return {"say": "", "detail": why}
-        got = band_update(ws, own=release)
-        return dict(got, say=got["say"] if got["say"] == BAND_CURRENT else "", auto=True)
-    try:
-        running = own or str(release_state(ws).get("running") or "")
-    except Refused as e:
-        raise fails("band-update", str(e))
-    if not re.fullmatch(r"\d+\.\d+\.\d+", running):
-        raise fails("band-update", "this workspace does not record which Garrick it runs, so the band was not updated")
-    said, last = None, "release.py gave no report"
-    try:
-        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", *(["--if-unchanged"] if own else []),
-                        "--json", timeout=RELEASE_UPDATE_TIMEOUT)
-        said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
-        why = (r.stderr or r.stdout).strip().splitlines()
-        last = why[-1].rstrip(".") if why else last
-    except Refused as e:
-        last = str(e)
-    except (ValueError, AttributeError):
-        pass
-    state = band_state(ws)
-    if not isinstance(said, list):
-        if state == "current":                       # it stopped after the step that brings the band up to date
-            return {"say": BAND_CURRENT, "detail": last}
-        raise fails("band-download" if last.startswith("The download failed") else "band-update", "the band was not updated: %s" % last)
-    say = {"current": BAND_CURRENT,
-           "older": "Garrick left the band as it is. Press ? for the reason, or ask your assistant to update it."}.get(
-        state, "Garrick could not tell whether the band is up to date. Press ? for what was done, or ask your assistant.")
-    return {"say": say, "detail": " ".join(band_detail(str(x)) for x in said)}
-
-
-def hooks_refresh(ws: Path) -> dict:
-    """The update report's *Update the hooks* (#955): the update's own copy of its hook files over the ones the assistant's settings name,
-    run from a download of the release this workspace runs. The request names nothing, and every folder is held to the update's own rules
-    (update.py, hook_refresh()). It says yes only when no guard is left that differs; `detail` keeps the tool's own words."""
-    try:
-        running = str(release_state(ws).get("running") or "")
-    except Refused as e:
-        raise fails("hooks-refresh", str(e))
-    if not re.fullmatch(r"\d+\.\d+\.\d+", running):
-        raise fails("hooks-refresh", "this workspace does not record which Garrick it runs, so the guard hooks were not updated")
-    try:
-        r = release_run(ws, "update", "--tag", "v" + running, "--hooks", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
-    except Refused as e:
-        raise fails("hooks-refresh", str(e))
-    try:
-        got = json.loads(r.stdout) if r.returncode == 0 else None
-    except ValueError:
-        got = None
-    if not isinstance(got, dict) or not isinstance(got.get("then"), list) or not isinstance(got.get("needs"), list):
-        why = (r.stderr or r.stdout).strip().splitlines()
-        raise fails("hooks-refresh", "the guard hooks were not updated: %s" % (why[-1].rstrip(".") if why else "release.py gave no report"))
-    detail = " ".join(str(x) for x in got["then"])
-    if got["needs"]:
-        raise fails("hooks-refresh", detail)
-    return {"say": "The guard hooks are up to date.", "detail": detail}
-
-
-def band_detail(step: str) -> str:
-    """The command-line updater also gives instructions for doing the job by hand. About already has a button."""
-    changed = re.fullmatch(r"The Garrick band at (.+) was left as it is: its files differ from Garrick ([0-9.]+), "
-                           r"which it says it is\. Get a newer Garrick: for a download, .+", step)
-    if changed:
-        return "Some files in %s differ from Garrick %s. Garrick kept them to protect your changes." % changed.groups()
-    return step
-
-
-def band_state(ws: Path) -> str:
-    """"older" when About would still warn about a band; "current" when it would not, the assistant's settings name a band, and each one
-    named says which commit it is from; "" when that cannot be told: no band is named, or one is gone or names no commit."""
-    try:
-        lib = prefs().lib(ws)
-        if lib.stale_bands(ws):
-            return "older"
-        value = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))["env"]["CLAUDE_CODE_PLUGIN_DIRS"]
-        bands = [Path(os.path.expanduser(d)) for d in re.split(r"[:,]", value) if d.rstrip("/").endswith("garrick-band")]
-        for band in bands:
-            top = band.parent.parent.parent
-            if not band.is_dir() or not re.search(r"(?m)^commit:\s*[0-9a-fA-F]{4,40}\s*$", (top / "VERSION").read_text(encoding="utf-8")):
-                return ""
-        return "current" if bands else ""
-    except Exception:
-        return ""
-
-
-# The buttons the app draws beside a line of the update's report, by the name the update gives them (update.py's Said).
-REPORT_ACTS = ("hooks-refresh", "restart")
-
-
 # What an update offers and does not need: it works as it is. Never on the page as something to do (#1072); the copied report has it.
 OPTIONAL_NEEDS = ("A new hook asks for a checkpoint after ", " under an old name, and still ", " as python3 in Login Items.")
 
 
 def optional_need(need: dict) -> bool:
     return not need.get("act") and any(mark in need["say"] for mark in OPTIONAL_NEEDS)
-
-
-def update_said(state: dict, kind: str, line: str, needs: list, full: str, **more) -> dict:
-    """The reply of release-update (#955). `line` and `needs` are what the user reads first: plain words, no path, and what there is to do,
-    each {"say", "act"}. `was` is the full sentence, for Details, and `say` keeps it for the log."""
-    return {"say": full, "release": dict(more, state=kind, line=line, was=full, running=state["running"], latest=state["latest"],
-                                         needs=[n if isinstance(n, dict) else {"say": n, "act": ""} for n in needs])}
-
-
-def short_of(result: dict, latest: str) -> tuple:
-    """(the first line, what the user has to do) as the update's own short report gives them. An update that gave none, or one that does
-    not read, is never said to need nothing."""
-    short = result.get("short") if isinstance(result.get("short"), dict) else {}
-    needs = short.get("needs")
-    if not isinstance(short.get("line"), str) or not isinstance(needs, list) or \
-            not all(isinstance(n, dict) and isinstance(n.get("say"), str) and n["say"] for n in needs):
-        return "Garrick is now %s." % latest, [{"say": "Choose Copy the report and read it, to see whether something is left for you.", "act": ""}]
-    known = lambda n: n.get("act") in REPORT_ACTS      # a button this app has not got: what to say to the assistant takes its place
-    return short["line"], [{"say": n["say"], "act": n["act"]} if known(n) else
-                           {"say": ("%s %s" % (n["say"], n.get("word") or "")).strip(), "act": ""} for n in needs]
-
-
-def release_update(ws: Path, held: Optional[str] = None) -> dict:
-    """The update itself, after a check found a newer release: read what it
-    would change, then make the changes, and report in the update's own
-    terms. Refuses, with the reason, unless the running release is older.
-    A plan that lists files with changes not committed is shown first and
-    nothing is applied; `held` is the answer: "commit" or "rest"."""
-    if held not in (None,) + HELD_CHOICES:
-        raise Refused("held is commit or rest")
-    state = release_state(ws)
-    if not state.get("update"):
-        out = release_words(state)
-        if state.get("tag") and not state.get("newer") and not state.get("failed") and not state.get("why"):
-            out["line"] = "Garrick %s is the newest release, and this workspace runs %s. Nothing was changed." % (
-                state.get("latest"), state.get("running") or "an unrecorded release")
-        else:
-            out["line"] += " Nothing was updated."
-        return {"say": out["line"], "release": dict(out, state="refused" if out["state"] == "newer" else out["state"])}
-    tag = str(state["tag"])
-    planned, plan = plan_of(ws, tag)
-    if planned is None:
-        why = (plan.stderr or plan.stdout).strip().splitlines()
-        line = "The update did not start: %s" % (why[-1].rstrip(".") + "." if why else "release.py gave no report.")
-        return update_said(state, "failed", "The update did not start. Nothing was changed.",
-                           ["Check the internet connection, then try again. If it still does not start, ask your assistant."], line)
-    split = [str(x) for x in (planned.get("actions") or {}).get("split") or []]
-    try:
-        waiting = held_files(ws, planned)
-        if waiting and held is None:      # asked, not applied: three answers on the page
-            line = "%s not committed. Nothing was updated yet." % (
-                "1 Garrick file has changes" if len(waiting) == 1 else "%d Garrick files have changes" % len(waiting))
-            return update_said(state, "held", line, [], line, split=split,
-                               uncommitted=[{"path": path, "repo": repo} for repo, _, path in waiting])
-        if waiting and held == "commit":
-            commit_held(ws, waiting, str(state["latest"]), wall=wall_refusal(ws))
-            again, _ = plan_of(ws, tag)            # a second plan: the list must now be empty
-            if again is None or held_files(ws, again):
-                raise Refused("some files still have changes not committed after the commit, so nothing was applied")
-    except Refused as exc:
-        wall = wall_refusal(ws)
-        if wall and str(exc) == wall:              # the rules' sentence, as it stands and alone
-            return update_said(state, "stopped", wall, [], wall, split=split)
-        return update_said(state, "stopped", "Nothing was updated.", ["Something stopped it before it began. Ask your assistant to look at it."],
-                           "Nothing was updated: %s." % str(exc).rstrip("."), split=split)
-    r = release_run(ws, "update", "--tag", tag, "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
-    try:
-        result = json.loads(r.stdout)
-    except ValueError:
-        result = None
-    if not isinstance(result, dict):
-        why = (r.stderr or r.stdout).strip().splitlines()
-        line = "The update stopped: %s" % (why[-1].rstrip(".") + "." if why else "release.py gave no report.")
-        return update_said(state, "stopped", "The update did not finish.", ["Say \u201cfinish the update\u201d to your assistant."], line, split=split)
-    if result.get("installed") is False:         # the walls step waits for a yes: nothing installed, nothing written
-        walls = result.get("walls") if isinstance(result.get("walls"), dict) else {}
-        line = ("The update waits for your yes on the zone walls. Nothing was installed and nothing was written. "
-                "Read what it would change, then answer in a terminal: python3 System/tools/release.py update --apply --yes")
-        return update_said(state, "waits", "The update waits for your yes on the zone walls. Nothing was installed.",
-                           ["Say \u201cupdate Garrick\u201d to your assistant, and answer its question."], line,
-                           url=release_notes_url(state), text=str(result.get("message") or "")[:6000],
-                           flags={str(z): bool(w) for z, w in (walls.get("flags") or {}).items()},
-                           released=walls.get("released") if isinstance(walls.get("released"), dict) else {},
-                           newly_refused=walls.get("newly_refused"), split=split)
-    done = result.get("done") if isinstance(result.get("done"), dict) else {}
-    names = lambda kind: [str(x) for x in done.get(kind) or []]
-    skipped = [[str(a), str(b)] for a, b in (x for x in result.get("skipped") or [] if isinstance(x, (list, tuple)) and len(x) == 2)]
-    problems = [str(x) for x in result.get("problems") or []]
-    told = lambda key: sorted([str(k), str(v)] for k, v in result[key].items()) if isinstance(result.get(key), dict) else []      # (#956)
-    more = {"url": release_notes_url(state), "replaced": len(names("replace")) + len(names("restore")), "added": len(names("add")),
-            "new": names("merge"), "waits": told("waits"), "merged": told("merged"), "undo": [str(x) for x in result.get("merge_commits") or []], "split": split, "skipped": skipped, 
-            "then": [x for x in map(str, result.get("then") or []) if not (told("merged") and x.startswith("Merged your changes with Garrick's in "))],     # for an older app
-            "problems": problems, "commits": [str(x) for x in result.get("commits") or []]}
-    line, needs = short_of(result, str(state["latest"]))
-    more["optional"], needs = [n["say"] for n in needs if optional_need(n)], [n for n in needs if not optional_need(n)]
-    if problems or result.get("unstamped"):
-        full = ("The update stopped: the check found errors in the files it wrote, so the version stamp is not moved. "
-                "git revert of its commits in each repository, the newest first, undoes it." if problems else
-                "The update stopped: %s. Run it again to record the version." % str(result.get("unstamped")).rstrip("."))
-        return update_said(state, "stopped", "The update did not finish.", needs, full, **more)
-    return update_said(state, "updated", line, needs, "Updated to %s from %s." % (state["latest"], state["running"]), **more)
+# ---- end of Check for updates ----------------------------------------------------------------------------
 
 
 ROW_KEYS = ("launchers", "default", "open-with", "zones", "graph", "notifications", "memory", "release-notice", "release-notice-every", "ask",
@@ -4090,297 +3741,33 @@ def said_all(said: str, most: int = 1200) -> str:
     return text if len(text) <= most else text[:most].rsplit("\n", 1)[0] + "\n..."
 
 
-def walls_allowed_tool(ws: Path):
-    """The workspace's own System/tools/check.py, loaded afresh, or None: the one that takes an allowance away."""
-    src = ws / "System" / "tools" / "check.py"
-    if not src.is_file():
-        return None
-    try:
-        with tools_path(ws):
-            spec = importlib.util.spec_from_file_location("garrick_page_check", str(src))
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["garrick_page_check"] = mod
-            spec.loader.exec_module(mod)
-    except Exception:
-        return None
-    finally:
-        sys.modules.pop("garrick_page_check", None)
-    return mod if callable(getattr(mod, "allow_page", None)) else None
+# ---- a wall finding looked at, allowed once, or its allowance taken away (#548, #550), in page_walls.py ----
+def walls_unallow(*args, **kwargs):
+    return _part("page_walls.py").walls_unallow(*args, **kwargs)
 
 
-def walls_unallow(ws: Path, req: dict) -> dict:
-    """Take one allowance away (allow once): check.py's own allow_page. Removing an allowance only makes the wall
-    refuse more, so any caller may; writing one is `check.py allow`, typed in a terminal, and has no verb here."""
-    path, fid = req.get("path"), req.get("id")
-    if not isinstance(path, str) or not path or not isinstance(fid, str) or not re.fullmatch(r"[0-9a-f]{10}", fid):
-        raise Refused("name the file and the refusal's id")
-    tool = walls_allowed_tool(ws)
-    if tool is None:
-        raise Refused("this workspace has no check.py that can take an allowance away, so nothing was done")
-    with held("page-action-walls-allow.lock", busy="another change to the allowed refusals is still running"):
-        code, said = tool.allow_page(ws, path, fid, "page", remove=True)
-    if code:
-        raise Refused(said)
-    return {"say": said, "written": True}
+def walls_look(*args, **kwargs):
+    return _part("page_walls.py").walls_look(*args, **kwargs)
 
 
-WALL_PLACE_RE = re.compile(r"(?:Zones|Wikis)/[^/\\\0]+")
-WALL_FID_RE = re.compile(r"[0-9a-f]{10}")
-WALL_BLOB_RE = re.compile(r"[0-9a-f]{40}")
+def walls_allow(*args, **kwargs):
+    return _part("page_walls.py").walls_allow(*args, **kwargs)
+
+
+def walls_tool(*args, **kwargs):
+    return _part("page_walls.py").walls_tool(*args, **kwargs)
+
+
+def walls_other_files(*args, **kwargs):
+    return _part("page_walls.py").walls_other_files(*args, **kwargs)
+
+
 # The other file of a wording finding, from check.py's two forms: a file of a project, named by its path, which may
 # hold spaces and commas (`repeats wording from <path>[ and N more of its files], in project ...`), and a page of the
 # Meetings wiki, named by its stem after its noun (`repeats wording from <noun> <stem>, a <noun> ...`).
 WALL_OTHER_PATH_RE = re.compile(r"repeats wording from ((?:Zones|Wikis)/.+?)(?: and \d+ more of its files)?, in project ")
 WALL_OTHER_FROM_RE = re.compile(r"repeats wording from (?:person page |entity page |wiki page |raw record |reply |question |decision |meeting )(.+?), an? ")
-WALL_TOKEN_RE = re.compile(r"[^\W_]+|&")
-WALL_TOKENS_MAX = 200_000       # a file with more words than this is not read for its shared words
-WALL_AROUND = 8                 # words of each file shown either side of the shared run
-WALL_RUN_MAX = 800              # characters of the shared run shown
-
-
-def walls_tool(ws: Path):
-    """The workspace's own check.py for the wall question, or Refused: the one that says what the walls find now."""
-    tool = walls_allowed_tool(ws)
-    if tool is None or not all(callable(getattr(tool, n, None)) for n in ("allow_files", "finding_id", "finding_rule", "words", "transcript_text", "body_of", "read_text")):
-        raise Refused("this workspace has no check.py that can look at a wall finding, so nothing was done")
-    return tool
-
-
-def walls_place(ws: Path, req: dict) -> str:
-    place = req.get("place")
-    if not isinstance(place, str) or not WALL_PLACE_RE.fullmatch(place) or not (ws / place).is_dir() or (ws / place).is_symlink():
-        raise Refused("not a place in this workspace")
-    return place
-
-
-def walls_file(ws: Path, req: dict, place: Optional[str] = None) -> str:
-    """The file a wall request names: from the workspace root, a regular file, not a link, and in `place` when one is given."""
-    rel, full = finding_path(ws, req)
-    if not full.is_file() or (ws / rel).is_symlink() or any(part.startswith(".") for part in rel.split("/")):
-        raise Refused("not a file the wall check reads")
-    if place is not None and not rel.startswith(place + "/"):
-        raise Refused("that file is not in the place the queue is on")
-    if place is None and not WALL_PLACE_RE.match(rel):
-        raise Refused("not a file of a zone or a wiki")
-    return rel
-
-
-def walls_fid(req: dict) -> str:
-    fid = req.get("id")
-    if not isinstance(fid, str) or not WALL_FID_RE.fullmatch(fid):
-        raise Refused("name the finding by its id")
-    return fid
-
-
-def walls_findings(tool, ws: Path, rel: str) -> tuple:
-    """(the findings the wall check gives for the file now that a user may allow, the file's blob id as the check read it)."""
-    try:
-        got = tool.allow_files(ws, rel)
-    except Exception:
-        got = None
-    if got is None:
-        raise Refused("the wall check could not run on that file, so nothing is shown and nothing is taken out from here")
-    return got[0], got[1]
-
-
-def walls_meeting_pair(ws: Path, name: str, tool) -> list:
-    """The page of the Meetings wiki that the wall check calls `name`, and its raw record, as the check's own owner list
-    names them (discover() and meeting_raws() of the workspace's check.py), and nothing else. A name that two pages
-    share, a page the check does not list, a missing check or more than one raw record is []: the page shows nothing
-    rather than words of a file the finding did not name."""
-    if tool is None or not all(callable(getattr(tool, n, None)) for n in ("discover", "meeting_raws")):
-        return []
-    try:
-        view = tool.discover(ws)
-        pages = [(p, fm) for p, fm in view.meetings.items() if p.stem == name]
-        if len(pages) != 1:
-            return []
-        page, fm = pages[0]
-        raws = sorted(set(tool.meeting_raws(view, page, fm)))
-    except Exception:
-        return []
-    return [page] + raws if len(raws) <= 1 else []
-
-
-def walls_other_files(ws: Path, message: str, tool=None) -> list:
-    """The file(s) a wording finding names as the other side, from the check's text: a path, or the name of a page of
-    the Meetings wiki, which is that page and its raw record as the wall check names them, and nothing else with the same
-    name. Only files of this workspace, never a link."""
-    m = WALL_OTHER_PATH_RE.search(message) or WALL_OTHER_FROM_RE.search(message)
-    if not m:
-        return []
-    name, root = m.group(1), ws.resolve()
-    found = []
-    if "/" in name:
-        found = [ws / name]
-    else:
-        wiki = (ws / "Wikis" / "Meetings").resolve()
-        found = [p for p in walls_meeting_pair(ws, name, tool or walls_allowed_tool(ws)) if wiki in p.resolve().parents]
-    out = []
-    for p in found:
-        try:
-            ok = p.is_file() and not p.is_symlink() and root in p.resolve().parents
-        except OSError:
-            ok = False
-        if ok and p not in out:
-            out.append(p)
-    return out[:8]
-
-
-def walls_words(tool, text: str) -> tuple:
-    toks, spans = [], []
-    for m in WALL_TOKEN_RE.finditer(text):
-        for w in tool.words(m.group(0)):
-            toks.append(w)
-            spans.append((m.start(), m.end()))
-    return toks, spans
-
-
-def walls_shared(tool, a: str, b: str):
-    """The longest run of words the two texts share, at least the check's own length and content: (the run as
-    text in a, the words before and after it in a, the same three in b), or None."""
-    n, need = int(tool.SHINGLE), int(tool.MIN_CONTENT_WORDS)
-    ta, sa = walls_words(tool, a)
-    tb, sb = walls_words(tool, b)
-    if len(ta) < n or len(tb) < n or len(ta) > WALL_TOKENS_MAX or len(tb) > WALL_TOKENS_MAX:
-        return None
-    index: dict = {}
-    for j in range(len(tb) - n + 1):
-        index.setdefault(tuple(tb[j:j + n]), []).append(j)
-    best, i = None, 0
-    while i <= len(ta) - n:
-        hits = index.get(tuple(ta[i:i + n]))
-        longest = 0
-        if hits and sum(1 for t in ta[i:i + n] if tool.is_content(t)) >= need:
-            for j in hits:
-                k = n
-                while i + k < len(ta) and j + k < len(tb) and ta[i + k] == tb[j + k]:
-                    k += 1
-                longest = max(longest, k)
-                if best is None or k > best[2]:
-                    best = (i, j, k)
-        i += max(1, longest - n + 1) if longest else 1
-    if best is None:
-        return None
-
-    def around(text: str, spans: list, at: int, k: int) -> dict:
-        lo, hi = spans[at][0], spans[at + k - 1][1]
-        before = text[spans[max(0, at - WALL_AROUND)][0]:lo]
-        after = text[hi:spans[min(len(spans) - 1, at + k - 1 + WALL_AROUND)][1]]
-        run = " ".join(text[lo:hi].split())
-        if len(run) > WALL_RUN_MAX:
-            run = run[:WALL_RUN_MAX].rsplit(" ", 1)[0] + " …"
-        return {"before": (" ".join(before.split()) + " ") if before.strip() else "", "run": run,
-                "after": ((" " if after.strip()[0].isalnum() else "") + " ".join(after.split())) if after.strip() else ""}
-    return around(a, sa, best[0], best[2]), around(b, sb, best[1], best[2]), best[2]
-
-
-def walls_look(ws: Path, req: dict) -> dict:
-    """Show a wall finding to the user, read only (#548): which file it is about, and, with its id, the words both files share.
-    Nothing is written. The request names the place the queue is on, the file and the finding; the other file, the
-    shared run and the words around it come from running the wall check now. The texts are in the reply and nowhere else:
-    the sentence this returns, which the log keeps, holds none."""
-    place = walls_place(ws, req)
-    fq = finding_queue()
-    tool = walls_tool(ws)
-    if not req.get("path"):
-        if req.get("id"):
-            raise Refused("name the file as well")
-        try:
-            every = tool.run_checks(ws, walls_only=True)
-        except Exception:
-            raise Refused("the wall check could not run, so nothing is shown and nothing is taken out from here")
-        found = []
-        for f in every:
-            if tool.allowable(f) and f.path.startswith(place + "/") and len(found) < 200:
-                sentence, why = fq.said("wall", {"path": f.path, "message": f.message})
-                found.append({"path": f.path, "id": tool.finding_id(f), "rule": tool.finding_rule(f), "key": fq.later_key("wall", f.path),
-                              "sentence": sentence, "why": why, "details": f.message})
-        again = fq.walls_again(ws, place, tool)
-        return {"say": "The wall check found %d in this place." % len(found) if found else "The wall check finds nothing to take out here now.",
-                # #900: the findings of the last Nurture run that a whole check no longer finds, the only ones the app lets leave the queue unasked,
-                # and the ones it still finds, so that one this look cannot name is said to stand and not to be unchecked
-                "findings": found, "gone": again["gone"], "standing": again["standing"], "logged": "looked for wall findings in a place"}
-    rel = walls_file(ws, req, place)
-    found, blob = walls_findings(tool, ws, rel)
-    if not req.get("id"):
-        out = []
-        for f in found:
-            sentence, why = fq.said("wall", {"path": f.path, "message": f.message})
-            out.append({"path": f.path, "id": tool.finding_id(f), "rule": tool.finding_rule(f), "key": fq.later_key("wall", f.path),
-                        "sentence": sentence, "why": why, "details": f.message})
-        return {"say": "The wall check found %d in this file." % len(out) if out else "The wall check finds nothing to take out in this file now.",
-                "findings": out, "logged": "looked for wall findings in a file"}
-    fid = walls_fid(req)
-    hit = next((f for f in found if tool.finding_id(f) == fid), None)
-    if hit is None:
-        raise Refused("the wall check does not give that finding for this file now")
-    if tool.finding_rule(hit) != "wording":
-        raise Refused("this kind of match has no shared words to show")
-    if blob is None:
-        raise Refused("the file is not known to git yet, so it cannot be shown for a decision")
-    mine = tool.read_text(ws / rel)
-    others = walls_other_files(ws, hit.message, tool)
-    if mine is None or not others:
-        raise Refused("Garrick could not tell which other file this matches, so it shows nothing")
-    mine = tool.body_of(tool.transcript_text(ws / rel, mine))
-    best = None
-    for other in others:
-        text = tool.read_text(other)
-        if text is None:
-            continue
-        got = walls_shared(tool, mine, tool.body_of(tool.transcript_text(other, text)))
-        if got and (best is None or got[2] > best[0][2]):
-            best = (got, other)
-    if best is None:
-        raise Refused("no run of shared words was found in the two files, so there is nothing to show")
-    (here, there, _), other = best
-    name = lambda p: re.sub(r"\.[A-Za-z0-9]+$", "", p.name)
-    return {"say": "Showed the words the two files share.", "logged": "read both texts of a wall finding", "id": fid, "blob": blob,
-            "a": dict(here, where="In “%s”" % name(ws / rel)), "b": dict(there, where="In “%s”" % name(other))}
-
-
-def ledger_back_to_head(ws: Path) -> None:
-    """Put System/walls-allowed.json back as the root repository's HEAD has it, in the index and on disk: what a
-    ledger commit that failed leaves behind is neither staged for a later commit nor kept on disk."""
-    rel = "System/walls-allowed.json"
-    run = lambda *a: subprocess.run(["git", "-C", str(ws)] + list(a), capture_output=True, timeout=30)
-    try:
-        run("reset", "-q", "--", rel)
-        if run("cat-file", "-e", "HEAD:" + rel).returncode == 0:
-            run("checkout", "-q", "HEAD", "--", rel)
-        else:
-            (ws / rel).unlink(missing_ok=True)
-    except (OSError, subprocess.SubprocessError):
-        pass
-
-
-def walls_allow(ws: Path, req: dict) -> dict:
-    """The page's own `check.py allow` (#550): one finding in one file, against the file's blob, by `page`, committed alone.
-    The page sends it after walls-look showed both texts; `blob` is the file as that look read it, and the allowance is
-    refused when the file is not that now, so the user allows what they saw. Only a wording finding, the only kind whose
-    texts walls-look shows. The ledger entry is check.py's allow_page; allow_may_write keeps refusing `page` for every other caller."""
-    rel = walls_file(ws, req)
-    fid, blob = walls_fid(req), req.get("blob")
-    if not isinstance(blob, str) or not WALL_BLOB_RE.fullmatch(blob):
-        raise Refused("name the file as it was shown")
-    tool = walls_tool(ws)
-    with held("page-action-walls-allow.lock", busy="another change to the allowed refusals is still running"):
-        found, now = walls_findings(tool, ws, rel)
-        hit = next((f for f in found if tool.finding_id(f) == fid), None)
-        if hit is None:
-            raise Refused("the wall check does not give that finding for this file now")
-        if tool.finding_rule(hit) != "wording":
-            raise Refused("only a match of wording is allowed from the page")
-        if now != blob:
-            raise Refused("the file has changed since you looked at it; look again before keeping it")
-        code, said = tool.allow_page(ws, rel, fid, "page")
-        if not code and "was not committed" in said:
-            ledger_back_to_head(ws)      # a refusal leaves the ledger, on disk and in the index, as HEAD has it
-            raise Refused(said)
-    if code:
-        raise Refused(said)
-    return {"say": said, "written": True, "logged": "allowed one wording match once, from the page"}
+# ---- end of a wall finding ---------------------------------------------------------------------------------
 
 
 def asks_how(ws: Path, args: list) -> None:
@@ -5607,6 +4994,8 @@ def check_counts(ws: Path) -> Optional[dict]:
     found = run("check.py", "--json")
     if found is None or not isinstance(found.get("findings"), list):
         return None
+    if any(isinstance(f, dict) and f.get("path") == "System/tools/check_more.py" and f.get("severity") == "error" for f in found["findings"]):
+        return None                 # most of the check did not run
     for f in found["findings"]:
         if isinstance(f, dict):
             key = "check:%s" % (f.get("severity") or "warning")
@@ -6466,427 +5855,64 @@ def bring_back(ws: Path, req: dict) -> str:
 # ---- end of your own work ----------------------------------------------------------
 
 
-# ---- where a work's files live (#189): left in place, a copy kept, or moved in ----
-# A piece of work from a folder of the user's has its files left in place
-# (#182), and its page offers two more choices: Keep a copy, which Garrick
-# refreshes one way from the folder, and Move into Garrick, which copies and
-# checks every file before any is removed from the folder. Both keep the files
-# in the project's own Files/ folder, with a small history of its own that the
-# zone ignores (work_files.py, beside this file). The hub says which, in
-# `storage:`, committed by name with the project's .gitignore and the Claude
-# settings of the folder its sessions start in: Edit denied in the user's
-# folder always, and in Garrick's copy too until the files are moved, when
-# Claude may edit them like any file of the work. A copy or a move holds a
-# lock of its own on the work, and the zone's only while its record commits;
-# it says how far it has got in System/generated/work-files/, where Stop
-# finds it, and Stop ends it, leaving nothing behind, until files start
-# leaving the folder.
-_WF = None
-FILES_DO = ("copy", "refresh", "media-in", "media-out", "move", "undo", "keep-copy", "delete-copy")
-WORK_FILE_DO = ("open", "finder", "version-open", "version-save")
+# ---- a work's files: where they live, in page_files.py, and the two ways a file is opened -------------------
 OPEN_TOOL = "/usr/bin/open"
 PATH_MAX = 1024
 
 
-def work_files_lib():
-    """work_files.py, beside this file: where a piece of work's files live."""
-    global _WF
-    if _WF is None:
-        spec = importlib.util.spec_from_file_location("garrick_work_files", str(HERE / "work_files.py"))
-        _WF = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_WF)
-    return _WF
+class _FilesAlone:
+    """work_files.py with no page_files.py to keep it. Continue, Stop using and Preview need a word or a size from it, also for a work that
+    has no folder of files, and they go on. Whatever needs more goes to the part, and is refused."""
+    @staticmethod
+    def work_files_lib():
+        return import_file("garrick_work_files", HERE / "work_files.py")
 
 
-def stored_work(ws: Path, req: dict) -> dict:
-    """A piece of work from a folder of the user's, as the storage verbs need
-    it: its zone, note, name and key, its project and hub, the user's folder
-    (`folder`, None when it is not there now, and `given`, where it was),
-    the files of it that belong to the work (`members`, None for all), where
-    its files live now (`mode`), and Garrick's own folder for them (`files`)."""
-    Y, F = your_work(), work_files_lib()
-    zone, note, parts, _ = resume_note(ws, req)
-    name = work_name(zone, parts)
-    project = zone / parts[0]
-    hub = project / (parts[0] + ".md")
-    given = hub_value(hub, "folder") if hub.is_file() else ""
-    if not given or not hub_value(hub, Y.DISCOVERED):
-        raise Refused("%s keeps its files in Garrick, not in a folder of yours" % name)
-    if name != parts[0]:
-        raise Refused("%s is one of several threads; where files live is chosen for a piece of work that is one" % name)
-    raw = Path(given).expanduser()
-    raw = raw if raw.is_absolute() else ws / raw
-    members = None
-    pid = hub_value(hub, Y.DISCOVERED)
-    for entry in Y.discovery(ws)["folders"].values():
-        a = (entry.get("answers") or {}).get(pid)
-        if isinstance(a, dict) and a.get("kind") == "names":
-            members = [m for m in a.get("members") or [] if isinstance(m, str)]
-    fm = {k: hub_value(hub, k) for k in (F.STORAGE, F.MEDIA_KEY, F.MOVED_ON)}
-    return {"zone": zone, "note": note, "parts": parts, "name": name, "project": project, "hub": hub,
-            "key": "%s/%s" % (zone.name, note.relative_to(zone).as_posix()), "given": raw,
-            "folder": raw if raw.is_dir() else None, "members": members, "mode": F.mode(fm), "media": F.media_in(fm),
-            "files": F.files_dir(project), "session": work_folder(zone, parts)}
+def work_files_lib(*args, **kwargs):
+    return (_PARTS["page_files.py"] or _FilesAlone).work_files_lib(*args, **kwargs)
 
 
-def files_lock(w: dict):
-    """One copy, move, undo or refresh at a time on a piece of work."""
-    return held("work-files-%s.lock" % work_files_lib().key_hash(w["key"]), wait=2,
-                busy="Garrick is already busy with the files of %s" % w["name"])
+def stored_work(*args, **kwargs):
+    return _part("page_files.py").stored_work(*args, **kwargs)
 
 
-def storage_rules(w: dict, moved: bool, copy: Optional[bool] = None):
-    """The Claude settings of the folder the work's sessions start in, for
-    where its files live: Edit denied in the user's folder, always, and in
-    Garrick's copy of them (Files/) while there is one and the files are not
-    moved in; once they are, the rule on the copy comes off, so Claude may
-    edit them. `copy` says whether there is a copy, when it is about to be
-    made or deleted. Everything else in the file stays. (the file, the bytes
-    it held before or None) when it changed; None when it already said so."""
-    Y = your_work()
-    path = w["session"].joinpath(*Y.CLAUDE_SETTINGS)
-    try:
-        before = path.read_bytes()
-    except FileNotFoundError:
-        before = None
-    try:
-        data = json.loads(before.decode("utf-8")) if before and before.strip() else {}
-        perms = data.setdefault("permissions", {}) if isinstance(data, dict) else None
-        deny = perms.setdefault("deny", []) if isinstance(perms, dict) else None
-    except ValueError:
-        deny = None
-    if not isinstance(deny, list):
-        raise Refused("this work's Claude settings are not JSON Garrick can add to, so nothing was changed")
-    copy_rule = copy_rule_of(w)
-    want_copy = not moved and ((w["files"] / ".git").is_dir() if copy is None else copy)
-    kept = [r for r in deny if r != copy_rule or want_copy]
-    kept += [r for r in Y.read_only_rules(str(w["given"])) if r not in kept]
-    if want_copy and copy_rule not in kept:
-        kept.append(copy_rule)
-    if kept == deny:
-        return None
-    perms["deny"] = kept
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return path, before
+def files_lock(*args, **kwargs):
+    return _part("page_files.py").files_lock(*args, **kwargs)
 
 
-def copy_rule_of(w: dict) -> str:
-    return "Edit(/%s/**)" % os.path.realpath(str(w["files"])).rstrip("/")
+def storage_rules(*args, **kwargs):
+    return _part("page_files.py").storage_rules(*args, **kwargs)
 
 
-def deny_arg(w: dict, moved: bool) -> str:
-    """The same rules as the JSON `--settings` takes, for a headless call."""
-    rules = your_work().read_only_rules(str(w["given"]))
-    if not moved and (w["files"] / ".git").is_dir():
-        rules.append(copy_rule_of(w))
-    return json.dumps({"permissions": {"deny": rules}}, ensure_ascii=False)
+def deny_arg(*args, **kwargs):
+    return _part("page_files.py").deny_arg(*args, **kwargs)
 
 
-def commit_storage(ws: Path, w: dict, values: dict, drop: tuple, moved: bool, message: str,
-                   copy: Optional[bool] = None, done: str = "") -> None:
-    """Garrick's record of where the work's files live, committed by name in
-    one commit: the hub's keys, the project's .gitignore, and the Claude
-    settings of the folder its sessions start in (storage_rules()). Only what
-    changed; all of it put back if the commit is refused. `done` is zone_lock()'s."""
-    F = work_files_lib()
-    with zone_lock(w["zone"], done=done):
-        hub_before = w["hub"].read_bytes()
-        hub_text = set_front(hub_before.decode("utf-8"), values, drop=drop)
-        files = []
-        if hub_text.encode("utf-8") != hub_before:
-            w["hub"].write_text(hub_text, encoding="utf-8")
-            files.append((w["hub"], hub_before))
-        ignore = w["project"] / ".gitignore"
-        before = ignore.read_bytes() if ignore.is_file() else None
-        text = F.ignore_text(before.decode("utf-8", "replace") if before is not None else None)
-        if text is not None:
-            ignore.write_text(text, encoding="utf-8")
-            files.append((ignore, before))
-        try:
-            rule = storage_rules(w, moved, copy)
-        except Refused:
-            for f, b in files:
-                f.unlink() if b is None else f.write_bytes(b)
-            raise
-        if rule is not None:
-            files.append(rule)
-        if files:
-            commit_all(w["zone"], files, ("%s: %s" % (w["name"], message))[:200], wall=wall_refusal(ws))
+def storage(*args, **kwargs):
+    return _part("page_files.py").storage(*args, **kwargs)
 
 
-def let_go(w: dict, new: bool, versions: int = 0) -> None:
-    """What a copy or a move made, taken back: a new copy deleted, one that
-    was there before put back to its last version, as it was when it had
-    `versions` of them: a version made since goes too, and no other."""
-    F = work_files_lib()
-    if new:
-        shutil.rmtree(str(w["files"]), ignore_errors=True)
-    elif 0 < versions < F.history_count(w["files"]):
-        F.history_drop_last(w["files"])
-    else:
-        F.history_back(w["files"])
-
-
-def storage(ws: Path, req: dict, today: dt.date, now: Optional[dt.datetime] = None) -> dict:
-    """Where these files live, from the work's page: {"zone", "file", "do"}.
-
-        copy         Keep a copy: made, or an old one picked up, and refreshed
-        refresh      Refresh now
-        media-in     recordings and video brought into the copy, and out again
-        media-out
-        move         Move into Garrick
-        undo         Undo the move: every file back, never over one
-        keep-copy    back to left in place from a copy, keeping it
-        delete-copy  back to left in place, the copy deleted; or an old copy deleted
-    """
-    F = work_files_lib()
-    do = req.get("do")
-    if do not in FILES_DO:
-        raise Refused("not something Garrick does with a work's files: %r" % (do,))
-    w = stored_work(ws, req)
-    now = now or dt.datetime.now()
-    with files_lock(w):
-        if do == "copy":
-            return keep_a_copy(ws, w, now)
-        if do == "refresh":
-            return refresh_now(ws, w, now)
-        if do in ("media-in", "media-out"):
-            return switch_media(ws, w, do == "media-in", now)
-        if do == "move":
-            return move_in(ws, w, today)
-        if do == "undo":
-            return undo_move(ws, w)
-        if do == "keep-copy":
-            if w["mode"] != F.COPY:
-                raise Refused("%s has no copy being refreshed" % w["name"])
-            commit_storage(ws, w, {}, (F.STORAGE, F.MEDIA_KEY), False, "files left in place, Garrick's copy kept")
-            return {"say": "Garrick only reads your folder again. Its copy is kept, and no longer refreshed",
-                    "view": your_work().work_id(w["name"], w["key"])}
-        return delete_copy(ws, w)
-
-
-def view_of(w: dict) -> str:
-    return your_work().work_id(w["name"], w["key"])
-
-
-def keep_a_copy(ws: Path, w: dict, now: dt.datetime) -> dict:
-    F = work_files_lib()
-    if w["mode"] == F.MOVED:
-        raise Refused("The files are in Garrick now, so there is no folder to copy them from. Undo the move first")
-    if w["mode"] == F.COPY:
-        raise Refused("Garrick keeps a copy of %s already; Refresh now brings it up to your folder" % w["name"])
-    if w["folder"] is None:
-        raise Refused("the folder %s is not there now, so there is nothing to copy" % w["given"].name)
-    new = not F.has_copy(w["project"])
-    versions = 0 if new else F.history_count(w["files"])
-    job = F.Job(ws, w["key"], "copy")
-    try:
-        done = F.refresh(w["folder"], w["members"], w["files"], w["media"], job,
-                         "The first copy" if new else "Refreshed when the copy was picked up again")
-        commit_storage(ws, w, {F.STORAGE: F.COPY}, (F.MOVED_ON,), False, "a copy of its files kept in Garrick")
-    except F.Stopped:
-        let_go(w, new)
-        return {"say": "Stopped. Garrick kept nothing, and your folder is as it was", "view": view_of(w), "stopped": True}
-    except Refused:
-        let_go(w, new, versions)
-        raise
-    except (F.Refused, OSError) as e:
-        let_go(w, new)
-        raise Refused("%s, so Garrick kept nothing. Your folder is as it was" % (
-            e.strerror if isinstance(e, OSError) and e.strerror else e))
-    finally:
-        job.end()
-    # The first copy changed nothing: it copied the files. A copy picked up again was refreshed, and says what changed.
-    F.keep_state(ws, w["key"], refreshed=now.isoformat(timespec="seconds"), via="copy" if new else "pickup", first=new,
-                 changed=F.copied_said(done) if new else F.changed_said(done))
-    return {"say": ("Garrick keeps a copy now. Your folder is as it was" if new else
-                    "Garrick's copy is refreshed and kept again. Your folder is as it was"), "view": view_of(w)}
-
-
-def refresh_copy(ws: Path, w: dict, now: dt.datetime, via: str) -> dict:
-    """The copy brought up to the folder, as Refresh now and Continue do it."""
-    F = work_files_lib()
-    if w["folder"] is None:
-        raise Refused("the folder %s is not there now, so Garrick's copy was not refreshed" % w["given"].name)
-    job = F.Job(ws, w["key"], "refresh")
-    try:
-        done = F.refresh(w["folder"], w["members"], w["files"], w["media"], job)
-    except F.Stopped:
-        F.history_back(w["files"])
-        raise Refused("Stopped. Garrick's copy is as it was")
-    except (F.Refused, OSError) as e:
-        F.history_back(w["files"])
-        raise Refused("Garrick's copy was not refreshed: %s" % (e.strerror if isinstance(e, OSError) and e.strerror else e))
-    finally:
-        job.end()
-    said = F.changed_said(done)
-    F.keep_state(ws, w["key"], refreshed=now.isoformat(timespec="seconds"), via=via, changed=said, first=False)
-    return {"done": done, "said": said}
-
-
-def refresh_now(ws: Path, w: dict, now: dt.datetime) -> dict:
-    F = work_files_lib()
-    if w["mode"] != F.COPY:
-        raise Refused("Garrick keeps no copy of %s to refresh" % w["name"])
-    said = refresh_copy(ws, w, now, "refresh")["said"]
-    return {"say": "Refreshed Garrick's copy. %s Your folder is as it was" % said, "view": view_of(w)}
-
-
-def switch_media(ws: Path, w: dict, on: bool, now: dt.datetime) -> dict:
-    """Recordings and video brought into the copy, or left out from now on;
-    the versions already kept stay. The switch is the hub's, committed first,
-    then the copy follows it."""
-    F = work_files_lib()
-    if w["mode"] != F.COPY:
-        raise Refused("Garrick keeps no copy of %s" % w["name"])
-    if on == w["media"]:
-        raise Refused("Recordings and video are %s already" % ("in the copy" if on else "left out"))
-    commit_storage(ws, w, {F.MEDIA_KEY: F.MEDIA_IN} if on else {}, () if on else (F.MEDIA_KEY,), False,
-                   "recordings and video %s its copy" % ("brought into" if on else "left out of"))
-    w = dict(w, media=on)
-    try:
-        refresh_copy(ws, w, now, "media")
-    except Refused as e:
-        return {"say": "The switch is %s. %s; the next refresh tries again" % ("on" if on else "off", str(e).rstrip(".")),
-                "view": view_of(w)}
-    if not on:
-        return {"say": "Recordings and video are left out from now on. The versions already kept stay", "view": view_of(w)}
-    got = F.sizes({r: s for r, s in F.listing(w["files"]).items() if F.is_media(r)})
-    return {"say": "Recordings and video are in Garrick's copy now: %s, %s" % (F.said_files(got["files"]),
-                                                                          F.said_size(got["bytes"])), "view": view_of(w)}
-
-
-def move_in(ws: Path, w: dict, today: dt.date) -> dict:
-    """Move into Garrick: every file copied into the work's Files/ folder and
-    checked against its original, a version kept, the record committed, and
-    only then each file removed from the folder, if it is still as it was
-    checked. The folder itself stays, empty, so Undo has somewhere to go, and
-    nothing is written into it."""
-    F = work_files_lib()
-    if w["mode"] == F.MOVED:
-        raise Refused("The files of %s are in Garrick already" % w["name"])
-    if w["folder"] is None:
-        raise Refused("the folder %s is not there now, so there is nothing to move" % w["given"].name)
-    new = not F.has_copy(w["project"])
-    versions = 0 if new else F.history_count(w["files"])
-    job = F.Job(ws, w["key"], "move")
-    try:
-        try:
-            files = F.move_in(w["folder"], w["members"], w["files"], job)
-        except F.Stopped:
-            let_go(w, new)
-            return {"say": "Stopped. Every file is still in your folder, and Garrick kept nothing of the move",
-                    "view": view_of(w), "stopped": True}
-        except (F.Refused, OSError) as e:
-            let_go(w, new)
-            raise Refused("%s. Every file is still in your folder" % (
-                e.strerror if isinstance(e, OSError) and e.strerror else str(e)).rstrip("."))
-        try:
-            commit_storage(ws, w, {F.STORAGE: F.MOVED, F.MOVED_ON: today.isoformat()}, (F.MEDIA_KEY,), True,
-                           "its files moved into Garrick")
-        except Refused:
-            let_go(w, new, versions)
-            raise
-        stayed = F.remove_moved(w["folder"], files, job)
-    finally:
-        job.end()
-    F.keep_state(ws, w["key"], moved=today.isoformat(), stayed=stayed, renamed=[])
-    said = "Moved. All %s are in Garrick" % F.said_files(len(files)) if not stayed else \
-        "Moved, but %s stayed in the folder, because %s changed or could not be removed there: %s. Garrick has %s as " \
-        "%s were checked" % (F.said_files(len(stayed)), "it" if len(stayed) == 1 else "they",
-                             ", ".join(os.path.basename(r) for r in stayed[:3]), "it" if len(stayed) == 1 else "them",
-                             "it was" if len(stayed) == 1 else "they were")
-    return {"say": said, "view": view_of(w)}
+def refresh_copy(*args, **kwargs):
+    return _part("page_files.py").refresh_copy(*args, **kwargs)
 
 
 FILES_BACK = "the files are back in their folder already, so press again to finish"
 
 
-def put_moved_back(ws: Path, w: dict) -> tuple:
-    """Every file of a moved work back in its folder, checked there, and the
-    record back to left in place: (the files put back, the ones renamed).
-    A zone that is busy now is refused before any file goes back (#1089)."""
-    F = work_files_lib()
-    with zone_lock(w["zone"]):
-        pass                                    # only a look: commit_storage() takes it again, and it does not nest
-    job = F.Job(ws, w["key"], "undo")
-    try:
-        n = len(F.listing(w["files"]))
-        try:
-            renamed = F.put_back(w["files"], w["given"], job)
-        except (F.Refused, OSError) as e:
-            raise Refused("%s. The files are still in Garrick; Undo the move again to put the rest back" % (
-                e.strerror if isinstance(e, OSError) and e.strerror else str(e)).rstrip("."))
-        job.phase("saving")
-        commit_storage(ws, w, {}, (F.STORAGE, F.MOVED_ON, F.MEDIA_KEY), False, "its files put back in the folder",
-                       done=FILES_BACK)
-    finally:
-        job.end()
-    F.keep_state(ws, w["key"], renamed=[b for _, b in renamed], moved="", stayed=[])
-    return n, renamed
+def put_moved_back(*args, **kwargs):
+    return _part("page_files.py").put_moved_back(*args, **kwargs)
 
 
-def renamed_said(renamed: list) -> str:
-    """Which files Undo put back beside one of the same name, in a sentence; "" for none."""
-    if not renamed:
-        return ""
-    n = len(renamed)
-    return ("%s of the same name %s in the folder already, so Garrick's went back beside %s: %s" % (
-        "A file" if n == 1 else "%d files" % n, "was" if n == 1 else "were", "it" if n == 1 else "them",
-        ", ".join(os.path.basename(b) for _, b in renamed[:3]) + (" and %d more" % (n - 3) if n > 3 else "")))
+def renamed_said(*args, **kwargs):
+    return _part("page_files.py").renamed_said(*args, **kwargs)
 
 
-def undo_said(w: dict, n: int, renamed: list) -> str:
-    said = "All %s are back in %s. Garrick only reads them again, and keeps its copy, with its versions, until you " \
-           "delete it" % (work_files_lib().said_files(n), w["given"].name)
-    return said + (". " + renamed_said(renamed) if renamed else "")
+def files_stop(*args, **kwargs):
+    return _part("page_files.py").files_stop(*args, **kwargs)
 
 
-def undo_move(ws: Path, w: dict) -> dict:
-    F = work_files_lib()
-    if w["mode"] != F.MOVED:
-        raise Refused("The files of %s are not in Garrick, so there is nothing to undo" % w["name"])
-    n, renamed = put_moved_back(ws, w)
-    return {"say": undo_said(w, n, renamed), "view": view_of(w)}
-
-
-def delete_copy(ws: Path, w: dict) -> dict:
-    """The copy deleted, with every version: from a copy kept, back to left in
-    place; from left in place, the old copy. Never once the files are moved.
-    The record is committed first, the rule on the copy with it; then the
-    copy goes."""
-    F = work_files_lib()
-    if w["mode"] == F.MOVED:
-        raise Refused("The files of %s are in Garrick; Undo the move puts them back first" % w["name"])
-    if not F.has_copy(w["project"]):
-        raise Refused("Garrick keeps no copy of %s" % w["name"])
-    versions = F.history_count(w["files"])
-    commit_storage(ws, w, {}, (F.STORAGE, F.MEDIA_KEY), False, "Garrick's copy of its files deleted", copy=False)
-    shutil.rmtree(str(w["files"]))
-    F.keep_state(ws, w["key"], refreshed="", changed="")
-    return {"say": "Garrick's copy is deleted, with its %s. Your folder is as it was" % (
-        "version" if versions == 1 else "%d versions" % versions), "view": view_of(w)}
-
-
-def files_stop(ws: Path, req: dict) -> str:
-    """Stop, on the page while files are copied and checked: the job ends and
-    leaves nothing behind. Refused once files start leaving the folder."""
-    F = work_files_lib()
-    w = stored_work(ws, req)
-    said = F.ask_stop(ws, w["key"])
-    if said == "stopping":
-        return "Stopping: Garrick takes back what it copied"
-    if said == "late":
-        raise Refused("Files are already leaving the folder, so the move goes on to the end. Undo the move puts them back")
-    raise Refused("Nothing is being copied or moved for %s now" % w["name"])
-
-
-def files_progress(ws: Path, req: dict) -> dict:
-    """How far a copy, a move or an undo has got, for the page to show. Only reads."""
-    w = stored_work(ws, req)
-    p = work_files_lib().progress(ws, w["key"])
-    return {"say": "", "progress": {k: p.get(k) for k in ("kind", "phase", "done", "of", "bytes", "bytes_of")} if p else None}
+def files_progress(*args, **kwargs):
+    return _part("page_files.py").files_progress(*args, **kwargs)
 
 
 def opener() -> str:
@@ -6908,91 +5934,9 @@ def open_path(path: Path) -> None:
         raise Refused("%s did not open%s" % (path.name, ": " + said[-1] if said else ""))
 
 
-def in_files(w: dict, rel) -> Path:
-    """A file of Garrick's copy or of the moved files, by its path from Files/, never outside it."""
-    if not isinstance(rel, str) or not rel or len(rel) > PATH_MAX or "\n" in rel:
-        raise Refused("no file named")
-    base = w["files"].resolve()
-    p = (base / rel).resolve()
-    if base not in p.parents or ".git" in p.relative_to(base).parts:
-        raise Refused("that file is not one of this work's")
-    return p
-
-
-def work_file(ws: Path, req: dict, today: dt.date) -> str:
-    """A work's own file from its page: {"zone", "file", "do", "path"?,
-    "version"?, "to"?}. Moved files open in their own app, and Show in Finder
-    opens the work's Files/ folder, never one above it. An earlier version, of
-    a copy or of moved files, opens to read, from a file of its own, or is
-    saved as a separate file where the user chooses (`to`, from the app's
-    Save panel), or in Downloads. A version is never put back over a file."""
-    F = work_files_lib()
-    do = req.get("do")
-    if do not in WORK_FILE_DO:
-        raise Refused("not something Garrick does with a work's file: %r" % (do,))
-    w = stored_work(ws, req)
-    if do == "finder":
-        if w["mode"] != F.MOVED or not w["files"].is_dir():
-            raise Refused("The files of %s are not in Garrick" % w["name"])
-        open_path(w["files"])
-        return "Showed the files of %s in Finder" % w["name"]
-    if do == "open":
-        if w["mode"] != F.MOVED:
-            raise Refused("The files of %s are in your folder; open them there" % w["name"])
-        p = in_files(w, req.get("path"))
-        if not p.is_file():
-            raise Refused("%s is not in Garrick now; the page rebuilds" % os.path.basename(str(req.get("path"))))
-        open_path(p)
-        return "Opened %s" % p.name
-    rel = req.get("path")
-    in_files(w, rel)                                # a path inside the copy, never outside it
-    version = req.get("version")
-    if not isinstance(version, str):
-        raise Refused("no version named")
-    if not (w["files"] / ".git").is_dir():
-        raise Refused("Garrick keeps no copy of %s" % w["name"])
-    data = F.history_blob(w["files"], version, rel)
-    stamp = next((t for c, t in F.history_of(w["files"]).get(rel, []) if c == version), None)
-    name = F.version_name(rel, dt.datetime.fromtimestamp(stamp) if stamp else dt.datetime.now(), today)
-    if do == "version-open":
-        box = ws.joinpath(*F.VERSIONS)
-        for old in box.glob("*/") if box.is_dir() else []:
-            if time.time() - old.stat().st_mtime > 86400:
-                shutil.rmtree(str(old), ignore_errors=True)
-        dest = box / version[:12] / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.exists():
-            dest.chmod(0o644)
-        dest.write_bytes(data)
-        dest.chmod(0o444)                           # to read: a change belongs in the file itself
-        open_path(dest)
-        return "Opened %s, to read. Nothing was changed" % name
-    to = req.get("to")
-    if to is None:
-        downloads = Path(os.path.expanduser("~")) / "Downloads"
-        if not downloads.is_dir():
-            raise Refused("there is no Downloads folder to save it in")
-        dest = downloads / name
-        n = 2
-        while dest.exists():
-            stem, ext = os.path.splitext(name)
-            dest = downloads / ("%s %d%s" % (stem, n, ext))
-            n += 1
-    else:
-        if not isinstance(to, str) or not os.path.isabs(to) or "\n" in to or len(to) > PATH_MAX:
-            raise Refused("not a place to save it")
-        dest = Path(to)
-        real = os.path.realpath(str(dest.parent))
-        for keep in [w["given"]] + ([] if w["mode"] == F.MOVED else [w["files"]]):
-            k = os.path.realpath(str(keep))
-            if real == k or real.startswith(k + os.sep):
-                raise Refused("Save it somewhere outside %s: Garrick never writes there" % (
-                    "your folder %s" % w["given"].name if keep == w["given"] else "Garrick's copy"))
-        if not dest.parent.is_dir():
-            raise Refused("the folder to save it in is not there")
-    dest.write_bytes(data)
-    return "Saved %s in %s. Nothing else was changed" % (dest.name, dest.parent.name)
-# ---- end of where a work's files live -----------------------------------------------
+def work_file(*args, **kwargs):
+    return _part("page_files.py").work_file(*args, **kwargs)
+# ---- end of a work's files ----------------------------------------------------------------------------------
 
 
 # ---- a note previewed from Explore (#206) ---------------------------------------

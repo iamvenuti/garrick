@@ -2071,8 +2071,10 @@ struct OldGarrickLine: View {
 		VStack(alignment: .leading, spacing: 3) {
 			Text("This Garrick is from \(day). It does not look for newer ones by itself.").fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(ident + "-line")
 			HStack(spacing: 14) {
-				Button("Check now") { endTyping(); check() }.buttonStyle(.link).accessibilityIdentifier(ident + "-check")
-				Button("Tell me when one is out") { endTyping(); tell() }.buttonStyle(.link).accessibilityIdentifier(ident + "-tell")
+				Button { endTyping(); check() } label: { Text("Check now").underline().foregroundColor(.accentColor).contentShape(Rectangle()) }
+					.buttonStyle(.plain).accessibilityLabel("Check now").accessibilityAddTraits(.isButton).accessibilityIdentifier(ident + "-check")
+				Button { endTyping(); tell() } label: { Text("Tell me when one is out").underline().foregroundColor(.accentColor).contentShape(Rectangle()) }
+					.buttonStyle(.plain).accessibilityLabel("Tell me when one is out").accessibilityAddTraits(.isButton).accessibilityIdentifier(ident + "-tell")
 			}
 			Text("Telling you asks GitHub once a day, and sends nothing about your workspace.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary)
 				.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(ident + "-sends")

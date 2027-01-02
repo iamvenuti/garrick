@@ -427,4 +427,7 @@ def release_update(ws: Path, held: Optional[str] = None) -> dict:
                 "git revert of its commits in each repository, the newest first, undoes it." if problems else
                 "The update stopped: %s. Run it again to record the version." % str(result.get("unstamped")).rstrip("."))
         return update_said(state, "stopped", "The update did not finish.", needs, full, **more)
-    return update_said(state, "updated", line, needs, "Updated to %s from %s." % (state["latest"], state["running"]), **more)
+    stopped = isinstance(result.get("short"), dict) and result["short"].get("finished") is False
+    full = ("%s It was going from %s to %s." % (line, state["running"], state["latest"]) if stopped else
+            "Updated to %s from %s." % (state["latest"], state["running"]))
+    return update_said(state, "updated", line, needs, full, **more)

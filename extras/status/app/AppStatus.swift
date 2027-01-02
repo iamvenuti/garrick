@@ -59,6 +59,9 @@ final class StatusModel: ObservableObject {
 	@Published var copied = ""                // the repository whose folder's path was just copied: its button says so for a moment
 	@Published var noLock = ""                // the helper's sentence when the disk refuses file locks, so no duty ran (M3): said at the top of the tab, in the helper's words
 	var notRunSince: Double? = 0.0            // the kept result's time when the line went up, or nil when no document was held then (N1): the first document sets it and takes nothing away; a document whose check is newer than that has been through a run that kept a result (M1)
+	var oldFrom: String { doc["from"] as? String ?? "" }          // the day an old release is from, while nobody looks for newer ones (#1081)
+	var checkRelease: (() -> Void)?           // *Check now* on that line: About's own Check now, in Settings
+	var tellRelease: (() -> Void)?            // *Tell me when one is out*: About's own box
 	var send: ((StJSON) -> Bool)?             // false: the one owner of what is in flight turned the request away, so no reply will come
 	var sent: [StJSON] = []                   // --drive: what was sent
 	var revealed: [StJSON] = []               // --drive: the rows *Show both* asked Finder to show
@@ -818,6 +821,10 @@ struct StatusTabView: View {
 						if m.allGood { Spacer(minLength: 0) }
 					}
 				}
+				if !m.oldFrom.isEmpty {          // #1081: information, never a warning, and no part of "All good."
+					OldGarrickLine(day: m.oldFrom, ident: "status-old", check: { m.checkRelease?() }, tell: { m.tellRelease?() })
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
 				ForEach(Array(m.said.enumerated()), id: \.offset) { _, line in
 					let id = stText(line, "id")
 					Text(stText(line, "text")).foregroundColor(PageMeasure.soft).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -888,6 +895,8 @@ final class NativeStatus {
 		pane.setAccessibilityIdentifier("app-status")
 		model.send = { [weak self] request in self?.send(request) ?? false }
 		model.reveal = { [weak self] row in self?.app?.revealBoth(row) }
+		model.checkRelease = { [weak self] in self?.about { $0.checkRelease() } }
+		model.tellRelease = { [weak self] in self?.about { $0.setRelease(on: true) }; self?.reread(force: true) }
 		model.openFile = { [weak self] path in
 			// A log has its full path, a wiki's log or page its path in the workspace: both go the way every link goes, which opens only what the app may.
 			if let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(string: liveFileLink(path)) { self?.app?.follow(url) }
@@ -900,6 +909,16 @@ final class NativeStatus {
 
 	// Whether the app draws Status now: a readable document of this release, the app's tab row, and no switch against it.
 	var enabled: Bool { model.readable && !forcedOff && app?.nativeTodo?.enabled == true && (app?.nativeTodo?.tabs.items.contains { $0.t == "status" } ?? false) }
+
+	// Settings at About, then what was pressed, as About's own control does it: the answer is said there. Before the settings document is read nothing is sent,
+	// and `openSettings` asks for it again and says so.
+	func about(_ then: (SettingsModel) -> Void) {
+		let settings = nativeSettings
+		if settings.enabled {
+			settings.open("about")
+			then(settings.model)
+		} else { app?.nativeTodo?.openSettings() }
+	}
 
 	// A request leaves through the one owner of what is in flight (AppActions.swift), as every request of a native tab does.
 	func send(_ request: StJSON) -> Bool {

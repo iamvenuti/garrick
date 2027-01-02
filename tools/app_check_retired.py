@@ -279,7 +279,9 @@ ADDED = ["Next: a line is marked as next from its menu",      # 0.117.0 (#1082)
          "Status, what is wrong shows with Show everything off",      # 0.116.0 (#1074)
          "Status, a link shows a card that is left out",      # 0.116.0 (#1074)
          "Status, Show everything is kept across a start",
-         "N1: the Context pane with not read says why and offers one button"]      # 0.120.0 (C1)
+         "N1: the Context pane with not read says why and offers one button",      # 0.120.0 (C1)
+         "A1: Settings, About says an old Garrick and offers to check or to tell",      # 0.120.0 (A1)
+         "A1: Status says an old Garrick with its two buttons"]      # 0.120.0 (A1)
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

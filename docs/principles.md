@@ -36,12 +36,12 @@ A form is sorted by one question: could an honest writer produce it? If yes, the
 
 ### What the check covers
 
-The pre-commit hook checks staged files before a commit is saved, in each zone's repository, in `Wikis/` and in any git repository kept inside a project. `check.py --install-hooks` installs it, and the check warns about a repository with a remote and no hook. For a walled zone's material it reads four things:
+The pre-commit hook checks staged files before a commit is saved, in each zone's repository, in `Wikis/` and in any git repository kept inside a project. `check.py --install-hooks` installs it, and the check warns about a repository with a remote and no hook. It reads the files of each project and the zone's own: those at its top, in `archive/`, and in a folder that starts with a dot or an underscore ([which files](reference/wall-check.md#which-files-does-it-read)). For a walled zone's material it reads four things:
 
 - **A link that resolves.** A wikilink, a Markdown link, an embed, an HTML link attribute, an autolink or an `obsidian://open?file=` link to a file of another walled zone, resolved as Obsidian resolves it: by path, or by a note's name when it is unique.
 - **An exact path.** A token that is the path of a file in the workspace, wikis included, from the top of the vault, from the note's own folder or absolute, with `.md` or without, wherever it is written. A glob, a folder, a bare word and a path with an escape in it resolve to nothing, so they are text.
 - **A file copied whole.** A file that holds the same text as a file of another walled zone.
-- **Copied words.** Eight words or more in a row from such a file or page, unless your own files hold them too or files of three zones do.
+- **Copied words.** Eight words or more in a row from such a file or page, unless the files of your own projects hold them too or projects of three zones do. A zone's own list clears nothing.
 
 Left out by design: a name typed by hand, which no check matches; a paraphrase; wording moved rather than copied, which only git history shows; anything that does not resolve to a file, a glob included; Word, PowerPoint and PDF contents and other formats the text scan does not read; and a path to a folder. The hook does not stop an initial file write, a chat reply or anything sent. A clean result means the implemented checks found nothing, not that nothing crossed. Review work before you share it. [What is enforced, and what is asked](enforced.md) sets each check beside the rules that depend on the assistant.
 

@@ -13,7 +13,7 @@ When the wall check refuses something that you know is yours to use, you can let
 
 ## How long does it hold?
 
-For that one refusal, in that one file, while the file stays as it is. Edit the file and the refusal comes back. Two refusals in one file need two yeses. What could not be read, or waits in an inbox, cannot be allowed.
+For that one refusal, in that one file, while the file stays as it is. Edit the file and the refusal comes back. Two refusals in one file need two yeses. In a file of the zone that is in no project, such as `Todo.md`, it holds while no more crosses than you let through: the rest of the file may change, and the full check goes on naming the place as *allowed*. What could not be read, or waits in an inbox, cannot be allowed.
 
 ## How do I take it back?
 
@@ -31,7 +31,7 @@ In `System/walls-allowed.json`, committed in the workspace's own repository, so 
 | Field | Holds |
 |---|---|
 | `id` | A digest of the path, the rule and the matched text. The text itself is never stored |
-| `blob` | Git's id of the file as you allowed it |
+| `blob` | Git's id of the file as you allowed it. For a zone's own file, how many runs of words and which files they come from, as digests |
 | `rule` | `link`, `name`, `wording`, `path`, `copy` or `unlabelled` |
 | `by` | `terminal`, or `page` for the app's button |
 

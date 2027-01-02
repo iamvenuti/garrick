@@ -86,7 +86,7 @@ python3 System/tools/check.py allow Zones/Work/Acme/Notes.md 3f9a1c2b7d
 python3 System/tools/check.py allow --remove Zones/Work/Acme/Notes.md 3f9a1c2b7d
 ```
 
-It works only in a terminal you type in. It holds for that refusal in that file while the file stays as it is: edit the file and the refusal comes back. [Allow once](allow-once.md) says more, with the button in the app.
+It works only in a terminal you type in. It holds for that refusal in that file while the file stays as it is: edit the file and the refusal comes back. In a list such as `Todo.md` it holds while nothing more crosses. [Allow once](allow-once.md) says more, with the button in the app.
 
 An application's install path that a walled zone also holds, such as `/Applications/Birch Viewer.app/Contents/MacOS/Birch Viewer`, does not hold a file back. Anything else the check holds back is passed with `check.py allow`, from a terminal.
 

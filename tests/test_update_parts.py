@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import test_update
-from test_update import OLDER, REPO, STAMP, Case, case_env, sha, tearDownModule, update  # noqa: F401  (tearDownModule: shared_install.py says why)
+from test_update import OLDER, REPO, Case, case_env, sha, tearDownModule, update  # noqa: F401  (tearDownModule: shared_install.py says why)
 
 PAGE, CHECK = "System/status/page_action.py", "System/tools/check.py"
 PAGE_PARTS = ["System/status/page_updates.py", "System/status/page_walls.py", "System/status/page_files.py"]
@@ -119,12 +119,12 @@ class Parts(Case):
         r = subprocess.run(["git", "-C", str(self.root), "show", "HEAD:" + path], capture_output=True)
         return r.stdout if r.returncode == 0 else None
 
-    def whole(self, but=""):
-        """Both programs and every part are this Garrick's, on disk and in the last commit, and nothing waits for a commit, `but` this file."""
+    def whole(self):
+        """Both programs and every part are this Garrick's, on disk and in the last commit, and nothing waits for a commit."""
         for path, data in self.new.items():
             self.assertEqual(data, self.on_disk(path), path)
             self.assertEqual(data, self.committed(path), path)
-        self.assertEqual([], [x for x in self.git(self.root, "status", "--porcelain").splitlines() if not but or not x.endswith(" " + but)])
+        self.assertEqual([], self.git(self.root, "status", "--porcelain").splitlines())
 
     def waits(self, result, main):
         held = dict(result["skipped"])
@@ -430,9 +430,7 @@ class TestAnUpdateThatStops(Parts):
                     result = self.update("--apply", "--json")
                     self.assertEqual([], result["skipped"])
                     self.assertTrue(result["short"]["finished"], result["short"])
-                    # Stopped between the stamp's write and its commit, the next update finds the stamp as it would write it, and leaves it
-                    # for the user to commit, as every release before did.
-                    self.whole(but=STAMP if (kind, n) in (("write", 7), ("commit", 2)) else "")
+                    self.whole()                 # the stamp too, wherever it stopped (0.120.0, U2)
             else:
                 self.fail("the update never came to its end")
         self.assertGreaterEqual(steps, 10)           # four parts, two programs, the stamp and the report; two commits

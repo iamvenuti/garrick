@@ -480,7 +480,10 @@ def work_file(ws: Path, req: dict, today: dt.date) -> str:
         raise core.Refused("no version named")
     if not (w["files"] / ".git").is_dir():
         raise core.Refused("Garrick keeps no copy of %s" % w["name"])
-    data = F.history_blob(w["files"], version, rel)
+    try:
+        data = F.history_blob(w["files"], version, rel)
+    except F.Refused as e:          # work_files.py's own class, which act() does not catch
+        raise core.Refused(str(e))
     stamp = next((t for c, t in F.history_of(w["files"]).get(rel, []) if c == version), None)
     name = F.version_name(rel, dt.datetime.fromtimestamp(stamp) if stamp else dt.datetime.now(), today)
     if do == "version-open":

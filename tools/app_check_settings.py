@@ -3146,3 +3146,37 @@ CASES_ASK_STATES = [("Settings, Ask with no assistant dims its rows and says why
                     ("Settings, Ask with no deny list dims its rows and says why", case_settings_ask_with_no_deny_list_dims_its_rows_and_says_why),
                     ("Settings, Ask switched off dims its rows", case_settings_ask_switched_off_dims_its_rows)]
 CASES.extend(CASES_ASK_STATES)
+
+
+# ---- 0.120.0 (A1, #1081): an old release while nobody looks for newer ones -------------------------------------------------
+
+def case_settings_about_says_an_old_garrick_and_offers_to_check_or_to_tell(d, fx, base):
+    """About, with the check off and a release the document dates: the line, *Check now* asking once, *Tell me when one is out* turning the check on, and what that
+    sends beside it. With the check on, or no day in the document, there is no line."""
+    need_screen()
+    doc = seed(fx)
+    doc["release"].update({"notice_on": False, "from": "7 November"})
+    try:
+        feed(d, doc)
+
+        def check(items):
+            assert val(items, "set-old-line") == "This Garrick is from 7 November. It does not look for newer ones by itself.", items.get("set-old-line")
+            assert val(items, "set-old-sends") == "Telling you asks GitHub once a day, and sends nothing about your workspace."
+            assert "set-old-check" in items and "set-old-tell" in items
+        each_view(d, "about", check, shot="About, an old Garrick")
+        sent(d)
+        press(d, "set-old-check")
+        assert sent(d) == [{"verb": "release-check"}]
+        press(d, "set-old-tell")
+        assert sent(d) == [change("release-notice", True)]
+        assert "set-old-line" not in ax(d), "the line is still there with the check on"
+        older_doc = seed(fx)
+        older_doc["release"].update({"notice_on": False})
+        older_doc["release"].pop("from", None)
+        feed(d, older_doc)
+        assert "set-old-line" not in ax_wait(d, "set-version"), "a document with no day drew the line"
+    finally:
+        clean(d)
+
+
+CASES.append(("A1: Settings, About says an old Garrick and offers to check or to tell", case_settings_about_says_an_old_garrick_and_offers_to_check_or_to_tell))

@@ -529,7 +529,7 @@ def plan(root, zones=None):
     current, kept = [], []
     history = {}        # repository: every path it ever committed, read once, for a stamp with no list
     ignores = lib.garrick_ignores(zones)
-    unfinished = all_half_written(root, new)
+    unfinished = all_half_written(root, new, ignores)
     for path in sorted(set(new) | set(recorded) | retired_app_files(root, new, known)):
         if path in lib.UNLISTED:
             continue
@@ -542,7 +542,10 @@ def plan(root, zones=None):
             # Garrick's block replaced, and every line outside it kept: never a .new.
             data = lib.with_ignore_block(on_disk.decode("utf-8", "replace"), ignores[path]).encode("utf-8")
             new[path] = (data, new[path][1])
-            (current if data == on_disk else actions["replace"]).append(path)
+            if data != on_disk or path in unfinished:
+                actions["replace"].append(path)
+            else:
+                current.append(path)
             continue
         target = digest(new[path][0])
         if on_disk is None:
@@ -574,7 +577,7 @@ def plan(root, zones=None):
     return {"wiki_hook": wiki_hook_state(root), "workspace": str(root), "from": {k: stamp.get(k, "") for k in ("commit", "date")},
             "to": {k: v for k, v in install.source_version().items() if k in ("commit", "date", "from")},
             "actions": actions, "current": current, "kept": kept, "hooks": hooks, "files": new,
-            "recorded": recorded, "listed": listed, "extras": extras,
+            "recorded": recorded, "listed": listed, "extras": extras, "unfinished": sorted(unfinished),
             "allowlist": allowlist(root, zones), "names": names_study(root, actions),
             "renames": old_jobs(root) if "jobs" in extras and on_mac() else [],
             "compaction_new": compaction_new(root),
@@ -908,9 +911,9 @@ def uncommitted_files(root, p):
             repo = repo_of(root, dest)
             state = status(repo, path_in_repo(root, dest))
             if kind == "merge":
-                held = state not in ("", "??") and (root / dest).exists()
+                held = state not in ("", "??") and (root / dest).exists() and not new_left_staged(root, dest, p["files"][path][0])
             else:
-                held = bool(state) and not half_written(root, path, p["files"])
+                held = bool(state) and path not in p["unfinished"]
             if held:
                 out.append({"path": dest, "repo": os.path.relpath(repo, root)})
     return out
@@ -1031,27 +1034,50 @@ def with_parts(files):
     return {main for part, main in PARTS if part in files}
 
 
-def all_half_written(root, files):
-    """Every path of `files` that half_written() names, with one question to git for each repository."""
+def all_half_written(root, files, ignores=None):
+    """Every path of `files`, what this Garrick ships, that is on disk byte for byte as shipped and not committed: an update was
+    stopped between its writes and its commit, and the next one commits it. A file changed by you is not one, and nor is one with
+    something else staged for it. `ignores` are the ignore files, which hold your lines around Garrick's block: one of them is
+    Garrick's unfinished write only where the last commit with this Garrick's block is what is on disk.
+
+    git is asked once for each repository, and once more only for one that has something staged."""
     repos = {}
-    for path in sorted(with_parts(files) | {part for part, _ in PARTS if part in files}):
-        if path in files and install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]:
+    for path in sorted(files):
+        if install.lib().link_on_the_way(root, root / path) is not None:
+            continue
+        on_disk = read(root / path)
+        if on_disk is not None and (on_disk == files[path][0] or path in (ignores or {})):
             repos.setdefault(repo_of(root, path), {})[path_in_repo(root, path)] = path
     out = set()
     for repo, rels in repos.items():
-        if git(repo, "status", "--porcelain", "--", *rels, check=False).stdout.strip():
-            out |= {path for rel, path in rels.items() if uncommitted(repo, rel)}
+        listed = git(repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", *rels, check=False).stdout
+        dirty = {entry[3:]: entry[:2] for entry in listed.split("\0") if entry[3:] in rels}
+        staged = {}
+        if any(state[0] not in " ?" for state in dirty.values()):
+            index = git(repo, "ls-files", "-s", "-z", "--", *dirty, check=False).stdout
+            staged = {line.split("\t", 1)[1]: line.split()[1] for line in index.split("\0") if "\t" in line}
+        for rel, state in dirty.items():
+            path = rels[rel]
+            data = read(root / path)
+            if state[0] not in " ?" and staged.get(rel) != blob(data):
+                continue            # something else is staged for it: yours, and an `add` would write over it
+            if data == files[path][0] or only_the_block(repo, rel, data, ignores[path]):
+                out.add(path)
     return out
 
 
-def half_written(root, path, files):
-    """Whether `path`, a program with parts or one of its parts, is as this Garrick ships it and not committed so: an update was stopped
-    between its writes and its commit. The next one commits it, so that no commit holds a program without its parts."""
-    mains = with_parts(files)
-    if path not in mains and not any(path == part and main in mains for part, main in PARTS):
+def only_the_block(repo, rel, on_disk, block):
+    """Whether an ignore file differs from its last commit by Garrick's block alone."""
+    committed = git_bytes(repo, "show", "HEAD:./" + rel)
+    if committed is None:
         return False
-    return (install.lib().link_on_the_way(root, root / path) is None and read(root / path) == files[path][0]
-            and uncommitted(repo_of(root, path), path_in_repo(root, path)))
+    return install.lib().with_ignore_block(committed.decode("utf-8", "replace"), block).encode("utf-8") == on_disk
+
+
+def new_left_staged(root, dest, data):
+    """Whether a `.new` file is staged, on disk and in the index, as this Garrick ships it: a run stopped before its commit."""
+    repo = repo_of(root, dest)
+    return read(root / dest) == data and git_bytes(repo, "show", ":./" + path_in_repo(root, dest)) == data
 
 
 def defined(data):
@@ -1102,7 +1128,7 @@ def would_wait(root, p, only=None):
             dest = path + NEW_SUFFIX if kind == "merge" else path
             if install.lib().link_on_the_way(root, root / dest) is not None:
                 continue
-            if kind != "merge" and uncommitted(repo_of(root, path), path_in_repo(root, path)) and not half_written(root, path, p["files"]):
+            if kind != "merge" and path not in p["unfinished"] and uncommitted(repo_of(root, path), path_in_repo(root, path)):
                 continue
             todo[path] = kind
     return parts_held(root, p, todo)
@@ -1433,14 +1459,14 @@ def apply(root, p, only=None, today=None):
                     git(repo_of(root, dest), "reset", "-q", "--", path_in_repo(root, dest), check=False)
                     done["merge"].append(path)
                     continue
-                if state not in ("", "??") and (root / dest).exists():
+                if state not in ("", "??") and (root / dest).exists() and not new_left_staged(root, dest, data):
                     skipped.append((path, "its .new has changes not committed; commit or discard them, "
                                           "then run again"))
                     continue
-            elif state and not half_written(root, path, p["files"]):
+            elif state and path not in p["unfinished"]:
                 skipped.append((path, "it has changes not committed; commit or discard them, then run again"))
                 continue
-            if kind in ("add", "restore") and (root / path).exists() and not half_written(root, path, p["files"]):
+            if kind in ("add", "restore") and (root / path).exists() and path not in p["unfinished"]:
                 skipped.append((path, "a file is there now"))
                 continue
             todo.append((kind, path, dest, data, mode))
@@ -1831,9 +1857,18 @@ def stamp(root, p, done, today=None):
     if old.get("from") == "adopted":
         new["from"] = "adopted"     # laid out by hand, not installed: an update does not change how it began
     app = install.app_hash(root)        # what this Garrick put in System/status/app (#933), by app_hash.py
+    rel = "/".join(lib.VERSION_STAMP)
     if (new.get("commit") == old.get("commit") and files == p["recorded"]
             and left == sorted(old.get("left") or []) and app == (old.get("app_hash") or "")):
-        return False
+        if status(root, rel) not in ("M", "A", "??"):         # nor one with something else staged for it
+            return False
+        try:                        # a run stopped between writing the stamp and its commit
+            git(root, "add", "--", rel)
+            git(root, "commit", "-q", "-m", "Garrick: version stamp %s" % old.get("commit", "unknown"), "--", rel)
+        except UpdateError as exc:
+            git(root, "reset", "-q", "--", rel, check=False)
+            raise UpdateError("the version stamp could not be committed: %s" % exc)
+        return True
     history = list(old.get("updates") or [])
     entry = {"from": old.get("commit", ""), "to": new.get("commit", ""),
              "on": today or datetime.date.today().isoformat(), "via": via}
@@ -1850,7 +1885,6 @@ def stamp(root, p, done, today=None):
         new["offers"] = old["offers"]       # what an update offered once, and the answer: never asked again
     if left:
         new["left"] = left
-    rel = "/".join(lib.VERSION_STAMP)
     target = root / rel
     before = {rel: (target.read_bytes(), target.stat().st_mode & 0o777, None) if target.is_file()
               else (None, None, first_missing(root, target))}
@@ -4348,7 +4382,7 @@ def main(argv=None):
                     print("\n".join(offer))           # the question asked at the terminal, or the yes given with the flag, and what came of it
                 elif offer and offered.get("rewritable"):
                     print(offer[1])                   # nobody was there to answer: the assistant passes the offer on
-        return 1 if result["problems"] or result["unstamped"] else 0
+        return 0 if short["finished"] else 1        # "The update did not finish." is never an exit of 0
     except (UpdateError, install.InstallError) as exc:
         return ended(str(exc))
     except OSError as exc:

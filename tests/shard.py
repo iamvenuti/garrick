@@ -803,6 +803,22 @@ for _key in ("template/System/tools/view.py", "template/System/tools/operations.
 # 0.105.0 (ci-01050, #954): the Mac's own runner, its scripts and its page.
 TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
 
+# 0.120.0 (app-01200, C1): the Context tab's rows, and the line of a finding it could not read.
+for _key in ("extras/status/finding_queue.py", "extras/status/app/AppContext.swift", "tests/test_context_rows.py", "tests/context_seeds.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_rows"]
+
+# 0.120.0 (app-01200, U1): what an update that did not finish exits with, and its readers.
+for _key in ("update.py", "extras/status/page_updates.py", "template/System/tools/release.py", "tests/test_update_finished.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_finished"]
+for _key in ("update.py", "tests/test_update_stopped.py", "tests/test_update_parts.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_stopped"]
+
+# 0.120.0 (app-01200, A1): the line of an old release, and the documents that carry its day.
+for _key in ("template/System/tools/view_settings.py", "template/System/tools/view_status.py", "extras/status/app/AppSettingsViews.swift",
+             "extras/status/app/AppStatus.swift",
+             "tools/app_check_settings.py", "tools/app_check_status.py", "tests/test_old_release.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_old_release"]
+
 # 0.107.0 (jobs-01070-notes, #976): notes by mail, against the real intake skill.
 for _key in ("extras/fetch/notes_mail.py", "tests/test_notes_mail.py", "template/System/skills/intake/intake.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_notes_mail"]

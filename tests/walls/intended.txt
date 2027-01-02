@@ -1,0 +1,3 @@
+# The rows of tests/wall_diff.py that the last release passed and this tree refuses on purpose, one key a line:
+# <where the words stand> | <whose they are> | <check>/<sign>. A row that is not here and changed fails the gate; a row
+# that is here and did not change fails it too. Empty this list when LAST_TAG moves on: tests/wall_diff.py says how.

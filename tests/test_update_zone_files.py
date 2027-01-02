@@ -219,11 +219,12 @@ class TestTheTerminal(OwnCheck):
         with zipfile.ZipFile(made, "w") as z:
             z.writestr("garrick/install.py", self.INSTALL % str(REPO))
             z.writestr("garrick/update.py", "")
+        env = dict(os.environ, GARRICK_INSTALL_NO_PAGE="1")          # the stand-in builds nothing, and nor may a real one
         cmd = [sys.executable, "-B", "-c", self.RELEASE, str(REPO / "template/System/tools"), str(self.root), str(made)]
         if typed is None:
-            return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120).stdout
+            return subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120).stdout
         ours, theirs = pty.openpty()
-        proc = subprocess.Popen(cmd, stdin=theirs, stdout=theirs, stderr=theirs, close_fds=True)
+        proc = subprocess.Popen(cmd, env=env, stdin=theirs, stdout=theirs, stderr=theirs, close_fds=True)
         os.close(theirs)
         said, answered = b"", False
         while True:

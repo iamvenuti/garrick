@@ -34,7 +34,7 @@ def installer():
 CALLS = re.compile(r"""install\.py["']|\bINSTALLER\b|\binstall(?:er)?\.main\(""")
 SAYS = re.compile(r"GARRICK_INSTALL_NO_PAGE|GARRICK_INSTALL_APP\b|\bNO_PAGE\b|\bAPP_TO\b")
 # Names the file only as a changed file, or as a member of a zip, never runs it.
-MAPS_ONLY = {"tests/shard.py", "tests/test_reference.py", "tools/release_script.py", "tests/test_release_script.py"}
+MAPS_ONLY = {"tests/shard.py", "tests/test_zone_files.py", "tests/test_reference.py", "tools/release_script.py", "tests/test_release_script.py"}
 
 
 def callers(root=REPO):

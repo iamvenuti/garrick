@@ -776,7 +776,7 @@ def zone_files_step(root, apply_changes, as_json=False, only=False):
     if as_json or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False, said + "\n\n" + how, data, found
     if core.open_in(root):          # the yes could not be recorded there
-        return False, said + "\n\nNothing was installed and nothing was written: %s%s. Then update again." % (core.open_in(root), core.OPEN_END), data, found
+        return False, said + "\n\nNothing was installed and nothing was written: %s is open in your workspace and must be finished first. Then update again." % core.open_in(root), data, found
     print(said)
     answer = input("\nInstall this Garrick and let these places through as they are? The check goes on naming those in a zone's own "
                    "files as allowed, and refuses anything added to them. [y/N] ").strip().lower()

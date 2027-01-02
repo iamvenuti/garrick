@@ -213,7 +213,7 @@ class TestTheYesIsNotRecorded(OwnCheck):
         before = self.state()
         go, said, _, _, asked, _ = self.answer("yes")
         self.assertEqual((False, []), (go, asked))
-        self.assertIn("a merge is open there and must be finished first", said)
+        self.assertIn("a merge is open in your workspace and must be finished first", said)
         self.assertEqual(before, self.state())
 
     def test_a_refused_commit_puts_the_ledger_back(self):

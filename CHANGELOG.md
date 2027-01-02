@@ -4,7 +4,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
-## [0.119.0] - 2027-01-01
+## [0.119.0] - 2027-01-02
 
 You use Garrick as before. Three of its longest program files are now split into smaller ones, and about 600 lines that nothing used are gone. That makes the next changes easier to write and to check.
 
